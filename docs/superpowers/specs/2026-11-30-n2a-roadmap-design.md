@@ -214,7 +214,3 @@ Giai đoạn 1 đi trước giao diện để có kết quả nghe được sớ
 - `max_chunk_chars` của edge (MVP dùng 1000), thông số ffmpeg cụ thể, cách tách dòng phụ đề.
 - Tên và cú pháp chính xác của các lệnh CLI, schema `library.db`.
 - Mỗi giai đoạn được lập kế hoạch chi tiết riêng trước khi làm.
-
-## 8. Còn mở
-
-- Xây dựng bằng software factory của repo (mỗi giai đoạn tách thành issue GitHub) hay làm trực tiếp theo kế hoạch trong phiên làm việc: người dùng chốt trước khi lập kế hoạch giai đoạn 0.
