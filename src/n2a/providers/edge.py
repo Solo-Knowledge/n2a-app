@@ -67,6 +67,8 @@ class EdgeProvider:
             raise TransientProviderError(f"edge-tts: {type(e).__name__}: {e}") from e
         except PERMANENT as e:
             raise PermanentProviderError(f"edge-tts: {type(e).__name__}: {e}") from e
+        except edge_exc.EdgeTTSException as e:
+            raise TransientProviderError(f"edge-tts: {type(e).__name__}: {e}") from e
         if not data:
             raise TransientProviderError("edge-tts: không nhận được audio")
         return AudioChunk(bytes(data), "mp3", 24000)

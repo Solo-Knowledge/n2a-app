@@ -58,3 +58,10 @@ def test_voices_fake(capsys):
     assert main(["voices", "--provider", "fake", "--lang", "vi"]) == 0
     out = capsys.readouterr().out
     assert "fake-vi" in out and "fake-en" not in out
+
+
+def test_output_is_directory_no_traceback(chapter, capsys):
+    (chapter.parent / "outdir").mkdir()
+    code = main(["convert", "c1.txt", "--provider", "fake", "-o", "outdir"])
+    assert code == 1
+    assert "Chạy lại cùng lệnh" in capsys.readouterr().err

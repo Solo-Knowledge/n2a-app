@@ -12,6 +12,8 @@ def load_text(path: Path) -> str:
         raw = Path(path).read_bytes()
     except FileNotFoundError:
         raise InputError(f"Không tìm thấy file: {path}") from None
+    except OSError as e:
+        raise InputError(f"Không đọc được file {path}: {e.strerror or e}") from None
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:

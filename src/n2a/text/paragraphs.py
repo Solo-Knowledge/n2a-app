@@ -45,7 +45,7 @@ def split_paragraphs(cleaned: str) -> list[Paragraph]:
     texts = [p for block in BLANK_LINES.split(cleaned) for p in _split_block(block)]
     result: list[Paragraph] = []
     for i, text in enumerate(texts):
-        if not re.search(r"\w", text):
+        if not any(ch.isalnum() for ch in text):
             kind = "break"
         elif i == 0 or HEADING.match(text):
             kind = "heading"

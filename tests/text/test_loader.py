@@ -28,3 +28,8 @@ def test_load_missing_file(tmp_path):
     with pytest.raises(InputError) as e:
         load_text(tmp_path / "khong-co.txt")
     assert "Không tìm thấy" in str(e.value)
+
+
+def test_load_directory_is_input_error(tmp_path):
+    with pytest.raises(InputError):
+        load_text(tmp_path)

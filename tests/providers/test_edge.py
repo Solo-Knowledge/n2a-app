@@ -3,7 +3,7 @@ import asyncio
 import aiohttp
 import edge_tts
 import pytest
-from edge_tts.exceptions import IncompleteAudio, NoAudioReceived, UnexpectedResponse
+from edge_tts.exceptions import IncompleteAudio, NoAudioReceived, SkewAdjustmentError, UnexpectedResponse
 
 from n2a.providers import edge
 from n2a.providers.base import (
@@ -49,6 +49,7 @@ def stub_communicate(monkeypatch, items=(), error=None):
         (aiohttp.ClientConnectionError(), TransientProviderError),
         (asyncio.TimeoutError(), TransientProviderError),
         (UnexpectedResponse("x"), PermanentProviderError),
+        (SkewAdjustmentError("x"), TransientProviderError),
     ],
 )
 def test_error_mapping(monkeypatch, error, expected):

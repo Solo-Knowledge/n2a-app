@@ -43,3 +43,8 @@ def test_scene_break():
 def test_chapter_heading_mid_file():
     ps = split_paragraphs(clean_text("Mở đầu.\n\nChương 2: Tiếp\n\nNội dung."))
     assert [p.kind for p in ps] == ["heading", "heading", "text"]
+
+
+def test_underscore_line_is_break():
+    ps = split_paragraphs(clean_text("A.\n\n______\n\nB."))
+    assert ps[1] == Paragraph("______", "break")

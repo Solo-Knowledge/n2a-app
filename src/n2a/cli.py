@@ -69,6 +69,9 @@ def _cmd_convert(args) -> int:
     except (ChunkFailed, ProviderError) as e:
         _err(f"\n{e}\n{RESUME_HINT}")
         return 1
+    except (OSError, RuntimeError) as e:
+        _err(f"\nLỗi khi ghi hoặc ghép audio: {e}\n{RESUME_HINT}")
+        return 1
     minutes, seconds = divmod(int(round(result.duration_s)), 60)
     cached = f", {result.chunks_from_cache} đoạn lấy từ cache" if result.chunks_from_cache else ""
     print(f"Đã xong: {result.output} ({minutes:02d}:{seconds:02d}{cached})")
