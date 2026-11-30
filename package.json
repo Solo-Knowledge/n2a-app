@@ -19,7 +19,8 @@
     "check": "npm run typecheck && npm test && npm run build:cli && npm run build:app && npm run smoke",
     "test:network": "vitest run --config vitest.network.config.ts",
     "package:win": "node scripts/package-win.mjs",
-    "test:e2e": "node scripts/e2e/interrupt.mjs node dist/cli/n2a.js"
+    "test:e2e": "node scripts/e2e/interrupt.mjs node dist/cli/n2a.js",
+    "test:e2e:app": "node scripts/e2e/app.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
@@ -29,6 +30,7 @@
     "electron": "^45.5.0",
     "electron-vite": "^6.0.0",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.1",
     "postject": "^1.0.0-alpha.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
