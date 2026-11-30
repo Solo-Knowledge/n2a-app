@@ -1,9 +1,14 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".gitignore"
+      - ".gitattributes"
+      - ".github/workflows/claude-code.yml"
+      - ".github/workflows/network.yml"
   workflow_dispatch:
 
 concurrency:
