@@ -107,10 +107,6 @@ jobs:
           token: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
           fetch-depth: 0
 
-      - name: Determine execution branch name
-        id: execution_branch
-        run: python3 scripts/claude_branch_name.py
-
       - name: Run Claude Code Exec
         id: claude_exec
         continue-on-error: true
@@ -134,13 +130,11 @@ jobs:
           plugins: |
             superpowers@superpowers-dev
           branch_prefix: "claude/"
-          base_branch: ${{ steps.execution_branch.outputs.base_branch }}
-          branch_name_template: ${{ steps.execution_branch.outputs.branch_name }}
           claude_args: >-
             --model claude-sonnet-5-5
             --allowedTools Skill Bash Read Edit Write Glob Grep Agent
             --append-system-prompt "When @claude asks you to execute a plan or spec located in docs/superpowers (plans in docs/superpowers/plans, specs in docs/superpowers/specs), you MUST anchor execution with '/goal <plan-objective>' and never conclude the session before all plan tasks and verifications are complete. Always adhere to superpowers:executing-plans and subagent guidelines. Read the exact plan or spec specified by the user, and the specification a plan references, before modifying code. If the request does not involve executing a plan or spec (for example a question or a review), respond to it normally without setting '/goal' or starting execution.
-            Branching rules: Never implement or commit directly on default branches (main/master). Continue on the branch prepared by this action; do not create a second branch or rename it. Immediately push it with git push -u origin HEAD. For an open PR, continue on its checked-out branch. If the requested issue branch already existed, the action may have selected its safe timestamp fallback; keep that branch and report its actual name.
+            Branching rules: Never implement or commit directly on default branches (main/master). Continue on the branch prepared by this action; do not create a second branch or rename it. Immediately push it with git push -u origin HEAD. For an open PR, continue on its checked-out branch. Report the actual branch name in your final comment.
             LOOP PREVENTION: Never write the literal text @claude in any comment, issue, commit message or PR description you create (write `claude` in backticks or omit the @), because it would re-trigger this workflow.
             PROGRESS & STATUS REPORTING:
             You MUST continuously update the GitHub issue or pull request comment checklist using mcp__github_comment__update_claude_comment.
@@ -179,14 +173,11 @@ jobs:
           plugins: |
             superpowers@superpowers-dev
           branch_prefix: "claude/"
-          base_branch: ${{ steps.execution_branch.outputs.base_branch }}
-          # A failed first attempt may have created its branch only locally.
-          branch_name_template: ${{ steps.execution_branch.outputs.branch_name }}-retry-${{ github.run_id }}-${{ github.run_attempt }}
           claude_args: >-
             --model claude-sonnet-5-5
             --allowedTools Skill Bash Read Edit Write Glob Grep Agent
             --append-system-prompt "When @claude asks you to execute a plan or spec located in docs/superpowers (plans in docs/superpowers/plans, specs in docs/superpowers/specs), you MUST anchor execution with '/goal <plan-objective>' and never conclude the session before all plan tasks and verifications are complete. Always adhere to superpowers:executing-plans and subagent guidelines. Read the exact plan or spec specified by the user, and the specification a plan references, before modifying code. If the request does not involve executing a plan or spec (for example a question or a review), respond to it normally without setting '/goal' or starting execution.
-            Branching rules: Never implement or commit directly on default branches (main/master). Continue on the branch prepared by this action; do not create a second branch or rename it. Immediately push it with git push -u origin HEAD. For an open PR, continue on its checked-out branch. If the requested issue branch already existed, the action may have selected its safe timestamp fallback; keep that branch and report its actual name.
+            Branching rules: Never implement or commit directly on default branches (main/master). Continue on the branch prepared by this action; do not create a second branch or rename it. Immediately push it with git push -u origin HEAD. For an open PR, continue on its checked-out branch. Report the actual branch name in your final comment.
             LOOP PREVENTION: Never write the literal text @claude in any comment, issue, commit message or PR description you create (write `claude` in backticks or omit the @), because it would re-trigger this workflow.
             PROGRESS & STATUS REPORTING:
             You MUST continuously update the GitHub issue or pull request comment checklist using mcp__github_comment__update_claude_comment.
