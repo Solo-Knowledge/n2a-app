@@ -1,21 +1,53 @@
 # n2a — chuyển tiểu thuyết thành audio
 
-Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành audio đọc liền mạch. Gồm một lệnh dòng lệnh và một ứng dụng desktop (Electron).
+Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một file `.mp3` đọc liền mạch, bằng giọng đọc miễn phí của Microsoft Edge. Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
 
-**Trạng thái:** đang viết lại bằng TypeScript theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md). Đã xong giai đoạn 0 (khung dự án và CI). Lệnh `n2a` và ứng dụng hiện chưa có chức năng. Bản Python cũ vẫn dùng được ở nhánh `backup`.
+**Trạng thái:** đã xong giai đoạn 1a theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): lệnh `n2a` bằng TypeScript làm được như bản Python cũ (nhánh `backup`), chạy trên Linux và Windows. Ứng dụng desktop chưa có chức năng.
 
-## Cài đặt để phát triển
+## Dùng thử trên Windows
+
+1. Cài [Node.js LTS](https://nodejs.org/) (một lần).
+2. Lấy thư mục `n2a-cli-windows` (artifact `n2a-cli-windows` của CI, hoặc tự dựng, xem bên dưới) và giải nén.
+3. Trong `cmd` hoặc PowerShell, ở thư mục đó:
+
+```bat
+n2a.cmd convert "C:\Truyện\chương 1.txt"
+n2a.cmd voices
+```
+
+## Cách dùng
+
+```bash
+n2a convert truyen.txt                      # → truyen.mp3
+n2a convert truyen.txt -o out/chuong1.mp3 --voice vi-VN-NamMinhNeural --rate 1.2
+n2a voices --lang vi
+```
+
+| Tuỳ chọn | Ý nghĩa |
+|---|---|
+| `-o, --output` | File kết quả (mặc định: cùng tên file vào, đuôi `.mp3`) |
+| `--voice` | Giọng đọc (mặc định `vi-VN-HoaiMyNeural`) |
+| `--rate` | Hệ số tốc độ (1.0 = bình thường) |
+| `--concurrency` | Số lượt gửi cùng lúc (mặc định 2) |
+| `--keep-work` | Giữ thư mục `.n2a` sau khi xong |
+
+Bị lỗi mạng hoặc bấm Ctrl+C giữa chừng: chạy lại đúng lệnh cũ, các đoạn đã đọc được lấy từ cache. ffmpeg đã đi kèm; muốn dùng bản khác thì đặt `N2A_FFMPEG`/`N2A_FFPROBE`.
+
+Mã thoát: 0 thành công · 1 lỗi khi đọc hoặc ghép · 2 lỗi đầu vào hoặc tham số · 130 bị ngắt.
+
+## Phát triển
 
 Cần Node 24 (xem `.nvmrc`).
 
 ```bash
-npm ci
+npm ci                         # cần mạng: tải ffmpeg
 npm run check                  # kiểm tra kiểu, test, build, smoke
-```
-
-## Chạy thử
-
-```bash
+npm run test:network           # test gọi edge-tts thật
 npm run build:cli && node dist/cli/n2a.js --help
+npm link                       # có lệnh `n2a` trong PATH
 npm run build:app && npx electron .     # mở cửa sổ ứng dụng
 ```
+
+Dựng thư mục chạy thử Windows: trên Windows `npm run build:cli && npm run package:win`; từ WSL thêm `-- --ffmpeg <đường dẫn ffmpeg.exe của Windows>`.
+
+Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md).
