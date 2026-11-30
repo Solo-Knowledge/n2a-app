@@ -24,6 +24,15 @@ describe("extractSpecifiers", () => {
       ["../main/x", "pkg-a", "pkg-b", "pkg-c", "pkg-d", "pkg-e", "pkg-f", "pkg-g"].sort(),
     );
   });
+
+  test("comments with quotes or semicolons inside an import list do not hide it", () => {
+    const source = [
+      `import {\n  a, // it's here; really\n  /* "b" */ b,\n} from "pkg-a";`,
+      "const c = await import(`pkg-c`);",
+      `const url = "http://example.com"; import "pkg-d";`,
+    ].join("\n");
+    expect(extractSpecifiers(source).sort()).toEqual(["pkg-a", "pkg-c", "pkg-d"]);
+  });
 });
 
 describe("findViolations", () => {

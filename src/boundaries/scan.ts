@@ -1,5 +1,5 @@
 // Import scanner for the module-boundary test (spec phase 0, §3.3).
-// Regex-based on purpose: a match inside a comment is a false positive we accept (stricter, never looser).
+// Regex-based. Comments are stripped first so a quote or `;` inside one cannot hide an import.
 import { readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
@@ -26,16 +26,20 @@ const PATTERNS = [
   /\bimport\s+(?:type\s+)?[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g, // import x from '…' (multi-line ok)
   /\bimport\s*['"]([^'"]+)['"]/g, // import '…'
   /\bexport\s+[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g, // export … from '…'
-  /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g, // import('…')
-  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g, // require('…')
+  /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g, // import('…'), import(`…`)
+  /\brequire\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g, // require('…')
 ];
 
 const SOURCE_EXT = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
 
+// Block comments, and `//` comments not preceded by `:` or a word char (keeps "http://…" strings intact).
+const COMMENTS = /\/\*[\s\S]*?\*\/|(^|[^:\w])\/\/.*$/gm;
+
 export function extractSpecifiers(source: string): string[] {
+  const code = source.replace(COMMENTS, "$1");
   const found = new Set<string>();
   for (const pattern of PATTERNS) {
-    for (const match of source.matchAll(pattern)) found.add(match[1]!);
+    for (const match of code.matchAll(pattern)) found.add(match[1]!);
   }
   return [...found];
 }
