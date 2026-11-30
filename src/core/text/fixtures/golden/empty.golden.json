@@ -1,0 +1,19 @@
+{
+ "paragraphs": [
+  {
+   "kind": "break",
+   "text": "***"
+  }
+ ],
+ "chunks": {
+  "1000": {
+   "error": "NothingToSpeak"
+  },
+  "200": {
+   "error": "NothingToSpeak"
+  },
+  "50": {
+   "error": "NothingToSpeak"
+  }
+ }
+}

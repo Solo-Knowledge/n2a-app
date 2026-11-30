@@ -6,8 +6,8 @@ import { cliFile } from "./paths.mjs";
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const HELP_LINE = "chuyển tiểu thuyết tiếng Việt thành sách nói";
 
-function runCli(flag) {
-  return execFileSync(process.execPath, [cliFile, flag]).toString("utf8");
+function runCli(...args) {
+  return execFileSync(process.execPath, [cliFile, ...args]).toString("utf8");
 }
 
 let failed = false;
@@ -22,6 +22,9 @@ expectThat("--version", version === pkg.version, pkg.version, version);
 
 const help = runCli("--help");
 expectThat("--help", help.includes(HELP_LINE), HELP_LINE, help);
+
+const voices = runCli("voices", "--provider", "fake", "--lang", "vi");
+expectThat("voices", voices === "fake-vi\t-\tFake Vietnamese\n", "fake-vi\t-\tFake Vietnamese\n", voices);
 
 if (failed) process.exit(1);
 console.log("smoke OK");

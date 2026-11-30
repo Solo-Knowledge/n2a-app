@@ -1,0 +1,25 @@
+name: Network tests
+
+# Calls the real edge-tts service. Manual only (plus spike/** branches); never a required check.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["spike/**"]
+
+jobs:
+  network:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:network

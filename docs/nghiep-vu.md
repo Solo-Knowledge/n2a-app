@@ -1,8 +1,6 @@
 # Tài liệu nghiệp vụ — n2a
 
-> **Lưu ý (2026-11-30):** tài liệu này mô tả bản Python đã bị xoá khỏi `main`; code còn ở nhánh `backup`. Quy tắc nghiệp vụ vẫn là chuẩn để port sang TypeScript ở giai đoạn 1a.
-
-> Phiên bản: 0.1.0 · Cập nhật: 2026-11-30
+> Cập nhật: 2026-11-30 (bản TypeScript, giai đoạn 1a)
 > Xem thêm: [Tài liệu thiết kế hệ thống](thiet-ke-he-thong.md)
 
 ## 1. Bài toán
@@ -43,7 +41,7 @@ Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị 
 ### Bước 1. Kiểm tra yêu cầu
 - Tốc độ đọc phải lớn hơn 0, số luồng phải từ 1 trở lên.
 - Dịch vụ đọc được chọn phải tồn tại.
-- Máy phải có `ffmpeg`, công cụ dùng để ghép âm thanh.
+- Phải tìm được `ffmpeg`/`ffprobe`, công cụ dùng để ghép âm thanh. n2a có kèm sẵn; có thể chỉ định bằng biến `N2A_FFMPEG`/`N2A_FFPROBE`.
 - Nếu không ghi `-o` thì file ra có cùng tên với file vào, đổi đuôi thành `.mp3`.
 
 ➜ Sai ở bước này thì công cụ báo lỗi ngay và chưa gửi gì đi.
@@ -98,7 +96,7 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 
 ### Bước 10. Ghép thành sách nói
 - Nối audio của các lượt theo đúng thứ tự, chèn khoảng lặng đã định ở bước 4 (0,6 giây hoặc 1,5 giây).
-- Xuất ra một file mp3 duy nhất.
+- Xuất ra một file mp3 duy nhất. File được ghi vào `<tên>.part.mp3` trước, xong mới đổi sang tên thật, nên lỗi hoặc Ctrl+C lúc đang ghép không để lại file mp3 cụt.
 
 ### Bước 11. Hoàn tất
 - Xoá ngăn lưu tạm, trừ khi có `--keep-work`.

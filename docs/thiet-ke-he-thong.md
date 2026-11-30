@@ -1,213 +1,233 @@
 # Tài liệu thiết kế hệ thống — n2a
 
-> **Lưu ý (2026-11-30):** tài liệu này mô tả bản Python đã bị xoá khỏi `main`; code còn ở nhánh `backup`. Quy tắc nghiệp vụ vẫn là chuẩn để port sang TypeScript ở giai đoạn 1a.
-
-> Phiên bản: 0.1.0 · Cập nhật: 2026-11-30
-> Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Spec MVP gốc](superpowers/specs/2026-11-30-n2a-mvp-design.md)
+> Phiên bản: 0.0.0 (giai đoạn 1a) · Cập nhật: 2026-11-30
+> Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Spec giai đoạn 1a](superpowers/specs/2026-11-30-n2a-phase-1a-design.md) · [Lộ trình](superpowers/specs/2026-11-30-n2a-roadmap-design.md)
 
 ## 1. Mục đích
 
-n2a là công cụ dòng lệnh (Python ≥ 3.11) chuyển một file `.txt` tiếng Việt (UTF-8) thành một file `.mp3` duy nhất, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts).
+n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một file `.mp3` duy nhất, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giai đoạn 1a có lệnh dòng lệnh `n2a`; ứng dụng desktop (Electron) chưa có chức năng.
+
+Bản Python (MVP) đã bị xoá khỏi `main`, code còn ở nhánh `backup`. Bản TS cho ra cùng danh sách chunk, cùng cách xử lý lỗi và cùng mã thoát, trừ các điểm ở mục 7.
 
 ## 2. Kiến trúc tổng quan
 
 ```
              ┌──────────────┐
-  argv ────▶ │   cli.py     │  kiểm tra tham số, đổi lỗi thành mã thoát
+  argv ────▶ │ cli/main.ts  │  parse tham số, đổi lỗi thành mã thoát; cli/index.ts bắt Ctrl+C
              └──────┬───────┘
                     │ convert(...)
-             ┌──────▼───────┐
-             │ pipeline.py  │  bộ điều phối (asyncio)
-             └──┬────┬────┬─┘
-     ┌──────────┘    │    └───────────┐
-┌────▼─────┐   ┌─────▼──────┐   ┌─────▼──────┐
-│  text/   │   │ providers/ │   │   audio/   │
-│ loader   │   │ base (API) │   │  ffmpeg    │
-│paragraphs│   │ edge, fake │   │ probe/ghép │
-│ chunker  │   └────────────┘   └────────────┘
-└──────────┘
+             ┌──────▼────────────┐
+             │ core/pipeline.ts  │  bộ điều phối (async, AbortSignal)
+             └──┬────┬─────────┬─┘
+     ┌──────────┘    │         └──────────┐
+┌────▼─────┐   ┌─────▼──────┐   ┌─────────▼──────┐
+│core/text │   │core/       │   │ core/media/    │
+│ loader   │   │providers/  │   │  ffmpeg.ts     │
+│paragraphs│   │ base, edge,│   │ tìm/probe/ghép │
+│ chunker  │   │ fake, index│   └────────────────┘
+└──────────┘   └────────────┘
 ```
 
-Có 4 lớp, mỗi lớp chỉ làm một việc. Hướng phụ thuộc: `cli` → `pipeline` → (`text`, `providers.base`, `audio`).
+Hướng phụ thuộc: `cli` → `core/pipeline` → (`core/text`, `core/providers/base`, `core/media`).
 
-**Quy tắc ranh giới:** phần lõi chỉ import `providers/base.py`. Thư viện của từng provider chỉ được import trong module của provider đó; ví dụ `edge_tts` chỉ xuất hiện trong `providers/edge.py`.
+**Quy tắc ranh giới** (kiểm tra tự động bởi `src/boundaries/repo.test.ts`): `core` không import `electron` hay các thư mục khác; `cli` không import `electron` hay thư mục của app; thư viện edge-tts chỉ được import trong `src/core/providers/edge.ts`.
 
 ### Cấu trúc thư mục
 
 | Đường dẫn | Vai trò |
 |---|---|
-| `src/n2a/cli.py` | Điểm vào `n2a`; các lệnh con `convert`, `voices` |
-| `src/n2a/pipeline.py` | Điều phối chuyển đổi: cache, chạy song song, retry, kiểm tra độ phủ, ghép |
-| `src/n2a/text/loader.py` | Đọc file, kiểm tra UTF-8, bỏ BOM |
-| `src/n2a/text/paragraphs.py` | Làm sạch văn bản, tách và phân loại đoạn |
-| `src/n2a/text/chunker.py` | Cắt và gộp đoạn thành chunk theo giới hạn của provider |
-| `src/n2a/providers/base.py` | Hợp đồng `TTSProvider`, kiểu dữ liệu, phân loại lỗi, registry |
-| `src/n2a/providers/edge.py` | Provider edge-tts |
-| `src/n2a/providers/fake.py` | Provider giả cho test |
-| `src/n2a/audio/ffmpeg.py` | Đo thời lượng, ghép audio |
-| `tests/` | Có cấu trúc giống `src/`; `tests/providers/contract.py` là bộ test chung cho mọi provider |
+| `src/cli/main.ts` | `run(argv, io, options)`: lệnh `convert`, `voices`, `--help`, `--version` |
+| `src/cli/index.ts` | Điểm vào; Ctrl+C → `AbortController` |
+| `src/core/pipeline.ts` | `convert()`: cache, chạy song song, retry, kiểm tra độ phủ, ghép |
+| `src/core/text/loader.ts` | Đọc file, UTF-8 chặt, bỏ BOM |
+| `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
+| `src/core/text/chunker.ts` | Cắt và gộp đoạn thành chunk (đếm theo code point) |
+| `src/core/providers/base.ts` | Hợp đồng `TTSProvider`, kiểu dữ liệu, lỗi, registry |
+| `src/core/providers/index.ts` | Đăng ký các provider có sẵn; `getProvider`, `providerNames` |
+| `src/core/providers/edge.ts` | Provider edge-tts (`@andresaya/edge-tts`) |
+| `src/core/providers/fake.ts` | Provider giả cho test |
+| `src/core/providers/contract.ts` | Bộ test chung cho mọi provider |
+| `src/core/media/ffmpeg.ts` | Tìm ffmpeg/ffprobe, đo thời lượng, ghép audio |
+| `src/core/limiter.ts` | Giới hạn số tác vụ chạy cùng lúc (chuyển slot trực tiếp cho tác vụ đang chờ) |
+| `src/core/num.ts` | `roundHalfEven` (làm tròn như `round()` của Python) |
+| `src/core/text/fixtures/golden/` | Văn bản mẫu và JSON golden sinh từ bản Python |
+| `scripts/golden_from_python.py` | Sinh JSON golden; chỉ chạy được trên worktree của nhánh `backup` |
+| `scripts/package-win.mjs` | Dựng thư mục chạy thử cho Windows |
+
+Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `*.network.test.ts`.
 
 ## 3. Thành phần
 
-### 3.1 CLI (`cli.py`)
+### 3.1 CLI (`cli/main.ts`)
 
 - `n2a convert INPUT [-o OUTPUT] [--provider edge] [--voice vi-VN-HoaiMyNeural] [--rate 1.0] [--concurrency 2] [--keep-work]`
-- `n2a voices [--provider edge] [--lang vi]`: in ra các dòng `id<TAB>giới tính<TAB>tên`.
-- Kiểm tra tham số: `rate > 0`, `concurrency ≥ 1`.
-- Hiển thị tiến độ trên stderr: `đoạn i/N`.
+- `n2a voices [--provider edge] [--lang vi]`: in ra các dòng `id<TAB>giới tính<TAB>tên`. `--lang ""` thì không lọc.
+- `n2a`, `n2a --help`: in hướng dẫn (mã 0). `n2a --version`: in phiên bản.
+- Parse tham số bằng `parseArgs` của Node. Lỗi parse (tuỳ chọn lạ, thiếu `INPUT`, `--rate abc`) in `Tham số không hợp lệ: <thông báo của parser>`, mã 2.
+- Kiểm tra theo thứ tự: `rate > 0`, `concurrency ≥ 1`, provider tồn tại, tìm ffmpeg, rồi mới chuyển.
+- Tiến độ trên stderr: `đoạn i/N`.
+- Đường dẫn tương đối tính từ thư mục đang chạy lệnh. Dòng "Đã xong:" in đường dẫn đã chuẩn hoá như `Path` của Python (`./c1.mp3` → `c1.mp3`).
 
 **Mã thoát:**
 
 | Mã | Ý nghĩa | Lỗi tương ứng |
 |---|---|---|
 | 0 | Thành công | — |
-| 1 | Lỗi khi đọc hoặc ghép audio | `ChunkFailed`, `ProviderError`, `OSError`, `RuntimeError` |
+| 1 | Lỗi khi đọc hoặc ghép audio | `ChunkFailed`, `ProviderError`, `FfmpegError`, lỗi hệ thống file |
 | 2 | Lỗi đầu vào hoặc môi trường | `InputError` (cả `NothingToSpeak`), `FFmpegMissing`, tham số sai, provider không tồn tại |
-| 130 | Người dùng ngắt | `KeyboardInterrupt` |
+| 130 | Người dùng ngắt (Ctrl+C) | Luôn là 130 khi đã ngắt, kể cả khi sau đó có lỗi khác |
 
-Với mã 1 và 130, CLI in thêm gợi ý "Chạy lại cùng lệnh để tiếp tục từ đoạn đã xong."
+Với mã 1 và 130, CLI in thêm "Chạy lại cùng lệnh để tiếp tục từ đoạn đã xong."
 
-### 3.2 Xử lý văn bản (`text/`)
+**Ctrl+C** (`cli/index.ts`): lần đầu huỷ `AbortSignal`: các lời gọi provider bị huỷ, tiến trình ffmpeg/ffprobe con bị kill, chương trình in "Đã dừng." và thoát 130. Lần thứ hai thoát ngay (130). Chạy được trong `cmd` và PowerShell.
 
-**loader.** Đọc file dạng bytes, bắt buộc UTF-8, bỏ BOM ở đầu file. Mọi lỗi đều được đổi thành `InputError` với thông báo tiếng Việt.
+### 3.2 Xử lý văn bản (`core/text/`)
 
-**paragraphs.**
-- `clean_text`: chuẩn hoá Unicode NFC; đổi `\r\n` và `\r` thành `\n`; bỏ ký tự thuộc nhóm `Cc`/`Cf` (trừ `\n`, `\t`); gộp khoảng trắng thừa; trim từng dòng.
-- `split_paragraphs`: tách đoạn theo dòng trống. Trong mỗi khối, nếu dòng trước chưa kết thúc câu và dòng sau bắt đầu bằng chữ thường thì nối hai dòng lại (sửa lỗi xuống dòng cứng).
-- Phân loại `Paragraph.kind`:
-  - `break`: không có ký tự chữ hoặc số nào, ví dụ `***`, `____`.
-  - `heading`: đoạn đầu tiên, hoặc khớp `^chương\s+\d+` (không phân biệt hoa thường).
-  - `text`: các đoạn còn lại.
+**loader.** Đọc bytes, giải mã UTF-8 chặt (`TextDecoder` với `fatal: true`; byte sai là lỗi, không thay bằng `�`), bỏ một BOM ở đầu. Lỗi đổi thành `InputError` tiếng Việt.
 
-**chunker.** `chunk_paragraphs(paragraphs, max_chars) → list[Chunk]`
+**paragraphs.** Như bản Python, với regex Unicode (cờ `u`):
+- `cleanText`: NFC; `\r\n`/`\r` → `\n`; bỏ ký tự `\p{Cc}`/`\p{Cf}` (trừ `\n`, `\t`); gộp `[ \t]+`; trim từng dòng.
+- `splitParagraphs`: tách theo dòng trống; nối dòng khi dòng trước chưa hết câu và dòng sau bắt đầu bằng `\p{Lowercase}` (khớp `str.islower()` của Python; `\p{Ll}` sẽ bỏ sót ª, º, ⅰ, ⓐ, ʰ).
+- Phân loại: `break` (không có `[\p{L}\p{N}]`), `heading` (đoạn đầu hoặc khớp `/^chương\s+\p{Nd}+/iu`), `text`.
 
-- `Chunk(index, text, speak, pause_after_ms)`.
-- Đoạn không kết thúc bằng `. ! ? …` thì được thêm dấu `.`.
-- Đoạn dài hơn `max_chars` được cắt lần lượt theo:
-  1. ranh giới câu;
-  2. dấu `, ; :`;
-  3. khoảng trắng;
-  4. cắt cứng.
-  Các mảnh liền nhau được gộp lại nếu tổng độ dài vẫn vừa giới hạn.
-- Các đoạn `text` ngắn được gộp vào bộ đệm cho tới khi đầy.
-- Khoảng lặng sau mỗi chunk:
+**chunker.** `chunkParagraphs(paragraphs, maxChars) → Chunk[]` với `Chunk { index, text, speak, pauseAfterMs }`. Quy tắc cắt và khoảng lặng giữ nguyên như MVP (xem [nghiệp vụ](nghiep-vu.md), BR-05). **Mọi phép đo độ dài, cắt chuỗi và tìm vị trí đều theo code point**, nên cắt cứng không bao giờ tách đôi một emoji hay ký tự ngoài BMP.
 
-| Trường hợp | `pause_after_ms` |
+| Trường hợp | `pauseAfterMs` |
 |---|---|
 | Cuối một chunk đoạn văn | 600 |
 | Cuối tiêu đề | 1500 |
 | Mảnh giữa của một đoạn bị cắt | 0 |
-| `break` (`speak=False`) | 1500 |
+| `break` (`speak=false`) | 1500 |
 
-- Nếu không có chunk nào cần đọc thì báo `NothingToSpeak`.
+### 3.3 Provider (`core/providers/`)
 
-### 3.3 Provider (`providers/`)
-
-**Hợp đồng (`base.py`):**
-
-```python
-class TTSProvider(Protocol):
-    name: str
-    max_chunk_chars: int
-    async def synthesize(self, text: str, settings: SynthesisSettings) -> AudioChunk: ...
-    async def list_voices(self, language: str | None = None) -> list[Voice]: ...
+```ts
+interface TTSProvider {
+  readonly name: string;
+  readonly maxChunkChars: number;
+  synthesize(text: string, settings: SynthesisSettings, signal?: AbortSignal): Promise<AudioChunk>;
+  listVoices(language?: string): Promise<Voice[]>;
+}
 ```
 
-- `SynthesisSettings(voice, rate=1.0, volume=1.0, pitch=0.0)`; `cache_key_part()` dùng để tạo khoá cache.
-- `AudioChunk(data, format, sample_rate)`; `Voice(id, name, language, gender)`.
-- Phân loại lỗi:
-  - `ProviderError`: lỗi gốc của mọi provider.
-  - `TransientProviderError`: lỗi tạm thời, nên thử lại.
-  - `PermanentProviderError`: lỗi cố định, không thử lại.
-- Registry: `register(name, factory)`, `get_provider(name)`, `provider_names()`. Các provider tự đăng ký khi `providers/__init__.py` import chúng.
+- `SynthesisSettings { voice, rate, volume, pitch }`; `cacheKeyPart(settings)` cho khoá cache.
+- `AudioChunk { data, format: "mp3" | "wav", sampleRate }`; `Voice { id, name, language, gender }`.
+- Lỗi: `ProviderError` (gốc), `TransientProviderError` (thử lại), `PermanentProviderError` (không thử lại).
+- Registry: `registerProvider(name, factory)`; dùng qua `providers/index.ts`, nơi đăng ký `edge` và `fake`.
 
-**EdgeProvider (`edge.py`):**
-- `max_chunk_chars = 1000`; trả về mp3 24 kHz.
-- Đổi tham số sang định dạng edge: `rate` và `volume` thành `±N%`, `pitch` thành `±NHz`.
+**EdgeProvider (`edge.ts`):**
+- `maxChunkChars = 1000`; trả về mp3 24 kHz (`audio-24khz-48kbitrate-mono-mp3`).
+- `rate`/`volume` → `±N%`, `pitch` → `±NHz` (làm tròn như Python).
+- Thư viện được bọc sau `EdgeTransport` (`stream` trả sự kiện `audio` và `sentence` với offset/duration theo ms), nên test thay được transport mà không cần mạng.
+- **Hạn chót tổng 60 giây cho mỗi lời gọi** (`timeoutMs` đổi được). Hết hạn thì kết nối bị huỷ và ra `TransientProviderError`. Người dùng huỷ (Ctrl+C) thì ra `AbortError`, không phải lỗi tạm thời.
 - Đổi lỗi:
-  - Lỗi tạm thời: `NoAudioReceived`, `IncompleteAudio`, `WebSocketError`, `aiohttp.ClientError`, `asyncio.TimeoutError`, các `EdgeTTSException` khác, và trường hợp không nhận được byte nào.
-  - Lỗi cố định: `ValueError`, `UnexpectedResponse`, `UnknownResponse`.
+  - Cố định: giọng sai định dạng (kiểm tra trước khi gửi), lỗi `EdgeTTSError` mã `REFUSED`, `INVALID_OPTION`, `EdgeProtocolError`, `RangeError`.
+  - Tạm thời: mọi lỗi khác (mạng, `HANDSHAKE`, `TIMEOUT`, `NO_AUDIO`, HTTP 429…), và trường hợp không nhận được byte audio nào.
 
-**FakeProvider (`fake.py`):** sinh WAV 16 kHz im lặng, độ dài là số ký tự ÷ 14 ÷ rate. Có thể cấu hình `failures` (danh sách lỗi theo từ khoá xuất hiện trong text) và `truncate` (giả lập audio cụt, chỉ còn 10% độ dài). Mọi lần gọi được ghi vào `calls`.
+**FakeProvider (`fake.ts`):** WAV 16 kHz im lặng, dài (số code point ÷ 14 ÷ rate) giây. Cấu hình `failures`, `truncate` (còn 10%), `onCall`; ghi mọi lần gọi vào `calls`; tôn trọng `AbortSignal`.
 
-**Thêm provider mới:**
-1. Tạo `providers/<ten>.py` cài đặt `TTSProvider` và đổi lỗi của thư viện sang hai loại lỗi chung.
-2. Gọi `register(...)` ở cuối module và import module đó trong `providers/__init__.py`.
-3. Viết test kế thừa `ProviderContract`.
+**Thêm provider mới:** tạo `providers/<ten>.ts` cài `TTSProvider`, đổi lỗi thư viện sang hai loại chung; đăng ký trong `providers/index.ts`; gọi `providerContract(...)` trong test. Thêm tên package vào `src/boundaries/scan.ts` nếu cần giữ nó trong một file.
 
-Không cần sửa phần text, pipeline hay audio.
+### 3.4 Audio (`core/media/ffmpeg.ts`)
 
-### 3.4 Audio (`audio/ffmpeg.py`)
+- `resolveFfmpeg()`: với mỗi công cụ, thứ tự tìm là biến môi trường `N2A_FFMPEG`/`N2A_FFPROBE` (phải tồn tại) → cạnh file chạy (gói Windows) → binary đi kèm từ `ffmpeg-static`/`ffprobe-static` → `PATH`. Không có thì `FFmpegMissing`.
+- `probeDuration(tools, path)`: đo bằng ffprobe.
+- `assemble(tools, segments, output)`:
+  1. Giải mã từng file sang PCM s16le, mono, 24 kHz, ghi nối vào file tạm; chèn `pauseMs × 48` byte 0.
+  2. Mã hoá một lần (`libmp3lame`, 64 kbps) vào **`<tên>.part.mp3`** cạnh file đích, xong mới đổi tên. Lỗi hoặc bị ngắt thì xoá file tạm; không bao giờ có file `.mp3` cụt mang tên thật.
+  3. Trả về thời lượng file kết quả.
+- Tiến trình con chạy bằng `spawn` với mảng tham số (không qua shell), nhận `AbortSignal` để bị kill khi huỷ.
+- Lỗi của ffmpeg là `FfmpegError` kèm 500 ký tự cuối của stderr.
 
-- `require_ffmpeg()`: báo `FFmpegMissing` nếu máy thiếu `ffmpeg` hoặc `ffprobe`.
-- `probe_duration(path)`: đo thời lượng bằng ffprobe.
-- `assemble(segments, out)`:
-  1. Giải mã từng file sang PCM s16le, mono, 24 kHz.
-  2. Ghi nối vào một file PCM tạm, chèn `pause_ms × 48` byte 0 để tạo khoảng lặng.
-  3. Mã hoá một lần thành mp3 (`libmp3lame`, 64 kbps).
-  4. Trả về thời lượng của file kết quả.
+### 3.5 Pipeline (`core/pipeline.ts`)
 
-  Vì mọi chunk đều được đưa về PCM trước khi ghép, các đoạn nối liền mạch và không phụ thuộc định dạng gốc (mp3 hay wav).
-- Lỗi của ffmpeg được đổi thành `RuntimeError`, kèm 500 ký tự cuối của stderr.
-
-### 3.5 Pipeline (`pipeline.py`)
-
-`convert()` là hàm đồng bộ, bên trong gọi `asyncio.run(_convert(...))`. Tham số dùng cho test và tuỳ chỉnh: `work_root`, `max_retries=3`, `backoff_s=1.0`, `sleep` (có thể truyền vào), `on_progress`.
-
-**Luồng xử lý:**
+`convert(input, output, provider, settings, options)` là hàm async. Tuỳ chọn: `tools`, `cwd`, `workRoot`, `keepWork`, `concurrency` (2), `maxRetries` (3), `backoffMs` (1000), `sleep`, `onProgress`, `signal`.
 
 ```
-require_ffmpeg
-  → load_text → clean_text → split_paragraphs → chunk_paragraphs
-  → work = .n2a/<sha16(cleaned)>/
-  → với mỗi chunk speak=True (song song, Semaphore(concurrency)):
-        nếu đã có trong cache → dùng lại
-        ngược lại, thử tối đa 1 + max_retries lần:
-            synthesize → ghi .part → kiểm tra độ phủ → đổi tên .part thành tên thật
-  → có lỗi? → ChunkFailed(chunk lỗi đầu tiên theo thứ tự)
-  → tạo danh sách segments (khoảng lặng của chunk break cộng vào chunk đọc trước nó)
-  → assemble (chạy trong thread) → xoá work (trừ khi keep_work)
-  → ConvertResult(output, duration_s, chunks_total, chunks_from_cache)
+loadText → cleanText → splitParagraphs → chunkParagraphs
+  → work = <cwd>/.n2a/<sha256(văn bản sạch)[:16]>/
+  → mỗi chunk speak=true (song song, giới hạn concurrency):
+        đã có trong cache → dùng lại
+        ngược lại thử tối đa 1 + maxRetries lần:
+            synthesize → ghi .part → kiểm tra độ phủ → đổi tên thành file thật
+  → chờ mọi chunk xong; đã huỷ → AbortError
+  → có lỗi → ChunkFailed (chunk lỗi đầu tiên theo thứ tự)
+  → segments (khoảng lặng của break cộng vào chunk đọc trước nó)
+  → assemble → xoá work (trừ khi keepWork)
 ```
 
-**Cache và chạy tiếp (resume):**
-- Thư mục làm việc: `.n2a/<sha256(văn bản đã làm sạch)[:16]>/`.
-- Tên file chunk: `{index:05d}-{sha16(provider.name + settings.cache_key_part() + chunk.text)}.{format}`.
-- Chunk đã có file (không phải `.part`) thì được dùng lại.
-- Đổi provider, giọng, tốc độ, âm lượng, cao độ hoặc nội dung chunk thì khoá đổi theo, nên chunk được đọc lại.
-- Ghi vào `.part` rồi mới đổi tên. Nhờ vậy cache không bao giờ chứa file hỏng hoặc ghi dở.
+**Cache:** tên file chunk `{index:05d}-{sha256(provider \0 cacheKeyPart \0 text)[:16]}.{format}`. File đuôi `.part` không bao giờ được coi là cache. Định dạng khoá khác bản Python, nên cache `.n2a/` cũ bị bỏ qua.
 
-**Retry:**
-- Chờ theo hàm mũ trước mỗi lần thử lại: `backoff_s × 2^(lần−1)`, tức 1 s, 2 s, 4 s.
-- `TransientProviderError` và `_CoverageError` thì thử lại.
-- `PermanentProviderError` thì dừng chunk đó ngay.
+**Retry:** chờ `backoffMs × 2^(lần−1)` (1 s, 2 s, 4 s). Lỗi tạm thời và lỗi độ phủ thì thử lại; lỗi cố định thì dừng chunk đó; huỷ thì dừng tất cả ngay.
 
-**Kiểm tra độ phủ (phát hiện audio bị cụt):**
-- `chars` = số ký tự chữ và số trong chunk. Chunk có `chars < 20` thì bỏ qua bước này.
-- `expected = chars / (11.5 × rate)` giây. Hằng số 11.5 được đo thực tế với edge.
-- Nếu `actual < 0.4 × expected`, hoặc ffprobe không đọc được file, thì coi là lỗi và thử lại.
-
-**Chạy song song:** `asyncio.gather` chạy tất cả chunk; `Semaphore(concurrency)` giới hạn số lời gọi provider cùng lúc. Gọi ffprobe và ghép audio chạy qua `asyncio.to_thread`.
+**Kiểm tra độ phủ:** `chars` = số ký tự chữ và số; bỏ qua khi `chars < 20`. `expected = chars / (11.5 × rate)`; `actual < 0.4 × expected` hoặc ffprobe không đọc được thì thử lại. Hằng số 11,5 đo lại với chương mẫu ngày 2026-11-30 (9.081 ký tự, khoảng 781 giây lời đọc ≈ 11,6).
 
 ## 4. Nguyên tắc thiết kế
 
 | Nguyên tắc | Cách thực hiện |
 |---|---|
-| Không bao giờ xuất file thiếu | Có bất kỳ chunk lỗi là dừng, không ghép; kiểm tra độ phủ bằng thời lượng audio |
-| Chạy tiếp được sau lỗi hoặc Ctrl+C | Cache theo nội dung; ghi `.part` rồi mới đổi tên |
-| Dễ thay provider | Protocol + registry; lỗi chỉ có hai loại transient/permanent |
-| Test được khi không có mạng | `FakeProvider`; `sleep` truyền vào được; test mạng tách riêng bằng `-m network` |
+| Không bao giờ xuất file thiếu | Có chunk lỗi là không ghép; kiểm tra độ phủ; mp3 ghi qua `.part.mp3` |
+| Chạy tiếp được sau lỗi hoặc Ctrl+C | Cache theo nội dung; ghi `.part` rồi mới đổi tên; `AbortSignal` xuyên suốt |
+| Dễ thay provider | Interface + registry; hai loại lỗi; thư viện chỉ ở một file |
+| Test được khi không có mạng | `FakeProvider`, `EdgeTransport` thay được, `sleep` truyền vào được; test mạng tách riêng |
 | Lỗi thân thiện | Thông báo tiếng Việt, mã thoát rõ ràng |
 
-## 5. Phụ thuộc và vận hành
+## 5. Phụ thuộc, build và vận hành
 
-- Thư viện Python: `edge-tts>=7.4,<8`; công cụ phát triển: `pytest>=8`. Build bằng hatchling, quản lý môi trường bằng `uv`.
-- Phần mềm hệ thống: `ffmpeg` và `ffprobe`.
-- Test: `uv run pytest` (chạy offline); `uv run pytest -m network` (gọi edge-tts thật).
+- Runtime: `@andresaya/edge-tts`, `ffmpeg-static`, `ffprobe-static`. `ffmpeg-static` tải binary khi cài, nên `npm ci` cần mạng.
+- Build CLI: esbuild gộp thành một file ESM `dist/cli/n2a.js` (có shebang; `package.json` khai báo `bin: n2a`). `ffmpeg-static`/`ffprobe-static` không bị gộp, được tìm lúc chạy.
+- Test: `npm test` (offline, gồm golden và test ranh giới); `npm run test:network` (gọi edge-tts thật; workflow chạy tay `Network tests` trên Linux và Windows). Kiểm tra đầy đủ: `npm run check`.
+- Windows: `npm run package:win` dựng `dist/n2a-windows/` gồm `n2a.exe`, `ffmpeg.exe`, `ffprobe.exe`. `n2a.exe` là Node SEA: `node.exe` của Windows với bundle CommonJS của CLI được nhúng bằng `postject`, nên người dùng không cần cài Node. CLI tìm `ffmpeg.exe`/`ffprobe.exe` cạnh file chạy (`resolveFfmpeg({ exeDir })`, sau biến môi trường, trước bản `ffmpeg-static`). CI dựng và thử gói này khi push vào `main` hoặc chạy tay (artifact `n2a-windows`). Từ WSL: `npm run package:win -- --node <node.exe> --ffmpeg <ffmpeg.exe>`. File chưa được ký số (Authenticode của `node.exe` bị mất khi nhúng), nên SmartScreen có thể cảnh báo.
+- Parity với Python: `scripts/golden_from_python.py` chạy trên worktree của `backup` để sinh JSON golden; test TS so khớp tuyệt đối. Đặt `N2A_GOLDEN_DIR` để so một thư mục khác (ví dụ chương thật không commit).
 
 ## 6. Giới hạn đã biết
 
-- edge-tts không phải API chính thức: cần có mạng và có thể bị giới hạn hoặc ngừng hoạt động bất cứ lúc nào.
-- Chỉ nhận đầu vào `.txt` UTF-8. Tiêu đề chỉ được nhận diện theo mẫu "Chương N" hoặc theo vị trí đoạn đầu tiên.
-- Hằng số tốc độ đọc 11.5 ký tự/giây được hiệu chỉnh cho edge. Provider khác có thể cần giá trị khác.
-- Thư mục `.n2a/` được tạo trong thư mục đang chạy lệnh, không phải cạnh file đầu vào.
+- edge-tts không phải API chính thức: cần mạng, có thể bị giới hạn (HTTP 429) hoặc ngừng hoạt động.
+- Chỉ nhận `.txt` UTF-8. Tiêu đề chỉ nhận theo mẫu "Chương N" hoặc đoạn đầu tiên.
+- Hằng số 11,5 ký tự/giây hiệu chỉnh cho edge.
+- Thư mục `.n2a/` nằm trong thư mục đang chạy lệnh.
+- `n2a.exe` chưa ký số: SmartScreen có thể cảnh báo lần chạy đầu.
+
+## 7. Điểm khác bản Python có chủ ý
+
+| Điểm | Python | TS | Lý do |
+|---|---|---|---|
+| Ghi file kết quả | Ghi thẳng vào file đích | Qua `<tên>.part.mp3` rồi đổi tên | BR-02: ngắt lúc mã hoá không để lại mp3 cụt |
+| Thông báo `FFmpegMissing` | Gợi ý `sudo apt install ffmpeg` | Gợi ý biến môi trường và `PATH` | ffmpeg đã đi kèm |
+| Thông báo lỗi parse tham số | Của argparse | `Tham số không hợp lệ: <thông báo của parseArgs>` (vẫn mã 2) | Không cần giống từng chữ |
+| `n2a` không tham số | Lỗi argparse, mã 2 | In hướng dẫn, mã 0 | Giữ hành vi giai đoạn 0 |
+| Timeout lời gọi edge | Do thư viện Python | Hạn chót tổng 60 s mỗi lời gọi | Bản port TS không có sẵn |
+| Ctrl+C trùng lúc ffmpeg lỗi | Có thể ra 1 | Luôn ra 130 | Hành vi rõ ràng |
+| Định dạng khoá cache | `repr(float)` | JSON `[voice, rate, volume, pitch]` | Không cần tương thích cache |
+
+## Phụ lục: Chọn bản port edge-tts (giai đoạn 1a, 2026-11-30)
+
+**Chọn `@andresaya/edge-tts` 1.9.1** (GPL-3.0-only, phụ thuộc `ws`, `commander`).
+
+- Tổng hợp được `vi-VN-HoaiMyNeural` trên `ubuntu-latest` và `windows-latest` (workflow `Network tests`, chạy 2026-11-30), cùng kết quả 22.752 byte mp3.
+- Dùng xác thực `Sec-MS-GEC`.
+- Trả `SentenceBoundary` có `offset` và `duration` (đơn vị 100 ns), ví dụ `{"offset":500000,"duration":18625000,"text":"Xin chào các bạn."}`.
+- Bản phát hành gần nhất: 2026-10-13.
+- Đặt được rate/volume/pitch, liệt kê giọng (`getVoices`). Định dạng mặc định `audio-24khz-48kbitrate-mono-mp3`.
+- Huỷ được giữa chừng bằng `AbortSignal` (đóng kết nối, ném `AbortError`); có timeout khi không nhận dữ liệu (mặc định 30 s).
+- Lỗi có `code`: `HANDSHAKE`, `NETWORK`, `TIMEOUT`, `NO_AUDIO`, `REFUSED`, `INVALID_OPTION`, `VOICES`.
+
+**Ứng viên bị loại:**
+
+| Package | Lý do |
+|---|---|
+| `edge-tts-universal` 1.4.0 | Không huỷ được bằng `AbortSignal`; treo không trả kết quả khi thử trên Linux; bản phát hành cuối 2026-02 |
+| `msedge-tts` 2.1.1 | Không huỷ được bằng `AbortSignal`; có preinstall `npx only-allow pnpm` |
+| `@twn39/edgetts-js` 1.1.0 | Không huỷ được bằng `AbortSignal`; bản phát hành cuối 2026-01 |
+| `node-edge-tts` 1.2.12 | Không huỷ được bằng `AbortSignal`; API chủ yếu ghi ra file |
+
+**Dự phòng:** `msedge-tts` (còn được bảo trì, có `Sec-MS-GEC`). Thư viện chỉ được dùng trong `src/core/providers/edge.ts`, nên đổi thư viện chỉ cần sửa file đó.
+
+## Phụ lục: ffmpeg đi kèm (giai đoạn 1a)
+
+| Package | Phiên bản package | ffmpeg/ffprobe bên trong |
+|---|---|---|
+| `ffmpeg-static` | 5.3.0 (binary tag `b6.1.1`) | Linux: ffmpeg 7.0.2 (johnvansickle); Windows: ffmpeg 6.1.1 essentials (gyan.dev). Cả hai có `libmp3lame`, `libx264`, `aac`; test `ffmpeg.test.ts` kiểm tra trên cả hai OS |
+| `ffprobe-static` | 3.1.0 | ffprobe 4.0.2 (binary có sẵn trong package, cho cả Windows) |
+
+`ffmpeg-static` tải binary ở bước cài (`allowScripts` trong `package.json`), nên `npm ci` cần mạng.

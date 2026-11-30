@@ -1,0 +1,78 @@
+{
+ "paragraphs": [
+  {
+   "kind": "heading",
+   "text": "Ngày đầu tiên"
+  },
+  {
+   "kind": "text",
+   "text": "Người Việt thường nói: \"ăn quả nhớ kẻ trồng cây\". Câu ấy nghe đơn giản mà sâu xa."
+  },
+  {
+   "kind": "text",
+   "text": "Hắn ngồi xuống bên bếp lửa, nhìn ngọn lửa nhảy múa."
+  },
+  {
+   "kind": "text",
+   "text": "Một con mèo đen đi ngang qua."
+  }
+ ],
+ "chunks": {
+  "1000": [
+   {
+    "text": "Ngày đầu tiên.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Người Việt thường nói: \"ăn quả nhớ kẻ trồng cây\". Câu ấy nghe đơn giản mà sâu xa. Hắn ngồi xuống bên bếp lửa, nhìn ngọn lửa nhảy múa. Một con mèo đen đi ngang qua.",
+    "speak": true,
+    "pause_after_ms": 600
+   }
+  ],
+  "200": [
+   {
+    "text": "Ngày đầu tiên.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Người Việt thường nói: \"ăn quả nhớ kẻ trồng cây\". Câu ấy nghe đơn giản mà sâu xa. Hắn ngồi xuống bên bếp lửa, nhìn ngọn lửa nhảy múa. Một con mèo đen đi ngang qua.",
+    "speak": true,
+    "pause_after_ms": 600
+   }
+  ],
+  "50": [
+   {
+    "text": "Ngày đầu tiên.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Người Việt thường nói: \"ăn quả nhớ kẻ trồng cây\".",
+    "speak": true,
+    "pause_after_ms": 0
+   },
+   {
+    "text": "Câu ấy nghe đơn giản mà sâu xa.",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "Hắn ngồi xuống bên bếp lửa,",
+    "speak": true,
+    "pause_after_ms": 0
+   },
+   {
+    "text": "nhìn ngọn lửa nhảy múa.",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "Một con mèo đen đi ngang qua.",
+    "speak": true,
+    "pause_after_ms": 600
+   }
+  ]
+ }
+}
