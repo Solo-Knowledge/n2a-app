@@ -1,0 +1,131 @@
+# Tài liệu nghiệp vụ — n2a
+
+> Phiên bản: 0.1.0 · Cập nhật: 2026-11-30
+> Xem thêm: [Tài liệu thiết kế hệ thống](thiet-ke-he-thong.md)
+
+## 1. Bài toán
+
+Người đọc có các chương truyện dạng chữ (`.txt`) và muốn **nghe** chúng như sách nói. Kết quả mong muốn là một file mp3 liền mạch, có chỗ ngừng tự nhiên giữa các đoạn và các chương.
+
+## 2. Cam kết với người dùng
+
+1. **Không thiếu nội dung.** File mp3 hoặc có đủ toàn bộ truyện, hoặc không được tạo ra. Công cụ không bao giờ trả về một file bị mất đoạn.
+2. **Không mất công đã làm.** Nếu bị lỗi mạng hoặc người dùng tự dừng giữa chừng, chạy lại đúng lệnh cũ thì phần đã đọc xong được giữ lại.
+3. **Đọc tự nhiên.** Văn bản được dọn sạch trước khi đọc, ngừng ngắn giữa các đoạn và ngừng dài sau tiêu đề chương hoặc dấu ngắt cảnh.
+
+## 3. Dịch vụ đọc
+
+Mặc định, n2a dùng giọng đọc miễn phí của Microsoft Edge:
+
+| Giọng | Mã giọng |
+|---|---|
+| Nữ (mặc định) | `vi-VN-HoaiMyNeural` |
+| Nam | `vi-VN-NamMinhNeural` |
+
+Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị giới hạn bất cứ lúc nào. Phần lớn các quy tắc an toàn trong tài liệu này có là vì lý do đó. Hệ thống được thiết kế để có thể thêm dịch vụ đọc khác sau này.
+
+## 4. Chức năng
+
+| Chức năng | Lệnh |
+|---|---|
+| Chuyển truyện thành audio | `n2a convert truyen.txt` |
+| Chọn file đầu ra | `-o out/chuong1.mp3` |
+| Chọn giọng | `--voice vi-VN-NamMinhNeural` |
+| Đổi tốc độ đọc | `--rate 1.2` (nhanh hơn 20%) |
+| Đọc nhanh hơn bằng cách gửi nhiều lượt cùng lúc | `--concurrency 3` (dễ bị dịch vụ chặn hơn) |
+| Giữ lại audio của từng lượt | `--keep-work` |
+| Xem danh sách giọng đọc | `n2a voices --lang vi` |
+
+## 5. Quy trình chuyển truyện thành audio (`n2a convert`)
+
+### Bước 1. Kiểm tra yêu cầu
+- Tốc độ đọc phải lớn hơn 0, số luồng phải từ 1 trở lên.
+- Dịch vụ đọc được chọn phải tồn tại.
+- Máy phải có `ffmpeg`, công cụ dùng để ghép âm thanh.
+- Nếu không ghi `-o` thì file ra có cùng tên với file vào, đổi đuôi thành `.mp3`.
+
+➜ Sai ở bước này thì công cụ báo lỗi ngay và chưa gửi gì đi.
+
+### Bước 2. Đọc file truyện
+File phải tồn tại và phải là tiếng Việt UTF-8. Nếu không, công cụ báo "Không tìm thấy file" hoặc "File không phải UTF-8".
+
+### Bước 3. Dọn văn bản
+- Chuẩn hoá dấu tiếng Việt, để cùng một chữ luôn được mã hoá giống nhau.
+- Xoá ký tự ẩn và rác, gộp các khoảng trắng thừa.
+
+### Bước 4. Nhận diện cấu trúc truyện
+Văn bản được chia thành các đoạn. Mỗi đoạn được xếp vào một trong ba loại:
+
+| Loại | Nhận biết | Cách đọc |
+|---|---|---|
+| **Tiêu đề** | Dòng đầu tiên, hoặc dòng bắt đầu bằng "Chương N" | Đọc, rồi ngừng dài (1,5 giây) |
+| **Ngắt cảnh** | Dòng chỉ có ký hiệu như `***` hoặc `____` | Không đọc, chỉ ngừng dài (1,5 giây) |
+| **Đoạn văn** | Các đoạn còn lại | Đọc, rồi ngừng ngắn (0,6 giây) |
+
+Truyện chép từ web hay bị xuống dòng giữa câu. Nếu một dòng chưa kết thúc câu và dòng sau bắt đầu bằng chữ thường, công cụ nối hai dòng lại để đọc không bị ngắt giữa chừng.
+
+### Bước 5. Chia thành các lượt gửi đi đọc
+Dịch vụ đọc chỉ nhận tối đa khoảng 1000 ký tự mỗi lần, nên văn bản được chia thành các **lượt gửi**:
+- Các đoạn ngắn được gộp chung vào một lượt cho đỡ tốn lượt gửi.
+- Đoạn quá dài được cắt ở cuối câu. Nếu câu vẫn quá dài thì cắt ở dấu phẩy hoặc chấm phẩy, để giọng đọc không ngắt ở giữa cụm từ.
+- Đoạn nào thiếu dấu chấm cuối thì được thêm vào, để giọng đọc xuống giọng kết câu.
+
+➜ Nếu không còn chữ nào để đọc, công cụ báo "File không có nội dung để đọc."
+
+### Bước 6. Kiểm tra phần đã đọc từ lần trước
+- Mỗi truyện có một ngăn lưu riêng trong thư mục `.n2a/`.
+- Lượt gửi nào đã đọc xong ở lần chạy trước, cùng nội dung và cùng giọng, cùng tốc độ, thì được **dùng lại ngay** mà không gửi lại.
+- Nếu đổi giọng hoặc tốc độ, các lượt đó tự động được đọc lại.
+
+### Bước 7. Gửi đi đọc
+- Mỗi lần gửi song song 2 lượt (mặc định). Tăng `--concurrency` thì nhanh hơn nhưng dễ bị dịch vụ chặn hơn.
+- Màn hình hiện tiến độ: `đoạn 12/40`.
+- **Khi dịch vụ lỗi:**
+  - Lỗi tạm thời (rớt mạng, quá tải): công cụ chờ 1 giây, 2 giây rồi 4 giây và thử lại, tổng cộng tối đa **4 lần**.
+  - Lỗi cố định (ví dụ giọng đọc không tồn tại): công cụ dừng ngay, không thử lại.
+
+### Bước 8. Kiểm tra chất lượng từng lượt
+Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nhưng chỉ đọc được một phần. Công cụ kiểm tra như sau:
+- Ước tính thời lượng hợp lý dựa trên số chữ và tốc độ đọc (khoảng 11,5 chữ mỗi giây ở tốc độ bình thường).
+- Nếu audio nhận về **ngắn hơn 40%** mức ước tính thì coi như lỗi và đọc lại lượt đó.
+- Chỉ những lượt đạt yêu cầu mới được lưu vào ngăn chứa. Vì vậy phần lưu lại để chạy tiếp không bao giờ chứa audio hỏng.
+
+### Bước 9. Quyết định có xuất file hay không
+- Nếu **dù chỉ một lượt** vẫn lỗi sau 4 lần thử, công cụ **dừng và không tạo mp3**. Thông báo có dạng: *"Đoạn 17/40 thất bại: … Chạy lại cùng lệnh để tiếp tục từ đoạn đã xong."*
+- Các lượt đã xong vẫn được giữ lại cho lần chạy sau.
+
+### Bước 10. Ghép thành sách nói
+- Nối audio của các lượt theo đúng thứ tự, chèn khoảng lặng đã định ở bước 4 (0,6 giây hoặc 1,5 giây).
+- Xuất ra một file mp3 duy nhất.
+
+### Bước 11. Hoàn tất
+- Xoá ngăn lưu tạm, trừ khi có `--keep-work`.
+- Báo kết quả, ví dụ: `Đã xong: truyen.mp3 (13:05, 12 đoạn lấy từ cache)`.
+
+## 6. Các tình huống ngoại lệ
+
+| Tình huống | Hệ thống xử lý | Mã thoát |
+|---|---|---|
+| Sai tên file, file không phải UTF-8, file rỗng, thiếu ffmpeg, tham số sai | Báo lỗi ngay, chưa gửi gì đi | 2 |
+| Rớt mạng, dịch vụ quá tải | Tự thử lại tối đa 4 lần cho mỗi lượt | — |
+| Audio trả về bị cụt | Phát hiện qua thời lượng và đọc lại | — |
+| Vẫn lỗi sau khi đã thử lại | Không xuất file, báo rõ lượt nào lỗi | 1 |
+| Lỗi khi ghi file hoặc ghép audio | Báo lỗi, giữ phần đã đọc xong | 1 |
+| Người dùng bấm Ctrl+C | Dừng, giữ phần đã xong | 130 |
+| Chạy lại sau khi bị lỗi | Chỉ đọc những lượt còn thiếu | — |
+
+## 7. Quy tắc nghiệp vụ
+
+| Mã | Quy tắc |
+|---|---|
+| BR-01 | Chỉ nhận file văn bản UTF-8 |
+| BR-02 | Không bao giờ xuất file mp3 thiếu nội dung |
+| BR-03 | Mỗi lượt gửi được thử tối đa 4 lần với lỗi tạm thời; lỗi cố định thì không thử lại |
+| BR-04 | Audio ngắn hơn 40% mức ước tính thì coi là hỏng (chỉ áp dụng với lượt có từ 20 chữ trở lên) |
+| BR-05 | Ngừng 0,6 giây sau đoạn văn; ngừng 1,5 giây sau tiêu đề và ngắt cảnh |
+| BR-06 | Kết quả đã đọc chỉ được dùng lại khi trùng cả nội dung, dịch vụ, giọng và tốc độ |
+| BR-07 | Mỗi lượt gửi tối đa 1000 ký tự (với dịch vụ Edge) |
+
+## 8. Hiệu năng tham khảo
+
+Một chương khoảng 16.000 ký tự cho ra khoảng 13 phút audio, mất khoảng 8–9 phút để chạy với `--concurrency 2`.
