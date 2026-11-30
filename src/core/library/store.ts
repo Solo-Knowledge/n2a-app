@@ -1,0 +1,167 @@
+// The only module that imports the SQLite package (node:sqlite, stable in the Node 24 used by the CLI and Electron 45).
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { existsSync } from "node:fs";
+import { InputError, LibraryTooNew } from "./errors";
+
+export type Param = SQLInputValue;
+export type Row = Record<string, any>;
+
+/** Each entry upgrades the schema by one version (`PRAGMA user_version` = index + 1). Never edit an old entry. */
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    voice TEXT NOT NULL,
+    rate REAL NOT NULL,
+    auto_job INTEGER NOT NULL DEFAULT 1,
+    queue_paused INTEGER NOT NULL DEFAULT 0,
+    pause_reason TEXT
+  );
+  INSERT INTO settings (id, voice, rate) VALUES (1, 'vi-VN-HoaiMyNeural', 1);
+  CREATE TABLE stories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    source_url TEXT,
+    thumbnail_file TEXT NOT NULL,
+    thumbnail_auto INTEGER NOT NULL,
+    bg_file TEXT NOT NULL,
+    bg_hash TEXT NOT NULL,
+    bg_from_thumbnail INTEGER NOT NULL,
+    voice TEXT,
+    rate REAL,
+    sort_order INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE chapters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    source_url TEXT,
+    text_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    video_file TEXT,
+    video_text_hash TEXT,
+    video_provider TEXT,
+    video_voice TEXT,
+    video_rate REAL,
+    video_bg_hash TEXT,
+    video_duration REAL,
+    video_at INTEGER,
+    wanted_file TEXT,
+    rename_pending INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX chapters_story ON chapters(story_id, position);
+  CREATE UNIQUE INDEX chapters_url ON chapters(story_id, source_url) WHERE source_url IS NOT NULL;
+  CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    queue_order INTEGER NOT NULL,
+    closed INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER
+  );
+  CREATE TABLE job_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+    status TEXT NOT NULL,
+    progress_done INTEGER NOT NULL DEFAULT 0,
+    progress_total INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    note TEXT
+  );
+  CREATE INDEX job_items_job ON job_items(job_id);
+  CREATE INDEX job_items_chapter ON job_items(chapter_id);
+  CREATE TABLE worker (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    token TEXT NOT NULL,
+    pid INTEGER NOT NULL,
+    start_id TEXT,
+    name TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    heartbeat_at INTEGER NOT NULL
+  );
+  CREATE TABLE pending_deletes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL UNIQUE
+  );
+  `,
+];
+
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+export class Db {
+  constructor(private readonly db: DatabaseSync) {}
+
+  get(sql: string, ...params: Param[]): Row | undefined {
+    return this.db.prepare(sql).get(...params) as Row | undefined;
+  }
+
+  all(sql: string, ...params: Param[]): Row[] {
+    return this.db.prepare(sql).all(...params) as Row[];
+  }
+
+  /** Returns the id of the inserted row and the number of changed rows. */
+  run(sql: string, ...params: Param[]): { id: number; changes: number } {
+    const r = this.db.prepare(sql).run(...params);
+    return { id: Number(r.lastInsertRowid), changes: Number(r.changes) };
+  }
+
+  /** A short write transaction that takes the write lock at once (BEGIN IMMEDIATE). Never await inside `fn`. */
+  tx<T>(fn: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const r = fn();
+      this.db.exec("COMMIT");
+      return r;
+    } catch (e) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // already rolled back
+      }
+      throw e;
+    }
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}
+
+function readVersion(path: string): number {
+  const probe = new DatabaseSync(path, { readOnly: true });
+  try {
+    return Number((probe.prepare("PRAGMA user_version").get() as Row).user_version);
+  } finally {
+    probe.close();
+  }
+}
+
+/**
+ * Opens `<path>`; `create` makes it when missing. A database written by a newer n2a is refused before
+ * anything is written to it.
+ */
+export function openDb(path: string, create: boolean): Db {
+  const exists = existsSync(path);
+  if (!exists && !create) throw new InputError(`Không tìm thấy library.db: ${path}`);
+  if (exists && readVersion(path) > SCHEMA_VERSION) throw new LibraryTooNew();
+  const raw = new DatabaseSync(path);
+  const db = new Db(raw);
+  raw.exec("PRAGMA busy_timeout = 5000");
+  raw.exec("PRAGMA journal_mode = WAL");
+  raw.exec("PRAGMA foreign_keys = ON");
+  const version = Number((db.get("PRAGMA user_version") as Row).user_version);
+  for (let v = version; v < MIGRATIONS.length; v++) {
+    db.tx(() => {
+      raw.exec(MIGRATIONS[v]!);
+      raw.exec(`PRAGMA user_version = ${v + 1}`);
+    });
+  }
+  return db;
+}

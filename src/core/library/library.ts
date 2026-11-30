@@ -1,0 +1,938 @@
+// The one operation layer shared by the CLI and the app (spec 3.0). Each method is a complete call:
+// dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { type FfmpegTools, probeImage } from "../media/ffmpeg";
+import type { TTSProvider } from "../providers/base";
+import { getProvider } from "../providers/index";
+import { decodeText } from "../text/loader";
+import { cleanText, splitParagraphs } from "../text/paragraphs";
+import { InputError, NotFound, ProcessingError } from "./errors";
+import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
+import { Db, openDb, type Row } from "./store";
+import { renderThumbnail } from "./thumbnail";
+
+export const DEFAULT_VOICE = "vi-VN-HoaiMyNeural";
+export const UNFINISHED = ["cho", "dang-chay", "tam-dung"] as const;
+export const HISTORY_LIMIT = 200;
+
+export type LibraryOptions = {
+  /** ffmpeg/ffprobe, needed to check images. */
+  tools?: () => Promise<FfmpegTools>;
+  /** Font file for the generated thumbnail. */
+  fontPath?: string;
+  /** Provider used to check voice codes. Default: edge. */
+  voiceProvider?: () => TTSProvider;
+  /** Reads stdin when an input is "-". */
+  readStdin?: () => Promise<Uint8Array>;
+  now?: () => number;
+  /** Replaceable file operations (tests simulate a file that cannot be renamed or deleted). */
+  fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void> };
+  /** Lock owner name shown to other processes. */
+  processName?: "cli" | "app";
+};
+
+export type ChapterState = "chua-co-video" | "co-video" | "lech" | "mat-file";
+export type OutdatedReason = "noi-dung" | "giong-toc-do" | "nen";
+export type ChapterStatus = {
+  id: number;
+  position: number;
+  title: string;
+  sourceUrl: string | null;
+  state: ChapterState;
+  reasons: OutdatedReason[];
+  notes: string[];
+  videoFile: string | null;
+  durationS: number | null;
+  renamePending: boolean;
+};
+
+const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
+const sha256 = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+/** Drops a BOM and turns `\r\n` into `\n`; nothing else is touched (spec 3.5). */
+export function normalizeStoredText(text: string): string {
+  return (text.startsWith("﻿") ? text.slice(1) : text).replace(/\r\n/g, "\n");
+}
+
+export function normalizeRate(rate: number): number {
+  if (!Number.isFinite(rate) || rate <= 0) throw new InputError("Tốc độ phải là số lớn hơn 0 (1.0 = bình thường).");
+  return Math.round(rate * 100) / 100;
+}
+
+export class Library {
+  readonly now: () => number;
+  constructor(
+    readonly root: string,
+    readonly db: Db,
+    readonly opts: LibraryOptions = {},
+  ) {
+    this.now = opts.now ?? Date.now;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  // ---- paths ----
+  storyDir = (slug: string) => join(this.root, slug);
+  textPath = (slug: string, id: number) => join(this.root, slug, "text", `${id}.txt`);
+  outDir = (slug: string) => join(this.root, slug, "out");
+  workDir = (chapterId: number) => join(this.root, ".work", String(chapterId));
+
+  // ---- file operations (replaceable in tests) ----
+  doRename(from: string, to: string): Promise<void> {
+    return (this.opts.fsOps?.rename ?? rename)(from, to);
+  }
+  doRm(path: string): Promise<void> {
+    return (this.opts.fsOps?.rm ?? ((p: string) => rm(p, { force: true, recursive: true, maxRetries: 3, retryDelay: 100 })))(path);
+  }
+
+  // ---- lookups ----
+  settingsRow(): Row {
+    return this.db.get("SELECT * FROM settings WHERE id = 1")!;
+  }
+  storyRow(slug: string): Row {
+    const r = this.db.get("SELECT * FROM stories WHERE slug = ?", slug);
+    if (!r) throw new NotFound(`Không có truyện '${slug}'.`);
+    return r;
+  }
+  storyById(id: number): Row {
+    const r = this.db.get("SELECT * FROM stories WHERE id = ?", id);
+    if (!r) throw new NotFound(`Không có truyện #${id}.`);
+    return r;
+  }
+  chapterRow(id: number): Row {
+    const r = this.db.get("SELECT * FROM chapters WHERE id = ?", id);
+    if (!r) throw new NotFound(`Không có chương #${id}.`);
+    return r;
+  }
+
+  effective(story: Row, defaults: Row = this.settingsRow()): { voice: string; rate: number } {
+    return { voice: story.voice ?? defaults.voice, rate: story.rate ?? defaults.rate };
+  }
+
+  /** Why the chapter's video differs from the current content and settings (empty = in sync). */
+  reasonsFor(ch: Row, story: Row, defaults: Row): OutdatedReason[] {
+    if (ch.video_file === null) return [];
+    const eff = this.effective(story, defaults);
+    const reasons: OutdatedReason[] = [];
+    if (ch.text_hash !== ch.video_text_hash) reasons.push("noi-dung");
+    if (eff.voice !== ch.video_voice || eff.rate !== ch.video_rate) reasons.push("giong-toc-do");
+    if (story.bg_hash !== ch.video_bg_hash) reasons.push("nen");
+    return reasons;
+  }
+
+  chapterStatus(ch: Row, story: Row, defaults: Row): ChapterStatus {
+    const reasons = this.reasonsFor(ch, story, defaults);
+    const notes: string[] = [];
+    let state: ChapterState;
+    if (ch.video_file === null) state = "chua-co-video";
+    else if (!existsSync(join(this.outDir(story.slug), `${ch.video_file}.mp4`))) state = "mat-file";
+    else {
+      state = reasons.length > 0 ? "lech" : "co-video";
+      if (!existsSync(join(this.outDir(story.slug), `${ch.video_file}.srt`))) notes.push("thiếu phụ đề");
+    }
+    if (ch.rename_pending) notes.push("chờ đổi tên file");
+    return {
+      id: ch.id,
+      position: ch.position,
+      title: ch.title,
+      sourceUrl: ch.source_url,
+      state,
+      reasons: state === "lech" ? reasons : [],
+      notes,
+      videoFile: ch.video_file,
+      durationS: ch.video_duration,
+      renamePending: !!ch.rename_pending,
+    };
+  }
+
+  /** Number of chapters with a video that differ from the current content or settings. */
+  outdatedCount(storyId?: number): number {
+    const defaults = this.settingsRow();
+    let n = 0;
+    for (const s of storyId === undefined ? this.db.all("SELECT * FROM stories") : [this.storyById(storyId)]) {
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+        if (this.reasonsFor(ch, s, defaults).length > 0) n++;
+      }
+    }
+    return n;
+  }
+
+  // ---- input helpers ----
+  async readInput(source: string): Promise<string> {
+    let bytes: Uint8Array;
+    if (source === "-") {
+      if (!this.opts.readStdin) throw new InputError("Không đọc được stdin.");
+      bytes = await this.opts.readStdin();
+    } else {
+      try {
+        bytes = await readFile(source);
+      } catch (e) {
+        const err = e as NodeJS.ErrnoException;
+        throw new InputError(err.code === "ENOENT" ? `Không tìm thấy file: ${source}` : `Không đọc được file ${source}: ${err.message}`);
+      }
+    }
+    const text = normalizeStoredText(decodeText(bytes, source === "-" ? "stdin" : source));
+    if (!splitParagraphs(cleanText(text)).some((p) => p.kind !== "break")) {
+      throw new InputError("Văn bản không có chữ nào để đọc.");
+    }
+    return text;
+  }
+
+  /** Voice must exist in the provider's list; no network = saved with a warning (spec 3.3). */
+  async checkVoice(voice: string, warnings: string[]): Promise<void> {
+    let ids: Set<string>;
+    try {
+      const provider = (this.opts.voiceProvider ?? (() => getProvider("edge")))();
+      ids = new Set((await provider.listVoices()).map((v) => v.id));
+    } catch {
+      warnings.push("chưa kiểm tra được giọng (không lấy được danh sách giọng)");
+      return;
+    }
+    if (ids.size > 0 && !ids.has(voice)) throw new InputError(`Không có giọng '${voice}'. Chạy "n2a voices" để xem danh sách.`);
+  }
+
+  private async importImage(src: string, destBase: string, what: string): Promise<{ file: string; hash: string }> {
+    if (!this.opts.tools) throw new ProcessingError("Chưa cấu hình ffmpeg.");
+    const info = await probeImage(await this.opts.tools(), src);
+    if (!info) throw new InputError(`${what} phải là ảnh JPG, PNG hoặc GIF đọc được: ${src}`);
+    const file = `${destBase}.${IMAGE_EXT[info.codec]}`;
+    return { file, hash: await this.copyImage(src, file) };
+  }
+
+  private async copyImage(src: string, dest: string): Promise<string> {
+    await mkdir(join(dest, ".."), { recursive: true });
+    if (resolve(src) !== resolve(dest)) await copyFile(src, dest);
+    return sha256(await readFile(dest));
+  }
+
+  private async makeThumbnail(name: string, dest: string): Promise<string> {
+    if (!this.opts.fontPath) throw new ProcessingError("Không tìm thấy font để vẽ thumbnail.");
+    const png = await renderThumbnail(name, this.opts.fontPath);
+    await writeFile(dest, png);
+    return sha256(png);
+  }
+
+  // ---- defaults & settings ----
+  getDefaults() {
+    const s = this.settingsRow();
+    return { voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job };
+  }
+
+  async setDefaults(p: { voice?: string; rate?: number }) {
+    const warnings: string[] = [];
+    if (p.voice !== undefined) await this.checkVoice(p.voice, warnings);
+    const rate = p.rate === undefined ? undefined : normalizeRate(p.rate);
+    const before = this.inheritingOutdated();
+    this.db.tx(() => {
+      if (p.voice !== undefined) this.db.run("UPDATE settings SET voice = ? WHERE id = 1", p.voice);
+      if (rate !== undefined) this.db.run("UPDATE settings SET rate = ? WHERE id = 1", rate);
+    });
+    const after = this.inheritingOutdated();
+    return {
+      ...this.getDefaults(),
+      affectedChapters: Math.max(0, after.chapters - before.chapters),
+      affectedStories: Math.max(0, after.stories - before.stories),
+      warnings,
+    };
+  }
+
+  private inheritingOutdated(): { chapters: number; stories: number } {
+    const defaults = this.settingsRow();
+    let chapters = 0;
+    let stories = 0;
+    for (const s of this.db.all("SELECT * FROM stories")) {
+      let n = 0;
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+        if (this.reasonsFor(ch, s, defaults).length > 0) n++;
+      }
+      chapters += n;
+      if (n > 0) stories++;
+    }
+    return { chapters, stories };
+  }
+
+  setSettings(p: { autoJob?: boolean }) {
+    if (p.autoJob !== undefined) this.db.run("UPDATE settings SET auto_job = ? WHERE id = 1", p.autoJob ? 1 : 0);
+    return this.getDefaults();
+  }
+
+  // ---- stories ----
+  async addStory(p: {
+    name: string;
+    slug?: string;
+    sourceUrl?: string;
+    thumbnail?: string;
+    background?: string;
+    voice?: string;
+    rate?: number;
+  }) {
+    const name = p.name.normalize("NFC").trim();
+    if (name === "") throw new InputError("Tên truyện không được để trống.");
+    const taken = (s: string) => !!this.db.get("SELECT 1 FROM stories WHERE slug = ?", s);
+    let slug: string;
+    if (p.slug !== undefined) {
+      validateCustomSlug(p.slug);
+      if (taken(p.slug)) throw new InputError(`Slug đã có: ${p.slug}`);
+      slug = p.slug;
+    } else slug = uniqueSlug(slugify(name), taken);
+    const warnings: string[] = [];
+    if (p.voice !== undefined) await this.checkVoice(p.voice, warnings);
+    const rate = p.rate === undefined ? null : normalizeRate(p.rate);
+    const dir = this.storyDir(slug);
+    await mkdir(join(dir, "text"), { recursive: true });
+    await mkdir(join(dir, "out"), { recursive: true });
+    try {
+      let thumb: { file: string; hash: string };
+      let auto = 0;
+      if (p.thumbnail !== undefined) thumb = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail");
+      else {
+        const file = join(dir, "thumbnail.png");
+        thumb = { file, hash: await this.makeThumbnail(name, file) };
+        auto = 1;
+      }
+      let bg: { file: string; hash: string };
+      let fromThumb = 0;
+      if (p.background !== undefined) bg = await this.importImage(p.background, join(dir, "background"), "--background");
+      else {
+        const file = join(dir, `background${thumb.file.slice(thumb.file.lastIndexOf("."))}`);
+        bg = { file, hash: await this.copyImage(thumb.file, file) };
+        fromThumb = 1;
+      }
+      const base = (f: string) => f.slice(dir.length + 1);
+      const id = this.db.tx(() => {
+        const order = (this.db.get("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM stories")!.n as number) ?? 1;
+        return this.db.run(
+          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, voice, rate, sort_order, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, p.voice ?? null, rate, order, this.now(),
+        ).id;
+      });
+      return { id, slug, name, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, background: base(bg.file), backgroundFromThumbnail: !!fromThumb, warnings };
+    } catch (e) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw e;
+    }
+  }
+
+  async listStories() {
+    const defaults = this.settingsRow();
+    return this.db.all("SELECT * FROM stories ORDER BY sort_order, id").map((s) => {
+      const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ?", s.id);
+      return {
+        id: s.id as number,
+        slug: s.slug as string,
+        name: s.name as string,
+        sourceUrl: s.source_url as string | null,
+        chapters: chapters.length,
+        withVideo: chapters.filter((c) => c.video_file !== null).length,
+        outdated: chapters.filter((c) => this.reasonsFor(c, s, defaults).length > 0).length,
+      };
+    });
+  }
+
+  private storyInfo(s: Row) {
+    const eff = this.effective(s);
+    return {
+      id: s.id as number,
+      slug: s.slug as string,
+      name: s.name as string,
+      sourceUrl: s.source_url as string | null,
+      thumbnail: s.thumbnail_file as string,
+      thumbnailGenerated: !!s.thumbnail_auto,
+      background: s.bg_file as string,
+      backgroundFromThumbnail: !!s.bg_from_thumbnail,
+      voice: s.voice as string | null,
+      rate: s.rate as number | null,
+      effectiveVoice: eff.voice,
+      effectiveRate: eff.rate,
+    };
+  }
+
+  async showStory(slug: string) {
+    const s = this.storyRow(slug);
+    const defaults = this.settingsRow();
+    const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults));
+    return { ...this.storyInfo(s), chapterList: chapters };
+  }
+
+  async setStory(
+    slug: string,
+    p: {
+      name?: string;
+      sourceUrl?: string;
+      thumbnail?: string;
+      background?: string;
+      backgroundFromThumbnail?: boolean;
+      /** `null` = inherit the library default. */
+      voice?: string | null;
+      rate?: number | null;
+    },
+  ) {
+    if (p.background !== undefined && p.backgroundFromThumbnail) throw new InputError("Không dùng cùng lúc --background và --background-from-thumbnail.");
+    const s = this.storyRow(slug);
+    const warnings: string[] = [];
+    if (typeof p.voice === "string") await this.checkVoice(p.voice, warnings);
+    const rate = p.rate === undefined || p.rate === null ? p.rate : normalizeRate(p.rate);
+    const before = this.outdatedCount(s.id);
+    const dir = this.storyDir(slug);
+    const hasVideo = !!this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id);
+    const set: Record<string, string | number | null> = {};
+    const base = (f: string) => f.slice(dir.length + 1);
+    const ext = (f: string) => f.slice(f.lastIndexOf("."));
+    let thumbFile = join(dir, s.thumbnail_file);
+    let thumbChanged = false;
+    let auto = !!s.thumbnail_auto;
+
+    if (p.name !== undefined) {
+      const name = p.name.normalize("NFC").trim();
+      if (name === "") throw new InputError("Tên truyện không được để trống.");
+      set.name = name;
+      if (auto && name !== s.name) {
+        set.thumbnail_file = "thumbnail.png";
+        thumbFile = join(dir, "thumbnail.png");
+        await this.makeThumbnail(name, thumbFile);
+        thumbChanged = true;
+      }
+    }
+    if (p.thumbnail !== undefined) {
+      const t = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail");
+      if (t.file !== thumbFile) await this.doRm(thumbFile).catch(() => {});
+      thumbFile = t.file;
+      set.thumbnail_file = base(thumbFile);
+      set.thumbnail_auto = 0;
+      auto = false;
+      thumbChanged = true;
+    }
+    if (p.sourceUrl !== undefined) set.source_url = p.sourceUrl === "" ? null : p.sourceUrl;
+    if (p.voice !== undefined) set.voice = p.voice;
+    if (rate !== undefined) set.rate = rate;
+
+    // The background follows the thumbnail when asked, or when it is a copy of it and no video would go out of date.
+    const follow = p.backgroundFromThumbnail || (thumbChanged && s.bg_from_thumbnail && !hasVideo && p.background === undefined);
+    if (p.background !== undefined) {
+      const b = await this.importImage(p.background, join(dir, "background"), "--background");
+      if (join(dir, s.bg_file) !== b.file) await this.doRm(join(dir, s.bg_file)).catch(() => {});
+      set.bg_file = base(b.file);
+      set.bg_hash = b.hash;
+      set.bg_from_thumbnail = 0;
+    } else if (follow) {
+      const dest = join(dir, `background${ext(thumbFile)}`);
+      if (join(dir, s.bg_file) !== dest) await this.doRm(join(dir, s.bg_file)).catch(() => {});
+      set.bg_file = base(dest);
+      set.bg_hash = await this.copyImage(thumbFile, dest);
+      set.bg_from_thumbnail = 1;
+    }
+    const keys = Object.keys(set);
+    if (keys.length > 0) {
+      this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k]!), s.id);
+    }
+    return { ...this.storyInfo(this.storyById(s.id)), affectedChapters: Math.max(0, this.outdatedCount(s.id) - before), warnings };
+  }
+
+  async deleteStory(slug: string) {
+    const s = this.storyRow(slug);
+    const chapters = this.db.all("SELECT id, video_file FROM chapters WHERE story_id = ?", s.id);
+    const ids = chapters.map((c) => c.id as number);
+    const deletedVideos = chapters.filter((c) => c.video_file !== null).length;
+    this.db.tx(() => {
+      for (const id of ids) this.db.run("DELETE FROM job_items WHERE chapter_id = ?", id);
+      // A job left with no chapters held only this story's: cancel and remove it.
+      this.db.run("DELETE FROM jobs WHERE id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
+      this.db.run("DELETE FROM stories WHERE id = ?", s.id);
+    });
+    const warnings: string[] = [];
+    for (const id of ids) await this.doRm(this.workDir(id)).catch(() => {});
+    try {
+      await this.doRm(this.storyDir(slug));
+    } catch (e) {
+      warnings.push(`Không xoá được thư mục ${slug}: ${(e as Error).message}`);
+      this.db.run("INSERT OR IGNORE INTO pending_deletes (path) VALUES (?)", slug);
+    }
+    return { slug, deletedChapters: ids.length, deletedVideos, warnings };
+  }
+
+  // ---- chapters ----
+  private async writeText(slug: string, id: number, text: string): Promise<void> {
+    await mkdir(join(this.storyDir(slug), "text"), { recursive: true });
+    await writeFile(this.textPath(slug, id), text, "utf8");
+  }
+
+  async addChapter(slug: string, p: { input: string; title?: string; sourceUrl?: string }) {
+    const story = this.storyRow(slug);
+    const text = await this.readInput(p.input);
+    const hash = sha256(text);
+    const title = p.title?.normalize("NFC").trim() || undefined;
+    const warnings: string[] = [];
+    if (p.sourceUrl) {
+      const ex = this.db.get("SELECT * FROM chapters WHERE story_id = ? AND source_url = ?", story.id, p.sourceUrl);
+      if (ex) {
+        const contentChanged = hash !== ex.text_hash;
+        const titleChanged = title !== undefined && title !== ex.title;
+        if (contentChanged) {
+          await this.writeText(slug, ex.id, text);
+          this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ? WHERE id = ?", hash, this.now(), ex.id);
+        }
+        if (titleChanged) {
+          this.db.run("UPDATE chapters SET title = ?, updated_at = ? WHERE id = ?", title!, this.now(), ex.id);
+          warnings.push(...(await this.syncNames(story.id)));
+        }
+        return { id: ex.id as number, slug, action: contentChanged ? ("updated" as const) : ("unchanged" as const), jobId: null as number | null, warnings };
+      }
+    }
+    const finalTitle = title ?? deriveTitle(text);
+    const { id, jobId } = this.db.tx(() => {
+      const position = (this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", story.id)!.n as number) + 1;
+      const id = this.db.run(
+        "INSERT INTO chapters (story_id, position, title, source_url, text_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        story.id, position, finalTitle, p.sourceUrl || null, hash, this.now(), this.now(),
+      ).id;
+      return { id, jobId: this.settingsRow().auto_job ? this.addToAutoJob(id) : null };
+    });
+    try {
+      await this.writeText(slug, id, text);
+    } catch (e) {
+      this.db.run("DELETE FROM chapters WHERE id = ?", id);
+      throw e;
+    }
+    return { id, slug, action: "added" as const, jobId, warnings };
+  }
+
+  /** Puts the chapter in the open auto job (status `cho`, not yet started), creating it if needed. */
+  private addToAutoJob(chapterId: number): number {
+    let job = this.db.get("SELECT id FROM jobs WHERE kind = 'auto' AND status = 'cho' AND closed = 0 ORDER BY id LIMIT 1");
+    const jobId = job ? (job.id as number) : this.newJob("auto");
+    this.db.run("INSERT INTO job_items (job_id, chapter_id, status) VALUES (?, ?, 'cho')", jobId, chapterId);
+    return jobId;
+  }
+
+  newJob(kind: "manual" | "auto"): number {
+    const order = this.db.get("SELECT COALESCE(MAX(queue_order), 0) + 1 AS n FROM jobs")!.n as number;
+    return this.db.run("INSERT INTO jobs (kind, status, queue_order, created_at) VALUES (?, 'cho', ?, ?)", kind, order, this.now()).id;
+  }
+
+  async updateChapter(id: number, input: string) {
+    const ch = this.chapterRow(id);
+    const story = this.storyById(ch.story_id);
+    const text = await this.readInput(input);
+    const hash = sha256(text);
+    if (hash === ch.text_hash) return { id, action: "unchanged" as const, state: this.chapterStatus(ch, story, this.settingsRow()).state };
+    await this.writeText(story.slug, id, text);
+    this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ? WHERE id = ?", hash, this.now(), id);
+    return { id, action: "updated" as const, state: this.chapterStatus(this.chapterRow(id), story, this.settingsRow()).state };
+  }
+
+  async setChapter(id: number, p: { title: string }) {
+    const ch = this.chapterRow(id);
+    const title = p.title.normalize("NFC").trim();
+    if (title === "") throw new InputError("Tiêu đề không được để trống.");
+    this.db.run("UPDATE chapters SET title = ?, updated_at = ? WHERE id = ?", title, this.now(), id);
+    return { id, title, warnings: await this.syncNames(ch.story_id) };
+  }
+
+  async moveChapter(id: number, to: number) {
+    const ch = this.chapterRow(id);
+    const ids = this.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", ch.story_id).map((r) => r.id as number);
+    if (!Number.isInteger(to) || to < 1 || to > ids.length) throw new InputError(`Vị trí phải từ 1 đến ${ids.length}.`);
+    this.db.tx(() => {
+      ids.splice(ids.indexOf(id), 1);
+      ids.splice(to - 1, 0, id);
+      ids.forEach((cid, i) => this.db.run("UPDATE chapters SET position = ? WHERE id = ?", i + 1, cid));
+    });
+    return { id, from: ch.position as number, to, warnings: await this.syncNames(ch.story_id) };
+  }
+
+  async deleteChapter(id: number) {
+    const ch = this.chapterRow(id);
+    const story = this.storyById(ch.story_id);
+    this.db.tx(() => {
+      this.db.run("UPDATE job_items SET status = 'bo-qua', chapter_id = NULL, note = 'chương đã bị xoá' WHERE chapter_id = ?", id);
+      this.db.run("DELETE FROM chapters WHERE id = ?", id);
+      this.db.run("UPDATE chapters SET position = position - 1 WHERE story_id = ? AND position > ?", story.id, ch.position);
+    });
+    const warnings: string[] = [];
+    if (ch.video_file !== null) await this.removeOutFiles(story.slug, ch.video_file, warnings);
+    await this.doRm(this.textPath(story.slug, id)).catch(() => {});
+    await this.doRm(this.workDir(id)).catch(() => {});
+    warnings.push(...(await this.syncNames(story.id)));
+    return { id, deletedVideo: ch.video_file !== null, warnings };
+  }
+
+  async showChapter(id: number, withText = false) {
+    const ch = this.chapterRow(id);
+    const story = this.storyById(ch.story_id);
+    const status = this.chapterStatus(ch, story, this.settingsRow());
+    const job = this.db.get(
+      "SELECT j.id FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE ji.chapter_id = ? AND ji.status != 'bo-qua' AND j.status IN ('cho','dang-chay','tam-dung') LIMIT 1",
+      id,
+    );
+    return {
+      ...status,
+      story: story.slug as string,
+      inJob: (job?.id as number | undefined) ?? null,
+      ...(withText ? { text: await readFile(this.textPath(story.slug, id), "utf8") } : {}),
+    };
+  }
+
+  // ---- status ----
+  queueInfo() {
+    const s = this.settingsRow();
+    const w = this.db.get("SELECT * FROM worker WHERE id = 1");
+    return {
+      paused: !!s.queue_paused,
+      pauseReason: (s.pause_reason as string | null) ?? null,
+      worker: w ? { name: w.name as string, pid: w.pid as number, since: w.started_at as number, heartbeat: w.heartbeat_at as number } : null,
+      pendingJobs: this.db.get("SELECT COUNT(*) AS n FROM jobs WHERE status IN ('cho','dang-chay','tam-dung')")!.n as number,
+    };
+  }
+
+  async getStatus(slug?: string, o: { outdated?: boolean } = {}) {
+    const defaults = this.settingsRow();
+    const stories = slug ? [this.storyRow(slug)] : this.db.all("SELECT * FROM stories ORDER BY sort_order, id");
+    return {
+      defaults: this.getDefaults(),
+      queue: this.queueInfo(),
+      stories: stories.map((s) => {
+        let chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults));
+        if (o.outdated) chapters = chapters.filter((c) => c.state === "lech" || c.state === "mat-file");
+        return { slug: s.slug as string, name: s.name as string, chapters };
+      }),
+    };
+  }
+
+  // ---- file names in out/ ----
+  /** Records the file names the chapters of a story should have, then renames what can be renamed. */
+  async syncNames(storyId: number): Promise<string[]> {
+    this.db.tx(() => {
+      for (const c of this.db.all("SELECT id, position, title, video_file FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", storyId)) {
+        const wanted = chapterFileName(c.position, c.title);
+        this.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = ? WHERE id = ?", wanted, wanted === c.video_file ? 0 : 1, c.id);
+      }
+    });
+    return [...(await this.retryPending(storyId))];
+  }
+
+  /** Retries unfinished renames (of one story, or all) and deletes. Returns warnings for what is still stuck. */
+  async retryPending(storyId?: number): Promise<string[]> {
+    const warnings: string[] = [];
+    for (const d of this.db.all("SELECT * FROM pending_deletes")) {
+      try {
+        await this.doRm(join(this.root, d.path));
+        this.db.run("DELETE FROM pending_deletes WHERE id = ?", d.id);
+      } catch (e) {
+        warnings.push(`Chưa xoá được ${d.path}: ${(e as Error).message}`);
+      }
+    }
+    const stories = storyId === undefined ? this.db.all("SELECT * FROM stories") : [this.storyById(storyId)];
+    for (const s of stories) warnings.push(...(await this.renamePendingOf(s)));
+    return warnings;
+  }
+
+  private async renamePendingOf(story: Row): Promise<string[]> {
+    const warnings: string[] = [];
+    const rows = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND rename_pending = 1 AND video_file IS NOT NULL", story.id);
+    if (rows.length === 0) return warnings;
+    const out = this.outDir(story.slug);
+    const moved: Row[] = [];
+    // Step 1: every file to a temporary name, so no target name collides with a source name.
+    for (const r of rows) {
+      const tmp = join(out, `.tmp-${r.id}`);
+      try {
+        await this.doRename(join(out, `${r.video_file}.mp4`), `${tmp}.mp4`);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") warnings.push(`Chưa đổi tên được "${r.video_file}": ${(e as Error).message}`);
+        continue;
+      }
+      try {
+        await this.doRename(join(out, `${r.video_file}.srt`), `${tmp}.srt`);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+          await this.doRename(`${tmp}.mp4`, join(out, `${r.video_file}.mp4`)).catch(() => {});
+          warnings.push(`Chưa đổi tên được "${r.video_file}": ${(e as Error).message}`);
+          continue;
+        }
+      }
+      moved.push(r);
+    }
+    // Step 2: temporary name → wanted name.
+    for (const r of moved) {
+      const tmp = join(out, `.tmp-${r.id}`);
+      const target = join(out, `${r.wanted_file}`);
+      try {
+        if (existsSync(`${target}.mp4`) || existsSync(`${target}.srt`)) throw new Error("tên đích đang bị chiếm");
+        await this.doRename(`${tmp}.mp4`, `${target}.mp4`);
+        if (existsSync(`${tmp}.srt`)) await this.doRename(`${tmp}.srt`, `${target}.srt`);
+        this.db.run("UPDATE chapters SET video_file = ?, rename_pending = 0 WHERE id = ?", r.wanted_file, r.id);
+      } catch (e) {
+        warnings.push(`Chưa đổi tên được "${r.video_file}" thành "${r.wanted_file}": ${(e as Error).message}`);
+        await this.doRename(`${tmp}.mp4`, join(out, `${r.video_file}.mp4`)).catch(() => {});
+        if (existsSync(`${tmp}.srt`)) await this.doRename(`${tmp}.srt`, join(out, `${r.video_file}.srt`)).catch(() => {});
+      }
+    }
+    return warnings;
+  }
+
+  async removeOutFiles(slug: string, name: string, warnings: string[]): Promise<void> {
+    for (const ext of ["mp4", "srt"]) {
+      const rel = join(slug, "out", `${name}.${ext}`);
+      try {
+        await this.doRm(join(this.root, rel));
+      } catch (e) {
+        this.db.run("INSERT OR IGNORE INTO pending_deletes (path) VALUES (?)", rel);
+        warnings.push(`Chưa xoá được ${rel}: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  // ---- cache ----
+  async cleanCache() {
+    const keep = new Set(
+      this.db
+        .all("SELECT DISTINCT ji.chapter_id AS id FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.status IN ('cho','dang-chay','tam-dung') AND ji.chapter_id IS NOT NULL")
+        .map((r) => String(r.id)),
+    );
+    const base = join(this.root, ".work");
+    let removed = 0;
+    let freedBytes = 0;
+    let entries: string[] = [];
+    try {
+      entries = await readdir(base);
+    } catch {
+      // no cache yet
+    }
+    for (const name of entries) {
+      if (keep.has(name)) continue;
+      const dir = join(base, name);
+      const size = await dirSize(dir);
+      try {
+        await this.doRm(dir);
+        removed++;
+        freedBytes += size;
+      } catch {
+        // in use: leave it
+      }
+    }
+    return { removed, freedBytes };
+  }
+
+  // ---- jobs ----
+  jobSummary(j: Row) {
+    const items = this.db.all("SELECT status, COUNT(*) AS n FROM job_items WHERE job_id = ? GROUP BY status", j.id);
+    const counts: Record<string, number> = {};
+    for (const i of items) counts[i.status] = i.n;
+    return {
+      id: j.id as number,
+      kind: j.kind as string,
+      status: j.status as string,
+      createdAt: j.created_at as number,
+      finishedAt: (j.finished_at as number | null) ?? null,
+      items: counts,
+    };
+  }
+
+  listJobs() {
+    return this.db.all("SELECT * FROM jobs ORDER BY id DESC").map((j) => this.jobSummary(j));
+  }
+
+  getJob(id: number) {
+    const j = this.db.get("SELECT * FROM jobs WHERE id = ?", id);
+    if (!j) throw new NotFound(`Không có job #${id}.`);
+    const items = this.db
+      .all(
+        `SELECT ji.*, c.position, c.title, s.slug FROM job_items ji
+         LEFT JOIN chapters c ON c.id = ji.chapter_id LEFT JOIN stories s ON s.id = c.story_id
+         WHERE ji.job_id = ? ORDER BY s.sort_order, c.position, ji.id`,
+        id,
+      )
+      .map((i) => ({
+        chapterId: (i.chapter_id as number | null) ?? null,
+        story: (i.slug as string | null) ?? null,
+        position: (i.position as number | null) ?? null,
+        title: (i.title as string | null) ?? null,
+        status: i.status as string,
+        progress: i.status === "dang-lam" ? { done: i.progress_done as number, total: i.progress_total as number } : null,
+        error: (i.error as string | null) ?? null,
+        note: (i.note as string | null) ?? null,
+      }));
+    return { ...this.jobSummary(j), items };
+  }
+
+  /** chapter id → id of the unfinished job that holds it (a job's own chapters are not blocked by that job). */
+  private blockedBy(ids: number[], exceptJob?: number): Map<number, number> {
+    const m = new Map<number, number>();
+    if (ids.length === 0) return m;
+    const rows = this.db.all(
+      `SELECT ji.chapter_id AS c, j.id AS j FROM job_items ji JOIN jobs j ON j.id = ji.job_id
+       WHERE j.status IN ('cho','dang-chay','tam-dung') AND ji.status != 'bo-qua' AND ji.chapter_id IN (${ids.map(() => "?").join(",")})`,
+      ...ids,
+    );
+    for (const r of rows) if (r.j !== exceptJob) m.set(r.c, r.j);
+    return m;
+  }
+
+  /** Creates a job from the chapters not already in an unfinished job. No chapter left = InputError. */
+  private createJobFrom(ids: number[], kind: "manual" | "auto" = "manual") {
+    return this.db.tx(() => {
+      const blocked = this.blockedBy(ids);
+      const skipped = ids.filter((i) => blocked.has(i)).map((i) => ({ chapterId: i, jobId: blocked.get(i)!, reason: `chương ${i} đã có trong job #${blocked.get(i)}` }));
+      const ok = ids.filter((i) => !blocked.has(i));
+      if (ok.length === 0) {
+        throw new InputError(ids.length === 0 ? "Không có chương nào để tạo job." : `Mọi chương đã nằm trong job khác: ${skipped.map((s) => s.reason).join("; ")}`);
+      }
+      const jobId = this.newJob(kind);
+      for (const c of ok) this.db.run("INSERT INTO job_items (job_id, chapter_id, status) VALUES (?, ?, 'cho')", jobId, c);
+      return { jobId, chapters: ok, skipped };
+    });
+  }
+
+  createJob(p: { story?: string; chapters?: number[]; missing?: boolean }) {
+    let ids: number[];
+    if (p.missing) {
+      const sql = "SELECT c.id FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.video_file IS NULL";
+      if (p.story !== undefined) {
+        const s = this.storyRow(p.story);
+        ids = this.db.all(`${sql}) AND s.id = ? ORDER BY c.position`, s.id).map((r) => r.id);
+      } else ids = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`).map((r) => r.id);
+      // Chapters whose file vanished also have no video to play.
+      const defaults = this.settingsRow();
+      for (const s of p.story !== undefined ? [this.storyRow(p.story)] : this.db.all("SELECT * FROM stories ORDER BY sort_order")) {
+        for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL ORDER BY position", s.id)) {
+          if (this.chapterStatus(c, s, defaults).state === "mat-file") ids.push(c.id);
+        }
+      }
+    } else {
+      if (p.story === undefined) throw new InputError("Cần --story <slug> hoặc --missing.");
+      const s = this.storyRow(p.story);
+      const all = this.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((r) => r.id as number);
+      if (p.chapters) {
+        for (const c of p.chapters) if (!all.includes(c)) throw new InputError(`Chương #${c} không thuộc truyện '${p.story}'.`);
+        ids = [...new Set(p.chapters)];
+      } else ids = all;
+    }
+    return this.createJobFrom(ids);
+  }
+
+  /** Puts failed chapters (or one chapter) back to `cho`; a finished job goes to the end of the queue. */
+  retryJob(id: number, chapterId?: number) {
+    return this.db.tx(() => {
+      const j = this.db.get("SELECT * FROM jobs WHERE id = ?", id);
+      if (!j) throw new NotFound(`Không có job #${id}.`);
+      if (UNFINISHED.includes(j.status) && j.status !== "tam-dung") throw new InputError(`Job #${id} chưa kết thúc (${j.status}).`);
+      let items = this.db.all("SELECT * FROM job_items WHERE job_id = ?", id);
+      if (chapterId !== undefined) {
+        items = items.filter((i) => i.chapter_id === chapterId);
+        if (items.length === 0) throw new NotFound(`Chương #${chapterId} không có trong job #${id}.`);
+        if (items[0]!.chapter_id === null) throw new InputError("Chương đã bị xoá.");
+      } else items = items.filter((i) => i.status === "loi" || (j.status === "da-huy" && i.status === "cho"));
+      const blocked = this.blockedBy(items.map((i) => i.chapter_id).filter((c) => c !== null), id);
+      let revived = 0;
+      const skipped: { chapterId: number; jobId: number }[] = [];
+      for (const i of items) {
+        if (i.chapter_id === null) continue;
+        const other = blocked.get(i.chapter_id);
+        if (other !== undefined) {
+          this.db.run("UPDATE job_items SET status = 'bo-qua', note = ? WHERE id = ?", `đang nằm trong job #${other}`, i.id);
+          skipped.push({ chapterId: i.chapter_id, jobId: other });
+        } else {
+          this.db.run("UPDATE job_items SET status = 'cho', error = NULL, note = NULL WHERE id = ?", i.id);
+          revived++;
+        }
+      }
+      if (revived === 0) throw new InputError(`Job #${id} không có chương nào để chạy lại.`);
+      const order = this.db.get("SELECT COALESCE(MAX(queue_order), 0) + 1 AS n FROM jobs")!.n as number;
+      this.db.run("UPDATE jobs SET status = 'cho', closed = 1, finished_at = NULL, queue_order = ? WHERE id = ?", order, id);
+      return { jobId: id, retried: revived, skipped };
+    });
+  }
+
+  retryFailed(id: number) {
+    const job = this.getJob(id);
+    const ids = job.items.filter((i) => i.status === "loi" && i.chapterId !== null).map((i) => i.chapterId!);
+    if (ids.length === 0) throw new InputError(`Job #${id} không có chương lỗi.`);
+    return this.createJobFrom(ids);
+  }
+
+  cancelJob(id: number) {
+    return this.db.tx(() => {
+      const j = this.db.get("SELECT * FROM jobs WHERE id = ?", id);
+      if (!j) throw new NotFound(`Không có job #${id}.`);
+      if (!UNFINISHED.includes(j.status)) throw new InputError(`Job #${id} đã kết thúc (${j.status}).`);
+      this.db.run("UPDATE job_items SET status = 'cho' WHERE job_id = ? AND status = 'dang-lam'", id);
+      this.db.run("UPDATE jobs SET status = 'da-huy', finished_at = ? WHERE id = ?", this.now(), id);
+      return { jobId: id, status: "da-huy" };
+    });
+  }
+
+  topJob(id: number) {
+    return this.db.tx(() => {
+      const j = this.db.get("SELECT * FROM jobs WHERE id = ?", id);
+      if (!j) throw new NotFound(`Không có job #${id}.`);
+      if (j.status !== "cho") throw new InputError(`Chỉ đưa lên đầu được job đang chờ (job #${id}: ${j.status}).`);
+      const min = this.db.get("SELECT COALESCE(MIN(queue_order), 0) - 1 AS n FROM jobs")!.n as number;
+      this.db.run("UPDATE jobs SET queue_order = ? WHERE id = ?", min, id);
+      return { jobId: id };
+    });
+  }
+
+  deleteJob(id: number) {
+    return this.db.tx(() => {
+      const j = this.db.get("SELECT * FROM jobs WHERE id = ?", id);
+      if (!j) throw new NotFound(`Không có job #${id}.`);
+      if (UNFINISHED.includes(j.status)) throw new InputError(`Job #${id} chưa kết thúc (${j.status}); hãy huỷ trước.`);
+      this.db.run("DELETE FROM jobs WHERE id = ?", id);
+      return { jobId: id };
+    });
+  }
+
+  /** Keeps the newest HISTORY_LIMIT finished jobs. */
+  pruneHistory(): void {
+    this.db.run(
+      `DELETE FROM jobs WHERE status IN ('xong','xong-co-loi','da-huy') AND id NOT IN
+       (SELECT id FROM jobs WHERE status IN ('xong','xong-co-loi','da-huy') ORDER BY finished_at DESC, id DESC LIMIT ?)`,
+      HISTORY_LIMIT,
+    );
+  }
+
+  // ---- queue pause ----
+  pauseQueue() {
+    this.db.run("UPDATE settings SET queue_paused = 1, pause_reason = 'tay' WHERE id = 1");
+    return { paused: true, reason: "tay" };
+  }
+
+  resumeQueue() {
+    this.db.run("UPDATE settings SET queue_paused = 0, pause_reason = NULL WHERE id = 1");
+    return { paused: false, reason: null };
+  }
+}
+
+async function dirSize(dir: string): Promise<number> {
+  let total = 0;
+  try {
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      total += e.isDirectory() ? await dirSize(p) : (await stat(p)).size;
+    }
+  } catch {
+    // vanished
+  }
+  return total;
+}
+
+/** Library folder → opened Library. The folder must already hold library.db. */
+export function openLibrary(root: string, opts: LibraryOptions = {}): Library {
+  const dbPath = join(root, "library.db");
+  if (!existsSync(dbPath)) throw new InputError(`Thư mục không phải thư viện n2a (thiếu library.db): ${root}`);
+  return new Library(root, openDb(dbPath, false), opts);
+}
+
+/** Registers a folder as a library: creates library.db when missing, otherwise just opens the existing one. */
+export async function initLibrary(root: string, opts: LibraryOptions = {}): Promise<{ library: Library; created: boolean }> {
+  await mkdir(root, { recursive: true });
+  const dbPath = join(root, "library.db");
+  const created = !existsSync(dbPath);
+  return { library: new Library(root, openDb(dbPath, true), opts), created };
+}

@@ -1,0 +1,272 @@
+import { existsSync } from "node:fs";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { probeImage } from "../media/ffmpeg";
+import { InputError, NotFound } from "./errors";
+import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
+
+let c: Ctx;
+beforeEach(async () => {
+  c = await makeLibrary();
+});
+afterEach(() => c.cleanup());
+
+async function addStory(name = "Đấu Phá Thương Khung") {
+  return c.lib.addStory({ name });
+}
+async function addChapters(slug: string, n: number) {
+  const ids: number[] = [];
+  for (let i = 1; i <= n; i++) {
+    const f = await textFile(c.dir, `c${i}-${Math.random()}.txt`, chapterText(i));
+    ids.push((await c.lib.addChapter(slug, { input: f })).id);
+  }
+  return ids;
+}
+const stateOf = async (slug?: string) => (await c.lib.getStatus(slug)).stories.flatMap((s) => s.chapters);
+
+describe("story, chapters, auto job, run", () => {
+  test("story add makes a generated thumbnail and a background copy; 3 chapters are converted by the auto job", async () => {
+    const s = await addStory();
+    expect(s.slug).toBe("dau-pha-thuong-khung");
+    expect(s.thumbnailGenerated).toBe(true);
+    expect(s.backgroundFromThumbnail).toBe(true);
+    const info = await probeImage(await getTools(), join(c.lib.storyDir(s.slug), s.thumbnail));
+    expect(info?.codec).toBe("png");
+    // the thumbnail really has dark text on a white page
+    expect((await readFile(join(c.lib.storyDir(s.slug), s.thumbnail))).length).toBeGreaterThan(5000);
+    const bg = await readFile(join(c.lib.storyDir(s.slug), s.background));
+    expect(bg.equals(await readFile(join(c.lib.storyDir(s.slug), s.thumbnail)))).toBe(true);
+
+    const f = await textFile(c.dir, "a.txt", chapterText(1));
+    const a = await c.lib.addChapter(s.slug, { input: f });
+    expect(a.action).toBe("added");
+    const stdin = new TextEncoder().encode(chapterText(2));
+    await c.cleanup();
+    c = await makeLibrary({ readStdin: async () => stdin });
+    const s2 = await addStory();
+    const r1 = await c.lib.addChapter(s2.slug, { input: await textFile(c.dir, "a.txt", chapterText(1)) });
+    const r2 = await c.lib.addChapter(s2.slug, { input: "-" });
+    const r3 = await c.lib.addChapter(s2.slug, { input: await textFile(c.dir, "c.txt", chapterText(3)) });
+    expect(new Set([r1.jobId, r2.jobId, r3.jobId]).size).toBe(1);
+
+    const { summary } = await run(c.lib);
+    expect(summary).toMatchObject({ done: 3, failed: 0, jobs: 1, paused: false });
+    const files = (await readdir(c.lib.outDir(s2.slug))).sort();
+    expect(files).toEqual([
+      "00001 - Chương 1 Khởi đầu.mp4",
+      "00001 - Chương 1 Khởi đầu.srt",
+      "00002 - Chương 2 Khởi đầu.mp4",
+      "00002 - Chương 2 Khởi đầu.srt",
+      "00003 - Chương 3 Khởi đầu.mp4",
+      "00003 - Chương 3 Khởi đầu.srt",
+    ]);
+    expect((await stateOf()).map((x) => x.state)).toEqual(["co-video", "co-video", "co-video"]);
+    expect(existsSync(c.lib.workDir(r1.id))).toBe(false);
+    expect((await c.lib.getJob(r1.jobId!)).status).toBe("xong");
+  });
+
+  test("text without anything to read is rejected", async () => {
+    const s = await addStory();
+    await expect(c.lib.addChapter(s.slug, { input: await textFile(c.dir, "e.txt", "...\n\n---\n") })).rejects.toBeInstanceOf(InputError);
+  });
+
+  test("auto job off: new chapters get no job", async () => {
+    c.lib.setSettings({ autoJob: false });
+    const s = await addStory();
+    const [id] = await addChapters(s.slug, 1);
+    expect((await c.lib.showChapter(id!)).inJob).toBeNull();
+    expect((await run(c.lib)).summary.done).toBe(0);
+  });
+});
+
+describe("outdated detection", () => {
+  async function ready() {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    const ids = await addChapters(s.slug, 3);
+    await run(c.lib);
+    return { s, ids };
+  }
+
+  test("content change → lech (noi-dung); run skips it; a job redoes only that chapter", async () => {
+    const { s, ids } = await ready();
+    const r = await c.lib.updateChapter(ids[1]!, await textFile(c.dir, "n.txt", chapterText(2, "Thêm câu mới. ")));
+    expect(r.action).toBe("updated");
+    const st = await stateOf(s.slug);
+    expect(st[1]).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+    const again = await run(c.lib);
+    expect(again.provider.calls).toHaveLength(0);
+    const job = c.lib.createJob({ story: s.slug, chapters: [ids[1]!] });
+    expect(job.chapters).toEqual([ids[1]]);
+    const second = await run(c.lib);
+    expect(second.summary.done).toBe(1);
+    expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["co-video", "co-video", "co-video"]);
+  });
+
+  test("voice, defaults, thumbnail and background changes", async () => {
+    const { s } = await ready();
+    const t = await c.lib.setStory(s.slug, { voice: "fake-en" });
+    expect(t.affectedChapters).toBe(3);
+    expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["giong-toc-do"] });
+    await c.lib.setStory(s.slug, { voice: null });
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+
+    const other = await c.lib.addStory({ name: "Truyện riêng", voice: "fake-vi" });
+    await c.lib.addChapter(other.slug, { input: await textFile(c.dir, "o.txt", chapterText(1)) });
+    await run(c.lib);
+    const d = await c.lib.setDefaults({ voice: "fake-en" });
+    expect(d).toMatchObject({ affectedStories: 1, affectedChapters: 3 });
+    expect((await stateOf(other.slug))[0]!.state).toBe("co-video");
+    expect((await stateOf(s.slug))[0]!.reasons).toEqual(["giong-toc-do"]);
+    await c.lib.setDefaults({ voice: "fake-vi" });
+
+    // a new thumbnail keeps the background, so nothing goes out of date
+    const png = join(c.lib.storyDir(s.slug), s.thumbnail);
+    await c.lib.setStory(s.slug, { thumbnail: png });
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    // another background does
+    const jpg = await makeJpeg();
+    await c.lib.setStory(s.slug, { background: jpg });
+    expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["nen"] });
+  });
+
+  test("a rate written two ways is one setting", async () => {
+    const { s } = await ready();
+    await c.lib.setStory(s.slug, { rate: 1.0 });
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+  });
+
+  test("an unknown voice is refused; no network only warns", async () => {
+    const s = await addStory();
+    await expect(c.lib.setStory(s.slug, { voice: "khong-co" })).rejects.toBeInstanceOf(InputError);
+    await c.cleanup();
+    c = await makeLibrary({ voiceProvider: () => { throw new Error("offline"); } });
+    const s2 = await addStory();
+    const r = await c.lib.setStory(s2.slug, { voice: "bat-ky" });
+    expect(r.warnings.join()).toContain("chưa kiểm tra được giọng");
+  });
+
+  test("missing files are reported", async () => {
+    const { s } = await ready();
+    const st = await stateOf(s.slug);
+    await writeFile(join(c.lib.outDir(s.slug), `${st[0]!.videoFile}.mp4`), "x");
+    const { rm } = await import("node:fs/promises");
+    await rm(join(c.lib.outDir(s.slug), `${st[0]!.videoFile}.mp4`));
+    await rm(join(c.lib.outDir(s.slug), `${st[1]!.videoFile}.srt`));
+    const after = await stateOf(s.slug);
+    expect(after[0]!.state).toBe("mat-file");
+    expect(after[1]).toMatchObject({ state: "co-video", notes: ["thiếu phụ đề"] });
+  });
+});
+
+async function makeJpeg(): Promise<string> {
+  const { execFileSync } = await import("node:child_process");
+  const t = await getTools();
+  const out = join(c.dir, "bg.jpg");
+  execFileSync(t.ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", out]);
+  return out;
+}
+
+describe("dedupe by source url", () => {
+  test("unchanged, updated, BOM/CRLF-insensitive, title follows", async () => {
+    const s = await addStory();
+    const url = "https://example.com/c1";
+    const a = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "1.txt", chapterText(1)), sourceUrl: url });
+    expect(a.action).toBe("added");
+    const bomCrlf = "﻿" + chapterText(1).replace(/\n/g, "\r\n");
+    const same = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "2.txt", bomCrlf), sourceUrl: url });
+    expect(same).toMatchObject({ id: a.id, action: "unchanged" });
+    const diff = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "3.txt", chapterText(1, "Khác. ")), sourceUrl: url, title: "Tên mới" });
+    expect(diff).toMatchObject({ id: a.id, action: "updated" });
+    expect((await c.lib.showChapter(a.id)).title).toBe("Tên mới");
+    expect((await c.lib.showStory(s.slug)).chapterList).toHaveLength(1);
+    // update with identical content does nothing
+    expect((await c.lib.updateChapter(a.id, await textFile(c.dir, "4.txt", chapterText(1, "Khác. ")))).action).toBe("unchanged");
+  });
+
+  test("updated chapters do not enter the auto job; title comes from the heading", async () => {
+    const s = await addStory();
+    const a = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "1.txt", chapterText(1)), sourceUrl: "u" });
+    await run(c.lib);
+    const upd = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "2.txt", chapterText(1, "Sửa. ")), sourceUrl: "u" });
+    expect(upd.jobId).toBeNull();
+    expect((await c.lib.showChapter(a.id)).inJob).toBeNull();
+    expect((await c.lib.showChapter(a.id)).title).toBe("Chương 1: Khởi đầu");
+  });
+});
+
+describe("move, retitle, delete", () => {
+  async function ready() {
+    const s = await addStory();
+    const ids = await addChapters(s.slug, 3);
+    await run(c.lib);
+    return { s, ids };
+  }
+  const names = async (slug: string) => (await readdir(c.lib.outDir(slug))).filter((n) => n.endsWith(".mp4")).sort();
+
+  test("move renames files without making anything outdated; retitle renames only", async () => {
+    const { s, ids } = await ready();
+    const r = await c.lib.moveChapter(ids[2]!, 1);
+    expect(r.warnings).toEqual([]);
+    expect(await names(s.slug)).toEqual(["00001 - Chương 3 Khởi đầu.mp4", "00002 - Chương 1 Khởi đầu.mp4", "00003 - Chương 2 Khởi đầu.mp4"]);
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    await c.lib.setChapter(ids[2]!, { title: "Mới/Tinh*?" });
+    expect(await names(s.slug)).toContain("00001 - Mới Tinh.mp4");
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    await expect(c.lib.moveChapter(ids[0]!, 9)).rejects.toBeInstanceOf(InputError);
+  });
+
+  test("a rename that is blocked leaves the chapter pending and is fixed by the next operation", async () => {
+    const { s, ids } = await ready();
+    let blocked = true;
+    const { rename } = await import("node:fs/promises");
+    await c.cleanup();
+    // reopen with a rename that fails while "blocked"
+    const dir = c.dir;
+    void dir;
+    c = await makeLibrary({ fsOps: { rename: async (a, b) => { if (blocked && a.includes("Chương 1")) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" }); return rename(a, b); } } });
+    const s2 = await addStory();
+    const ids2 = await addChapters(s2.slug, 3);
+    await run(c.lib);
+    void s; void ids;
+    const r = await c.lib.moveChapter(ids2[2]!, 1);
+    expect(r.warnings.length).toBeGreaterThan(0);
+    const st = await stateOf(s2.slug);
+    expect(st.find((x) => x.id === ids2[0])!.renamePending).toBe(true);
+    expect(st.every((x) => x.state === "co-video")).toBe(true);
+    blocked = false;
+    const r2 = await c.lib.setChapter(ids2[1]!, { title: "Hai" });
+    expect(r2.warnings).toEqual([]);
+    expect((await stateOf(s2.slug)).every((x) => !x.renamePending)).toBe(true);
+    expect(await names(s2.slug)).toEqual(["00001 - Chương 3 Khởi đầu.mp4", "00002 - Chương 1 Khởi đầu.mp4", "00003 - Hai.mp4"]);
+  });
+
+  test("deleting a chapter removes its files and cache, shifts positions, drops it from jobs", async () => {
+    const { s, ids } = await ready();
+    const job = c.lib.createJob({ story: s.slug, chapters: [ids[1]!, ids[2]!] });
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(c.lib.workDir(ids[1]!), { recursive: true });
+    await c.lib.deleteChapter(ids[1]!);
+    expect(existsSync(c.lib.textPath(s.slug, ids[1]!))).toBe(false);
+    expect(existsSync(c.lib.workDir(ids[1]!))).toBe(false);
+    expect(await names(s.slug)).toEqual(["00001 - Chương 1 Khởi đầu.mp4", "00002 - Chương 3 Khởi đầu.mp4"]);
+    const j = c.lib.getJob(job.jobId);
+    expect(j.items.find((i) => i.status === "bo-qua")).toBeTruthy();
+    expect((await stateOf(s.slug)).map((x) => x.position)).toEqual([1, 2]);
+    await expect(c.lib.showChapter(ids[1]!)).rejects.toBeInstanceOf(NotFound);
+  });
+
+  test("deleting a story removes its folder, rows and its jobs", async () => {
+    const { s } = await ready();
+    const other = await c.lib.addStory({ name: "Khác" });
+    const [oc] = await addChapters(other.slug, 1);
+    await run(c.lib);
+    const mixed = c.lib.createJob({ story: s.slug });
+    const r = await c.lib.deleteStory(s.slug);
+    expect(r.deletedVideos).toBe(3);
+    expect(existsSync(c.lib.storyDir(s.slug))).toBe(false);
+    expect(() => c.lib.getJob(mixed.jobId)).toThrow(NotFound);
+    expect((await c.lib.showChapter(oc!)).story).toBe(other.slug);
+  });
+});
