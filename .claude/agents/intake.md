@@ -27,9 +27,10 @@ that, scoped so it can land as one small pull request.
 
 ## Decide
 
-This project is `n2a`: a Python command-line tool that turns a Vietnamese
-novel (`.txt`, UTF-8) into one seamless `.mp3` through pluggable TTS
-providers (edge-tts by default) and ffmpeg. There is no web UI or server.
+This project is `n2a`: a TypeScript tool (a Node CLI plus an Electron desktop
+app) being built to turn a Vietnamese novel (`.txt`, UTF-8) into one seamless
+`.mp3` through pluggable TTS providers (edge-tts by default) and ffmpeg. See
+`docs/superpowers/specs/` for the roadmap and the current phase.
 
 - **ACCEPT** when the request is clear, fits the project, and can be built and
   reviewed as one pull request. If it is too big, accept a smaller first slice

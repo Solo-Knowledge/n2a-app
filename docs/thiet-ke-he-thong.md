@@ -1,5 +1,7 @@
 # Tài liệu thiết kế hệ thống — n2a
 
+> **Lưu ý (2026-11-30):** tài liệu này mô tả bản Python đã bị xoá khỏi `main`; code còn ở nhánh `backup`. Quy tắc nghiệp vụ vẫn là chuẩn để port sang TypeScript ở giai đoạn 1a.
+
 > Phiên bản: 0.1.0 · Cập nhật: 2026-11-30
 > Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Spec MVP gốc](superpowers/specs/2026-11-30-n2a-mvp-design.md)
 
