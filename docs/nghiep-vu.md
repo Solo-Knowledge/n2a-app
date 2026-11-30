@@ -5,11 +5,11 @@
 
 ## 1. Bài toán
 
-Người đọc có các chương truyện dạng chữ (`.txt`) và muốn **nghe** chúng như sách nói. Kết quả mong muốn là một file mp3 liền mạch, có chỗ ngừng tự nhiên giữa các đoạn và các chương.
+Người đọc có các chương truyện dạng chữ (`.txt`) và muốn **nghe** chúng như sách nói. Kết quả mong muốn là một video `.mp4` liền mạch kèm phụ đề `.srt`, có chỗ ngừng tự nhiên giữa các đoạn và các chương.
 
 ## 2. Cam kết với người dùng
 
-1. **Không thiếu nội dung.** File mp3 hoặc có đủ toàn bộ truyện, hoặc không được tạo ra. Công cụ không bao giờ trả về một file bị mất đoạn.
+1. **Không thiếu nội dung.** File mp4 hoặc có đủ toàn bộ truyện, hoặc không được tạo ra. Công cụ không bao giờ trả về một file bị mất đoạn.
 2. **Không mất công đã làm.** Nếu bị lỗi mạng hoặc người dùng tự dừng giữa chừng, chạy lại đúng lệnh cũ thì phần đã đọc xong được giữ lại.
 3. **Đọc tự nhiên.** Văn bản được dọn sạch trước khi đọc, ngừng ngắn giữa các đoạn và ngừng dài sau tiêu đề chương hoặc dấu ngắt cảnh.
 
@@ -29,7 +29,7 @@ Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị 
 | Chức năng | Lệnh |
 |---|---|
 | Chuyển truyện thành audio | `n2a convert truyen.txt` |
-| Chọn file đầu ra | `-o out/chuong1.mp3` |
+| Chọn file đầu ra | `-o out/chuong1.mp4` |
 | Chọn giọng | `--voice vi-VN-NamMinhNeural` |
 | Đổi tốc độ đọc | `--rate 1.2` (nhanh hơn 20%) |
 | Đọc nhanh hơn bằng cách gửi nhiều lượt cùng lúc | `--concurrency 3` (dễ bị dịch vụ chặn hơn) |
@@ -42,7 +42,9 @@ Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị 
 - Tốc độ đọc phải lớn hơn 0, số luồng phải từ 1 trở lên.
 - Dịch vụ đọc được chọn phải tồn tại.
 - Phải tìm được `ffmpeg`/`ffprobe`, công cụ dùng để ghép âm thanh. n2a có kèm sẵn; có thể chỉ định bằng biến `N2A_FFMPEG`/`N2A_FFPROBE`.
-- Nếu không ghi `-o` thì file ra có cùng tên với file vào, đổi đuôi thành `.mp3`.
+- Nếu không ghi `-o` thì file ra có cùng tên với file vào, đổi đuôi thành `.mp4`. File `.srt` có cùng tên gốc, đặt cạnh.
+- `-o` phải có đuôi `.mp4` (không phân biệt hoa thường).
+- Nếu có `--image`, ảnh phải là JPG, PNG hoặc GIF đọc được (kiểm tra theo nội dung file, không theo đuôi). Ảnh sai là lỗi đầu vào, được báo ở bước này, trước khi đọc truyện.
 
 ➜ Sai ở bước này thì công cụ báo lỗi ngay và chưa gửi gì đi.
 
@@ -91,16 +93,20 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 - Chỉ những lượt đạt yêu cầu mới được lưu vào ngăn chứa. Vì vậy phần lưu lại để chạy tiếp không bao giờ chứa audio hỏng.
 
 ### Bước 9. Quyết định có xuất file hay không
-- Nếu **dù chỉ một lượt** vẫn lỗi sau 4 lần thử, công cụ **dừng và không tạo mp3**. Thông báo có dạng: *"Đoạn 17/40 thất bại: … Chạy lại cùng lệnh để tiếp tục từ đoạn đã xong."*
+- Nếu **dù chỉ một lượt** vẫn lỗi sau 4 lần thử, công cụ **dừng và không tạo mp4/srt**. Thông báo có dạng: *"Đoạn 17/40 thất bại: … Chạy lại cùng lệnh để tiếp tục từ đoạn đã xong."*
 - Các lượt đã xong vẫn được giữ lại cho lần chạy sau.
 
 ### Bước 10. Ghép thành sách nói
 - Nối audio của các lượt theo đúng thứ tự, chèn khoảng lặng đã định ở bước 4 (0,6 giây hoặc 1,5 giây).
-- Xuất ra một file mp3 duy nhất. File được ghi vào `<tên>.part.mp3` trước, xong mới đổi sang tên thật, nên lỗi hoặc Ctrl+C lúc đang ghép không để lại file mp3 cụt.
+- Audio ghép được giữ dưới dạng PCM 24 kHz mono. Vị trí bắt đầu của từng đoạn đọc được tính chính xác từ số byte PCM đã ghi (1 ms = 48 byte), không đo bằng ffprobe.
+- **Phụ đề:** mỗi chunk đọc được chia thành câu. Nếu provider trả mốc thời gian theo câu và chữ-số của chúng khớp với văn bản của chunk thì dùng mốc đó (mỗi câu của provider "ăn" đúng số chữ-số của nó trong văn bản chunk). Ngược lại (không có mốc, hoặc edge đổi số thành chữ...) thì **tự chia**: tách văn bản chunk bằng regex ranh giới câu của chunker, chia thời lượng audio thật của chunk theo số code point từng câu. Văn bản hiển thị luôn là văn bản chunk, không phải văn bản provider trả về.
+- Mỗi câu thành một hoặc nhiều cue; một cue không chứa hai câu, tối đa 2 dòng × 42 code point (câu dài hơn 84 được tách tại `, ; :` rồi tại khoảng trắng). Cue kết thúc lúc câu đọc xong, hiện ít nhất 1 giây nhưng không chồng cue sau và không quá hết audio. Tiêu đề chương là một cue riêng; dấu `***` không có phụ đề.
+- Mp4 được ghép trong một lượt ffmpeg từ PCM: H.264 `yuv420p` 1280×720, audio AAC mono. Ảnh tĩnh và nền tối mặc định chạy khoảng 1 hình/giây; GIF lặp suốt video, tối đa 5 hình/giây. Độ dài video bằng đúng độ dài PCM.
+- Ghi file kết quả theo thứ tự: ghi `<tên>.part.srt` → ffmpeg ghi `<tên>.part.mp4` → xoá `.srt` cũ → đổi tên `.part.mp4` → đổi tên `.part.srt`. Không bao giờ có mp4 mới đi cùng srt cũ; ngắt rất hẹp giữa hai lần đổi tên có thể chỉ còn mp4 (chạy lại cùng lệnh sẽ làm lại cả hai từ cache).
 
 ### Bước 11. Hoàn tất
 - Xoá ngăn lưu tạm, trừ khi có `--keep-work`.
-- Báo kết quả, ví dụ: `Đã xong: truyen.mp3 (13:05, 12 đoạn lấy từ cache)`.
+- Báo kết quả, ví dụ: `Đã xong: truyen.mp4 + truyen.srt (13:05, 12 đoạn lấy từ cache)`.
 
 ## 6. Các tình huống ngoại lệ
 
@@ -119,7 +125,7 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 | Mã | Quy tắc |
 |---|---|
 | BR-01 | Chỉ nhận file văn bản UTF-8 |
-| BR-02 | Không bao giờ xuất file mp3 thiếu nội dung |
+| BR-02 | Không bao giờ xuất file mp4/srt thiếu nội dung |
 | BR-03 | Mỗi lượt gửi được thử tối đa 4 lần với lỗi tạm thời; lỗi cố định thì không thử lại |
 | BR-04 | Audio ngắn hơn 40% mức ước tính thì coi là hỏng (chỉ áp dụng với lượt có từ 20 chữ trở lên) |
 | BR-05 | Ngừng 0,6 giây sau đoạn văn; ngừng 1,5 giây sau tiêu đề và ngắt cảnh |

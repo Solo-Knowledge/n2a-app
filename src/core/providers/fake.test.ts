@@ -77,3 +77,20 @@ test("delayMs slows each call and an abort cuts the wait short", async () => {
   });
   expect(Date.now() - t1).toBeLessThan(1000);
 });
+
+test("sentences follow the boundary rule and add up to the wav length", async () => {
+  const p = new FakeProvider();
+  const text = "Xin chào các bạn. Hôm nay trời đẹp lắm! Đi chơi nhé?";
+  const chunk = await p.synthesize(text, synthesisSettings("fake-vi"));
+  expect(chunk.sentences!.map((s) => s.text)).toEqual(["Xin chào các bạn.", "Hôm nay trời đẹp lắm!", "Đi chơi nhé?"]);
+  const last = chunk.sentences!.at(-1)!;
+  expect((last.offsetMs + last.durationMs) / 1000).toBeCloseTo(wavSeconds(chunk.data), 3);
+  expect(chunk.sentences![0]!.offsetMs).toBe(0);
+});
+
+test("sentences: false returns none; misalign changes the text", async () => {
+  const text = "Một câu. Hai câu.";
+  expect((await new FakeProvider({ sentences: false }).synthesize(text, synthesisSettings("fake-vi"))).sentences).toBeNull();
+  const mis = await new FakeProvider({ misalign: true }).synthesize(text, synthesisSettings("fake-vi"));
+  expect(mis.sentences!.map((s) => s.text).join(" ")).not.toBe(text);
+});

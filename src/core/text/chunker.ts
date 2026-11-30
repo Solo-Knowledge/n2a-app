@@ -2,10 +2,10 @@
 // Every length, slice and search counts code points, like Python, never UTF-16 units.
 import { InputError } from "./loader";
 import { endsSentence, type Paragraph } from "./paragraphs";
+import { SENTENCE_BOUNDARY } from "./sentences";
 
 export const PARAGRAPH_PAUSE_MS = 600;
 export const LONG_PAUSE_MS = 1500;
-const SENTENCE_BOUNDARY = /[.!?…]+["”’)]*\s+/gu;
 const ALNUM = /[\p{L}\p{N}]/u;
 
 export type Chunk = { index: number; text: string; speak: boolean; pauseAfterMs: number };

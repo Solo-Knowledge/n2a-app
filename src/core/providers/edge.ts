@@ -6,6 +6,7 @@ import {
   type AudioChunk,
   PermanentProviderError,
   type ProviderError,
+  type ProviderSentence,
   type SynthesisSettings,
   TransientProviderError,
   type TTSProvider,
@@ -109,10 +110,12 @@ export class EdgeProvider implements TTSProvider {
     const inner = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
     const collect = (async () => {
       const parts: Uint8Array[] = [];
+      const sentences: ProviderSentence[] = [];
       for await (const ev of this.transport.stream(text, params, inner)) {
         if (ev.type === "audio") parts.push(ev.data);
+        else sentences.push({ text: ev.text, offsetMs: ev.offsetMs, durationMs: ev.durationMs });
       }
-      return parts;
+      return { parts, sentences };
     })();
     collect.catch(() => {}); // may lose the race below
     // Race the iteration too, so a transport that ignores its signal cannot hang the run.
@@ -120,9 +123,9 @@ export class EdgeProvider implements TTSProvider {
       if (inner.aborted) reject(inner.reason);
       inner.addEventListener("abort", () => reject(inner.reason), { once: true });
     });
-    let parts: Uint8Array[];
+    let collected: { parts: Uint8Array[]; sentences: ProviderSentence[] };
     try {
-      parts = await Promise.race([collect, stopped]);
+      collected = await Promise.race([collect, stopped]);
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
       if (deadline.signal.aborted) {
@@ -132,6 +135,7 @@ export class EdgeProvider implements TTSProvider {
     } finally {
       clearTimeout(timer);
     }
+    const { parts, sentences } = collected;
     const size = parts.reduce((n, p) => n + p.length, 0);
     if (size === 0) throw new TransientProviderError("edge-tts: không nhận được audio");
     const data = new Uint8Array(size);
@@ -140,7 +144,7 @@ export class EdgeProvider implements TTSProvider {
       data.set(p, offset);
       offset += p.length;
     }
-    return { data, format: "mp3", sampleRate: 24000 };
+    return { data, format: "mp3", sampleRate: 24000, sentences: sentences.length > 0 ? sentences : null };
   }
 
   async listVoices(language?: string): Promise<Voice[]> {

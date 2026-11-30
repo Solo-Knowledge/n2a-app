@@ -1,7 +1,7 @@
 // End-to-end check of Ctrl+C on the real CLI (spec phase 1a, conditions 5 and 7):
 //   node scripts/e2e/interrupt.mjs <program> [args...]      e.g.  node scripts/e2e/interrupt.mjs node dist/cli/n2a.js
-// 1. a slow `convert --provider fake` is interrupted with a real Ctrl+C → exit 130, no .mp3, finished chunks kept, no .part
-// 2. the same command rerun → exit 0, "đoạn lấy từ cache", the .mp3 exists
+// 1. a slow `convert --provider fake` is interrupted with a real Ctrl+C → exit 130, no .mp4, finished chunks kept, no .part
+// 2. the same command rerun → exit 0, "đoạn lấy từ cache", the .mp4 + .srt exist
 // On Windows set N2A_CTRLC_HELPER to the built ctrlc-helper.exe (Node cannot send a console Ctrl+C itself).
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -32,7 +32,7 @@ const word = "chương hắn nhìn ra ngoài cửa sổ thật lâu ";
 const paragraph = (i) => `Đoạn ${i}: ${word.repeat(22)}`.trim() + ".";
 writeFileSync(join(dir, "chương 1.txt"), Array.from({ length: CHUNKS }, (_, i) => paragraph(i)).join("\n\n"), "utf8");
 const args = [...scriptArgs, "convert", "chương 1.txt", "--provider", "fake", "--concurrency", "1"];
-const mp3 = join(dir, "chương 1.mp3");
+const mp3 = join(dir, "chương 1.mp4");
 
 function interrupted() {
   if (process.platform === "win32") {
@@ -64,15 +64,16 @@ try {
   console.log(`interrupted run: exit ${first.code} after ${Date.now() - t0} ms`);
   const files = workFiles();
   check(first.code === 130, `Ctrl+C exits 130 (got ${first.code})`);
-  check(!existsSync(mp3) && !existsSync(join(dir, "chương 1.part.mp3")), "no .mp3 (not even .part.mp3) after the interruption");
-  check(files.length > 0 && files.length < CHUNKS, `finished chunks kept: ${files.length} of ${CHUNKS}`);
+  check(!existsSync(mp3) && !existsSync(join(dir, "chương 1.part.mp4")), "no .mp4 (not even .part.mp4) after the interruption");
+  const kept = files.filter((f) => !f.endsWith(".json"));
+  check(kept.length > 0 && kept.length < CHUNKS, `finished chunks kept: ${kept.length} of ${CHUNKS}`);
   check(!files.some((f) => f.endsWith(".part")), "no .part file left in the work folder");
 
   const second = spawnSync(exe, args, { cwd: dir, env: { ...process.env, N2A_FAKE_DELAY_MS: "0" }, encoding: "utf8" });
   console.log(`rerun: exit ${second.status}: ${second.stdout.trim()}`);
   check(second.status === 0, `rerun exits 0 (got ${second.status})`);
   check(/đoạn lấy từ cache/.test(second.stdout), "rerun reports chunks taken from the cache");
-  check(existsSync(mp3), "rerun produces the .mp3");
+  check(existsSync(mp3), "rerun produces the .mp4");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

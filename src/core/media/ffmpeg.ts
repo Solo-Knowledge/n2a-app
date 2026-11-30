@@ -1,9 +1,8 @@
 // Measures and joins audio with ffmpeg/ffprobe. Children are spawned with an argument array, never a shell.
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { mkdir, mkdtemp, open, rename, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, extname, join } from "node:path";
+import { open } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 
 export const SAMPLE_RATE = 24000;
 const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000; // s16le mono
@@ -130,56 +129,152 @@ export async function probeDuration(tools: FfmpegTools, path: string, signal?: A
   return seconds;
 }
 
-/** `<dir>/<stem>.part.mp3`: the file the final mp3 is encoded into before being renamed. */
-export function partPath(output: string): string {
-  return join(dirname(output), `${basename(output, extname(output))}.part.mp3`);
-}
+export type SegmentLayout = { startMs: number; audioMs: number };
+export type PcmResult = { layout: SegmentLayout[]; totalMs: number };
 
 /**
- * Decodes every segment to 24 kHz mono PCM, appends `pauseMs` of silence after each, and encodes one mp3.
- * The mp3 is written to partPath(output) and renamed only on success, so `output` never holds a cut file.
- * Returns the output's duration in seconds.
+ * Decodes every segment to 24 kHz mono PCM into `pcmPath`, appending `pauseMs` of silence after each.
+ * Positions are exact: 1 ms is 48 bytes. `layout[i]` is where segment i's audio starts and how long it is
+ * (the pause is not part of `audioMs`).
  */
-export async function assemble(
+export async function decodeToPcm(
   tools: FfmpegTools,
   segments: Segment[],
-  output: string,
+  pcmPath: string,
   signal?: AbortSignal,
-): Promise<number> {
-  await mkdir(dirname(output), { recursive: true });
-  const part = partPath(output);
-  const tmp = await mkdtemp(join(tmpdir(), "n2a-pcm-"));
+): Promise<PcmResult> {
+  const layout: SegmentLayout[] = [];
+  let bytes = 0;
+  const fh = await open(pcmPath, "w");
   try {
-    const pcm = join(tmp, "all.pcm");
-    const fh = await open(pcm, "w");
-    try {
-      for (const seg of segments) {
-        const decoded = await run(
-          "ffmpeg",
-          tools.ffmpeg,
-          ["-v", "error", "-i", seg.path, "-f", "s16le", "-ac", "1", "-ar", String(SAMPLE_RATE), "-"],
-          signal,
-        );
-        await fh.write(decoded);
-        if (seg.pauseMs > 0) await fh.write(Buffer.alloc(seg.pauseMs * BYTES_PER_MS));
+    for (const seg of segments) {
+      const decoded = await run(
+        "ffmpeg",
+        tools.ffmpeg,
+        ["-v", "error", "-i", seg.path, "-f", "s16le", "-ac", "1", "-ar", String(SAMPLE_RATE), "-"],
+        signal,
+      );
+      layout.push({ startMs: bytes / BYTES_PER_MS, audioMs: decoded.length / BYTES_PER_MS });
+      await fh.write(decoded);
+      bytes += decoded.length;
+      if (seg.pauseMs > 0) {
+        const pause = seg.pauseMs * BYTES_PER_MS;
+        await fh.write(Buffer.alloc(pause));
+        bytes += pause;
       }
+    }
+  } finally {
+    await fh.close();
+  }
+  return { layout, totalMs: bytes / BYTES_PER_MS };
+}
+
+export type ImageInfo = { path: string; codec: "mjpeg" | "png" | "gif"; fps: number; format: "jpeg_pipe" | "png_pipe" | "gif" };
+
+function parseRate(r: unknown): number {
+  const m = /^(\d+)\/(\d+)$/.exec(String(r ?? ""));
+  if (!m || Number(m[2]) === 0) return 0;
+  return Number(m[1]) / Number(m[2]);
+}
+
+/** Demuxer chosen from the file's first bytes, so a wrong or missing extension changes nothing. */
+async function sniffImageFormat(path: string): Promise<ImageInfo["format"] | null> {
+  let head: Buffer;
+  try {
+    const fh = await open(path, "r");
+    try {
+      const buf = Buffer.alloc(8);
+      const { bytesRead } = await fh.read(buf, 0, 8, 0);
+      head = buf.subarray(0, bytesRead);
     } finally {
       await fh.close();
     }
-    await run(
-      "ffmpeg",
-      tools.ffmpeg,
-      ["-v", "error", "-y", "-f", "s16le", "-ar", String(SAMPLE_RATE), "-ac", "1", "-i", pcm,
-       "-c:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", part],
+  } catch {
+    return null;
+  }
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpeg_pipe";
+  if (head.length >= 8 && head.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png_pipe";
+  if (head.length >= 6 && /^GIF8[79]a$/.test(head.toString("latin1", 0, 6))) return "gif";
+  return null;
+}
+
+/**
+ * Returns the image's info, or null when the file is not a readable JPG/PNG/GIF. Decided by content:
+ * the first bytes pick the format, ffprobe must see one video stream (mjpeg/png/gif, so no APNG), and
+ * ffmpeg must decode a first frame (so a broken file is rejected).
+ */
+export async function probeImage(tools: FfmpegTools, path: string, signal?: AbortSignal): Promise<ImageInfo | null> {
+  const format = await sniffImageFormat(path);
+  if (!format) return null;
+  try {
+    const out = await run(
+      "ffprobe",
+      tools.ffprobe,
+      ["-v", "error", "-f", format, "-show_entries", "stream=codec_type,codec_name,avg_frame_rate", "-of", "json", path],
       signal,
     );
-    signal?.throwIfAborted();
-    await rename(part, output);
+    const streams = (JSON.parse(out.toString("utf8")) as { streams?: { codec_type?: string; codec_name?: string; avg_frame_rate?: string }[] }).streams ?? [];
+    const only = streams[0];
+    if (streams.length !== 1 || only?.codec_type !== "video" || !["mjpeg", "png", "gif"].includes(only.codec_name ?? "")) return null;
+    await run("ffmpeg", tools.ffmpeg, ["-v", "error", "-f", format, "-i", path, "-frames:v", "1", "-f", "null", "-"], signal);
+    return { path, codec: only.codec_name as ImageInfo["codec"], fps: parseRate(only.avg_frame_rate), format };
   } catch (e) {
-    await rm(part, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+    if (e instanceof FfmpegError || e instanceof SyntaxError) return null;
     throw e;
-  } finally {
-    await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   }
-  return probeDuration(tools, output, signal);
+}
+
+export const VIDEO_WIDTH = 1280;
+export const VIDEO_HEIGHT = 720;
+const BACKGROUND = "0x101418";
+export const MAX_GIF_FPS = 5;
+
+/**
+ * One ffmpeg pass: PCM + picture → H.264/AAC mp4 written to `output` (use a `.part` name; the caller renames).
+ * Still pictures and the default background run at 1 frame/s; a GIF loops at its own rate, at most 5/s.
+ * The length is set with `-t` from the PCM length, so it does not depend on the 1 fps video.
+ */
+export async function encodeVideo(
+  tools: FfmpegTools,
+  o: { pcm: string; durationMs: number; image: ImageInfo | null; output: string },
+  signal?: AbortSignal,
+): Promise<void> {
+  const gif = o.image?.codec === "gif";
+  const nominal = gif ? Math.min(MAX_GIF_FPS, o.image!.fps > 0 ? o.image!.fps : MAX_GIF_FPS) : 1;
+  // Whole frames of equal length that add up to exactly the audio length (a last 1 s frame would run up to
+  // almost 1 s past the audio). The rate stays within one frame of the nominal one.
+  const seconds = o.durationMs / 1000;
+  const frames = Math.max(1, Math.ceil(seconds * nominal - 1e-6));
+  const fps = `${frames}/${seconds.toFixed(6)}`;
+  const bg = `color=c=${BACKGROUND}:s=${VIDEO_WIDTH}x${VIDEO_HEIGHT}:r=${fps}`;
+  const inputs: string[] = [];
+  let filter: string;
+  if (!o.image) {
+    filter = `${bg},format=yuv420p[v]`;
+  } else {
+    inputs.push("-f", o.image.format, ...(gif ? [] : ["-framerate", fps]), "-stream_loop", "-1", "-i", o.image.path);
+    const prep = gif ? `fps=${fps},` : "";
+    filter =
+      `${bg}[bg];[0:v]${prep}scale=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:force_original_aspect_ratio=decrease[fg];` +
+      `[bg][fg]overlay=(W-w)/2:(H-h)/2:format=auto,format=yuv420p[v]`;
+  }
+  const pcmIndex = o.image ? 1 : 0;
+  await run(
+    "ffmpeg",
+    tools.ffmpeg,
+    [
+      "-v", "error", "-y",
+      ...inputs,
+      "-f", "s16le", "-ar", String(SAMPLE_RATE), "-ac", "1", "-i", o.pcm,
+      "-filter_complex", filter,
+      "-map", "[v]", "-map", `${pcmIndex}:a`,
+      "-r", fps, "-frames:v", String(frames),
+      "-c:v", "libx264", ...(gif ? [] : ["-tune", "stillimage"]), "-pix_fmt", "yuv420p", "-preset", "veryfast",
+      "-c:a", "aac", "-b:a", "80k", "-ac", "1",
+      "-t", seconds.toFixed(6),
+      "-movflags", "+faststart",
+      "-f", "mp4", o.output,
+    ],
+    signal,
+  );
 }

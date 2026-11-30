@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
-import { type FfmpegTools, FfmpegError, partPath, resolveFfmpeg } from "./media/ffmpeg";
+import { type FfmpegTools, FfmpegError, resolveFfmpeg } from "./media/ffmpeg";
+import { partMp4Path, partSrtPath, srtPath } from "./output-files";
 import { ChunkFailed, convert, type ConvertOptions } from "./pipeline";
 import { PermanentProviderError, synthesisSettings, TransientProviderError, type SynthesisSettings } from "./providers/base";
 import { FAKE_CHARS_PER_SECOND, FakeProvider } from "./providers/fake";
@@ -29,10 +30,10 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const out = () => join(dir, "out.mp3");
+const out = () => join(dir, "out.mp4");
 
 function run(provider: FakeProvider, settings: SynthesisSettings = synthesisSettings("fake-vi"), o: Partial<ConvertOptions> = {}) {
-  return convert("c1.txt", "out.mp3", provider, settings, {
+  return convert("c1.txt", "out.mp4", provider, settings, {
     tools,
     cwd: dir,
     sleep: async (ms) => {
@@ -76,7 +77,7 @@ test("transient errors exhausted", async () => {
   expect(err.chunkIndex).toBe(speakChunks().find((c) => c.text.includes(PHRASE))!.index);
   expect(err.reason).toBe("x (đã thử 4 lần)");
   expect(existsSync(out())).toBe(false);
-  expect(workFiles()).toHaveLength(speakChunks().length - 1);
+  expect(workFiles()).toHaveLength((speakChunks().length - 1) * 2);
 });
 
 test("permanent errors are not retried", async () => {
@@ -148,16 +149,17 @@ test(".part files are never used as cache", async () => {
   const root = join(dir, ".n2a");
   const cached = workFiles().filter((f) => f.endsWith(".wav"));
   renameSync(join(root, cached[0]!), join(root, `${cached[0]}.part`));
+  renameSync(join(root, cached[0]!.replace(/wav$/, "json")), join(root, `${cached[0]!.replace(/wav$/, "json")}.part`));
   rmSync(out());
   const result = await run(fake());
   expect(result.chunksFromCache).toBe(result.chunksTotal - 1);
 });
 
-test("a stale out.part.mp3 is overwritten", async () => {
-  writeFileSync(partPath(out()), "garbage");
+test("a stale out.part.mp4 is overwritten", async () => {
+  writeFileSync(partMp4Path(out()), "garbage");
   await run(fake());
   expect(existsSync(out())).toBe(true);
-  expect(existsSync(partPath(out()))).toBe(false);
+  expect(existsSync(partMp4Path(out()))).toBe(false);
 });
 
 test("a merge failure leaves no output", async () => {
@@ -167,7 +169,7 @@ test("a merge failure leaves no output", async () => {
   rmSync(out());
   await expect(run(fake())).rejects.toBeInstanceOf(FfmpegError);
   expect(existsSync(out())).toBe(false);
-  expect(existsSync(partPath(out()))).toBe(false);
+  expect(existsSync(partMp4Path(out()))).toBe(false);
 });
 
 test("abort at merge time leaves no output", async () => {
@@ -178,7 +180,7 @@ test("abort at merge time leaves no output", async () => {
   }).catch((e) => e);
   expect(err.name).toBe("AbortError");
   expect(existsSync(out())).toBe(false);
-  expect(existsSync(partPath(out()))).toBe(false);
+  expect(existsSync(partMp4Path(out()))).toBe(false);
 });
 
 test("an unexpected error stops the remaining chunks", async () => {

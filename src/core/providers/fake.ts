@@ -1,7 +1,8 @@
 // Fake provider for tests: silent WAV, optional injected failures and truncated audio.
 import { setTimeout as delay } from "node:timers/promises";
 import { roundHalfEven } from "../num";
-import type { AudioChunk, SynthesisSettings, TTSProvider, Voice } from "./base";
+import { splitSentenceSegments } from "../text/sentences";
+import type { AudioChunk, ProviderSentence, SynthesisSettings, TTSProvider, Voice } from "./base";
 
 export const FAKE_CHARS_PER_SECOND = 14;
 export const FAKE_SAMPLE_RATE = 16000;
@@ -16,6 +17,10 @@ export type FakeOptions = {
   onCall?: (text: string) => void;
   /** Wait this long (abortable) in every call. Lets end-to-end tests interrupt a run with a real Ctrl+C. */
   delayMs?: number;
+  /** Return per-sentence timing (default true). false tests the pipeline's own split. */
+  sentences?: boolean;
+  /** Return sentence `text` that differs from the input, to test a failed alignment. */
+  misalign?: boolean;
 };
 
 const VOICES: Voice[] = [
@@ -31,6 +36,8 @@ export class FakeProvider implements TTSProvider {
   private readonly truncate: string[];
   private readonly onCall?: (text: string) => void;
   private readonly delayMs: number;
+  private readonly withSentences: boolean;
+  private readonly misalign: boolean;
 
   constructor(o: FakeOptions = {}) {
     this.maxChunkChars = o.maxChunkChars ?? 1000;
@@ -38,6 +45,8 @@ export class FakeProvider implements TTSProvider {
     this.truncate = [...(o.truncate ?? [])];
     this.onCall = o.onCall;
     this.delayMs = o.delayMs ?? 0;
+    this.withSentences = o.sentences ?? true;
+    this.misalign = o.misalign ?? false;
   }
 
   async synthesize(text: string, settings: SynthesisSettings, signal?: AbortSignal): Promise<AudioChunk> {
@@ -51,7 +60,28 @@ export class FakeProvider implements TTSProvider {
     let seconds = Array.from(text).length / FAKE_CHARS_PER_SECOND / settings.rate;
     if (this.truncate.some((t) => text.includes(t))) seconds *= 0.1;
     const frames = roundHalfEven(seconds * FAKE_SAMPLE_RATE);
-    return { data: silentWav(frames, FAKE_SAMPLE_RATE), format: "wav", sampleRate: FAKE_SAMPLE_RATE };
+    return {
+      data: silentWav(frames, FAKE_SAMPLE_RATE),
+      format: "wav",
+      sampleRate: FAKE_SAMPLE_RATE,
+      sentences: this.withSentences ? this.sentenceTimings(text, frames) : null,
+    };
+  }
+
+  /** Splits the WAV length over the sentences by code point count; the durations sum to the WAV length. */
+  private sentenceTimings(text: string, frames: number): ProviderSentence[] {
+    const parts = splitSentenceSegments(text).map((t) => t.trim()).filter((t) => t !== "");
+    const total = parts.reduce((n, t) => n + Array.from(t).length, 0);
+    const ms = (f: number) => (f * 1000) / FAKE_SAMPLE_RATE;
+    let done = 0;
+    let prev = 0;
+    return parts.map((t) => {
+      done += Array.from(t).length;
+      const end = roundHalfEven((frames * done) / total);
+      const s = { text: this.misalign ? `${t} thêm` : t, offsetMs: ms(prev), durationMs: ms(end - prev) };
+      prev = end;
+      return s;
+    });
   }
 
   async listVoices(language?: string): Promise<Voice[]> {

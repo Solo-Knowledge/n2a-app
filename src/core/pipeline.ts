@@ -1,12 +1,16 @@
 // Orchestration: read → split → synthesize each chunk (retries, coverage check, cache) → assemble.
 import { createHash } from "node:crypto";
-import { mkdir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { assemble, FfmpegError, type FfmpegTools, probeDuration, type Segment } from "./media/ffmpeg";
+import { decodeToPcm, encodeVideo, FfmpegError, type FfmpegTools, type ImageInfo, probeDuration, type Segment } from "./media/ffmpeg";
+import { publishPair, srtPath } from "./output-files";
+import { buildCues, formatSrt } from "./subtitles/srt";
+import { timeChunk, type TimedSentence } from "./subtitles/timeline";
 import {
   cacheKeyPart,
   PermanentProviderError,
+  type ProviderSentence,
   type SynthesisSettings,
   TransientProviderError,
   type TTSProvider,
@@ -33,7 +37,33 @@ export class ChunkFailed extends Error {
 
 class CoverageError extends Error {}
 
-export type ConvertResult = { output: string; durationS: number; chunksTotal: number; chunksFromCache: number };
+export type ConvertResult = {
+  output: string;
+  subtitles: string;
+  durationS: number;
+  chunksTotal: number;
+  chunksFromCache: number;
+  /** Chunks whose subtitles were split by the pipeline (no provider timing, or alignment failed). */
+  chunksSelfSplit: number;
+};
+
+const CACHE_FORMAT_VERSION = 1;
+
+/** Reads the `.json` beside a cached audio file. `undefined` = missing or unreadable (the chunk is re-read). */
+async function readTimingCache(path: string): Promise<{ sentences: ProviderSentence[] | null } | undefined> {
+  try {
+    const j = JSON.parse(await readFile(path, "utf8")) as { v?: unknown; sentences?: unknown };
+    if (j.v !== CACHE_FORMAT_VERSION) return undefined;
+    if (j.sentences === null) return { sentences: null };
+    if (!Array.isArray(j.sentences)) return undefined;
+    for (const s of j.sentences) {
+      if (typeof s?.text !== "string" || !Number.isFinite(s.offsetMs) || !Number.isFinite(s.durationMs)) return undefined;
+    }
+    return { sentences: j.sentences as ProviderSentence[] };
+  } catch {
+    return undefined;
+  }
+}
 
 export type ConvertOptions = {
   tools: FfmpegTools;
@@ -48,6 +78,10 @@ export type ConvertOptions = {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   onProgress?: (done: number, total: number) => void;
   signal?: AbortSignal;
+  /** Picture for the video; null/absent = default dark background. Validate it with probeImage first. */
+  image?: ImageInfo | null;
+  /** Called before each of the 5 steps that write the mp4 + srt pair (tests inject failures). */
+  onPublishStep?: (step: number) => void | Promise<void>;
 };
 
 const sha16 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
@@ -85,6 +119,7 @@ export async function convert(
   const speak = chunks.filter((c) => c.speak);
   const total = speak.length;
   const files = new Map<number, string>();
+  const timings = new Map<number, ProviderSentence[] | null>();
   const failures = new Map<number, string>();
   let fromCache = 0;
   let done = 0;
@@ -111,9 +146,13 @@ export async function convert(
 
   async function synth(chunk: Chunk): Promise<void> {
     const prefix = `${String(chunk.index).padStart(5, "0")}-${sha16(`${provider.name}\0${cacheKeyPart(settings)}\0${chunk.text}`)}`;
-    const cached = existing.find((f) => f.startsWith(`${prefix}.`) && !f.endsWith(".part"));
-    if (cached) {
+    const jsonName = `${prefix}.json`;
+    const cached = existing.find((f) => f.startsWith(`${prefix}.`) && !f.endsWith(".part") && f !== jsonName);
+    // Audio without a readable .json (e.g. a 1a cache) is not a finished chunk: read it again.
+    const timing = cached ? await readTimingCache(join(work, jsonName)) : undefined;
+    if (cached && timing) {
       files.set(chunk.index, join(work, cached));
+      timings.set(chunk.index, timing.sentences);
       fromCache++;
       report();
       return;
@@ -127,15 +166,22 @@ export async function convert(
           const audio = await provider.synthesize(chunk.text, settings, signal);
           const final = join(work, `${prefix}.${audio.format}`);
           const part = `${final}.part`;
+          const jsonPart = `${join(work, jsonName)}.part`;
+          const sentences = audio.sentences?.length ? audio.sentences : null;
           await writeFile(part, audio.data);
           try {
+            await writeFile(jsonPart, JSON.stringify({ v: CACHE_FORMAT_VERSION, sentences }), "utf8");
             await checkCoverage(part, chunk);
           } catch (e) {
             await unlink(part).catch(() => {});
+            await unlink(jsonPart).catch(() => {});
             throw e;
           }
+          // The audio file is renamed last: its presence means the chunk is done.
+          await rename(jsonPart, join(work, jsonName));
           await rename(part, final);
           files.set(chunk.index, final);
+          timings.set(chunk.index, sentences);
           report();
           return;
         } catch (e) {
@@ -169,13 +215,49 @@ export async function convert(
   }
 
   const segments: Segment[] = [];
+  const segChunks: Chunk[] = [];
   for (const c of chunks) {
-    if (c.speak) segments.push({ path: files.get(c.index)!, pauseMs: c.pauseAfterMs });
-    else if (segments.length > 0) segments.at(-1)!.pauseMs += c.pauseAfterMs;
+    if (c.speak) {
+      segments.push({ path: files.get(c.index)!, pauseMs: c.pauseAfterMs });
+      segChunks.push(c);
+    } else if (segments.length > 0) segments.at(-1)!.pauseMs += c.pauseAfterMs;
   }
   const outputPath = resolve(cwd, output);
-  const durationS = await assemble(tools, segments, outputPath, signal);
+  const pcm = join(work, "all.pcm");
+  let selfSplit = 0;
+  let durationMs: number;
+  try {
+    const { layout, totalMs } = await decodeToPcm(tools, segments, pcm, signal);
+    durationMs = totalMs;
+    const sentences: TimedSentence[] = [];
+    segChunks.forEach((c, i) => {
+      const t = timeChunk({
+        text: c.text,
+        startMs: layout[i]!.startMs,
+        audioMs: layout[i]!.audioMs,
+        sentences: timings.get(c.index) ?? null,
+      });
+      if (t.selfSplit) selfSplit++;
+      sentences.push(...t.sentences);
+    });
+    const srt = formatSrt(buildCues(sentences, totalMs));
+    await publishPair(
+      outputPath,
+      srt,
+      (partMp4) => encodeVideo(tools, { pcm, durationMs: totalMs, image: o.image ?? null, output: partMp4 }, signal),
+      o.onPublishStep,
+    );
+  } finally {
+    await rm(pcm, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  }
 
   if (!o.keepWork) await rm(work, { recursive: true, force: true }).catch(() => {});
-  return { output: outputPath, durationS, chunksTotal: total, chunksFromCache: fromCache };
+  return {
+    output: outputPath,
+    subtitles: srtPath(outputPath),
+    durationS: durationMs / 1000,
+    chunksTotal: total,
+    chunksFromCache: fromCache,
+    chunksSelfSplit: selfSplit,
+  };
 }

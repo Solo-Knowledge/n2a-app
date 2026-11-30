@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { FAKE_SAMPLE_RATE, silentWav } from "../providers/fake";
-import { assemble, FfmpegError, FFmpegMissing, type FfmpegTools, partPath, probeDuration, resolveFfmpeg } from "./ffmpeg";
+import { decodeToPcm, encodeVideo, FFmpegMissing, type FfmpegTools, probeDuration, probeImage, resolveFfmpeg } from "./ffmpeg";
 
 let tools: FfmpegTools;
 let dir: string;
@@ -24,31 +24,6 @@ function wav(path: string, seconds: number): string {
 
 test("probeDuration measures a wav", async () => {
   expect(Math.abs((await probeDuration(tools, wav(join(dir, "a.wav"), 2))) - 2)).toBeLessThan(0.05);
-});
-
-test("assemble includes pauses and creates parent dirs", async () => {
-  const a = wav(join(dir, "a.wav"), 1);
-  const b = wav(join(dir, "b.wav"), 2);
-  const out = join(dir, "a", "b", "out.mp3");
-  const duration = await assemble(tools, [{ path: a, pauseMs: 600 }, { path: b, pauseMs: 1500 }], out);
-  expect(existsSync(out)).toBe(true);
-  expect(existsSync(partPath(out))).toBe(false);
-  expect(Math.abs(duration - 5.1)).toBeLessThan(0.1);
-  expect(Math.abs((await probeDuration(tools, out)) - 5.1)).toBeLessThan(0.1);
-});
-
-test("assemble mixes wav and mp3", async () => {
-  const a = wav(join(dir, "a.wav"), 1);
-  const src = wav(join(dir, "src.wav"), 1);
-  const mp3 = join(dir, "b.mp3");
-  execFileSync(tools.ffmpeg, ["-v", "error", "-y", "-i", src, mp3]);
-  const duration = await assemble(tools, [{ path: a, pauseMs: 0 }, { path: mp3, pauseMs: 0 }], join(dir, "out.mp3"));
-  expect(Math.abs(duration - 2)).toBeLessThan(0.15);
-});
-
-test("partPath sits next to the output", () => {
-  expect(partPath(join("x", "c1.mp3"))).toBe(join("x", "c1.part.mp3"));
-  expect(partPath(join("x", "outdir"))).toBe(join("x", "outdir.part.mp3"));
 });
 
 test("missing tools raise FFmpegMissing", async () => {
@@ -78,30 +53,108 @@ test("bundled ffmpeg has the encoders phases 1a and 1b need", () => {
   for (const enc of ["libmp3lame", "libx264", "aac"]) expect(out).toMatch(new RegExp(` ${enc} `));
 });
 
-test("a failed encode leaves no output", async () => {
-  const bad = join(dir, "bad.wav");
-  writeFileSync(bad, "not audio at all");
-  const out = join(dir, "out.mp3");
-  await expect(assemble(tools, [{ path: bad, pauseMs: 0 }], out)).rejects.toThrow(FfmpegError);
-  expect(existsSync(out)).toBe(false);
-  expect(existsSync(partPath(out))).toBe(false);
+test("decodeToPcm lays segments out sample-exactly, with pauses", async () => {
+  const a = wav(join(dir, "a.wav"), 1);
+  const b = wav(join(dir, "b.wav"), 2);
+  const pcm = join(dir, "all.pcm");
+  const { layout, totalMs } = await decodeToPcm(tools, [{ path: a, pauseMs: 600 }, { path: b, pauseMs: 1500 }], pcm);
+  expect(layout.map((l) => l.startMs)).toEqual([0, 1600]);
+  expect(layout.map((l) => l.audioMs)).toEqual([1000, 2000]);
+  expect(totalMs).toBe(5100);
+  expect(statSync(pcm).size).toBe(5100 * 48);
 });
 
-test("abort mid-assemble rejects with AbortError and leaves no output", async () => {
+test("decodeToPcm mixes wav and mp3", async () => {
+  const a = wav(join(dir, "a.wav"), 1);
+  const src = wav(join(dir, "src.wav"), 1);
+  const mp3 = join(dir, "b.mp3");
+  execFileSync(tools.ffmpeg, ["-v", "error", "-y", "-i", src, mp3]);
+  const { totalMs } = await decodeToPcm(tools, [{ path: a, pauseMs: 0 }, { path: mp3, pauseMs: 0 }], join(dir, "all.pcm"));
+  expect(Math.abs(totalMs - 2000)).toBeLessThan(150);
+});
+
+test("a segment that is not audio fails decoding", async () => {
+  const bad = join(dir, "bad.wav");
+  writeFileSync(bad, "not audio at all");
+  await expect(decodeToPcm(tools, [{ path: bad, pauseMs: 0 }], join(dir, "all.pcm"))).rejects.toThrow(/ffmpeg/);
+});
+
+test("abort mid-decode rejects with AbortError", async () => {
   const segs = Array.from({ length: 30 }, (_, i) => ({ path: wav(join(dir, `s${i}.wav`), 1), pauseMs: 0 }));
-  const out = join(dir, "out.mp3");
   const c = new AbortController();
   setTimeout(() => c.abort(), 0);
-  await expect(assemble(tools, segs, out, c.signal)).rejects.toMatchObject({ name: "AbortError" });
-  expect(existsSync(out)).toBe(false);
-  expect(existsSync(partPath(out))).toBe(false);
+  await expect(decodeToPcm(tools, segs, join(dir, "all.pcm"), c.signal)).rejects.toMatchObject({ name: "AbortError" });
+});
+
+function makeImage(name: string, args: string[]): string {
+  const path = join(dir, name);
+  execFileSync(tools.ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=400x300:d=1:r=10", ...args, path]);
+  return path;
+}
+
+function probeStreams(path: string) {
+  const out = execFileSync(tools.ffprobe, [
+    "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height,duration:format=duration", "-of", "json", path,
+  ]).toString();
+  return JSON.parse(out) as { streams: Record<string, string>[]; format: { duration: string } };
+}
+
+const images: [string, () => string | null][] = [
+  ["none", () => null],
+  ["jpg", () => makeImage("a.jpg", ["-frames:v", "1"])],
+  ["png with alpha", () => makeImage("a.png", ["-frames:v", "1", "-vf", "format=rgba,colorchannelmixer=aa=0.5"])],
+  ["animated gif", () => makeImage("a.gif", [])],
+  ["single-frame gif", () => makeImage("one.gif", ["-frames:v", "1"])],
+];
+
+test.each(images)("encodeVideo with %s gives a valid 1280x720 H.264+AAC mp4 of the PCM length", async (_name, make) => {
+  const file = make();
+  const image = file ? await probeImage(tools, file) : null;
+  if (file) expect(image).not.toBeNull();
+  const pcm = join(dir, "all.pcm");
+  const { totalMs } = await decodeToPcm(tools, [{ path: wav(join(dir, "a.wav"), 2.5), pauseMs: 0 }], pcm);
+  const out = join(dir, "out.part.mp4");
+  await encodeVideo(tools, { pcm, durationMs: totalMs, image, output: out });
+  const info = probeStreams(out);
+  const v = info.streams.find((s) => s.codec_type === "video")!;
+  const a = info.streams.find((s) => s.codec_type === "audio")!;
+  expect(v).toMatchObject({ codec_name: "h264", pix_fmt: "yuv420p", width: 1280, height: 720 });
+  expect(a.codec_name).toBe("aac");
+  expect(Math.abs(Number(info.format.duration) - totalMs / 1000)).toBeLessThan(0.1);
+  expect(Math.abs(Number(a.duration) - totalMs / 1000)).toBeLessThan(0.1);
+});
+
+test("probeImage accepts jpg, png, gif by content, even with a wrong extension", async () => {
+  const jpg = makeImage("a.jpg", ["-frames:v", "1"]);
+  const renamed = join(dir, "photo.txt");
+  copyFileSync(jpg, renamed);
+  expect((await probeImage(tools, jpg))?.codec).toBe("mjpeg");
+  expect((await probeImage(tools, renamed))?.codec).toBe("mjpeg");
+  expect((await probeImage(tools, makeImage("a.png", ["-frames:v", "1"])))?.codec).toBe("png");
+  expect((await probeImage(tools, makeImage("a.gif", [])))?.codec).toBe("gif");
+});
+
+test("probeImage rejects what is not a jpg/png/gif", async () => {
+  const txt = join(dir, "a.txt");
+  writeFileSync(txt, "xin chào");
+  const broken = join(dir, "broken.jpg");
+  writeFileSync(broken, Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x01]));
+  const mp3 = join(dir, "a.mp3");
+  execFileSync(tools.ffmpeg, ["-v", "error", "-y", "-i", wav(join(dir, "a.wav"), 1), mp3]);
+  const mp3Cover = join(dir, "cover.mp3");
+  execFileSync(tools.ffmpeg, ["-v", "error", "-y", "-i", mp3, "-i", makeImage("c.jpg", ["-frames:v", "1"]), "-map", "0", "-map", "1", "-c", "copy", mp3Cover]);
+  const video = makeImage("v.mp4", ["-pix_fmt", "yuv420p"]);
+  for (const f of [txt, broken, mp3, mp3Cover, video, join(dir, "missing.png"), dir]) {
+    expect(await probeImage(tools, f), f).toBeNull();
+  }
 });
 
 test("paths with spaces and Vietnamese letters", async () => {
   const sub = join(dir, "thư mục có dấu cách");
   mkdirSync(sub);
-  const out = join(sub, "chương 1.mp3");
-  await assemble(tools, [{ path: wav(join(sub, "đoạn 1.wav"), 1), pauseMs: 0 }], out);
+  const { totalMs } = await decodeToPcm(tools, [{ path: wav(join(sub, "đoạn 1.wav"), 1), pauseMs: 0 }], join(sub, "all.pcm"));
+  const out = join(sub, "chương 1.part.mp4");
+  await encodeVideo(tools, { pcm: join(sub, "all.pcm"), durationMs: totalMs, image: null, output: out });
   expect(existsSync(out)).toBe(true);
 });
 

@@ -1,8 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { FFmpegMissing } from "../core/media/ffmpeg";
+import { FFmpegMissing, resolveFfmpeg } from "../core/media/ffmpeg";
 import { PermanentProviderError, registerProvider, TransientProviderError } from "../core/providers/base";
 import { FakeProvider } from "../core/providers/fake";
 import { abortedSoon, normalizeDisplayPath, run, type RunOptions } from "./main";
@@ -54,14 +55,14 @@ test("unknown argument exits 2 with a Vietnamese error on stderr", async () => {
 test("convert writes the default output", async () => {
   const r = await call(["convert", "c1.txt", "--provider", "fake"]);
   expect(r.code).toBe(0);
-  expect(existsSync(join(dir, "c1.mp3"))).toBe(true);
-  expect(r.out).toMatch(/^Đã xong: c1\.mp3 \(\d\d:\d\d\)\n$/);
+  expect(existsSync(join(dir, "c1.mp4"))).toBe(true);
+  expect(r.out).toMatch(/^Đã xong: c1\.mp4 \+ c1\.srt \(\d\d:\d\d\)\n$/);
   expect(r.err).toContain("đoạn 2/2\n");
 });
 
 test("convert into a new directory, twice", async () => {
-  for (let i = 0; i < 2; i++) expect((await call(["convert", "c1.txt", "--provider", "fake", "-o", "out/sub/x.mp3"])).code).toBe(0);
-  expect(existsSync(join(dir, "out/sub/x.mp3"))).toBe(true);
+  for (let i = 0; i < 2; i++) expect((await call(["convert", "c1.txt", "--provider", "fake", "-o", "out/sub/x.mp4"])).code).toBe(0);
+  expect(existsSync(join(dir, "out/sub/x.mp4"))).toBe(true);
 });
 
 test("empty input exits 2", async () => {
@@ -69,7 +70,7 @@ test("empty input exits 2", async () => {
   const r = await call(["convert", "c1.txt", "--provider", "fake"]);
   expect(r.code).toBe(2);
   expect(r.err).toContain("không có nội dung để đọc");
-  expect(existsSync(join(dir, "c1.mp3"))).toBe(false);
+  expect(existsSync(join(dir, "c1.mp4"))).toBe(false);
 });
 
 test("non UTF-8 input exits 2", async () => {
@@ -123,8 +124,8 @@ test("voices with an empty --lang lists every voice", async () => {
 });
 
 test("an output that is a directory exits 1 with the resume hint", async () => {
-  mkdirSync(join(dir, "outdir"));
-  const r = await call(["convert", "c1.txt", "--provider", "fake", "-o", "outdir"]);
+  mkdirSync(join(dir, "outdir.mp4"));
+  const r = await call(["convert", "c1.txt", "--provider", "fake", "-o", "outdir.mp4"]);
   expect(r.code).toBe(1);
   expect(r.err).toContain("Chạy lại cùng lệnh");
 });
@@ -150,7 +151,7 @@ test("Ctrl+C exits 130, and a rerun reuses finished chunks", async () => {
   const r = await call(["convert", "c1.txt", "--provider", "test-abort", "--concurrency", "1"], { signal: c.signal });
   expect(r.code).toBe(130);
   expect(r.err).toContain("Đã dừng. Chạy lại cùng lệnh");
-  expect(existsSync(join(dir, "c1.mp3"))).toBe(false);
+  expect(existsSync(join(dir, "c1.mp4"))).toBe(false);
   const again = await call(["convert", "c1.txt", "--provider", "test-abort", "--concurrency", "1"]);
   expect(again.code).toBe(0);
   expect(again.out).toContain("đoạn lấy từ cache");
@@ -188,9 +189,9 @@ test("absolute input path with spaces and Vietnamese letters", async () => {
   mkdirSync(sub);
   const input = join(sub, "chương 1.txt");
   writeFileSync(input, readFileSync(join(dir, "c1.txt")));
-  const r = await call(["convert", input, "--provider", "fake", "-o", join("kết quả", "mới", "c1.mp3")]);
+  const r = await call(["convert", input, "--provider", "fake", "-o", join("kết quả", "mới", "c1.mp4")]);
   expect(r.code).toBe(0);
-  expect(existsSync(join(dir, "kết quả", "mới", "c1.mp3"))).toBe(true);
+  expect(existsSync(join(dir, "kết quả", "mới", "c1.mp4"))).toBe(true);
 });
 
 test("Ctrl+C during voices exits 130", async () => {
@@ -218,9 +219,9 @@ test("abortedSoon sees an abort that lands just after an error", async () => {
 test("the result line shows the path normalised like Python's Path", async () => {
   const r = await call(["convert", "./c1.txt", "--provider", "fake"]);
   expect(r.code).toBe(0);
-  expect(r.out).toMatch(/^Đã xong: c1\.mp3 \(/);
-  const sub = await call(["convert", "c1.txt", "--provider", "fake", "-o", ".//out//x.mp3"]);
-  expect(sub.out).toMatch(new RegExp(`^Đã xong: out${sep === "\\" ? "\\\\" : sep}x\\.mp3 \\(`));
+  expect(r.out).toMatch(/^Đã xong: c1\.mp4 \+ c1\.srt \(/);
+  const sub = await call(["convert", "c1.txt", "--provider", "fake", "-o", ".//out//x.mp4"]);
+  expect(sub.out).toMatch(new RegExp(`^Đã xong: out${sep === "\\" ? "\\\\" : sep}x\\.mp4 \\+ out${sep === "\\" ? "\\\\" : sep}x\\.srt \\(`));
 });
 
 test("normalizeDisplayPath", () => {
@@ -229,4 +230,41 @@ test("normalizeDisplayPath", () => {
   expect(normalizeDisplayPath("../a.mp3")).toBe(["..", "a.mp3"].join(sep));
   expect(normalizeDisplayPath("a/../b.mp3")).toBe(["a", "..", "b.mp3"].join(sep));
   expect(normalizeDisplayPath("a/b/")).toBe(["a", "b"].join(sep));
+});
+
+test("-o with another extension exits 2 before the provider is called", async () => {
+  for (const o of ["x.mp3", "x", "x.mp4.txt"]) {
+    const r = await call(["convert", "c1.txt", "--provider", "fake", "-o", o]);
+    expect(r.code, o).toBe(2);
+    expect(r.err).toContain(".mp4");
+  }
+  expect(existsSync(join(dir, ".n2a"))).toBe(false);
+});
+
+test("-o .MP4 is accepted and the .srt gets a lowercase extension", async () => {
+  expect((await call(["convert", "c1.txt", "--provider", "fake", "-o", "X.MP4"])).code).toBe(0);
+  expect(existsSync(join(dir, "X.MP4"))).toBe(true);
+  expect(existsSync(join(dir, "X.srt"))).toBe(true);
+});
+
+test("a bad --image exits 2 before anything is read or sent", async () => {
+  writeFileSync(join(dir, "a.txt"), "xin chào");
+  writeFileSync(join(dir, "a.mp3"), Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0]));
+  writeFileSync(join(dir, "broken.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]));
+  rmSync(join(dir, "c1.txt")); // the story is missing too: the image error must come first
+  for (const img of ["nope.png", "a.txt", "a.mp3", "broken.png"]) {
+    const r = await call(["convert", "c1.txt", "--provider", "fake", "--image", img]);
+    expect(r.code, img).toBe(2);
+    expect(r.err).toContain("--image");
+  }
+  expect(existsSync(join(dir, ".n2a"))).toBe(false);
+});
+
+test("convert with --image makes an mp4 and an srt", async () => {
+  const tools = await resolveFfmpeg();
+  const png = join(dir, "cover.png");
+  execFileSync(tools.ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x200:d=1", "-frames:v", "1", png]);
+  const r = await call(["convert", "c1.txt", "--provider", "fake", "--image", "cover.png"]);
+  expect(r.code).toBe(0);
+  expect(readFileSync(join(dir, "c1.srt"), "utf8").startsWith("1\r\n00:00:00,000 --> ")).toBe(true);
 });
