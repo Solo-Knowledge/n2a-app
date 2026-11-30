@@ -1,0 +1,258 @@
+{
+ "paragraphs": [
+  {
+   "kind": "heading",
+   "text": "Lời mở đầu"
+  },
+  {
+   "kind": "text",
+   "text": "Câu chuyện này bắt đầu vào một buổi sáng mùa thu."
+  },
+  {
+   "kind": "break",
+   "text": "***"
+  },
+  {
+   "kind": "heading",
+   "text": "Chương 2: Người lạ"
+  },
+  {
+   "kind": "text",
+   "text": "\"Anh là ai?\" cô gái hỏi. \"Tôi chỉ là khách qua đường…\""
+  },
+  {
+   "kind": "text",
+   "text": "Hắn mỉm cười (một nụ cười buồn)."
+  },
+  {
+   "kind": "break",
+   "text": "____"
+  },
+  {
+   "kind": "heading",
+   "text": "CHƯƠNG 3 - Trở về"
+  },
+  {
+   "kind": "text",
+   "text": "Cô ấy nói: ‘Đi thôi!’ Rồi im lặng?!"
+  },
+  {
+   "kind": "break",
+   "text": "* * *"
+  },
+  {
+   "kind": "heading",
+   "text": "Chương １: Phụ lục"
+  },
+  {
+   "kind": "heading",
+   "text": "Chương ٣ cũng là tiêu đề"
+  },
+  {
+   "kind": "text",
+   "text": "chương mở đầu không có số"
+  },
+  {
+   "kind": "text",
+   "text": "Kết thúc…"
+  }
+ ],
+ "chunks": {
+  "1000": [
+   {
+    "text": "Lời mở đầu.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Câu chuyện này bắt đầu vào một buổi sáng mùa thu.",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "***",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương 2: Người lạ.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "\"Anh là ai?\" cô gái hỏi. \"Tôi chỉ là khách qua đường…\" Hắn mỉm cười (một nụ cười buồn).",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "____",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "CHƯƠNG 3 - Trở về.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Cô ấy nói: ‘Đi thôi!’ Rồi im lặng?!",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "* * *",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương １: Phụ lục.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương ٣ cũng là tiêu đề.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "chương mở đầu không có số. Kết thúc…",
+    "speak": true,
+    "pause_after_ms": 600
+   }
+  ],
+  "200": [
+   {
+    "text": "Lời mở đầu.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Câu chuyện này bắt đầu vào một buổi sáng mùa thu.",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "***",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương 2: Người lạ.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "\"Anh là ai?\" cô gái hỏi. \"Tôi chỉ là khách qua đường…\" Hắn mỉm cười (một nụ cười buồn).",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "____",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "CHƯƠNG 3 - Trở về.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Cô ấy nói: ‘Đi thôi!’ Rồi im lặng?!",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "* * *",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương １: Phụ lục.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương ٣ cũng là tiêu đề.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "chương mở đầu không có số. Kết thúc…",
+    "speak": true,
+    "pause_after_ms": 600
+   }
+  ],
+  "50": [
+   {
+    "text": "Lời mở đầu.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Câu chuyện này bắt đầu vào một buổi sáng mùa thu.",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "***",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương 2: Người lạ.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "\"Anh là ai?\" cô gái hỏi.",
+    "speak": true,
+    "pause_after_ms": 0
+   },
+   {
+    "text": "\"Tôi chỉ là khách qua đường…\"",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "Hắn mỉm cười (một nụ cười buồn).",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "____",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "CHƯƠNG 3 - Trở về.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Cô ấy nói: ‘Đi thôi!’ Rồi im lặng?!",
+    "speak": true,
+    "pause_after_ms": 600
+   },
+   {
+    "text": "* * *",
+    "speak": false,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương １: Phụ lục.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "Chương ٣ cũng là tiêu đề.",
+    "speak": true,
+    "pause_after_ms": 1500
+   },
+   {
+    "text": "chương mở đầu không có số. Kết thúc…",
+    "speak": true,
+    "pause_after_ms": 600
+   }
+  ]
+ }
+}
