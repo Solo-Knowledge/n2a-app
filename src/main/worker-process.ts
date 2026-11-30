@@ -1,0 +1,33 @@
+// Runs inside an Electron utilityProcess: takes the worker lock and works the queue (spec 3.1).
+// Parent → worker: { type: "start", library, provider } and { type: "stop" }. Worker → parent: { type: "event" | "error" | "exit" }.
+import { findFont } from "../cli/font";
+import { openLibrary, runQueue } from "../core/library/index";
+import { resolveFfmpeg } from "../core/media/ffmpeg";
+import { getProvider } from "../core/providers/index";
+
+type Port = { postMessage(m: unknown): void; on(ev: "message", fn: (e: { data: any }) => void): void };
+const port = (process as unknown as { parentPort: Port }).parentPort;
+const ac = new AbortController();
+
+port.on("message", async ({ data }) => {
+  if (data?.type === "stop") return ac.abort();
+  if (data?.type !== "start") return;
+  try {
+    const lib = openLibrary(String(data.library), { tools: resolveFfmpeg, fontPath: findFont(), processName: "app" });
+    try {
+      await runQueue(lib, {
+        provider: getProvider(String(data.provider || "edge")),
+        tools: await resolveFfmpeg(),
+        signal: ac.signal,
+        processName: "app",
+        onEvent: (event) => port.postMessage({ type: "event", event }),
+      });
+    } finally {
+      lib.close();
+    }
+  } catch (e) {
+    port.postMessage({ type: "error", message: (e as Error).message });
+  }
+  port.postMessage({ type: "exit" });
+  process.exit(0);
+});

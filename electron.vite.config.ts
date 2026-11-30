@@ -7,7 +7,11 @@ const outRoot = join(process.env.N2A_OUT_DIR ?? "dist", "app");
 
 export default defineConfig({
   main: {
-    build: { outDir: join(outRoot, "main") },
+    build: {
+      outDir: join(outRoot, "main"),
+      // index = Electron main; worker = the utilityProcess entry that works the queue.
+      rollupOptions: { input: { index: join(import.meta.dirname, "src/main/index.ts"), worker: join(import.meta.dirname, "src/main/worker-process.ts") } },
+    },
   },
   preload: {
     build: {

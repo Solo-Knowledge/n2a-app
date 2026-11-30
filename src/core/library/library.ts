@@ -242,8 +242,7 @@ export class Library {
     };
   }
 
-  private inheritingOutdated(): { chapters: number; stories: number } {
-    const defaults = this.settingsRow();
+  private inheritingOutdated(defaults: Row = this.settingsRow()): { chapters: number; stories: number } {
     let chapters = 0;
     let stories = 0;
     for (const s of this.db.all("SELECT * FROM stories")) {
@@ -255,6 +254,32 @@ export class Library {
       if (n > 0) stories++;
     }
     return { chapters, stories };
+  }
+
+  /** What `setDefaults` would mark out of date, without changing anything (the app warns before saving). */
+  previewDefaults(p: { voice?: string; rate?: number }) {
+    const cur = this.settingsRow();
+    const next: Row = { ...cur, voice: p.voice ?? cur.voice, rate: p.rate === undefined ? cur.rate : normalizeRate(p.rate) };
+    const before = this.inheritingOutdated(cur);
+    const after = this.inheritingOutdated(next);
+    return { affectedChapters: Math.max(0, after.chapters - before.chapters), affectedStories: Math.max(0, after.stories - before.stories) };
+  }
+
+  /** How many chapters with a video `setStory` would newly mark out of date (`background`: the background image changes). */
+  previewStory(slug: string, p: { voice?: string | null; rate?: number | null; background?: boolean }) {
+    const s = this.storyRow(slug);
+    const defaults = this.settingsRow();
+    const next: Row = { ...s };
+    if (p.voice !== undefined) next.voice = p.voice;
+    if (p.rate !== undefined) next.rate = p.rate === null ? null : normalizeRate(p.rate);
+    let n = 0;
+    for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+      const was = this.reasonsFor(ch, s, defaults);
+      const now = this.reasonsFor(ch, next, defaults);
+      if (p.background && !now.includes("nen")) now.push("nen");
+      if (now.some((r) => !was.includes(r))) n++;
+    }
+    return { affectedChapters: n };
   }
 
   setSettings(p: { autoJob?: boolean }) {
@@ -359,6 +384,27 @@ export class Library {
     const defaults = this.settingsRow();
     const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults));
     return { ...this.storyInfo(s), chapterList: chapters };
+  }
+
+  /** `showStory` plus, per chapter, where it stands in its latest job (waiting, running, failed) or null. */
+  async storyView(slug: string) {
+    const story = await this.showStory(slug);
+    const rows = this.db.all(
+      `SELECT ji.* , j.status AS job_status FROM job_items ji JOIN jobs j ON j.id = ji.job_id
+       WHERE ji.id IN (SELECT MAX(ji2.id) FROM job_items ji2 JOIN chapters c ON c.id = ji2.chapter_id
+                       WHERE c.story_id = ? AND ji2.status != 'bo-qua' GROUP BY ji2.chapter_id)`,
+      story.id,
+    );
+    const byChapter = new Map<number, Row>(rows.map((r) => [r.chapter_id as number, r]));
+    const chapterList = story.chapterList.map((c) => {
+      const r = byChapter.get(c.id);
+      let job: { jobId: number; status: "cho" | "dang-lam" | "loi"; done: number; total: number; error: string | null } | null = null;
+      if (r && (r.status === "loi" || ((r.status === "cho" || r.status === "dang-lam") && r.job_status !== "da-huy"))) {
+        job = { jobId: r.job_id, status: r.status, done: r.progress_done, total: r.progress_total, error: r.error ?? null };
+      }
+      return { ...c, job };
+    });
+    return { ...story, chapterList };
   }
 
   async setStory(
@@ -690,12 +736,35 @@ export class Library {
   }
 
   // ---- cache ----
-  async cleanCache() {
-    const keep = new Set(
+  /** What `cleanCache` would free, without deleting. */
+  async cacheInfo() {
+    const keep = this.cacheInUse();
+    let entries: string[] = [];
+    try {
+      entries = await readdir(join(this.root, ".work"));
+    } catch {
+      // no cache yet
+    }
+    let freedBytes = 0;
+    let removable = 0;
+    for (const name of entries) {
+      if (keep.has(name)) continue;
+      removable++;
+      freedBytes += await dirSize(join(this.root, ".work", name));
+    }
+    return { removable, freedBytes };
+  }
+
+  private cacheInUse(): Set<string> {
+    return new Set(
       this.db
         .all("SELECT DISTINCT ji.chapter_id AS id FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.status IN ('cho','dang-chay','tam-dung') AND ji.chapter_id IS NOT NULL")
         .map((r) => String(r.id)),
     );
+  }
+
+  async cleanCache() {
+    const keep = this.cacheInUse();
     const base = join(this.root, ".work");
     let removed = 0;
     let freedBytes = 0;

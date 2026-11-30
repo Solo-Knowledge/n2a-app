@@ -1,0 +1,199 @@
+// The app's main-process brain, free of Electron so tests can drive it with the fake provider.
+// It opens the library, keeps the worker running while there is work, watches for changes made by other
+// processes (the CLI) and answers renderer calls. Business rules stay in core/library.
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+  errorCode,
+  initLibrary,
+  InputError,
+  type Library,
+  type LibraryOptions,
+  LibraryTooNew,
+  openLibrary,
+  type QueueEvent,
+  readConfiguredLibrary,
+  writeConfiguredLibrary,
+} from "../core/library/index";
+import type { AppEvent, AppState, Envelope } from "../shared/ipc";
+import { makeApi } from "./api";
+
+export type WorkerHandle = { stop(): void; exited: Promise<void> };
+export type Dialogs = {
+  pickFolder(): Promise<string | null>;
+  pickTextFiles(): Promise<string[] | null>;
+  pickImage(): Promise<string | null>;
+};
+export type ControllerDeps = {
+  env?: Record<string, string | undefined>;
+  libraryOptions: () => LibraryOptions;
+  launchWorker: (libraryPath: string, onEvent: (e: QueueEvent) => void) => WorkerHandle;
+  emit: (e: AppEvent) => void;
+  dialogs: Dialogs;
+  /** Poll period for changes made by other processes (spec 3.2: 3–5 s). */
+  pollMs?: number;
+};
+
+/** A lock heartbeat older than this means the owner is gone (the worker beats every 10 s). */
+const LOCK_STALE_MS = 30_000;
+
+export class Controller {
+  state: AppState = { kind: "none" };
+  library: Library | null = null;
+  private worker: WorkerHandle | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private dataVersion = -1;
+  private busy = false;
+  readonly env: Record<string, string | undefined>;
+  readonly api = makeApi(this);
+
+  constructor(readonly deps: ControllerDeps) {
+    this.env = deps.env ?? process.env;
+  }
+
+  // ---- lifecycle ----
+  async start(): Promise<void> {
+    const path = this.env.N2A_LIBRARY || readConfiguredLibrary(this.env);
+    if (path) await this.tryOpen(resolve(path));
+    this.timer = setInterval(() => void this.tick(), this.deps.pollMs ?? 4000);
+    this.timer.unref?.();
+    void this.tick();
+  }
+
+  async shutdown(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    await this.stopWorker();
+    this.library?.close();
+    this.library = null;
+  }
+
+  requireLibrary(): Library {
+    if (!this.library) throw new InputError("Chưa mở thư viện nào.");
+    return this.library;
+  }
+
+  /** Opens the folder as the current library, or records why it cannot be opened. Never throws. */
+  async tryOpen(path: string): Promise<void> {
+    await this.stopWorker();
+    this.library?.close();
+    this.library = null;
+    this.dataVersion = -1;
+    try {
+      if (!existsSync(join(path, "library.db"))) this.state = { kind: "missing", path };
+      else {
+        this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app" });
+        await this.library.retryPending();
+        this.state = { kind: "ready", path };
+      }
+    } catch (e) {
+      this.state = e instanceof LibraryTooNew ? { kind: "too-new", path } : { kind: "missing", path };
+    }
+    this.deps.emit({ type: "state" });
+    void this.tick();
+  }
+
+  /** Opens (or creates) the library in `path` and makes it the current one for the app and the CLI. */
+  async chooseLibrary(path: string): Promise<AppState> {
+    const root = resolve(path);
+    const options = { ...this.deps.libraryOptions(), processName: "app" as const };
+    // Open the new one first: a failure (too new, not writable) must leave the old one working.
+    const { library } = await initLibrary(root, options);
+    await this.stopWorker();
+    this.library?.close();
+    this.library = library;
+    this.dataVersion = -1;
+    await writeConfiguredLibrary(root, this.env);
+    await library.retryPending();
+    this.state = { kind: "ready", path: root };
+    this.deps.emit({ type: "state" });
+    void this.tick();
+    return this.state;
+  }
+
+  async retryOpen(): Promise<AppState> {
+    if (this.state.kind === "missing" || this.state.kind === "too-new") await this.tryOpen(this.state.path);
+    return this.state;
+  }
+
+  // ---- worker ----
+  get workerRunning(): boolean {
+    return this.worker !== null;
+  }
+
+  private startWorker(path: string): void {
+    const handle = this.deps.launchWorker(path, (e) => this.deps.emit({ type: "queue", event: e }));
+    this.worker = handle;
+    void handle.exited.finally(() => {
+      if (this.worker === handle) this.worker = null;
+      this.deps.emit({ type: "changed" });
+    });
+  }
+
+  async stopWorker(): Promise<void> {
+    const w = this.worker;
+    if (!w) return;
+    w.stop();
+    await w.exited.catch(() => {});
+    if (this.worker === w) this.worker = null;
+  }
+
+  /** One watch step: tell the renderer about outside changes, and start the worker when there is work and the lock is free. */
+  async tick(): Promise<void> {
+    const lib = this.library;
+    if (!lib || this.busy) return;
+    this.busy = true;
+    try {
+      const v = Number(lib.db.get("PRAGMA data_version")?.data_version);
+      if (v !== this.dataVersion) {
+        if (this.dataVersion !== -1) this.deps.emit({ type: "changed" });
+        this.dataVersion = v;
+      }
+      if (this.worker) return;
+      const q = lib.queueInfo();
+      const lockFree = !q.worker || Date.now() - q.worker.heartbeat > LOCK_STALE_MS;
+      if (!q.paused && q.pendingJobs > 0 && lockFree && this.state.kind === "ready") this.startWorker(this.state.path);
+    } catch {
+      // the database is busy or closing: try again next time
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async pause() {
+    const r = this.requireLibrary().pauseQueue();
+    // Stop at once; the chapter goes back to waiting and keeps the chunks already read (spec 3.3).
+    await this.stopWorker();
+    return r;
+  }
+
+  resume() {
+    const r = this.requireLibrary().resumeQueue();
+    void this.tick();
+    return r;
+  }
+
+  // ---- renderer calls ----
+  async invoke(name: string, args: unknown[]): Promise<Envelope> {
+    const fn = (this.api as Record<string, (...a: any[]) => unknown>)[name];
+    if (typeof fn !== "function") return { ok: false, error: { code: "InputError", message: `Lệnh không hợp lệ: ${name}` } };
+    try {
+      const value = await fn(...args);
+      if (!READS.has(name)) {
+        this.deps.emit({ type: "changed" });
+        void this.tick();
+      }
+      return { ok: true, value };
+    } catch (e) {
+      const code = errorCode(e);
+      const message = (e as Error)?.message ?? String(e);
+      return { ok: false, error: { code: code ?? "Error", message: code ? message : `Lỗi không mong đợi: ${message}` } };
+    }
+  }
+}
+
+/** Calls that change nothing: no "changed" event after them. */
+const READS = new Set([
+  "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
+  "previewDefaults", "previewStory", "pickLibraryFolder", "pickTextFiles", "pickImage",
+]);
