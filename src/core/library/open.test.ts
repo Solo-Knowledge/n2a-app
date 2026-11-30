@@ -1,12 +1,11 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, resolveLibraryPath, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew } from "./errors";
 import { initLibrary, openLibrary } from "./library";
-import { SCHEMA_VERSION } from "./store";
+import { openDb, SCHEMA_VERSION } from "./store";
 
 let dir: string;
 beforeEach(async () => {
@@ -17,9 +16,9 @@ afterEach(() => rm(dir, { recursive: true, force: true }));
 test("a database from a newer n2a is refused and left untouched", async () => {
   const { library } = await initLibrary(join(dir, "l"));
   library.close();
-  const db = new DatabaseSync(join(dir, "l", "library.db"));
-  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
-  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  const db = openDb(join(dir, "l", "library.db"), false);
+  db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
   db.close();
   const before = await readFile(join(dir, "l", "library.db"));
   expect(() => openLibrary(join(dir, "l"))).toThrow(LibraryTooNew);

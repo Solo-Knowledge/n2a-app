@@ -9,6 +9,7 @@ import type { TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
+import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
@@ -935,4 +936,16 @@ export async function initLibrary(root: string, opts: LibraryOptions = {}): Prom
   const dbPath = join(root, "library.db");
   const created = !existsSync(dbPath);
   return { library: new Library(root, openDb(dbPath, true), opts), created };
+}
+
+/** `n2a library init`: opens (or creates) the library at `root` and makes it the current one. */
+export async function registerLibrary(
+  root: string,
+  opts: LibraryOptions = {},
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ path: string; created: boolean }> {
+  const { library, created } = await initLibrary(root, opts);
+  library.close();
+  await writeConfiguredLibrary(root, env);
+  return { path: root, created };
 }

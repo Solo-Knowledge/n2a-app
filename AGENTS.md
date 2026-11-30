@@ -2,9 +2,10 @@
 
 `n2a` turns a Vietnamese `.txt` novel (UTF-8) into audio. It is being rebuilt
 in TypeScript as a Node CLI plus an Electron desktop app, phase by phase (see
-`docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md`). Phases 0 and 1a are
+`docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md`). Phases 0, 1a, 1b and 2 are
 done: `n2a convert` / `n2a voices` match the earlier Python MVP (now only on
-the `backup` branch); the app is still empty.
+the `backup` branch), and the library / job / `n2a run` commands manage many
+stories and chapters from the terminal; the app is still empty.
 User-facing text (CLI messages, UI, README, docs) is in Vietnamese.
 
 Read before changing an area:
@@ -23,6 +24,7 @@ files.
 npm ci
 ```
 
+- Library (phase 2): `src/core/library` holds every operation (SQLite via `node:sqlite`, only in `store.ts`); `src/cli/library-cli.ts` is a thin shell. Lower core modules never import `core/library`. `--json` contract: `docs/cli-json.md`. The thumbnail font lives in `assets/fonts/` and is copied beside the CLI bundle by `build:cli` / `package:win`.
 - Layout: `src/core` (pure TS), `src/cli` (Node only), `src/main`,
   `src/preload`, `src/renderer` (Electron). `src/boundaries/repo.test.ts`
   enforces who may import what: `core` never imports `electron` or the other

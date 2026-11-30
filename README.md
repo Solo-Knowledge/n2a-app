@@ -2,7 +2,7 @@
 
 Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video đọc truyện: file `.mp4` (audio kèm ảnh) và file phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge. Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
 
-**Trạng thái:** đã xong giai đoạn 1a theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): lệnh `n2a` bằng TypeScript làm được như bản Python cũ (nhánh `backup`), chạy trên Linux và Windows. Ứng dụng desktop chưa có chức năng.
+**Trạng thái:** đã xong giai đoạn 2 (thư viện nhiều truyện, job, `n2a run`) theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): lệnh `n2a` bằng TypeScript làm được như bản Python cũ (nhánh `backup`), chạy trên Linux và Windows. Ứng dụng desktop chưa có chức năng.
 
 ## Dùng thử trên Windows (không cần cài gì)
 
@@ -37,6 +37,22 @@ Bị lỗi mạng hoặc bấm Ctrl+C giữa chừng: chạy lại đúng lệnh
 
 Mã thoát: 0 thành công · 1 lỗi khi đọc hoặc ghép · 2 lỗi đầu vào hoặc tham số · 130 bị ngắt.
 
+## Thư viện nhiều truyện
+
+Quản lý nhiều truyện, nhiều chương hoàn toàn bằng dòng lệnh. Thư mục thư viện chứa `library.db`, mỗi truyện một thư mục (`text/`, `out/`, thumbnail, nền video).
+
+```bash
+n2a library init D:\n2a-thu-vien
+n2a story add --name "Đấu Phá Thương Khung"            # in slug: dau-pha-thuong-khung
+n2a chapter add dau-pha-thuong-khung chuong1.txt
+type chuong2.txt | n2a chapter add dau-pha-thuong-khung - --source-url https://…/2
+n2a run                                                  # làm mọi chương mới (job tự động)
+n2a status                                               # chương nào có video, lệch, mất file
+n2a job create --story dau-pha-thuong-khung --chapters 2 # tạo lại chương 2
+```
+
+Mọi lệnh nhận `--json` (một đối tượng JSON trên stdout) và có mã thoát ổn định, để crawler gọi được; xem [hợp đồng JSON](docs/cli-json.md) hoặc chạy `n2a --help`.
+
 ## Phát triển
 
 Cần Node 24 (xem `.nvmrc`).
@@ -52,4 +68,4 @@ npm run build:app && npx electron .     # mở cửa sổ ứng dụng
 
 Dựng gói Windows: trên Windows `npm run package:win`; từ WSL thêm `-- --node <node.exe> --ffmpeg <ffmpeg.exe>` của Windows (node.exe phải cùng phiên bản với `node` đang chạy).
 
-Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md).
+Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md) · [hợp đồng `--json`](docs/cli-json.md).
