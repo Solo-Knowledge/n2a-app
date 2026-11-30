@@ -173,6 +173,8 @@ jobs:
           plugins: |
             superpowers@superpowers-dev
           branch_prefix: "claude/"
+          # The first attempt may have created its branch locally; avoid the name clash.
+          branch_name_template: "{{prefix}}{{entityType}}-{{entityNumber}}-{{timestamp}}-retry-${{ github.run_attempt }}"
           claude_args: >-
             --model claude-sonnet-5-5
             --allowedTools Skill Bash Read Edit Write Glob Grep Agent
