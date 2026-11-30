@@ -20,7 +20,6 @@ jobs:
       id-token: write
     steps:
       - name: Verify GitHub OIDC and OpenBao secrets access
-        id: openbao
         uses: hashicorp/vault-action@v3
         with:
           url: ${{ env.OPENBAO_URL }}
@@ -30,41 +29,7 @@ jobs:
           exportEnv: false
           secrets: |
             kv/data/CICD GITHUB_PAT | GITHUB_PAT ;
-            kv/data/CICD ANTHROPIC_ORGANIZATION_ID | ANTHROPIC_ORGANIZATION_ID ;
-            kv/data/CICD ANTHROPIC_FEDERATION_RULE_ID | ANTHROPIC_FEDERATION_RULE_ID ;
-            kv/data/CICD ANTHROPIC_SERVICE_ACCOUNT_ID | ANTHROPIC_SERVICE_ACCOUNT_ID ;
-            kv/data/CICD ANTHROPIC_WORKSPACE_ID | ANTHROPIC_WORKSPACE_ID
-
-      - name: Verify Claude API workload identity federation
-        uses: actions/github-script@v8
-        env:
-          ANTHROPIC_ORGANIZATION_ID: ${{ steps.openbao.outputs.ANTHROPIC_ORGANIZATION_ID }}
-          ANTHROPIC_FEDERATION_RULE_ID: ${{ steps.openbao.outputs.ANTHROPIC_FEDERATION_RULE_ID }}
-          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ steps.openbao.outputs.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          ANTHROPIC_WORKSPACE_ID: ${{ steps.openbao.outputs.ANTHROPIC_WORKSPACE_ID }}
-        with:
-          script: |
-            const jwt = await core.getIDToken('https://api.anthropic.com');
-            core.setSecret(jwt);
-            const res = await fetch('https://api.anthropic.com/v1/oauth/token', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-                assertion: jwt,
-                federation_rule_id: process.env.ANTHROPIC_FEDERATION_RULE_ID,
-                organization_id: process.env.ANTHROPIC_ORGANIZATION_ID,
-                service_account_id: process.env.ANTHROPIC_SERVICE_ACCOUNT_ID,
-                workspace_id: process.env.ANTHROPIC_WORKSPACE_ID,
-              }),
-            });
-            const body = await res.json().catch(() => ({}));
-            if (body.access_token) core.setSecret(body.access_token);
-            if (!res.ok || !body.access_token) {
-              core.setFailed(`Token exchange failed (HTTP ${res.status}): ${JSON.stringify(body.error ?? body)}`);
-              return;
-            }
-            core.info(`Token exchange OK (expires_in=${body.expires_in}s).`);
+            kv/data/CICD CLAUDE_CODE_OAUTH_TOKEN | CLAUDE_CODE_OAUTH_TOKEN
 
   claude-exec:
     # Loop guards: ignore events from any bot account, and never let two runs
@@ -95,10 +60,7 @@ jobs:
           # Use GitHub's default audience: https://github.com/Solo-Knowledge.
           secrets: |
             kv/data/CICD GITHUB_PAT | GITHUB_PAT ;
-            kv/data/CICD ANTHROPIC_ORGANIZATION_ID | ANTHROPIC_ORGANIZATION_ID ;
-            kv/data/CICD ANTHROPIC_FEDERATION_RULE_ID | ANTHROPIC_FEDERATION_RULE_ID ;
-            kv/data/CICD ANTHROPIC_SERVICE_ACCOUNT_ID | ANTHROPIC_SERVICE_ACCOUNT_ID ;
-            kv/data/CICD ANTHROPIC_WORKSPACE_ID | ANTHROPIC_WORKSPACE_ID
+            kv/data/CICD CLAUDE_CODE_OAUTH_TOKEN | CLAUDE_CODE_OAUTH_TOKEN
 
       - name: Checkout repository
         id: checkout
@@ -115,13 +77,8 @@ jobs:
           GITHUB_TOKEN: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
           GH_TOKEN: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
         with:
-          # Workload identity federation: the action exchanges this job's GitHub
-          # OIDC token for a short-lived Claude API token. Do not also pass
-          # anthropic_api_key / claude_code_oauth_token, they would take precedence.
-          anthropic_organization_id: ${{ env.ANTHROPIC_ORGANIZATION_ID }}
-          anthropic_federation_rule_id: ${{ env.ANTHROPIC_FEDERATION_RULE_ID }}
-          anthropic_service_account_id: ${{ env.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          anthropic_workspace_id: ${{ env.ANTHROPIC_WORKSPACE_ID }}
+          # Claude Pro subscription token, imported from OpenBao.
+          claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
           # Keep native tag mode: pass instructions through claude_args, not prompt.
           trigger_phrase: '@claude'
@@ -158,13 +115,8 @@ jobs:
           GITHUB_TOKEN: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
           GH_TOKEN: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
         with:
-          # Workload identity federation: the action exchanges this job's GitHub
-          # OIDC token for a short-lived Claude API token. Do not also pass
-          # anthropic_api_key / claude_code_oauth_token, they would take precedence.
-          anthropic_organization_id: ${{ env.ANTHROPIC_ORGANIZATION_ID }}
-          anthropic_federation_rule_id: ${{ env.ANTHROPIC_FEDERATION_RULE_ID }}
-          anthropic_service_account_id: ${{ env.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          anthropic_workspace_id: ${{ env.ANTHROPIC_WORKSPACE_ID }}
+          # Claude Pro subscription token, imported from OpenBao.
+          claude_code_oauth_token: ${{ env.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
           # Keep native tag mode: pass instructions through claude_args, not prompt.
           trigger_phrase: '@claude'
