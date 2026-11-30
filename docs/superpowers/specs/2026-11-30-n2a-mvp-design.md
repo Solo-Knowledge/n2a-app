@@ -69,7 +69,8 @@ n2a voices [--provider edge] [--lang vi]      # liệt kê giọng có sẵn
 
 1. **Đọc file**: đọc UTF-8 (bỏ BOM nếu có). Nếu file không phải UTF-8 thì báo lỗi rõ ràng, không đoán bảng mã.
 2. **Làm sạch**: chuẩn hóa Unicode về NFC (rất quan trọng với dấu tiếng Việt), gộp khoảng trắng thừa, bỏ ký tự điều khiển, giữ nguyên dấu câu. Giữ ranh giới đoạn văn.
-   - **Nhận biết đoạn văn** *(quyết định của Claude, vì chưa có file mẫu)*: nếu file có dòng trống thì dòng trống là ranh giới đoạn văn. Nếu không có thì mỗi lần xuống dòng là một đoạn văn. Trong cả hai trường hợp, hai dòng sẽ được **nối lại** khi dòng trên không kết thúc bằng dấu câu kết thúc câu và dòng dưới bắt đầu bằng chữ thường, để xử lý file bị ngắt dòng cố định giữa câu. Cần có test cho cả ba kiểu file. Khi có file mẫu thật thì kiểm tra lại quy tắc này.
+   - **Nhận biết đoạn văn** *(quyết định của Claude, đã đối chiếu với file mẫu, xem 5.4)*: nếu file có dòng trống thì dòng trống là ranh giới đoạn văn. Nếu không có thì mỗi lần xuống dòng là một đoạn văn. Trong cả hai trường hợp, hai dòng sẽ được **nối lại** khi dòng trên không kết thúc bằng dấu câu kết thúc câu và dòng dưới bắt đầu bằng chữ thường, để xử lý file bị ngắt dòng cố định giữa câu. Cần có test cho cả ba kiểu file.
+   - **Đoạn văn không có dấu kết câu** (tiêu đề chương, dòng thông báo hệ thống như `Cấp bậc danh sách hiện tại: cấp 1, Bạo Thực Giả`): thêm dấu `.` vào cuối khi gửi cho provider, để giọng đọc ngắt nghỉ chứ không đọc dính vào câu sau. Dấu được thêm này không tính khi kiểm tra bất biến ở bước 3, vì bất biến chỉ so phần chữ và số. Tiêu đề chương (dòng đầu file, hoặc dòng bắt đầu bằng `Chương <số>`) được tách thành một đoạn gửi đi riêng, sau nó là khoảng lặng dài (khoảng 1,5 giây). *(quyết định của Claude)*
 3. **Cắt đoạn**: tách theo đoạn văn trước, rồi theo câu (`.`, `!`, `?`, `…`, dấu ngoặc kép đóng). Gom các câu lại thành từng đoạn không vượt quá `max_chunk_chars` do provider khai báo. Câu nào dài hơn giới hạn thì cắt ở dấu phẩy hoặc chấm phẩy, cuối cùng mới cắt ở khoảng trắng. **Bất biến bắt buộc**: nối văn bản của tất cả các đoạn lại (bỏ qua khoảng trắng) phải bằng đúng văn bản sau khi làm sạch. Cần có test kiểm tra điều này.
    - **Đoạn văn ngắn**: nhiều đoạn văn ngắn liền nhau (ví dụ lời thoại) được gom vào chung một đoạn gửi đi, miễn là không vượt giới hạn. Mục đích là tránh gửi hàng trăm request nhỏ. Khoảng lặng giữa các đoạn văn (bước 6) chỉ chèn ở chỗ ranh giới đoạn gửi đi trùng với cuối đoạn văn. Bên trong một đoạn gửi đi, dấu câu tự tạo ra quãng nghỉ. *(quyết định của Claude)*
    - **Phần không đọc được**: dòng không có chữ cái hay chữ số nào (dấu ngắt cảnh `***`, `---`, `* * *`, dòng chỉ có dấu câu) thì không gửi cho provider. Thay vào đó là một khoảng lặng dài hơn (khoảng 1,5 giây). Những dòng này được đánh dấu "không đọc" và vẫn tính trong bất biến ở trên, nên không bị coi là bỏ sót. *(quyết định của Claude)*
@@ -116,7 +117,18 @@ class TTSProvider(Protocol):
 - **Bộ test chung cho provider**: một bộ test mà provider nào cũng phải qua, kiểm tra trả về audio không rỗng, `format` hợp lệ, lỗi được chuyển đúng loại và `list_voices` có lọc theo ngôn ngữ.
 - **FakeProvider** cho test: sinh audio im lặng (hoặc tiếng beep) có độ dài tỉ lệ với văn bản, để test toàn bộ luồng mà không cần mạng.
 
-### 5.4 Cấu trúc mã đề xuất
+### 5.4 File mẫu thực tế: `god-eater-chapter1.txt`
+
+Người dùng cung cấp một chương mẫu ở thư mục gốc repo. Kết quả phân tích:
+- UTF-8, không có BOM, xuống dòng kiểu LF, đã ở dạng NFC.
+- Khoảng 2.666 từ (tính theo âm tiết) và khoảng 16.000 ký tự. Như vậy là trên ngưỡng 1000 từ, và với giới hạn khoảng 2.000 ký tự thì cần khoảng 8–10 request.
+- 147 đoạn văn, ngăn cách bằng **đúng một dòng trống**. Không có dòng nào bị ngắt giữa câu. Đoạn dài nhất 317 ký tự.
+- Khoảng 40 đoạn là lời thoại trong ngoặc kép thẳng `"`. Ký tự đặc biệt chỉ gồm `. , " ? : '`. Không có dấu ngắt cảnh, ký tự lạ hay từ tiếng Anh. Có số kiểu `ngày 1 tháng 1 năm 2000` và `24 giờ`, để edge tự đọc.
+- 4 đoạn không có dấu kết câu: tiêu đề chương và 3 dòng thông báo hệ thống. Đây là lý do có quy tắc thêm dấu `.` ở 5.2.
+
+File này là **bài kiểm tra nghiệm thu thủ công** cho MVP (mục 6). Vì là nội dung truyện có bản quyền, file **không được commit** mà được thêm vào `.gitignore`. Test tự động dùng văn bản tự soạn mô phỏng các đặc điểm trên. *(quyết định của Claude)*
+
+### 5.5 Cấu trúc mã đề xuất
 
 ```
 src/n2a/
@@ -136,7 +148,7 @@ Viết bằng Python, quản lý bằng `uv`, cài thành lệnh `n2a`.
 
 ## 6. Tiêu chí hoàn thành MVP
 
-- Với một chương truyện tiếng Việt thật (≥1000 từ, nên thử khoảng 5.000 từ), `n2a convert` cho ra một file mp3 phát được trọn vẹn. Nghe lại thấy không mất hoặc lặp đoạn, dấu tiếng Việt được đọc đúng.
+- Với `god-eater-chapter1.txt` (và sau đó một chương dài hơn nếu có), `n2a convert` cho ra một file mp3 phát được trọn vẹn. Nghe lại thấy không mất hoặc lặp đoạn, dấu tiếng Việt được đọc đúng.
 - Ngắt mạng giữa chừng rồi chạy lại: chỉ các đoạn còn thiếu được tổng hợp lại.
 - Toàn bộ luồng chạy được với `FakeProvider` trong test mà không cần mạng. Bộ test chung chạy được với `edge`, đánh dấu là test cần mạng.
 - Chuyển provider (`--provider fake`) không phải sửa gì ngoài thư mục `providers/`.
