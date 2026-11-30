@@ -186,7 +186,7 @@ Các điểm khác:
 
 ### 5.8 Repo và CI
 
-- Trước khi bắt đầu, tạo nhánh **`backup`** từ `main` để giữ bản Python làm tham chiếu. Sau khi lõi TypeScript đạt tương đương (cuối giai đoạn 1), xoá code Python khỏi `main`.
+- Trước khi bắt đầu, tạo nhánh **`backup`** từ `main` để giữ bản Python làm tham chiếu. Sau khi lõi TypeScript đạt tương đương (cuối giai đoạn 1a), xoá code Python khỏi `main`.
 - Làm tiếp trong repo này. Cập nhật `AGENTS.md`, `factory/checks.sh`, README và hai tài liệu trong `docs/` theo stack mới khi tới giai đoạn tương ứng.
 - CI: test trên Linux và `windows-latest` mỗi lần push/PR; build bộ cài Windows và lưu thành artifact tải về được. Test có mạng (edge-tts thật) tách riêng như MVP, không nằm trong checks bắt buộc.
 - `ffmpeg.exe`/`ffprobe.exe` được đóng gói kèm app; người dùng không phải tự cài.
@@ -195,16 +195,21 @@ Các điểm khác:
 
 ## 6. Các giai đoạn
 
-| # | Nội dung | Xong khi |
-|---|---|---|
-| 0 | Nhánh `backup`; dựng khung TypeScript/Electron trong repo; CI Linux + Windows chạy được | CI xanh trên cả hai runner với một test mẫu |
-| 1 | **Lõi TypeScript**: port toàn bộ quy tắc MVP, provider edge (qua port TS) + fake, cache/chạy tiếp, kiểm tra độ phủ; thêm phụ đề `.srt` và video `.mp4`; CLI `convert` một file | Trên Windows (qua CI và trên máy người dùng), một chương mẫu ~16.000 ký tự cho ra `.mp4` + `.srt` nghe đủ, phụ đề khớp; bộ test port từ Python đều qua; xoá code Python khỏi `main` |
-| 2 | **Thư viện + hàng đợi + CLI cho crawler**: bố cục thư mục, `library.db`, các lệnh ở 5.6, rà chương cần làm, lệch phiên bản, một worker | Thêm một truyện vài chương qua CLI, chạy lệnh chuyển thể, nhận đủ video; sửa một chương thì trạng thái báo lệch phiên bản, chỉ chương đó được tạo lại khi yêu cầu; thêm lại cùng URL nguồn không sinh chương trùng; ngắt giữa chừng rồi chạy lại thì tiếp tục |
-| 3 | **App Electron**: UI ở 5.7, trình phát nhớ vị trí, bộ cài Windows, CLI được đưa vào `PATH` | Người dùng cài từ artifact CI, quản lý thư viện và nghe hằng ngày được bằng app |
-| 4 | **Crawler** (dự án riêng, ngoài repo này) gọi CLI | Chương mới của truyện theo dõi tự vào thư viện |
-| Sau | Provider TTS dự phòng (người dùng tự tìm); các cải tiến khác khi có nhu cầu | — |
+Mỗi giai đoạn có spec riêng; spec giai đoạn là nguồn chính về phạm vi và điều kiện hoàn thành.
 
-Giai đoạn 1 đi trước giao diện để có kết quả nghe được sớm và để lõi được kiểm chứng trên Windows trước khi đắp UI.
+| # | Spec | Mục tiêu |
+|---|---|---|
+| 0 | [Khung dự án và CI](2026-11-30-n2a-phase-0-design.md) | Có chỗ viết TypeScript và kiểm chứng trên Windows thật ngay từ đầu |
+| 1a | [Lõi TypeScript tương đương MVP](2026-11-30-n2a-phase-1a-design.md) | Lõi mới làm đúng những gì bản Python làm, chạy được trên Windows; xoá Python |
+| 1b | [Phụ đề `.srt` và video `.mp4`](2026-11-30-n2a-phase-1b-design.md) | Đầu ra là video đọc truyện thay cho mp3 |
+| 2 | [Thư viện, hàng đợi, CLI cho crawler](2026-11-30-n2a-phase-2-design.md) | Quản lý nhiều truyện, nhiều chương hoàn toàn bằng CLI |
+| 3a | [App: quản lý thư viện](2026-11-30-n2a-phase-3a-design.md) | Làm bằng app mọi việc CLI giai đoạn 2 làm được |
+| 3b | [App: trình phát](2026-11-30-n2a-phase-3b-design.md) | Nghe hằng ngày trong app, tự sang chương kế, nhớ chỗ nghe |
+| 3c | [Bộ cài và dùng hằng ngày](2026-11-30-n2a-phase-3c-design.md) | Cài như app Windows bình thường, CLI trong `PATH`, khay hệ thống |
+| 4 | Crawler (dự án riêng, ngoài repo này) | Chương mới của truyện theo dõi tự vào thư viện qua CLI |
+| Sau | Provider TTS dự phòng; các cải tiến khác khi có nhu cầu | — |
+
+Giai đoạn 1 đi trước giao diện để có kết quả nghe được sớm và để lõi được kiểm chứng trên Windows trước khi đắp UI. Giai đoạn 1 và 3 được tách nhỏ để rủi ro lớn (bản port edge-tts trên Windows; đóng gói) lộ ra sớm và mỗi phần đủ nhỏ để lập kế hoạch riêng.
 
 ## 7. Để lại cho người xây dựng
 
