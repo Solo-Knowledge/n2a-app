@@ -91,7 +91,7 @@ Code và test nhanh trong WSL; **CI GitHub Actions chạy test trên Linux và `
 ### 5.1 Kiến trúc
 
 ```
-┌──────────── Electron app (n2a.exe) ────────────┐      ┌── n2a-cli (terminal) ──┐
+┌──────────── Electron app (n2a.exe) ────────────┐      ┌── n2a CLI (terminal) ──┐
 │ Renderer: UI thư viện, chương, tiến độ, player │      │ crawler / người dùng   │
 │        │ IPC                                    │      └──────────┬─────────────┘
 │ Main / tiến trình nền: hàng đợi, worker         │                 │
@@ -113,7 +113,7 @@ Code và test nhanh trong WSL; **CI GitHub Actions chạy test trên Linux và `
 
 Mọi quy tắc trong `docs/nghiep-vu.md` giữ nguyên ý nghĩa: đọc UTF-8 và bỏ BOM; dọn văn bản NFC; tách và phân loại đoạn (tiêu đề / ngắt cảnh / đoạn văn), nối dòng bị ngắt giữa câu; cắt chunk theo `max_chunk_chars` của provider (câu → `, ; :` → khoảng trắng → cắt cứng), thêm dấu chấm cuối; khoảng lặng 0,6 s / 1,5 s; cache theo chunk với khoá gồm nội dung, provider, giọng, tốc độ; thử lại tối đa 4 lần với lỗi tạm thời, không thử lại lỗi cố định; kiểm tra audio cụt (ngắn hơn 40% ước tính, áp dụng chunk từ 20 chữ trở lên); không xuất kết quả nếu còn chunk lỗi.
 
-Test hiện có trong `tests/` (đặc biệt bất biến "nối text các chunk = text đã dọn" và bộ `ProviderContract`) được port sang TypeScript làm bộ test tương đương.
+Test hiện có trong `tests/` (đặc biệt bất biến "nối `content_signature` của các chunk = nối `content_signature` của các đoạn", tức không mất, không lặp chữ hay số, và bộ `ProviderContract`) được port sang TypeScript làm bộ test tương đương.
 
 ### 5.3 Phụ đề `.srt`
 
@@ -124,7 +124,7 @@ Test hiện có trong `tests/` (đặc biệt bất biến "nối text các chun
 
 ### 5.4 Video `.mp4`
 
-- Hình: ảnh bìa tĩnh của truyện (mặc định) hoặc GIF người dùng đặt cho truyện, lặp suốt video. Truyện chưa có ảnh thì dùng một ảnh mặc định của app (ví dụ tên truyện trên nền đơn sắc). *(quyết định của Claude)*
+- Hình: **nền video** của truyện (ảnh tĩnh hoặc GIF lặp suốt video), tách riêng với **thumbnail** hiện trong app. Truyện không có nền riêng thì nền là bản sao của thumbnail lúc tạo truyện; truyện không có thumbnail thì n2a tự tạo thumbnail nền trắng, tên truyện màu đen. Chi tiết ở [giai đoạn 2](2026-11-30-n2a-phase-2-design.md), mục 3.3.
 - 720p, 1–5 hình/giây, H.264; audio AAC. Mục tiêu: tạo nhanh, file nhỏ. *(quyết định của Claude)*
 - **Không giữ file mp3 riêng**: mp4 đã chứa audio. *(quyết định của Claude)*
 - Ghi ra file tạm rồi mới đổi tên, để không bao giờ có file `.mp4` dở dang mang tên thật.
@@ -137,7 +137,8 @@ Thư mục gốc do người dùng chọn, trên ổ Windows. Bố cục đề x
 <thư mục thư viện>/
   library.db
   <slug-truyện>/
-    cover.jpg | cover.gif
+    thumbnail.jpg|png|gif     # ảnh hiện trong app
+    background.jpg|png|gif    # nền trong video
     text/<id-chương>.txt …     # văn bản chương, đặt tên theo id cố định
     out/00001 - <tiêu đề>.mp4  # tiền tố = vị trí hiện tại trong truyện
         00001 - <tiêu đề>.srt
@@ -148,15 +149,16 @@ Thư mục gốc do người dùng chọn, trên ổ Windows. Bố cục đề x
 - **Upload một file `.txt` vào một truyện = thêm một chương mới**, xếp cuối danh sách. App tự cấp id cố định cho chương; người dùng không nhập số chương.
 - Người dùng **đổi thứ tự** chương được (kéo thả trong app). Thứ tự là một trường riêng, không phải id.
 - Người dùng **sửa nội dung** một chương có sẵn được (upload lại file cho chương đó, hoặc sửa trong app).
-- **Lệch phiên bản**: khi hash văn bản hiện tại khác hash đã dùng để tạo video, chương hiện cảnh báo "video cũ hơn nội dung" kèm nút tạo lại. **Không tự động tạo lại**; người dùng quyết định.
+- **Lệch phiên bản**: khi hash văn bản hiện tại (tính trên bản gốc) khác hash đã dùng để tạo video, chương hiện cảnh báo "video cũ hơn nội dung" kèm nút tạo lại. **Không tự động tạo lại**; người dùng quyết định.
+- Người dùng **xoá** được chương và truyện. Quản lý truyện và chương có đủ thêm, xem, sửa, xoá.
 - **Đổi thứ tự không làm video lỗi thời**: lời đọc tiêu đề lấy từ chính văn bản chương, không lấy từ vị trí. Khi đổi thứ tự, app chỉ đổi tên file trong `out/` theo vị trí mới và đổi thứ tự phát; không cảnh báo, không tạo lại. *(quyết định của Claude, người dùng đồng ý)*
-- Đổi giọng/tốc độ của truyện cũng làm video cũ lệch thiết lập: hiện cùng kiểu cảnh báo cho các chương bị ảnh hưởng, người dùng chọn tạo lại. *(quyết định của Claude)*
+- Đổi giọng/tốc độ của truyện (hoặc của bộ thiết lập mặc định mà truyện kế thừa), hay đổi nền video, cũng làm video cũ lệch: hiện cùng kiểu cảnh báo cho các chương bị ảnh hưởng, người dùng chọn tạo lại. Đổi thumbnail thì không lệch.
 - Văn bản chương chỉ thay đổi qua app hoặc CLI. Sửa tay file trong `text/` không được phát hiện. *(quyết định của Claude)*
 
 Các điểm khác:
 - Tên file phải an toàn trên Windows: bỏ ký tự cấm `<>:"/\|?*`, tránh tên dành riêng (`CON`, `AUX`…), giữ đường dẫn ngắn, chuẩn hoá NFC.
-- `library.db` lưu: truyện (tên, nguồn, ảnh, giọng, tốc độ), chương (id, vị trí, tiêu đề, URL nguồn nếu có, hash văn bản, trạng thái, lỗi gần nhất, hash văn bản và thiết lập đã dùng để tạo video), hàng đợi, vị trí nghe.
-- **Rà chương cần làm**: tự động xếp hàng các chương **chưa có video**. Chương lệch phiên bản chỉ được xếp hàng khi người dùng bấm tạo lại (hoặc gọi lệnh tạo lại qua CLI).
+- `library.db` lưu: thiết lập mặc định, truyện (tên, nguồn, thumbnail, nền, giọng, tốc độ), chương (id, vị trí, tiêu đề, URL nguồn nếu có, hash văn bản, hash văn bản và thiết lập đã dùng để tạo video), job, vị trí nghe.
+- **Job**: mỗi job là một danh sách chương cố định cần chuyển thể, tạo bằng cách chọn chương trong một truyện hoặc chọn các chương chưa có video. Chương mới được đưa vào một job tự động (tắt được). Chương lệch phiên bản chỉ được làm lại khi người dùng tạo job chứa nó. Chi tiết ở [giai đoạn 2](2026-11-30-n2a-phase-2-design.md), mục 3.6.
 - **Chỉ một worker chuyển thể tại một thời điểm** trên toàn thư viện, dù được gọi từ app hay CLI, vì edge-tts dễ bị chặn. Lần chạy thứ hai phải nhận ra đã có worker và không chạy song song. Cơ chế khoá do người xây dựng chọn. *(Quyết định của Claude:)* khi app đang giữ worker mà CLI được gọi chạy chuyển thể, CLI thoát ngay với một **mã thoát "bận" riêng** (khác 0/1/2/130) và thông báo rõ; app đang mở **tự phát hiện chương mới** do CLI thêm vào (ví dụ kiểm tra database định kỳ) và xếp hàng chúng.
 - Mọi tiến trình mở `library.db` đều chạy phía Windows. Không hỗ trợ truy cập thư viện từ tiến trình Linux trong WSL (SQLite và khoá file không đáng tin qua ổ `/mnt/c`). *(quyết định của Claude)*
 - App và CLI có thể cùng mở `library.db`: phải chịu được truy cập đồng thời (ví dụ chế độ WAL, giao dịch ngắn).
@@ -164,23 +166,24 @@ Các điểm khác:
 
 ### 5.6 CLI (cửa vào cho crawler)
 
-- Trên Windows, `.exe` của Electron là app GUI nên **không in ra terminal được**. CLI phải là một file chạy riêng (ví dụ `n2a-cli.exe` hoặc `n2a.cmd` gọi Node của app), dùng chung lõi, được bộ cài thêm vào `PATH`. Cách đóng gói do người xây dựng chọn.
+- Trên Windows, `.exe` của Electron là app GUI nên **không in ra terminal được**. CLI phải là một file chạy riêng, dùng chung lõi, được bộ cài thêm vào `PATH`. Đã chốt (giai đoạn 3c, mục 3.2): một launcher console nhỏ `bin\n2a.exe` gọi Node bên trong Electron (`ELECTRON_RUN_AS_NODE`). Gói zip chạy thử ở giai đoạn 1a–2 dùng `n2a.cmd`.
 - Các lệnh tối thiểu (tên chính xác do người xây dựng chốt):
   - thêm truyện: tên, URL nguồn, ảnh bìa, giọng, tốc độ → trả về id/slug;
   - thêm chương: truyện, văn bản (từ file hoặc stdin), tiêu đề (không bắt buộc), URL nguồn (không bắt buộc) → chương mới **xếp cuối**, giống upload trong app; trả về id chương;
-  - cập nhật nội dung một chương theo id;
+  - cập nhật nội dung, tiêu đề, thứ tự một chương theo id; xoá chương, xoá truyện;
   - xem trạng thái thư viện/truyện (gồm chương lệch phiên bản);
-  - chạy chuyển thể các chương còn thiếu (không cần mở app); tạo lại các chương lệch phiên bản khi được yêu cầu rõ;
+  - tạo job và chạy các job đang chờ (không cần mở app); tạo lại các chương lệch phiên bản bằng cách tạo job chứa chúng;
   - chuyển nhanh một file `.txt` thành video không qua thư viện (tương đương `n2a convert` cũ).
 - **Chống trùng cho crawler** *(quyết định của Claude, người dùng đồng ý)*: nếu lệnh thêm chương có URL nguồn và truyện đã có chương cùng URL thì **cập nhật chương đó** thay vì thêm mới. Nội dung giống hệt → không làm gì; nội dung khác → cập nhật và chương hiện cảnh báo lệch phiên bản. Không có URL nguồn → luôn thêm chương mới.
-- CLI là cửa vào cho các tiến trình **phía Windows**. Nếu crawler chạy trong WSL, nó gọi `n2a-cli.exe` qua interop của WSL (tiến trình vẫn chạy phía Windows), truyền văn bản qua stdin hoặc đường dẫn Windows. *(quyết định của Claude)*
+- CLI là cửa vào cho các tiến trình **phía Windows**. Nếu crawler chạy trong WSL, nó gọi `n2a.exe` (launcher của giai đoạn 3c) qua interop của WSL (tiến trình vẫn chạy phía Windows), truyền văn bản qua stdin hoặc đường dẫn Windows. *(quyết định của Claude)*
 - Có chế độ đầu ra máy đọc được (`--json`) và mã thoát ổn định (giữ tinh thần MVP: 0 thành công, 1 lỗi xử lý, 2 lỗi đầu vào/môi trường, 130 bị ngắt).
 - **Lọc rác theo từng website** ("truyện được đăng tại…", quảng cáo) là việc của crawler; n2a chỉ làm phần dọn văn bản chung. *(quyết định của Claude)*
 
 ### 5.7 App (UI)
 
 - Màn hình thư viện: danh sách truyện, số chương đã có video / tổng.
-- Màn hình truyện: ảnh, giọng, tốc độ; danh sách chương với trạng thái, tiến độ chương đang xử lý (`đoạn i/N`), lỗi và nút thử lại, **cảnh báo lệch phiên bản và nút tạo lại**; upload file `.txt` để thêm chương (chọn hoặc kéo thả, nhiều file một lúc thì xếp theo thứ tự tên file *(quyết định của Claude)*); kéo thả để đổi thứ tự chương; sửa/upload lại nội dung một chương; thêm truyện.
+- Màn hình job: danh sách job, chương trong từng job, chạy lại, huỷ.
+- Màn hình truyện: thumbnail, giọng, tốc độ; danh sách chương với trạng thái, tiến độ chương đang xử lý (`đoạn i/N`), lỗi và nút thử lại, **cảnh báo lệch phiên bản và nút tạo lại**; upload file `.txt` để thêm chương (chọn hoặc kéo thả, nhiều file một lúc thì xếp theo thứ tự tên file *(quyết định của Claude)*); kéo thả để đổi thứ tự chương; sửa/upload lại nội dung một chương; xoá chương; thêm, sửa, xoá truyện.
 - Trình phát: phát video/audio của chương, tự sang chương kế, nhớ vị trí theo từng truyện, hiện phụ đề.
 - Hàng đợi chạy nền khi app mở; có thể thu nhỏ xuống khay hệ thống. Tự bật cùng Windows: không bắt buộc. *(quyết định của Claude)*
 
@@ -202,7 +205,7 @@ Mỗi giai đoạn có spec riêng; spec giai đoạn là nguồn chính về ph
 | 0 | [Khung dự án và CI](2026-11-30-n2a-phase-0-design.md) | Có chỗ viết TypeScript và kiểm chứng trên Windows thật ngay từ đầu |
 | 1a | [Lõi TypeScript tương đương MVP](2026-11-30-n2a-phase-1a-design.md) | Lõi mới làm đúng những gì bản Python làm, chạy được trên Windows; xoá Python |
 | 1b | [Phụ đề `.srt` và video `.mp4`](2026-11-30-n2a-phase-1b-design.md) | Đầu ra là video đọc truyện thay cho mp3 |
-| 2 | [Thư viện, hàng đợi, CLI cho crawler](2026-11-30-n2a-phase-2-design.md) | Quản lý nhiều truyện, nhiều chương hoàn toàn bằng CLI |
+| 2 | [Thư viện, job, CLI cho crawler](2026-11-30-n2a-phase-2-design.md) | Quản lý nhiều truyện, nhiều chương hoàn toàn bằng CLI |
 | 3a | [App: quản lý thư viện](2026-11-30-n2a-phase-3a-design.md) | Làm bằng app mọi việc CLI giai đoạn 2 làm được |
 | 3b | [App: trình phát](2026-11-30-n2a-phase-3b-design.md) | Nghe hằng ngày trong app, tự sang chương kế, nhớ chỗ nghe |
 | 3c | [Bộ cài và dùng hằng ngày](2026-11-30-n2a-phase-3c-design.md) | Cài như app Windows bình thường, CLI trong `PATH`, khay hệ thống |
