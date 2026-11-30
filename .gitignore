@@ -6,3 +6,5 @@ __pycache__/
 .superpowers/
 /factory/jobs/
 /.worktrees/
+node_modules/
+dist/
