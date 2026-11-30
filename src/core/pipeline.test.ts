@@ -1,0 +1,182 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { type FfmpegTools, FfmpegError, partPath, resolveFfmpeg } from "./media/ffmpeg";
+import { ChunkFailed, convert, type ConvertOptions } from "./pipeline";
+import { PermanentProviderError, synthesisSettings, TransientProviderError, type SynthesisSettings } from "./providers/base";
+import { FAKE_CHARS_PER_SECOND, FakeProvider } from "./providers/fake";
+import { chunkParagraphs } from "./text/chunker";
+import { cleanText, splitParagraphs } from "./text/paragraphs";
+
+const PHRASE = "PHRASE5";
+let tools: FfmpegTools;
+let dir: string;
+let sleeps: number[];
+
+beforeAll(async () => {
+  tools = await resolveFfmpeg();
+});
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "n2a-pipeline-"));
+  sleeps = [];
+  const paras = ["Chương 1: Tận thế trùng sinh"];
+  for (let i = 0; i < 30; i++) {
+    const marker = i === 5 ? ` ${PHRASE}` : "";
+    paras.push(`Đoạn văn số ${i}${marker}, hắn nhìn ra ngoài cửa sổ và thấy Thần Minh trên bầu trời đêm.`);
+  }
+  writeFileSync(join(dir, "c1.txt"), paras.join("\n\n"), "utf8");
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const out = () => join(dir, "out.mp3");
+
+function run(provider: FakeProvider, settings: SynthesisSettings = synthesisSettings("fake-vi"), o: Partial<ConvertOptions> = {}) {
+  return convert("c1.txt", "out.mp3", provider, settings, {
+    tools,
+    cwd: dir,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    ...o,
+  });
+}
+
+function speakChunks() {
+  return chunkParagraphs(splitParagraphs(cleanText(readFileSync(join(dir, "c1.txt"), "utf8"))), 200);
+}
+
+function workFiles(): string[] {
+  const root = join(dir, ".n2a");
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => statSync(join(root, f)).isFile());
+}
+
+const fake = (o: ConstructorParameters<typeof FakeProvider>[0] = {}) => new FakeProvider({ maxChunkChars: 200, ...o });
+
+test("end to end with the fake provider", async () => {
+  const result = await run(fake());
+  const chunks = speakChunks();
+  const expected = chunks.reduce((s, c) => s + Array.from(c.text).length / FAKE_CHARS_PER_SECOND + c.pauseAfterMs / 1000, 0);
+  expect(existsSync(result.output)).toBe(true);
+  expect(Math.abs(result.durationS - expected)).toBeLessThan(0.5);
+  expect(result.chunksTotal).toBe(chunks.length);
+  expect(workFiles()).toEqual([]);
+});
+
+test("transient errors are retried with backoff", async () => {
+  await run(fake({ failures: { [PHRASE]: [new TransientProviderError("x"), new TransientProviderError("x")] } }));
+  expect(sleeps).toEqual([1000, 2000]);
+});
+
+test("transient errors exhausted", async () => {
+  const p = fake({ failures: { [PHRASE]: Array.from({ length: 4 }, () => new TransientProviderError("x")) } });
+  const err = await run(p).catch((e) => e);
+  expect(err).toBeInstanceOf(ChunkFailed);
+  expect(err.chunkIndex).toBe(speakChunks().find((c) => c.text.includes(PHRASE))!.index);
+  expect(err.reason).toBe("x (đã thử 4 lần)");
+  expect(existsSync(out())).toBe(false);
+  expect(workFiles()).toHaveLength(speakChunks().length - 1);
+});
+
+test("permanent errors are not retried", async () => {
+  const p = fake({ failures: { [PHRASE]: Array.from({ length: 4 }, () => new PermanentProviderError("x")) } });
+  await expect(run(p)).rejects.toBeInstanceOf(ChunkFailed);
+  expect(p.calls.filter((t) => t.includes(PHRASE))).toHaveLength(1);
+});
+
+test("truncated audio is retried then fails", async () => {
+  const p = fake({ truncate: [PHRASE] });
+  const err = await run(p).catch((e) => e);
+  expect(err).toBeInstanceOf(ChunkFailed);
+  expect(err.reason).toContain("audio ngắn bất thường");
+  expect(p.calls.filter((t) => t.includes(PHRASE))).toHaveLength(4);
+  expect(err.message).toMatch(/^Đoạn \d+\/\d+ thất bại: /);
+});
+
+test("resume uses the cache", async () => {
+  await expect(
+    run(fake({ failures: { [PHRASE]: Array.from({ length: 4 }, () => new TransientProviderError("x")) } })),
+  ).rejects.toBeInstanceOf(ChunkFailed);
+  const clean = fake();
+  const result = await run(clean);
+  expect(result.chunksFromCache).toBe(result.chunksTotal - 1);
+  expect(clean.calls).toHaveLength(1);
+  expect(clean.calls[0]).toContain(PHRASE);
+});
+
+test("changing settings invalidates the cache", async () => {
+  await run(fake(), synthesisSettings("fake-vi", { rate: 1 }), { keepWork: true });
+  const result = await run(fake(), synthesisSettings("fake-vi", { rate: 1.2 }));
+  expect(result.chunksFromCache).toBe(0);
+});
+
+test("progress is reported once per chunk", async () => {
+  const seen: [number, number][] = [];
+  const result = await run(fake(), undefined, { onProgress: (d, t) => seen.push([d, t]) });
+  expect(seen.at(-1)).toEqual([result.chunksTotal, result.chunksTotal]);
+  expect(seen).toHaveLength(result.chunksTotal);
+});
+
+test("abort mid-run stops, keeps finished chunks, and a rerun uses them", async () => {
+  const c = new AbortController();
+  let n = 0;
+  const p = fake({ onCall: () => ++n === 5 && c.abort() });
+  await expect(run(p, undefined, { signal: c.signal })).rejects.toMatchObject({ name: "AbortError" });
+  expect(existsSync(out())).toBe(false);
+  const result = await run(fake());
+  expect(result.chunksFromCache).toBeGreaterThan(0);
+});
+
+test("abort during a retry backoff does not call the provider again", async () => {
+  const c = new AbortController();
+  const p = fake({ failures: { [PHRASE]: [new TransientProviderError("x")] }, maxChunkChars: 200 });
+  const err = await run(p, undefined, {
+    signal: c.signal,
+    concurrency: 1,
+    sleep: async (_ms, signal) => {
+      c.abort();
+      signal?.throwIfAborted();
+    },
+  }).catch((e) => e);
+  expect(err.name).toBe("AbortError");
+  expect(p.calls.filter((t) => t.includes(PHRASE))).toHaveLength(1);
+});
+
+test(".part files are never used as cache", async () => {
+  await run(fake(), undefined, { keepWork: true });
+  const root = join(dir, ".n2a");
+  const cached = workFiles().filter((f) => f.endsWith(".wav"));
+  renameSync(join(root, cached[0]!), join(root, `${cached[0]}.part`));
+  rmSync(out());
+  const result = await run(fake());
+  expect(result.chunksFromCache).toBe(result.chunksTotal - 1);
+});
+
+test("a stale out.part.mp3 is overwritten", async () => {
+  writeFileSync(partPath(out()), "garbage");
+  await run(fake());
+  expect(existsSync(out())).toBe(true);
+  expect(existsSync(partPath(out()))).toBe(false);
+});
+
+test("a merge failure leaves no output", async () => {
+  await run(fake(), undefined, { keepWork: true });
+  const root = join(dir, ".n2a");
+  writeFileSync(join(root, workFiles().find((f) => f.endsWith(".wav"))!), "not audio");
+  rmSync(out());
+  await expect(run(fake())).rejects.toBeInstanceOf(FfmpegError);
+  expect(existsSync(out())).toBe(false);
+  expect(existsSync(partPath(out()))).toBe(false);
+});
+
+test("abort at merge time leaves no output", async () => {
+  const c = new AbortController();
+  const err = await run(fake(), undefined, {
+    signal: c.signal,
+    onProgress: (d, t) => d === t && c.abort(),
+  }).catch((e) => e);
+  expect(err.name).toBe("AbortError");
+  expect(existsSync(out())).toBe(false);
+  expect(existsSync(partPath(out()))).toBe(false);
+});
