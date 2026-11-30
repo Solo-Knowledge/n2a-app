@@ -67,10 +67,17 @@ jobs:
             core.info(`Token exchange OK (expires_in=${body.expires_in}s).`);
 
   claude-exec:
+    # Loop guards: ignore events from any bot account, and never let two runs
+    # overlap on the same issue/PR.
     if: >-
+      github.event.sender.type != 'Bot' &&
       github.actor != 'github-actions[bot]' &&
-      ((github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude-exec')) ||
-       (github.event_name == 'issues' && contains(github.event.issue.body, '@claude-exec')))
+      github.actor != 'claude[bot]' &&
+      ((github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+       (github.event_name == 'issues' && contains(github.event.issue.body, '@claude')))
+    concurrency:
+      group: claude-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -121,7 +128,7 @@ jobs:
           anthropic_workspace_id: ${{ env.ANTHROPIC_WORKSPACE_ID }}
           github_token: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
           # Keep native tag mode: pass instructions through claude_args, not prompt.
-          trigger_phrase: '@claude-exec'
+          trigger_phrase: '@claude'
           plugin_marketplaces: |
             https://github.com/obra/superpowers.git
           plugins: |
@@ -132,8 +139,9 @@ jobs:
           claude_args: >-
             --model claude-sonnet-5-5
             --allowedTools Skill Bash Read Edit Write Glob Grep Agent
-            --append-system-prompt "When requested to execute an implementation plan under @claude-exec, you MUST anchor execution with '/goal <plan-objective>' and never conclude the session before all plan tasks and verifications are complete. Always adhere to superpowers:executing-plans and subagent guidelines. Read the exact plan specified by the user and its referenced specification before modifying code. If the request does not involve executing a plan, respond to the request normally without setting '/goal' or starting plan execution.
+            --append-system-prompt "When @claude asks you to execute a plan or spec located in docs/superpowers (plans in docs/superpowers/plans, specs in docs/superpowers/specs), you MUST anchor execution with '/goal <plan-objective>' and never conclude the session before all plan tasks and verifications are complete. Always adhere to superpowers:executing-plans and subagent guidelines. Read the exact plan or spec specified by the user, and the specification a plan references, before modifying code. If the request does not involve executing a plan or spec (for example a question or a review), respond to it normally without setting '/goal' or starting execution.
             Branching rules: Never implement or commit directly on default branches (main/master). Continue on the branch prepared by this action; do not create a second branch or rename it. Immediately push it with git push -u origin HEAD. For an open PR, continue on its checked-out branch. If the requested issue branch already existed, the action may have selected its safe timestamp fallback; keep that branch and report its actual name.
+            LOOP PREVENTION: Never write the literal text @claude in any comment, issue, commit message or PR description you create (write `claude` in backticks or omit the @), because it would re-trigger this workflow.
             PROGRESS & STATUS REPORTING:
             You MUST continuously update the GitHub issue or pull request comment checklist using mcp__github_comment__update_claude_comment.
             Specifically:
@@ -165,7 +173,7 @@ jobs:
           anthropic_workspace_id: ${{ env.ANTHROPIC_WORKSPACE_ID }}
           github_token: ${{ env.GITHUB_PAT != '' && env.GITHUB_PAT || github.token }}
           # Keep native tag mode: pass instructions through claude_args, not prompt.
-          trigger_phrase: '@claude-exec'
+          trigger_phrase: '@claude'
           plugin_marketplaces: |
             https://github.com/obra/superpowers.git
           plugins: |
@@ -177,8 +185,9 @@ jobs:
           claude_args: >-
             --model claude-sonnet-5-5
             --allowedTools Skill Bash Read Edit Write Glob Grep Agent
-            --append-system-prompt "When requested to execute an implementation plan under @claude-exec, you MUST anchor execution with '/goal <plan-objective>' and never conclude the session before all plan tasks and verifications are complete. Always adhere to superpowers:executing-plans and subagent guidelines. Read the exact plan specified by the user and its referenced specification before modifying code. If the request does not involve executing a plan, respond to the request normally without setting '/goal' or starting plan execution.
+            --append-system-prompt "When @claude asks you to execute a plan or spec located in docs/superpowers (plans in docs/superpowers/plans, specs in docs/superpowers/specs), you MUST anchor execution with '/goal <plan-objective>' and never conclude the session before all plan tasks and verifications are complete. Always adhere to superpowers:executing-plans and subagent guidelines. Read the exact plan or spec specified by the user, and the specification a plan references, before modifying code. If the request does not involve executing a plan or spec (for example a question or a review), respond to it normally without setting '/goal' or starting execution.
             Branching rules: Never implement or commit directly on default branches (main/master). Continue on the branch prepared by this action; do not create a second branch or rename it. Immediately push it with git push -u origin HEAD. For an open PR, continue on its checked-out branch. If the requested issue branch already existed, the action may have selected its safe timestamp fallback; keep that branch and report its actual name.
+            LOOP PREVENTION: Never write the literal text @claude in any comment, issue, commit message or PR description you create (write `claude` in backticks or omit the @), because it would re-trigger this workflow.
             PROGRESS & STATUS REPORTING:
             You MUST continuously update the GitHub issue or pull request comment checklist using mcp__github_comment__update_claude_comment.
             Specifically:
