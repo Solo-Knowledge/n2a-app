@@ -2,7 +2,6 @@ god-eater-chapter1.txt
 .n2a/
 *.mp3
 .superpowers/
-/factory/jobs/
 /.worktrees/
 node_modules/
 dist/

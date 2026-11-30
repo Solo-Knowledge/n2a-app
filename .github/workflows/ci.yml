@@ -27,7 +27,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      # typecheck → test → build CLI → build app → smoke (same command as factory/checks.sh)
+      # typecheck → test → build CLI → build app → smoke
       - run: npm run check
 
       # Real Ctrl+C on the built CLI: exit 130, no .mp3, finished chunks kept, rerun uses the cache.
