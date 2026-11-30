@@ -1,0 +1,220 @@
+# n2a — Roadmap dài hạn: app desktop đọc tiểu thuyết
+
+Ngày: 2026-11-30
+Liên quan: [Spec MVP](2026-11-30-n2a-mvp-design.md) · [Nghiệp vụ](../../nghiep-vu.md) · [Thiết kế hệ thống](../../thiet-ke-he-thong.md)
+
+Ký hiệu: phần không ghi chú là **quyết định của người dùng**; phần ghi *(quyết định của Claude)* là đề xuất người dùng chưa chốt riêng, người xây dựng có thể điều chỉnh nếu có lý do.
+
+## 1. Mục đích
+
+Người dùng nghe tiểu thuyết tiếng Việt **ở nền trên PC Windows**, thay cho việc đọc. n2a hiện là CLI Python biến một file `.txt` thành một file `.mp3`. Về lâu dài, n2a trở thành **một app desktop cá nhân** quản lý một thư viện tiểu thuyết: người dùng chọn trước vài bộ truyện, chương mới được đưa vào thư viện (bằng tay, sau này bằng crawler), app rà xem chương nào chưa có video và chuyển thể lần lượt thành **video đọc truyện** (audio + ảnh tĩnh/GIF lặp + phụ đề) để nghe.
+
+Sản phẩm chỉ phục vụ một người, trên một máy. Không chia sẻ, không phát hành.
+
+## 2. Mục tiêu / Không làm / Phản mục tiêu
+
+**Mục tiêu**
+- App desktop chạy native trên Windows, cài bằng bộ cài.
+- Thư viện nhiều truyện, nhiều chương; thấy được trạng thái từng chương (có chữ, đang xử lý, đã có video, lỗi).
+- Mỗi chương → một video `.mp4` (audio + ảnh bìa tĩnh hoặc GIF lặp) và một phụ đề `.srt` đặt cạnh.
+- Tự rà chương còn thiếu video và chuyển thể lần lượt; chương bị sửa nội dung sau khi đã có video thì **hiện cảnh báo lệch phiên bản** để người dùng quyết định tạo lại.
+- Có CLI chạy trong terminal Windows để thêm truyện/chương và chạy chuyển thể, để crawler (dự án riêng, làm sau) gọi vào.
+- Nghe được ngay trong app, tự sang chương kế, nhớ chỗ nghe dở. File kết quả vẫn mở được bằng VLC/mpv. *(quyết định của Claude)*
+
+**Không làm**
+- Upload YouTube, phát hành, chia sẻ.
+- Bản website, đưa lên host, đăng nhập, giao diện điện thoại.
+- Bản cho macOS/Linux (code lõi trung lập nền tảng là được, không phải build/test cho các nền tảng đó ngoài việc chạy test trong CI Linux).
+- Crawler trong repo này. Crawler là dự án riêng, chỉ dùng CLI của n2a.
+- Provider TTS dự phòng (người dùng tự tìm sau). Chỉ giữ interface để thay được.
+- Hình ảnh cầu kỳ: video nền, hiệu ứng, phụ đề vẽ cứng vào hình.
+- Mỗi nhân vật một giọng, nhạc nền, chuẩn hoá tiếng Việt chuyên sâu (giữ như MVP).
+
+**Phản mục tiêu** (chạy được vẫn tính là thất bại)
+- **Âm thầm thiếu hoặc lặp nội dung** trong audio của một chương (giữ nguyên cam kết BR-02 của MVP). Video chỉ được đánh dấu "xong" khi audio đủ.
+- **Mất công đã làm**: lỗi mạng, tắt app, tắt máy giữa chừng thì lần sau làm tiếp, không đọc lại từ đầu.
+- Phụ đề lệch thời gian so với giọng đọc đến mức không dùng được.
+- Thư viện chỉ đọc được qua app: file video/phụ đề phải nằm trong thư mục có tên dễ hiểu.
+- Crawler phải ghi thẳng vào database hay thư mục thư viện mới tích hợp được.
+- App chỉ chạy được trong WSL mà không chạy được trên Windows thật.
+
+## 3. Ràng buộc
+
+- Người dùng code trong **WSL2**, nhưng app phải **build và chạy trên Windows**.
+- Repo GitHub đang **private**: runner Windows của GitHub Actions tính phút gấp đôi Linux; dự kiến vẫn trong hạn mức miễn phí.
+- TTS: **edge-tts** (dịch vụ Read Aloud của Microsoft Edge, không chính thức, có thể bị chặn hoặc giới hạn). Giọng mặc định `vi-VN-HoaiMyNeural`, nam `vi-VN-NamMinhNeural`. Cần mạng.
+- Tốc độ tham khảo từ MVP: chương ~16.000 ký tự → ~13 phút audio, mất ~8–9 phút với 2 lượt song song. Truyện dài sẽ tốn nhiều giờ; chấp nhận được vì chạy nền.
+- Văn bản truyện có bản quyền: không commit nội dung truyện thật vào repo (như MVP).
+
+## 4. Các hướng đã cân nhắc
+
+### 4.1 Cách tương tác
+
+| Hướng | Đánh giá |
+|---|---|
+| Chỉ CLI + trình quản lý file | Không đủ khi quản lý nhiều truyện |
+| TUI trong terminal | Không phát media, không xem ảnh |
+| Web chạy local / web đưa lên host | Đã cân nhắc kỹ (kể cả web + desktop dùng chung UI), **bị loại** khi người dùng bỏ nhu cầu website |
+| **App desktop + CLI đi kèm** ✅ | Người dùng chọn: dùng app trên PC, CLI cho crawler và thao tác nhanh |
+
+### 4.2 Nền tảng app desktop
+
+| Hướng | Ưu | Nhược |
+|---|---|---|
+| **TypeScript + Electron** ✅ | Một ngôn ngữ cho UI và xử lý; hệ sinh thái UI mạnh nhất; Chromium phát được mp4 H.264/AAC; electron-builder có bộ cài, tự cập nhật, khay hệ thống; agent review UI/UX trong `factory/` hợp với web UI | Nặng (~150 MB, tốn RAM); phải viết lại lõi |
+| C# .NET (WPF/WinUI/Avalonia) | Native Windows nhất, nhẹ, một `.exe` | UI XAML tốn công hơn; WPF/WinUI phải build trên Windows, đổi quy trình làm việc |
+| Python + pywebview | Giữ lõi hiện có | PyInstaller hay bị antivirus báo nhầm; tự cập nhật, khay hệ thống phải tự làm |
+| Tauri + backend Python | App nhẹ | Ba ngôn ngữ, đóng gói hai thứ; quá nặng cho app một người dùng |
+| Kotlin/Java (Compose Desktop/JavaFX) | Làm được (có port edge-tts, JavaFX phát được mp4) | Không hơn C# ở độ native, không hơn web ở UI |
+
+Người dùng chọn **TypeScript + Electron** và chấp nhận **bỏ lõi Python**. Lõi Python chỉ ~730 dòng; thứ đáng giữ là quy tắc nghiệp vụ trong `docs/nghiep-vu.md`, được mang sang nguyên vẹn.
+
+### 4.3 Lưu trữ thư viện
+
+| Hướng | Đánh giá |
+|---|---|
+| Chỉ thư mục theo quy ước | Đơn giản nhưng trạng thái, hàng đợi, vị trí nghe khó quản lý |
+| Chỉ SQLite | File không mở được bằng VLC, khó sửa tay |
+| Server + HTTP API | Thừa khi không có bản web |
+| **Thư mục cho nội dung + SQLite cho trạng thái** ✅ | Văn bản chương và file kết quả nằm trên đĩa, đọc được bằng mắt; trạng thái chương, hàng đợi, vị trí nghe nằm trong SQLite |
+
+### 4.4 Crawler tích hợp thế nào
+
+Không có web server nên crawler **gọi CLI của n2a** (quyết định của người dùng). Crawler không đụng trực tiếp vào database hay thư mục thư viện.
+
+### 4.5 Môi trường build/test Windows
+
+Code và test nhanh trong WSL; **CI GitHub Actions chạy test trên Linux và `windows-latest`**, build bộ cài trên Windows; người dùng tải bộ cài từ CI về cài để dùng thử. Không dựng môi trường phát triển trên Windows. Lý do cần Windows thật (CI): đường dẫn Windows, gọi `ffmpeg.exe`, module native, bộ cài, hành vi GUI, và vấn đề CLI ở 5.6.
+
+## 5. Thiết kế
+
+### 5.1 Kiến trúc
+
+```
+┌──────────── Electron app (n2a.exe) ────────────┐      ┌── n2a-cli (terminal) ──┐
+│ Renderer: UI thư viện, chương, tiến độ, player │      │ crawler / người dùng   │
+│        │ IPC                                    │      └──────────┬─────────────┘
+│ Main / tiến trình nền: hàng đợi, worker         │                 │
+└────────┬────────────────────────────────────────┘                 │
+         └──────────────┬───────────────────────────────────────────┘
+                        ▼
+                 Lõi n2a (TypeScript, không phụ thuộc Electron)
+   ingest · text (clean/paragraphs/chunker) · providers (base, edge, fake)
+   · pipeline (cache, retry, độ phủ) · media (ffmpeg: ghép audio, mp4) · subtitles
+                        │
+                 Thư viện: thư mục + library.db (SQLite)
+```
+
+- **Lõi** là thư viện TypeScript thuần, không import Electron; app và CLI cùng dùng.
+- Giữ **quy tắc ranh giới** của MVP: lõi chỉ biết interface provider; thư viện edge-tts chỉ được import trong module provider edge.
+- Việc nặng (TTS, ffmpeg) **không chạy trong tiến trình renderer**. Chạy ở tiến trình nền (utility process hoặc tương đương) để UI không bị đơ. *(quyết định của Claude)*
+
+### 5.2 Lõi chuyển thể (mang sang từ MVP)
+
+Mọi quy tắc trong `docs/nghiep-vu.md` giữ nguyên ý nghĩa: đọc UTF-8 và bỏ BOM; dọn văn bản NFC; tách và phân loại đoạn (tiêu đề / ngắt cảnh / đoạn văn), nối dòng bị ngắt giữa câu; cắt chunk theo `max_chunk_chars` của provider (câu → `, ; :` → khoảng trắng → cắt cứng), thêm dấu chấm cuối; khoảng lặng 0,6 s / 1,5 s; cache theo chunk với khoá gồm nội dung, provider, giọng, tốc độ; thử lại tối đa 4 lần với lỗi tạm thời, không thử lại lỗi cố định; kiểm tra audio cụt (ngắn hơn 40% ước tính, áp dụng chunk từ 20 chữ trở lên); không xuất kết quả nếu còn chunk lỗi.
+
+Test hiện có trong `tests/` (đặc biệt bất biến "nối text các chunk = text đã dọn" và bộ `ProviderContract`) được port sang TypeScript làm bộ test tương đương.
+
+### 5.3 Phụ đề `.srt`
+
+- Lấy mốc thời gian **theo câu** (`SentenceBoundary`) từ edge-tts cho mỗi chunk; cộng dồn với thời lượng thực đo của các chunk trước và các khoảng lặng chèn vào khi ghép, để ra mốc thời gian trong cả chương.
+- Mốc thời gian của chunk được **lưu trong cache cùng với audio**, để chạy tiếp không mất phụ đề.
+- Provider không cung cấp mốc thời gian (provider khác sau này) thì chia thời lượng chunk theo tỉ lệ số ký tự của từng câu. *(quyết định của Claude)*
+- Một câu quá dài cho một dòng phụ đề thì người xây dựng tự tách cho dễ đọc.
+
+### 5.4 Video `.mp4`
+
+- Hình: ảnh bìa tĩnh của truyện (mặc định) hoặc GIF người dùng đặt cho truyện, lặp suốt video. Truyện chưa có ảnh thì dùng một ảnh mặc định của app (ví dụ tên truyện trên nền đơn sắc). *(quyết định của Claude)*
+- 720p, 1–5 hình/giây, H.264; audio AAC. Mục tiêu: tạo nhanh, file nhỏ. *(quyết định của Claude)*
+- **Không giữ file mp3 riêng**: mp4 đã chứa audio. *(quyết định của Claude)*
+- Ghi ra file tạm rồi mới đổi tên, để không bao giờ có file `.mp4` dở dang mang tên thật.
+
+### 5.5 Thư viện
+
+Thư mục gốc do người dùng chọn, trên ổ Windows. Bố cục đề xuất *(quyết định của Claude)*:
+
+```
+<thư mục thư viện>/
+  library.db
+  <slug-truyện>/
+    cover.jpg | cover.gif
+    text/<id-chương>.txt …     # văn bản chương, đặt tên theo id cố định
+    out/00001 - <tiêu đề>.mp4  # tiền tố = vị trí hiện tại trong truyện
+        00001 - <tiêu đề>.srt
+  .work/                       # cache chunk, file tạm
+```
+
+**Chương được nhận diện thế nào** (quyết định của người dùng):
+- **Upload một file `.txt` vào một truyện = thêm một chương mới**, xếp cuối danh sách. App tự cấp id cố định cho chương; người dùng không nhập số chương.
+- Người dùng **đổi thứ tự** chương được (kéo thả trong app). Thứ tự là một trường riêng, không phải id.
+- Người dùng **sửa nội dung** một chương có sẵn được (upload lại file cho chương đó, hoặc sửa trong app).
+- **Lệch phiên bản**: khi hash văn bản hiện tại khác hash đã dùng để tạo video, chương hiện cảnh báo "video cũ hơn nội dung" kèm nút tạo lại. **Không tự động tạo lại**; người dùng quyết định.
+- **Đổi thứ tự không làm video lỗi thời**: lời đọc tiêu đề lấy từ chính văn bản chương, không lấy từ vị trí. Khi đổi thứ tự, app chỉ đổi tên file trong `out/` theo vị trí mới và đổi thứ tự phát; không cảnh báo, không tạo lại. *(quyết định của Claude, người dùng đồng ý)*
+- Đổi giọng/tốc độ của truyện cũng làm video cũ lệch thiết lập: hiện cùng kiểu cảnh báo cho các chương bị ảnh hưởng, người dùng chọn tạo lại. *(quyết định của Claude)*
+- Văn bản chương chỉ thay đổi qua app hoặc CLI. Sửa tay file trong `text/` không được phát hiện. *(quyết định của Claude)*
+
+Các điểm khác:
+- Tên file phải an toàn trên Windows: bỏ ký tự cấm `<>:"/\|?*`, tránh tên dành riêng (`CON`, `AUX`…), giữ đường dẫn ngắn, chuẩn hoá NFC.
+- `library.db` lưu: truyện (tên, nguồn, ảnh, giọng, tốc độ), chương (id, vị trí, tiêu đề, URL nguồn nếu có, hash văn bản, trạng thái, lỗi gần nhất, hash văn bản và thiết lập đã dùng để tạo video), hàng đợi, vị trí nghe.
+- **Rà chương cần làm**: tự động xếp hàng các chương **chưa có video**. Chương lệch phiên bản chỉ được xếp hàng khi người dùng bấm tạo lại (hoặc gọi lệnh tạo lại qua CLI).
+- **Chỉ một worker chuyển thể tại một thời điểm** trên toàn thư viện, dù được gọi từ app hay CLI, vì edge-tts dễ bị chặn. Lần chạy thứ hai phải nhận ra đã có worker và không chạy song song. Cơ chế khoá do người xây dựng chọn. *(Quyết định của Claude:)* khi app đang giữ worker mà CLI được gọi chạy chuyển thể, CLI thoát ngay với một **mã thoát "bận" riêng** (khác 0/1/2/130) và thông báo rõ; app đang mở **tự phát hiện chương mới** do CLI thêm vào (ví dụ kiểm tra database định kỳ) và xếp hàng chúng.
+- Mọi tiến trình mở `library.db` đều chạy phía Windows. Không hỗ trợ truy cập thư viện từ tiến trình Linux trong WSL (SQLite và khoá file không đáng tin qua ổ `/mnt/c`). *(quyết định của Claude)*
+- App và CLI có thể cùng mở `library.db`: phải chịu được truy cập đồng thời (ví dụ chế độ WAL, giao dịch ngắn).
+- Ưu tiên thư viện SQLite **không phải module native** (bản WASM hoặc `node:sqlite` của Node, nếu Electron đang dùng có hỗ trợ ổn định) để tránh build lại cho Windows và cho phiên bản Electron. *(quyết định của Claude)*
+
+### 5.6 CLI (cửa vào cho crawler)
+
+- Trên Windows, `.exe` của Electron là app GUI nên **không in ra terminal được**. CLI phải là một file chạy riêng (ví dụ `n2a-cli.exe` hoặc `n2a.cmd` gọi Node của app), dùng chung lõi, được bộ cài thêm vào `PATH`. Cách đóng gói do người xây dựng chọn.
+- Các lệnh tối thiểu (tên chính xác do người xây dựng chốt):
+  - thêm truyện: tên, URL nguồn, ảnh bìa, giọng, tốc độ → trả về id/slug;
+  - thêm chương: truyện, văn bản (từ file hoặc stdin), tiêu đề (không bắt buộc), URL nguồn (không bắt buộc) → chương mới **xếp cuối**, giống upload trong app; trả về id chương;
+  - cập nhật nội dung một chương theo id;
+  - xem trạng thái thư viện/truyện (gồm chương lệch phiên bản);
+  - chạy chuyển thể các chương còn thiếu (không cần mở app); tạo lại các chương lệch phiên bản khi được yêu cầu rõ;
+  - chuyển nhanh một file `.txt` thành video không qua thư viện (tương đương `n2a convert` cũ).
+- **Chống trùng cho crawler** *(quyết định của Claude, người dùng đồng ý)*: nếu lệnh thêm chương có URL nguồn và truyện đã có chương cùng URL thì **cập nhật chương đó** thay vì thêm mới. Nội dung giống hệt → không làm gì; nội dung khác → cập nhật và chương hiện cảnh báo lệch phiên bản. Không có URL nguồn → luôn thêm chương mới.
+- CLI là cửa vào cho các tiến trình **phía Windows**. Nếu crawler chạy trong WSL, nó gọi `n2a-cli.exe` qua interop của WSL (tiến trình vẫn chạy phía Windows), truyền văn bản qua stdin hoặc đường dẫn Windows. *(quyết định của Claude)*
+- Có chế độ đầu ra máy đọc được (`--json`) và mã thoát ổn định (giữ tinh thần MVP: 0 thành công, 1 lỗi xử lý, 2 lỗi đầu vào/môi trường, 130 bị ngắt).
+- **Lọc rác theo từng website** ("truyện được đăng tại…", quảng cáo) là việc của crawler; n2a chỉ làm phần dọn văn bản chung. *(quyết định của Claude)*
+
+### 5.7 App (UI)
+
+- Màn hình thư viện: danh sách truyện, số chương đã có video / tổng.
+- Màn hình truyện: ảnh, giọng, tốc độ; danh sách chương với trạng thái, tiến độ chương đang xử lý (`đoạn i/N`), lỗi và nút thử lại, **cảnh báo lệch phiên bản và nút tạo lại**; upload file `.txt` để thêm chương (chọn hoặc kéo thả, nhiều file một lúc thì xếp theo thứ tự tên file *(quyết định của Claude)*); kéo thả để đổi thứ tự chương; sửa/upload lại nội dung một chương; thêm truyện.
+- Trình phát: phát video/audio của chương, tự sang chương kế, nhớ vị trí theo từng truyện, hiện phụ đề.
+- Hàng đợi chạy nền khi app mở; có thể thu nhỏ xuống khay hệ thống. Tự bật cùng Windows: không bắt buộc. *(quyết định của Claude)*
+
+### 5.8 Repo và CI
+
+- Trước khi bắt đầu, tạo nhánh **`backup`** từ `main` để giữ bản Python làm tham chiếu. Sau khi lõi TypeScript đạt tương đương (cuối giai đoạn 1), xoá code Python khỏi `main`.
+- Làm tiếp trong repo này. Cập nhật `AGENTS.md`, `factory/checks.sh`, README và hai tài liệu trong `docs/` theo stack mới khi tới giai đoạn tương ứng.
+- CI: test trên Linux và `windows-latest` mỗi lần push/PR; build bộ cài Windows và lưu thành artifact tải về được. Test có mạng (edge-tts thật) tách riêng như MVP, không nằm trong checks bắt buộc.
+- `ffmpeg.exe`/`ffprobe.exe` được đóng gói kèm app; người dùng không phải tự cài.
+- Bộ cài **không ký số** (chấp nhận cảnh báo SmartScreen) và **không có tự cập nhật**: bản mới thì tải bộ cài từ artifact CI về cài lại. *(quyết định của Claude)*
+- Cổng merge (dù làm thủ công hay qua software factory) phải chờ CI Windows xanh, không chỉ `factory/checks.sh` trên Linux. *(quyết định của Claude)*
+
+## 6. Các giai đoạn
+
+| # | Nội dung | Xong khi |
+|---|---|---|
+| 0 | Nhánh `backup`; dựng khung TypeScript/Electron trong repo; CI Linux + Windows chạy được | CI xanh trên cả hai runner với một test mẫu |
+| 1 | **Lõi TypeScript**: port toàn bộ quy tắc MVP, provider edge (qua port TS) + fake, cache/chạy tiếp, kiểm tra độ phủ; thêm phụ đề `.srt` và video `.mp4`; CLI `convert` một file | Trên Windows (qua CI và trên máy người dùng), một chương mẫu ~16.000 ký tự cho ra `.mp4` + `.srt` nghe đủ, phụ đề khớp; bộ test port từ Python đều qua; xoá code Python khỏi `main` |
+| 2 | **Thư viện + hàng đợi + CLI cho crawler**: bố cục thư mục, `library.db`, các lệnh ở 5.6, rà chương cần làm, lệch phiên bản, một worker | Thêm một truyện vài chương qua CLI, chạy lệnh chuyển thể, nhận đủ video; sửa một chương thì trạng thái báo lệch phiên bản, chỉ chương đó được tạo lại khi yêu cầu; thêm lại cùng URL nguồn không sinh chương trùng; ngắt giữa chừng rồi chạy lại thì tiếp tục |
+| 3 | **App Electron**: UI ở 5.7, trình phát nhớ vị trí, bộ cài Windows, CLI được đưa vào `PATH` | Người dùng cài từ artifact CI, quản lý thư viện và nghe hằng ngày được bằng app |
+| 4 | **Crawler** (dự án riêng, ngoài repo này) gọi CLI | Chương mới của truyện theo dõi tự vào thư viện |
+| Sau | Provider TTS dự phòng (người dùng tự tìm); các cải tiến khác khi có nhu cầu | — |
+
+Giai đoạn 1 đi trước giao diện để có kết quả nghe được sớm và để lõi được kiểm chứng trên Windows trước khi đắp UI.
+
+## 7. Để lại cho người xây dựng
+
+- Chọn bản port edge-tts TypeScript (`msedge-tts`, `edge-tts-universal`, `@andresaya/edge-tts`, `@twn39/edgetts-js`…). Tiêu chí: còn bảo trì, đã theo cơ chế xác thực mới (Sec-MS-GEC), có `SentenceBoundary`, chạy trong Node/Electron. Giấy phép GPL/AGPL chấp nhận được vì dùng cá nhân. Kiểm tra lại thực tế trước khi chọn, và bọc trong provider để thay được.
+- Chọn framework UI (React/Svelte…), công cụ build (Vite/electron-vite…), thư viện test, thư viện SQLite theo tiêu chí ở 5.5.
+- Cách đóng gói CLI trên Windows (5.6), cơ chế khoá một worker (5.5), cấu trúc thư mục mã nguồn.
+- `max_chunk_chars` của edge (MVP dùng 1000), thông số ffmpeg cụ thể, cách tách dòng phụ đề.
+- Tên và cú pháp chính xác của các lệnh CLI, schema `library.db`.
+- Mỗi giai đoạn được lập kế hoạch chi tiết riêng trước khi làm.
+
+## 8. Còn mở
+
+- Xây dựng bằng software factory của repo (mỗi giai đoạn tách thành issue GitHub) hay làm trực tiếp theo kế hoạch trong phiên làm việc: người dùng chốt trước khi lập kế hoạch giai đoạn 0.
