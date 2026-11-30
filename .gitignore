@@ -1,1 +1,6 @@
 god-eater-chapter1.txt
+.n2a/
+.venv/
+__pycache__/
+*.mp3
+.superpowers/
