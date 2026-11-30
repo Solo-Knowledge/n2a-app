@@ -17,7 +17,8 @@
     "build:app": "electron-vite build",
     "dev:app": "electron-vite dev",
     "check": "npm run typecheck && npm test && npm run build:cli && npm run build:app && npm run smoke",
-    "test:network": "vitest run --config vitest.network.config.ts"
+    "test:network": "vitest run --config vitest.network.config.ts",
+    "package:win": "node scripts/package-win.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
