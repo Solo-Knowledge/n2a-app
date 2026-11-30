@@ -29,7 +29,7 @@ jobs:
           exportEnv: false
           secrets: |
             kv/data/CICD GITHUB_PAT | GITHUB_PAT ;
-            kv/data/CICD CLAUDE_CODE_OAUTH_TOKEN | CLAUDE_CODE_OAUTH_TOKEN
+            kv/data/CICD ANTHROPIC_AUTH_TOKEN | CLAUDE_CODE_OAUTH_TOKEN
 
   claude-exec:
     # Loop guards: ignore events from any bot account, and never let two runs
@@ -60,7 +60,7 @@ jobs:
           # Use GitHub's default audience: https://github.com/Solo-Knowledge.
           secrets: |
             kv/data/CICD GITHUB_PAT | GITHUB_PAT ;
-            kv/data/CICD CLAUDE_CODE_OAUTH_TOKEN | CLAUDE_CODE_OAUTH_TOKEN
+            kv/data/CICD ANTHROPIC_AUTH_TOKEN | CLAUDE_CODE_OAUTH_TOKEN
 
       - name: Checkout repository
         id: checkout
