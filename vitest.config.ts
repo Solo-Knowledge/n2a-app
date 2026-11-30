@@ -1,9 +1,11 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    // Only TS tests beside the source. Keeps Vitest out of .worktrees/, dist/, node_modules/ and Python's tests/.
+    // Only TS tests beside the source. Keeps Vitest out of .worktrees/, dist/ and node_modules/.
     include: ["src/**/*.test.ts"],
+    // Network tests run only via `npm run test:network` (vitest.network.config.ts).
+    exclude: [...configDefaults.exclude, "**/*.network.test.ts"],
     environment: "node",
   },
 });
