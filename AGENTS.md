@@ -32,10 +32,45 @@ Same commands as `factory/checks.sh`:
 uv sync --frozen
 uv run --frozen pytest -q     # offline tests, fake provider
 uv build --out-dir <tmpdir>
+npm ci
+N2A_OUT_DIR=<tmpdir>/ts npm run check
 ```
 
 `uv run pytest -m network` runs real edge-tts tests; it needs the network and
 is not part of the checks.
+
+## Setup TypeScript
+
+Phase 0 of the TypeScript rewrite lives beside the Python code (Python stays
+until the end of phase 1a). Needs Node 24 (`.nvmrc`; same major as the Node
+inside Electron 45).
+
+```bash
+npm ci
+npm run check   # typecheck → vitest → build CLI → build app → smoke
+```
+
+- Layout: `src/core` (pure TS), `src/cli` (Node only), `src/main`,
+  `src/preload`, `src/renderer` (Electron). `src/boundaries/repo.test.ts`
+  enforces who may import what, including that an edge-tts library is imported
+  only in `src/core/providers/edge.ts`.
+- Build output goes to `dist/` (`dist/cli/n2a.js`, `dist/app/`), or to
+  `$N2A_OUT_DIR` when set. Never `out/`: it holds the Python `.mp3` files.
+- Run the CLI with `node dist/cli/n2a.js --help`. There is no `bin` entry until
+  the Python `n2a` command is removed (phase 1a).
+- Run the app with `npm run build:app && npx electron .`, or `npm run dev:app`.
+  Electron downloads its binary on first launch.
+- Test files sit beside the source as `*.test.ts`.
+- **Byte-exact fixtures:** put sample files in a directory named `fixtures/`.
+  `.gitattributes` marks `**/fixtures/** -text`, so git never rewrites their
+  BOM or line endings on any OS. Everything else is checked out with LF.
+- The preload script is built as CJS (`index.cjs`): an ESM preload must run
+  with the sandbox off; CJS keeps it on.
+- npm ≥ 12 blocks dependency install scripts unless `allowScripts` in
+  `package.json` lists them; approve new ones with
+  `npm install-scripts approve <pkg>`.
+- CI (`.github/workflows/ci.yml`) runs `npm ci && npm run check` on
+  `ubuntu-latest` and `windows-latest`.
 
 ## Software factory
 
