@@ -7,5 +7,7 @@ export default defineConfig({
     // Network tests run only via `npm run test:network` (vitest.network.config.ts).
     exclude: [...configDefaults.exclude, "**/*.network.test.ts"],
     environment: "node",
+    // Pipeline/ffmpeg tests run real ffmpeg/ffprobe, which can take longer than 5 s on a busy Windows runner.
+    testTimeout: 30_000,
   },
 });
