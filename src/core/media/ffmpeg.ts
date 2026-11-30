@@ -98,7 +98,11 @@ function run(name: ToolName, path: string, args: string[], signal?: AbortSignal)
     const err: Buffer[] = [];
     child.stdout.on("data", (b: Buffer) => out.push(b));
     child.stderr.on("data", (b: Buffer) => err.push(b));
-    child.on("error", (e) => reject(signal?.aborted ? signal.reason : e));
+    // On abort Node emits "error" before the child has exited; wait for "close" so the child no longer
+    // holds files open (Windows cannot delete them otherwise). Spawn failures never reach "close".
+    child.on("error", (e) => {
+      if (!signal?.aborted) reject(e);
+    });
     child.on("close", (code) => {
       if (signal?.aborted) return reject(signal.reason);
       if (code === 0) return resolve(Buffer.concat(out));
@@ -166,10 +170,10 @@ export async function assemble(
     signal?.throwIfAborted();
     await rename(part, output);
   } catch (e) {
-    await rm(part, { force: true }).catch(() => {});
+    await rm(part, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     throw e;
   } finally {
-    await rm(tmp, { recursive: true, force: true }).catch(() => {});
+    await rm(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   }
   return probeDuration(tools, output, signal);
 }

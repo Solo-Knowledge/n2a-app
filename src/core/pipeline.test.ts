@@ -180,3 +180,15 @@ test("abort at merge time leaves no output", async () => {
   expect(existsSync(out())).toBe(false);
   expect(existsSync(partPath(out()))).toBe(false);
 });
+
+test("an unexpected error stops the remaining chunks", async () => {
+  let calls = 0;
+  const p = fake({
+    onCall: () => {
+      calls++;
+      if (calls === 1) throw new Error("đĩa đầy");
+    },
+  });
+  await expect(run(p, undefined, { concurrency: 1 })).rejects.toThrow("đĩa đầy");
+  expect(calls).toBeLessThan(3);
+});

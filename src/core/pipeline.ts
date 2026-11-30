@@ -79,7 +79,11 @@ export async function convert(
   settings: SynthesisSettings,
   o: ConvertOptions,
 ): Promise<ConvertResult> {
-  const { tools, signal } = o;
+  const { tools } = o;
+  // `signal` also stops the other chunks after an unexpected error (e.g. disk full), like asyncio.gather.
+  const stop = new AbortController();
+  const signal = o.signal ? AbortSignal.any([o.signal, stop.signal]) : stop.signal;
+  let unexpected: { error: unknown } | undefined;
   const cwd = o.cwd ?? process.cwd();
   const maxRetries = o.maxRetries ?? 3;
   const backoffMs = o.backoffMs ?? 1000;
@@ -158,6 +162,8 @@ export async function convert(
             reason = e.message || e.name;
             continue;
           }
+          unexpected ??= { error: e };
+          stop.abort();
           throw e;
         }
       }
@@ -166,7 +172,8 @@ export async function convert(
   }
 
   const settled = await Promise.allSettled(speak.map(synth));
-  signal?.throwIfAborted();
+  o.signal?.throwIfAborted();
+  if (unexpected) throw unexpected.error;
   const rejected = settled.find((s) => s.status === "rejected");
   if (rejected) throw rejected.reason;
 

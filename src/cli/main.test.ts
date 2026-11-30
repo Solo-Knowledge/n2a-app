@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { FFmpegMissing } from "../core/media/ffmpeg";
 import { PermanentProviderError, registerProvider, TransientProviderError } from "../core/providers/base";
 import { FakeProvider } from "../core/providers/fake";
-import { run, type RunOptions } from "./main";
+import { abortedSoon, run, type RunOptions } from "./main";
 
 const pkgVersion: string = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 const FIRST_LINE = "n2a — chuyển tiểu thuyết tiếng Việt thành sách nói";
@@ -191,4 +191,26 @@ test("absolute input path with spaces and Vietnamese letters", async () => {
   const r = await call(["convert", input, "--provider", "fake", "-o", join("kết quả", "mới", "c1.mp3")]);
   expect(r.code).toBe(0);
   expect(existsSync(join(dir, "kết quả", "mới", "c1.mp3"))).toBe(true);
+});
+
+test("Ctrl+C during voices exits 130", async () => {
+  const c = new AbortController();
+  registerProvider("test-voices-hang", () => ({
+    name: "x",
+    maxChunkChars: 1000,
+    synthesize: async () => Promise.reject(new Error("unused")),
+    listVoices: () => new Promise(() => {}),
+  }));
+  setTimeout(() => c.abort(), 10);
+  const r = await call(["voices", "--provider", "test-voices-hang"], { signal: c.signal });
+  expect(r.code).toBe(130);
+  expect(r.err).toContain("Đã dừng");
+});
+
+test("abortedSoon sees an abort that lands just after an error", async () => {
+  const c = new AbortController();
+  setTimeout(() => c.abort(), 10);
+  expect(await abortedSoon(c.signal, 200)).toBe(true);
+  expect(await abortedSoon(new AbortController().signal, 20)).toBe(false);
+  expect(await abortedSoon(undefined, 20)).toBe(false);
 });

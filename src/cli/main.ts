@@ -89,6 +89,38 @@ function toInt(name: string, s: string): number {
   return Number.parseInt(s, 10);
 }
 
+/**
+ * True if `signal` is aborted now or within `ms`. On Ctrl+C the console may kill ffmpeg before Node handles
+ * SIGINT, so an ffmpeg error can arrive just before the abort; it must still end as 130, not 1.
+ */
+export async function abortedSoon(signal: AbortSignal | undefined, ms = 200): Promise<boolean> {
+  if (!signal) return false;
+  if (signal.aborted) return true;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(false);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** Rejects with the abort reason as soon as `signal` aborts, so a call that ignores the signal cannot hang. */
+function untilAborted<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return p;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => {
+      if (signal.aborted) reject(signal.reason);
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }),
+  ]);
+}
+
 function isFsError(e: unknown): boolean {
   return e instanceof Error && typeof (e as NodeJS.ErrnoException).code === "string" && "syscall" in e;
 }
@@ -139,7 +171,7 @@ async function cmdConvert(args: string[], io: Io, o: RunOptions): Promise<number
     io.out(`Đã xong: ${output} (${formatDuration(result.durationS)}${cached})\n`);
     return 0;
   } catch (e) {
-    if (o.signal?.aborted) throw e;
+    if (await abortedSoon(o.signal, e instanceof FfmpegError ? 200 : 0)) throw e;
     if (e instanceof ChunkFailed || e instanceof ProviderError) {
       io.err(`\n${e.message}\n${RESUME_HINT}\n`);
       return 1;
@@ -152,7 +184,7 @@ async function cmdConvert(args: string[], io: Io, o: RunOptions): Promise<number
   }
 }
 
-async function cmdVoices(args: string[], io: Io): Promise<number> {
+async function cmdVoices(args: string[], io: Io, o: RunOptions): Promise<number> {
   const { values, positionals } = parse(args, VOICES_OPTIONS);
   if (values.help) {
     io.out(HELP_TEXT);
@@ -162,7 +194,7 @@ async function cmdVoices(args: string[], io: Io): Promise<number> {
   const provider = getProvider(values.provider);
   let voices;
   try {
-    voices = await provider.listVoices(values.lang || undefined);
+    voices = await untilAborted(provider.listVoices(values.lang || undefined), o.signal);
   } catch (e) {
     if (e instanceof ProviderError) {
       io.err(`${e.message}\n`);
@@ -178,7 +210,7 @@ export async function run(argv: string[], io: Io, o: RunOptions = {}): Promise<n
   try {
     const [command, ...rest] = argv;
     if (command === "convert") return await cmdConvert(rest, io, o);
-    if (command === "voices") return await cmdVoices(rest, io);
+    if (command === "voices") return await cmdVoices(rest, io, o);
     if (command === "-v" || command === "--version") {
       if (rest.length > 0) throw new UsageError(rest[0]!);
       io.out(`${VERSION}\n`);
