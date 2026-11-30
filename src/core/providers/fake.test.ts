@@ -1,0 +1,64 @@
+import { expect, test } from "vitest";
+import { cacheKeyPart, synthesisSettings, TransientProviderError } from "./base";
+import { providerContract } from "./contract";
+import { FakeProvider } from "./fake";
+
+function wavSeconds(data: Uint8Array): number {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const sampleRate = view.getUint32(24, true);
+  const dataBytes = view.getUint32(40, true);
+  return dataBytes / 2 / sampleRate;
+}
+
+providerContract("fake", () => new FakeProvider(), "fake-vi");
+
+test("duration is proportional to text length and rate", async () => {
+  const p = new FakeProvider();
+  const text = "a".repeat(140);
+  const normal = await p.synthesize(text, synthesisSettings("fake-vi", { rate: 1 }));
+  const fast = await p.synthesize(text, synthesisSettings("fake-vi", { rate: 2 }));
+  expect(normal.format).toBe("wav");
+  expect(normal.sampleRate).toBe(16000);
+  expect(wavSeconds(normal.data)).toBeCloseTo(10, 2);
+  expect(wavSeconds(fast.data)).toBeCloseTo(5, 2);
+});
+
+test("failures raise then succeed", async () => {
+  const p = new FakeProvider({ failures: { "lỗi": [new TransientProviderError("x")] } });
+  await expect(p.synthesize("có lỗi", synthesisSettings("fake-vi"))).rejects.toBeInstanceOf(TransientProviderError);
+  const chunk = await p.synthesize("có lỗi", synthesisSettings("fake-vi"));
+  expect(chunk.data.length).toBeGreaterThan(0);
+  expect(p.calls).toEqual(["có lỗi", "có lỗi"]);
+});
+
+test("truncate keeps 10% of the duration", async () => {
+  const p = new FakeProvider({ truncate: ["cụt"] });
+  const chunk = await p.synthesize("cụt" + "a".repeat(137), synthesisSettings("fake-vi"));
+  expect(wavSeconds(chunk.data)).toBeCloseTo(1, 2);
+});
+
+test("wav length counts code points, not UTF-16 units", async () => {
+  const chunk = await new FakeProvider().synthesize("😀".repeat(14), synthesisSettings("fake-vi"));
+  expect(wavSeconds(chunk.data)).toBeCloseTo(1, 2);
+});
+
+test("aborted signal rejects with its reason", async () => {
+  const c = new AbortController();
+  c.abort();
+  await expect(new FakeProvider().synthesize("x", synthesisSettings("fake-vi"), c.signal)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+});
+
+test("cacheKeyPart is stable and distinct", () => {
+  const a = cacheKeyPart(synthesisSettings("v", { rate: 1 }));
+  expect(a).toBe(cacheKeyPart(synthesisSettings("v", { rate: 1 })));
+  for (const other of [
+    synthesisSettings("w"),
+    synthesisSettings("v", { rate: 1.2 }),
+    synthesisSettings("v", { volume: 0.9 }),
+    synthesisSettings("v", { pitch: 5 }),
+  ]) {
+    expect(cacheKeyPart(other)).not.toBe(a);
+  }
+});
