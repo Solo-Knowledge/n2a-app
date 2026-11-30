@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "n2a": "dist/cli/n2a.js"
+  },
   "engines": {
     "node": ">=24 <25"
   },

@@ -1,30 +1,208 @@
+import { extname } from "node:path";
+import { parseArgs, type ParseArgsConfig } from "node:util";
+import { FfmpegError, FFmpegMissing, type FfmpegTools, resolveFfmpeg } from "../core/media/ffmpeg";
+import { roundHalfEven } from "../core/num";
+import { ChunkFailed, convert } from "../core/pipeline";
+import { ProviderError, synthesisSettings, UnknownProviderError } from "../core/providers/base";
+import { getProvider } from "../core/providers/index";
+import { InputError } from "../core/text/loader";
 import { VERSION } from "./version";
 
 export type Io = { out(s: string): void; err(s: string): void };
+export type RunOptions = {
+  /** Base for relative paths and the .n2a cache. Default: process.cwd(). */
+  cwd?: string;
+  /** Aborted on Ctrl+C. */
+  signal?: AbortSignal;
+  tools?: () => Promise<FfmpegTools>;
+};
+
+export const DEFAULT_VOICE = "vi-VN-HoaiMyNeural";
+const RESUME_HINT = "Chạy lại cùng lệnh để tiếp tục từ đoạn đã xong.";
 
 export const HELP_TEXT = `n2a — chuyển tiểu thuyết tiếng Việt thành sách nói
 
 Cách dùng:
-  n2a [tuỳ chọn]
+  n2a convert INPUT [-o OUTPUT] [--provider edge] [--voice ${DEFAULT_VOICE}]
+                    [--rate 1.0] [--concurrency 2] [--keep-work]
+  n2a voices [--provider edge] [--lang vi]
+  n2a --version
 
-Tuỳ chọn:
+Lệnh:
+  convert          chuyển file .txt thành .mp3
+  voices           liệt kê giọng đọc
+
+Tuỳ chọn của convert:
+  -o, --output     file .mp3 kết quả (mặc định: cạnh file vào, đuôi .mp3)
+  --provider       dịch vụ đọc (mặc định: edge)
+  --voice          giọng đọc (mặc định: ${DEFAULT_VOICE})
+  --rate           hệ số tốc độ (1.0 = bình thường)
+  --concurrency    số đoạn gửi đi cùng lúc (mặc định: 2)
+  --keep-work      giữ thư mục .n2a sau khi xong
+
+Tuỳ chọn của voices:
+  --provider       dịch vụ đọc (mặc định: edge)
+  --lang           lọc theo mã ngôn ngữ (mặc định: vi; "" = tất cả)
+
+Tuỳ chọn chung:
   -h, --help       In hướng dẫn này
   -v, --version    In phiên bản
 `;
 
-const HELP_FLAGS = new Set(["-h", "--help"]);
-const VERSION_FLAGS = new Set(["-v", "--version"]);
+/** Bad command line. The message comes from the parser (not translated); exit code 2 like argparse. */
+class UsageError extends Error {}
 
-export function run(argv: string[], io: Io): number {
-  const unknown = argv.find((a) => !HELP_FLAGS.has(a) && !VERSION_FLAGS.has(a));
-  if (unknown !== undefined) {
-    io.err(`Tham số không hợp lệ: ${unknown}\nChạy "n2a --help" để xem cách dùng.\n`);
-    return 2;
+const HELP = { help: { type: "boolean", short: "h" } } as const;
+
+const CONVERT_OPTIONS = {
+  ...HELP,
+  output: { type: "string", short: "o" },
+  provider: { type: "string", default: "edge" },
+  voice: { type: "string", default: DEFAULT_VOICE },
+  rate: { type: "string", default: "1.0" },
+  concurrency: { type: "string", default: "2" },
+  "keep-work": { type: "boolean", default: false },
+} as const satisfies ParseArgsConfig["options"];
+
+const VOICES_OPTIONS = {
+  ...HELP,
+  provider: { type: "string", default: "edge" },
+  lang: { type: "string", default: "vi" },
+} as const satisfies ParseArgsConfig["options"];
+
+function parse<O extends NonNullable<ParseArgsConfig["options"]>>(args: string[], options: O) {
+  try {
+    return parseArgs({ args, options, allowPositionals: true, strict: true });
+  } catch (e) {
+    throw new UsageError((e as Error).message);
   }
-  if (argv.some((a) => VERSION_FLAGS.has(a))) {
-    io.out(`${VERSION}\n`);
+}
+
+function toFloat(name: string, s: string): number {
+  const n = Number(s);
+  if (s.trim() === "" || Number.isNaN(n)) throw new UsageError(`${name}: không phải số: '${s}'`);
+  return n;
+}
+
+function toInt(name: string, s: string): number {
+  if (!/^\s*[+-]?\d+\s*$/.test(s)) throw new UsageError(`${name}: không phải số nguyên: '${s}'`);
+  return Number.parseInt(s, 10);
+}
+
+function isFsError(e: unknown): boolean {
+  return e instanceof Error && typeof (e as NodeJS.ErrnoException).code === "string" && "syscall" in e;
+}
+
+function defaultOutput(input: string): string {
+  const ext = extname(input);
+  return (ext ? input.slice(0, -ext.length) : input) + ".mp3";
+}
+
+function formatDuration(seconds: number): string {
+  const total = roundHalfEven(seconds);
+  const mm = String(Math.floor(total / 60)).padStart(2, "0");
+  const ss = String(total % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+async function cmdConvert(args: string[], io: Io, o: RunOptions): Promise<number> {
+  const { values, positionals } = parse(args, CONVERT_OPTIONS);
+  if (values.help) {
+    io.out(HELP_TEXT);
     return 0;
   }
-  io.out(HELP_TEXT);
+  if (positionals.length !== 1) throw new UsageError("convert cần đúng một INPUT");
+  const input = positionals[0]!;
+  const rate = toFloat("--rate", values.rate);
+  const concurrency = toInt("--concurrency", values.concurrency);
+  if (rate <= 0) {
+    io.err("--rate phải lớn hơn 0 (1.0 = bình thường).\n");
+    return 2;
+  }
+  if (concurrency < 1) {
+    io.err("--concurrency phải từ 1 trở lên.\n");
+    return 2;
+  }
+  const provider = getProvider(values.provider);
+  const tools = await (o.tools ?? resolveFfmpeg)();
+  const output = values.output ?? defaultOutput(input);
+  try {
+    const result = await convert(input, output, provider, synthesisSettings(values.voice, { rate }), {
+      tools,
+      cwd: o.cwd,
+      signal: o.signal,
+      keepWork: values["keep-work"],
+      concurrency,
+      onProgress: (done, total) => io.err(`\rđoạn ${done}/${total}${done === total ? "\n" : ""}`),
+    });
+    const cached = result.chunksFromCache ? `, ${result.chunksFromCache} đoạn lấy từ cache` : "";
+    io.out(`Đã xong: ${output} (${formatDuration(result.durationS)}${cached})\n`);
+    return 0;
+  } catch (e) {
+    if (o.signal?.aborted) throw e;
+    if (e instanceof ChunkFailed || e instanceof ProviderError) {
+      io.err(`\n${e.message}\n${RESUME_HINT}\n`);
+      return 1;
+    }
+    if (e instanceof FfmpegError || isFsError(e)) {
+      io.err(`\nLỗi khi ghi hoặc ghép audio: ${(e as Error).message}\n${RESUME_HINT}\n`);
+      return 1;
+    }
+    throw e;
+  }
+}
+
+async function cmdVoices(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parse(args, VOICES_OPTIONS);
+  if (values.help) {
+    io.out(HELP_TEXT);
+    return 0;
+  }
+  if (positionals.length > 0) throw new UsageError(`voices không nhận tham số: ${positionals.join(" ")}`);
+  const provider = getProvider(values.provider);
+  let voices;
+  try {
+    voices = await provider.listVoices(values.lang || undefined);
+  } catch (e) {
+    if (e instanceof ProviderError) {
+      io.err(`${e.message}\n`);
+      return 1;
+    }
+    throw e;
+  }
+  for (const v of voices) io.out(`${v.id}\t${v.gender || "-"}\t${v.name}\n`);
   return 0;
+}
+
+export async function run(argv: string[], io: Io, o: RunOptions = {}): Promise<number> {
+  try {
+    const [command, ...rest] = argv;
+    if (command === "convert") return await cmdConvert(rest, io, o);
+    if (command === "voices") return await cmdVoices(rest, io);
+    if (command === "-v" || command === "--version") {
+      if (rest.length > 0) throw new UsageError(rest[0]!);
+      io.out(`${VERSION}\n`);
+      return 0;
+    }
+    if (command === undefined || command === "-h" || command === "--help") {
+      if (rest.length > 0) throw new UsageError(rest[0]!);
+      io.out(HELP_TEXT);
+      return 0;
+    }
+    throw new UsageError(command);
+  } catch (e) {
+    if (o.signal?.aborted) {
+      io.err(`\nĐã dừng. ${RESUME_HINT}\n`);
+      return 130;
+    }
+    if (e instanceof UsageError) {
+      io.err(`Tham số không hợp lệ: ${e.message}\nChạy "n2a --help" để xem cách dùng.\n`);
+      return 2;
+    }
+    if (e instanceof InputError || e instanceof UnknownProviderError || e instanceof FFmpegMissing) {
+      io.err(`${e.message}\n`);
+      return 2;
+    }
+    throw e;
+  }
 }
