@@ -1,0 +1,37 @@
+# Windows installer (spec 3c). Run through `npm run package:installer`, which builds and stages everything first.
+appId: vn.n2a.app
+productName: n2a
+directories:
+  buildResources: installer
+  output: dist/installer
+files:
+  - dist/app/**
+  - package.json
+  # ffmpeg/ffprobe ship unpacked in resources\tools (a binary cannot run from inside app.asar).
+  - "!node_modules/ffmpeg-static/**"
+  - "!node_modules/ffprobe-static/**"
+extraResources:
+  - { from: dist/installer-stage/resources, to: . }
+extraFiles:
+  # Console launcher: only this folder goes into PATH.
+  - { from: dist/installer-stage/bin, to: bin }
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: assets/icon.ico
+  # No signing: SmartScreen will warn (spec 3c, 2).
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: n2a
+  deleteAppDataOnUninstall: false
+  include: installer/installer.nsh
+  artifactName: n2a-setup-${version}-${env.N2A_COMMIT}.${ext}
+# The CLI needs runAsNode (ELECTRON_RUN_AS_NODE=1 from the launcher): never turn this fuse off.
+electronFuses:
+  runAsNode: true
+  enableNodeCliInspectArguments: false

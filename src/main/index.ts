@@ -1,19 +1,85 @@
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, protocol, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, protocol, Tray, utilityProcess } from "electron";
 import { findFont } from "../cli/font";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
 import { Controller, type WorkerHandle } from "./controller";
+import { COMMIT, VERSION } from "../cli/version";
 import { MEDIA_SCHEME, serveMedia } from "./media";
+import { Activity, type TrayAction, trayMenu } from "./tray-model";
 
 // Must run before the app is ready. `stream` lets the video element seek through Range requests.
 protocol.registerSchemesAsPrivileged([
   { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ]);
 
+// Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+
+app.setAboutPanelOptions({ applicationName: "n2a", applicationVersion: VERSION, version: COMMIT ?? "" });
+
 const PROVIDER = process.env.N2A_PROVIDER || "edge";
 let win: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+let hintShown = false;
+
+function quitApp(): void {
+  quitting = true;
+  app.quit();
+}
+
+function showWindow(): void {
+  if (!win) createWindow();
+  win?.show();
+  if (win?.isMinimized()) win.restore();
+  win?.focus();
+}
+
+function queuePaused(): boolean {
+  try {
+    return controller.library?.queueInfo().paused ?? false;
+  } catch {
+    return false;
+  }
+}
+
+function refreshTray(): void {
+  if (!tray) return;
+  const paused = queuePaused();
+  tray.setToolTip(activity.tooltip(paused));
+  tray.setContextMenu(
+    Menu.buildFromTemplate(
+      trayMenu(paused).map((item) => {
+        if (item.id === "separator") return { type: "separator" as const };
+        return { label: item.label, click: () => void trayAction(item.id) };
+      }),
+    ),
+  );
+}
+
+async function trayAction(id: TrayAction): Promise<void> {
+  if (id === "open") return showWindow();
+  if (id === "quit") return quitApp();
+  if (id === "toggle-play") return void win?.webContents.send("n2a:event", { type: "toggle-play" } satisfies AppEvent);
+  if (id === "toggle-queue" && controller.library) {
+    // The same paused state as the queue page and `n2a pause`: stops at once, remembered on reopen.
+    await (queuePaused() ? controller.resume() : controller.pause());
+    win?.webContents.send("n2a:event", { type: "changed" } satisfies AppEvent);
+    refreshTray();
+  }
+}
+
+function createTray(): void {
+  const packaged = app.isPackaged;
+  const icon = nativeImage.createFromPath(packaged ? join(process.resourcesPath, "icon.png") : join(import.meta.dirname, "../../../assets/icon.png"));
+  tray = new Tray(icon.resize({ width: 16, height: 16 }));
+  tray.on("click", showWindow);
+  refreshTray();
+}
+
 
 function launchWorker(libraryPath: string, onEvent: Parameters<Controller["deps"]["launchWorker"]>[1]): WorkerHandle {
   const child = utilityProcess.fork(join(import.meta.dirname, "worker.js"), [], { env: process.env as Record<string, string>, stdio: "ignore" });
@@ -28,10 +94,15 @@ function launchWorker(libraryPath: string, onEvent: Parameters<Controller["deps"
   };
 }
 
+const activity = new Activity();
 const controller = new Controller({
   libraryOptions: () => ({ tools: resolveFfmpeg, fontPath: findFont() ?? join(import.meta.dirname, "../../../assets/fonts/DejaVuSans.ttf"), voiceProvider: () => getProvider(PROVIDER) }),
   launchWorker,
-  emit: (e: AppEvent) => win?.webContents.send("n2a:event", e),
+  emit: (e: AppEvent) => {
+    if (e.type === "queue") activity.apply(e.event);
+    win?.webContents.send("n2a:event", e);
+    if (e.type !== "flush" && e.type !== "toggle-play") refreshTray();
+  },
   dialogs: {
     pickFolder: async () => {
       const r = await dialog.showOpenDialog({ title: "Chọn thư mục thư viện", properties: ["openDirectory", "createDirectory"] });
@@ -62,14 +133,18 @@ function createWindow(): void {
       backgroundThrottling: false,
     },
   });
-  // Let the player save where it is before the window goes away.
-  let flushed = false;
+  // Closing the window hides it to the tray: the queue and the player keep running (spec 3c, 3.3).
   win.on("close", (e) => {
-    if (flushed) return;
+    if (quitting) return;
     e.preventDefault();
-    flushed = true;
-    void controller.flushPlayer().finally(() => win?.close());
+    win?.hide();
+    if (!hintShown) {
+      hintShown = true;
+      if (Notification.isSupported()) new Notification({ title: "n2a", body: "n2a vẫn chạy ở khay hệ thống." }).show();
+    }
   });
+  // Windows is logging off or shutting down: stop cleanly like Thoát (spec 3c, 3.3).
+  win.on("session-end", () => quitApp());
   win.on("closed", () => {
     win = null;
   });
@@ -80,20 +155,26 @@ function createWindow(): void {
 
 ipcMain.handle("n2a:invoke", (_e, name: unknown, args: unknown) => controller.invoke(String(name), Array.isArray(args) ? args : []));
 
-void app.whenReady().then(async () => {
-  protocol.handle(MEDIA_SCHEME, (req) => serveMedia(controller.library, req));
-  await controller.start();
-  createWindow();
-});
+app.on("second-instance", showWindow);
 
-let quitting = false;
+if (gotLock) {
+  void app.whenReady().then(async () => {
+    protocol.handle(MEDIA_SCHEME, (req) => serveMedia(controller.library, req));
+    await controller.start();
+    createWindow();
+    createTray();
+  });
+}
+
+// Thoát: stop the worker cleanly (the chapter goes back to "cho"), save the listening spot, release the lock.
+let shuttingDown = false;
 app.on("before-quit", (e) => {
-  if (quitting) return;
-  e.preventDefault();
   quitting = true;
+  if (shuttingDown) return;
+  e.preventDefault();
+  shuttingDown = true;
   void controller.flushPlayer().then(() => controller.shutdown()).finally(() => app.quit());
 });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+// Stay alive in the tray when every window is gone.
+app.on("window-all-closed", () => {});

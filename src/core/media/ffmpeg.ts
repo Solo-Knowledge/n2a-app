@@ -63,12 +63,20 @@ function whichOnPath(name: string): string | null {
   return null;
 }
 
-/** Order per tool: env var (must exist) → next to the executable (`exeDir`) → bundled npm binary → PATH. */
+/** `<resources>/tools` of an installed Electron app (also set when the CLI runs through ELECTRON_RUN_AS_NODE). */
+function installedToolsDir(): string | undefined {
+  const r = (process as unknown as { resourcesPath?: string }).resourcesPath;
+  return r ? join(r, "tools") : undefined;
+}
+
+/** Order per tool: env var (must exist) → next to the executable (`exeDir`) → installed tools folder → bundled npm binary → PATH. */
 export async function resolveFfmpeg(
   deps: {
     env?: Record<string, string | undefined>;
     /** Folder of the running executable; the standalone Windows build ships ffmpeg.exe/ffprobe.exe there. */
     exeDir?: string;
+    /** The installer puts ffmpeg.exe/ffprobe.exe in `<resources>\tools`; defaults to that folder of the running app. */
+    toolsDir?: string;
     bundled?: () => Promise<Partial<FfmpegTools>>;
     which?: (name: string) => string | null;
   } = {},
@@ -82,8 +90,9 @@ export async function resolveFfmpeg(
       if (isFile(fromEnv)) return fromEnv;
       throw new FFmpegMissing();
     }
-    if (deps.exeDir) {
-      const beside = join(deps.exeDir, name + (process.platform === "win32" ? ".exe" : ""));
+    for (const dir of [deps.exeDir, deps.toolsDir ?? installedToolsDir()]) {
+      if (!dir) continue;
+      const beside = join(dir, name + (process.platform === "win32" ? ".exe" : ""));
       if (isFile(beside)) return beside;
     }
     const b = bundled[name];

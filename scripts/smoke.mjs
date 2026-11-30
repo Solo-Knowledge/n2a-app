@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
 import { cliFile as cliFileRel } from "./paths.mjs";
+import { version as buildVersion } from "./version.mjs";
 
 const cliFile = resolve(cliFileRel);
 
@@ -24,7 +25,8 @@ function expectThat(name, ok, expected, actual) {
 }
 
 const version = runCli("--version").trim();
-expectThat("--version", version === pkg.version, pkg.version, version);
+const wantVersion = buildVersion;
+expectThat("--version", version === wantVersion || version.startsWith(`${wantVersion} (`), wantVersion, version);
 
 const help = runCli("--help");
 expectThat("--help", help.includes(HELP_LINE), HELP_LINE, help);

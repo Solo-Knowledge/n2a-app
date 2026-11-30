@@ -2,9 +2,52 @@
 
 Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video đọc truyện: file `.mp4` (audio kèm ảnh) và file phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge. Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
 
-**Trạng thái:** đã xong giai đoạn 2 (thư viện nhiều truyện, job, `n2a run`) theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): lệnh `n2a` bằng TypeScript làm được như bản Python cũ (nhánh `backup`), chạy trên Linux và Windows. Ứng dụng desktop chưa có chức năng.
+**Trạng thái:** giai đoạn 3c đã được viết theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): bộ cài Windows, ứng dụng chạy ở khay hệ thống, lệnh `n2a` trong `PATH`. Chưa kiểm trên máy Windows thật (điều kiện 2–7 của spec cần người dùng thử). Bản Python cũ nằm ở nhánh `backup`.
 
-## Dùng thử trên Windows (không cần cài gì)
+## Cài đặt (Windows)
+
+1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`).
+2. Chạy file đó. Không cần quyền admin; n2a cài vào `%LOCALAPPDATA%\Programs\n2a`, có lối tắt ở Start menu (và desktop). Windows SmartScreen có thể cảnh báo vì bộ cài chưa được ký: "More info → Run anyway".
+3. Mở n2a từ Start menu, chọn thư mục thư viện (hoặc dùng thư viện cũ). Không cần cài Node hay ffmpeg.
+
+Cài đè bản mới lên bản cũ không làm mất thư viện hay cấu hình. Gỡ cài đặt (Settings → Apps) bỏ `n2a` khỏi `PATH` và **không bao giờ** xoá thư mục thư viện; trình gỡ chỉ hỏi có xoá cấu hình (`%APPDATA%\n2a`) hay không.
+
+**Khay hệ thống.** Đóng cửa sổ thì n2a ẩn xuống khay: hàng chờ và trình phát vẫn chạy. Bấm phải vào biểu tượng khay: Mở n2a · Tạm dừng/Tiếp tục hàng chờ · Phát/Dừng · Thoát. **Thoát** dừng sạch (chương đang làm quay về hàng chờ, lần sau làm tiếp từ cache). Tắt máy hoặc đăng xuất cũng dừng sạch. Chỉ chạy được một bản n2a; mở lần hai thì hiện cửa sổ đang chạy.
+
+**Windows Defender báo nhầm.** Launcher `bin\n2a.exe` viết bằng Go và chưa ký số nên đôi khi bị báo nhầm. Thêm ngoại lệ cho thư mục cài đặt: Windows Security → Virus & threat protection → Manage settings → Exclusions → thêm `%LOCALAPPDATA%\Programs\n2a`.
+
+## Lệnh `n2a` trong terminal
+
+Sau khi cài, mở một terminal **mới** (cmd hoặc PowerShell) là gõ được `n2a` (kể cả khi app đang mở; lệnh không mở thêm cửa sổ):
+
+```bat
+n2a --version
+n2a status --json
+type chuong5.txt | n2a chapter add dau-pha-thuong-khung - --title "Chương 5"
+```
+
+Lệnh `n2a` là launcher `bin\n2a.exe` trong thư mục cài đặt: nó chạy CLI bằng Node có sẵn trong app, chờ xong rồi trả đúng mã thoát (Ctrl+C trả 130, không có hộp thoại "Terminate batch job").
+
+### Gọi từ crawler / WSL
+
+Trong WSL, Windows `PATH` được nối vào sẵn, nên gọi thẳng `n2a.exe` (không qua `cmd.exe`), văn bản đi qua stdin:
+
+```bash
+cat chuong5.txt | n2a.exe chapter add dau-pha-thuong-khung - --title "Chương 5" --json
+echo "mã thoát: $?"
+```
+
+CLI **không** tự đổi đường dẫn Linux sang Windows. Tham số là file phải đổi bằng `wslpath -w` trước khi truyền:
+
+```bash
+n2a.exe chapter add dau-pha-thuong-khung - --thumbnail "$(wslpath -w ~/bia/ch5.png)" < chuong5.txt
+```
+
+### Chuyển từ gói zip sang bộ cài
+
+Gói zip cũ (`n2a-windows`) chỉ là bản chạy thử. Nếu bạn đã thêm thư mục giải nén vào `PATH`, hãy **bỏ nó khỏi `PATH`** (Windows: tìm "Edit environment variables for your account" → `Path`), để `n2a` trỏ đúng vào launcher của bộ cài. Bộ cài không tự sửa `PATH` cũ.
+
+## Dùng thử bản zip (không cài)
 
 1. Tải artifact `n2a-windows` từ trang chạy CI (tab Actions → job `check (windows-latest)` → Artifacts) rồi giải nén.
 2. Trong `cmd` hoặc PowerShell, ở thư mục vừa giải nén:
@@ -14,7 +57,7 @@ n2a.exe convert "C:\Truyện\chương 1.txt"
 n2a.exe voices
 ```
 
-`n2a.exe` đã chứa sẵn Node; `ffmpeg.exe` và `ffprobe.exe` phải nằm cạnh nó. Windows SmartScreen có thể cảnh báo vì file chưa được ký ("Chạy tiếp"/"More info → Run anyway").
+`n2a.exe` đã chứa sẵn Node; `ffmpeg.exe` và `ffprobe.exe` phải nằm cạnh nó.
 
 ## Cách dùng
 
@@ -66,6 +109,8 @@ npm link                       # có lệnh `n2a` trong PATH
 npm run build:app && npx electron .     # mở cửa sổ ứng dụng
 ```
 
-Dựng gói Windows: trên Windows `npm run package:win`; từ WSL thêm `-- --node <node.exe> --ffmpeg <ffmpeg.exe>` của Windows (node.exe phải cùng phiên bản với `node` đang chạy).
+Dựng bộ cài Windows: trên Windows `npm run package:installer` (cần Go; ra `dist/installer/`). Số phiên bản = `major.minor` trong `package.json` + `N2A_BUILD_NUMBER` (số lần chạy CI); `N2A_COMMIT` là commit. Test launcher: `npm run test:launcher`. Cách thêm job CI: [docs/ci-installer.md](docs/ci-installer.md).
+
+Dựng gói zip Windows: trên Windows `npm run package:win`; từ WSL thêm `-- --node <node.exe> --ffmpeg <ffmpeg.exe>` của Windows (node.exe phải cùng phiên bản với `node` đang chạy).
 
 Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md) · [hợp đồng `--json`](docs/cli-json.md).

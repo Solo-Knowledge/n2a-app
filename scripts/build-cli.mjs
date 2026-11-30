@@ -3,6 +3,7 @@ import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { build } from "esbuild";
 import { cliFile } from "./paths.mjs";
+import { defines } from "./version.mjs";
 
 await build({
   entryPoints: ["src/cli/index.ts"],
@@ -17,6 +18,7 @@ await build({
   },
   // Resolved at runtime from node_modules; absent in the Windows zip, which passes N2A_FFMPEG/N2A_FFPROBE.
   external: ["ffmpeg-static", "ffprobe-static"],
+  define: defines,
   logLevel: "warning",
 });
 // Font for the generated thumbnails, found next to the bundle (src/cli/font.ts).
