@@ -211,3 +211,26 @@ require_ffmpeg
 - Chỉ nhận đầu vào `.txt` UTF-8. Tiêu đề chỉ được nhận diện theo mẫu "Chương N" hoặc theo vị trí đoạn đầu tiên.
 - Hằng số tốc độ đọc 11.5 ký tự/giây được hiệu chỉnh cho edge. Provider khác có thể cần giá trị khác.
 - Thư mục `.n2a/` được tạo trong thư mục đang chạy lệnh, không phải cạnh file đầu vào.
+
+## Phụ lục: Chọn bản port edge-tts (giai đoạn 1a, 2026-11-30)
+
+**Chọn `@andresaya/edge-tts` 1.9.1** (GPL-3.0-only, phụ thuộc `ws`, `commander`).
+
+- Tổng hợp được `vi-VN-HoaiMyNeural` trên `ubuntu-latest` và `windows-latest` (workflow `Network tests`, chạy 2026-11-30), cùng kết quả 22.752 byte mp3.
+- Dùng xác thực `Sec-MS-GEC`.
+- Trả `SentenceBoundary` có `offset` và `duration` (đơn vị 100 ns), ví dụ `{"offset":500000,"duration":18625000,"text":"Xin chào các bạn."}`.
+- Bản phát hành gần nhất: 2026-10-13.
+- Đặt được rate/volume/pitch, liệt kê giọng (`getVoices`). Định dạng mặc định `audio-24khz-48kbitrate-mono-mp3`.
+- Huỷ được giữa chừng bằng `AbortSignal` (đóng kết nối, ném `AbortError`); có timeout khi không nhận dữ liệu (mặc định 30 s).
+- Lỗi có `code`: `HANDSHAKE`, `NETWORK`, `TIMEOUT`, `NO_AUDIO`, `REFUSED`, `INVALID_OPTION`, `VOICES`.
+
+**Ứng viên bị loại:**
+
+| Package | Lý do |
+|---|---|
+| `edge-tts-universal` 1.4.0 | Không huỷ được bằng `AbortSignal`; treo không trả kết quả khi thử trên Linux; bản phát hành cuối 2026-02 |
+| `msedge-tts` 2.1.1 | Không huỷ được bằng `AbortSignal`; có preinstall `npx only-allow pnpm` |
+| `@twn39/edgetts-js` 1.1.0 | Không huỷ được bằng `AbortSignal`; bản phát hành cuối 2026-01 |
+| `node-edge-tts` 1.2.12 | Không huỷ được bằng `AbortSignal`; API chủ yếu ghi ra file |
+
+**Dự phòng:** `msedge-tts` (còn được bảo trì, có `Sec-MS-GEC`). Thư viện chỉ được dùng trong `src/core/providers/edge.ts`, nên đổi thư viện chỉ cần sửa file đó.
