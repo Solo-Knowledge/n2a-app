@@ -104,6 +104,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const t = setInterval(() => playingRef.current && void save(), SAVE_EVERY_MS);
     const off = window.n2a.onEvent((e) => {
+      if (e.type === "toggle-play") {
+        const el = video.current;
+        if (el && infoRef.current) void (el.paused ? el.play().catch(() => {}) : el.pause());
+      }
       if (e.type === "flush") void (stopped.current ? api.playerIdle() : save().then(() => api.playerIdle()));
     });
     return () => (clearInterval(t), off());

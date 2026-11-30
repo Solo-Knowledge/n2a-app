@@ -9,7 +9,7 @@ import { getProvider } from "../core/providers/index";
 import { InputError } from "../core/text/loader";
 import { LIBRARY_COMMANDS, LIBRARY_HELP, runLibraryCommand } from "./library-cli";
 import { UsageError } from "./usage";
-import { VERSION } from "./version";
+import { VERSION_LABEL } from "./version";
 
 export type Io = { out(s: string): void; err(s: string): void };
 export type RunOptions = {
@@ -249,7 +249,7 @@ export async function run(argv: string[], io: Io, o: RunOptions = {}): Promise<n
     }
     if (command === "-v" || command === "--version") {
       if (rest.length > 0) throw new UsageError(rest[0]!);
-      io.out(`${VERSION}\n`);
+      io.out(`${VERSION_LABEL}\n`);
       return 0;
     }
     if (command === undefined || command === "-h" || command === "--help") {

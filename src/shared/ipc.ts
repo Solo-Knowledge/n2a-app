@@ -8,6 +8,7 @@ export type AppEvent =
   | { type: "changed" } // library data changed (by the app, the worker or another process such as the CLI)
   | { type: "state" } // which library is open changed
   | { type: "queue"; event: QueueEvent }
+  | { type: "toggle-play" } // tray: play/pause the player
   | { type: "flush" }; // the app is closing: the player must save its position now
 
 export type AppState =

@@ -20,7 +20,9 @@
     "test:network": "vitest run --config vitest.network.config.ts",
     "package:win": "node scripts/package-win.mjs",
     "test:e2e": "node scripts/e2e/interrupt.mjs node dist/cli/n2a.js",
-    "test:e2e:app": "node scripts/e2e/app.mjs"
+    "test:e2e:app": "node scripts/e2e/app.mjs",
+    "package:installer": "node scripts/package-installer.mjs",
+    "test:launcher": "cd tools/launcher && go test ./..."
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
@@ -28,6 +30,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1",
