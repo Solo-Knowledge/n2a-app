@@ -60,7 +60,8 @@ In this project, also ESCALATE if the change:
   path handling) or how ffmpeg is invoked;
 - changes a CLI flag's name, default, or exit codes (a breaking interface
   change for users and scripts);
-- changes `pyproject.toml` or `uv.lock`.
+- changes dependencies in `package.json` or `package-lock.json` (including
+  `allowScripts`).
 
 ## Write decision.md
 

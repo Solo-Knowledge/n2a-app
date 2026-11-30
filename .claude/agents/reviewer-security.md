@@ -31,19 +31,23 @@ is in the main checkout; your one file goes there.
 
 ## What to look for
 
-This project is a local CLI with no auth, accounts, database or payments.
-Its hot spots are:
+This project is a local CLI plus an Electron desktop app, with no auth,
+accounts or payments. Its hot spots (some arrive in later phases) are:
 
-- `src/n2a/audio/ffmpeg.py`: `subprocess.run` calls to ffmpeg/ffprobe. Args
-  must stay a list (never `shell=True`); a user path must not be read as an
-  ffmpeg option (e.g. a file named `-i...`).
-- `src/n2a/pipeline.py`: the `.n2a/<sha>` work dir, `unlink` and
-  `shutil.rmtree`. Nothing a user passes may make it delete or overwrite
-  files outside the work dir or the chosen output path.
-- `src/n2a/text/loader.py` and `cli.py`: input/output paths from argv.
-- `src/n2a/providers/`: text sent to external TTS services; no API keys or
-  tokens in code, logs or error messages; new providers must not send more
-  than the chunk text.
+- ffmpeg/ffprobe child processes (`src/core`): spawn with an argument array,
+  never `shell: true`; a user path must not be read as an ffmpeg option (e.g.
+  a file named `-i...`).
+- Work dirs and deletes (`fs.rm`, `unlink`): nothing a user passes may make
+  the code delete or overwrite files outside the work dir or the chosen
+  output path.
+- Input/output paths from argv (`src/cli`) or from the app's dialogs.
+- Providers (`src/core/providers/`): text sent to external TTS services; no
+  API keys or tokens in code, logs or error messages; new providers must not
+  send more than the chunk text.
+- Electron (`src/main`, `src/preload`, `src/renderer`): keep `sandbox: true`
+  and `contextIsolation: true`, expose only narrow functions through the
+  preload, keep the renderer's Content-Security-Policy, never load remote
+  content.
 
 - **Access control**: every new or changed endpoint, handler or query checks who
   the caller is and that they own what they touch. Database or storage rules

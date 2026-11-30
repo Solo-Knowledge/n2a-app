@@ -44,9 +44,10 @@ never kill by process name.
 
 ## What to look for
 
-This project is a CLI; there is no dev server or browser to use, so skip
-those steps and run `uv run n2a ...` in the worktree instead (with the fake
-provider or `--help`; don't hit the network). Its users are Vietnamese
+For CLI changes there is no dev server or browser to use: run
+`npm run build:cli && node dist/cli/n2a.js ...` in the worktree instead (with
+the fake provider or `--help`; don't hit the network). The Electron app is
+built with `npm run build:app`. Its users are Vietnamese
 readers and listeners converting novel chapters, often non-developers who
 follow the README. Messages and errors are in Vietnamese and must say what
 went wrong and what to do next; exit codes must stay meaningful; long runs

@@ -6,18 +6,11 @@
 # watch modes, no prompts, nothing that rewrites files.
 set -euo pipefail
 
-# Fresh worktrees have no .venv; install exactly what uv.lock pins.
-uv sync --frozen --quiet
-
-# Offline test suite (pyproject's addopts excludes the `network` marker).
-uv run --frozen pytest -q
-
-# Build the wheel and sdist into a throwaway dir so nothing in the tree changes.
+# Build output goes into a throwaway dir so nothing in the tree changes.
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-uv build --quiet --out-dir "$out"
 
-# TypeScript: install exactly what package-lock.json pins, then the same checks as CI.
-# Build output goes into the temp dir so nothing in the tree changes (node_modules/ is gitignored).
+# Install exactly what package-lock.json pins (node_modules/ is gitignored),
+# then the same checks as CI: typecheck → test → build CLI → build app → smoke.
 npm ci --no-audit --no-fund
-N2A_OUT_DIR="$out/ts" npm run check
+N2A_OUT_DIR="$out" npm run check

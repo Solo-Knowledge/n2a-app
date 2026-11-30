@@ -1,63 +1,37 @@
 # AGENTS.md — n2a
 
-`n2a` is a Python (≥ 3.11) CLI that turns a Vietnamese `.txt` novel (UTF-8)
-into one `.mp3` via pluggable TTS providers (default: edge-tts) and ffmpeg.
-User-facing text (CLI messages, README, docs) is in Vietnamese.
+`n2a` turns a Vietnamese `.txt` novel (UTF-8) into audio. It is being rebuilt
+in TypeScript as a Node CLI plus an Electron desktop app, phase by phase (see
+`docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md`). Phase 0 (skeleton
+and CI) is done; the CLI and the app are still empty. The earlier Python
+version is on the `backup` branch only.
+User-facing text (CLI messages, UI, README, docs) is in Vietnamese.
 
 Read before changing an area:
 
-- `docs/thiet-ke-he-thong.md`: architecture, module boundaries, data flow.
-- `docs/nghiep-vu.md`: business rules (chunking, retries, coverage check).
-- `README.md` → "Thêm provider mới" when adding a provider.
-
-Boundary rule: core code imports only `providers/base.py`; a provider's library
-(e.g. `edge_tts`) is imported only inside its own module.
+- `docs/superpowers/specs/`: roadmap and one spec per phase.
+- `docs/nghiep-vu.md`: business rules (chunking, retries, coverage check),
+  written for the Python version but still the reference for the port.
+- `docs/thiet-ke-he-thong.md`: the Python version's architecture.
 
 ## Setup (fresh checkout)
 
-Needs [uv](https://docs.astral.sh/uv/) and `ffmpeg`/`ffprobe` on `PATH`.
-No env files.
-
-```bash
-uv sync
-```
-
-There is no dev server. Run the tool with `uv run n2a --help`.
-
-## Validation
-
-Same commands as `factory/checks.sh`:
-
-```bash
-uv sync --frozen
-uv run --frozen pytest -q     # offline tests, fake provider
-uv build --out-dir <tmpdir>
-npm ci
-N2A_OUT_DIR=<tmpdir>/ts npm run check
-```
-
-`uv run pytest -m network` runs real edge-tts tests; it needs the network and
-is not part of the checks.
-
-## Setup TypeScript
-
-Phase 0 of the TypeScript rewrite lives beside the Python code (Python stays
-until the end of phase 1a). Needs Node 24 (`.nvmrc`; same major as the Node
-inside Electron 45).
+Needs Node 24 (`.nvmrc`; same major as the Node inside Electron 45). No env
+files.
 
 ```bash
 npm ci
-npm run check   # typecheck → vitest → build CLI → build app → smoke
 ```
 
 - Layout: `src/core` (pure TS), `src/cli` (Node only), `src/main`,
   `src/preload`, `src/renderer` (Electron). `src/boundaries/repo.test.ts`
-  enforces who may import what, including that an edge-tts library is imported
-  only in `src/core/providers/edge.ts`.
+  enforces who may import what: `core` never imports `electron` or the other
+  folders, `cli` never imports `electron` or the app folders, and an edge-tts
+  library is imported only in `src/core/providers/edge.ts`.
 - Build output goes to `dist/` (`dist/cli/n2a.js`, `dist/app/`), or to
-  `$N2A_OUT_DIR` when set. Never `out/`: it holds the Python `.mp3` files.
-- Run the CLI with `node dist/cli/n2a.js --help`. There is no `bin` entry until
-  the Python `n2a` command is removed (phase 1a).
+  `$N2A_OUT_DIR` when set. Never `out/`: it may hold the user's `.mp3` files.
+- Run the CLI with `node dist/cli/n2a.js --help` after `npm run build:cli`.
+  There is no `bin` entry yet (phase 1a adds it).
 - Run the app with `npm run build:app && npx electron .`, or `npm run dev:app`.
   Electron downloads its binary on first launch.
 - Test files sit beside the source as `*.test.ts`.
@@ -69,8 +43,16 @@ npm run check   # typecheck → vitest → build CLI → build app → smoke
 - npm ≥ 12 blocks dependency install scripts unless `allowScripts` in
   `package.json` lists them; approve new ones with
   `npm install-scripts approve <pkg>`.
-- CI (`.github/workflows/ci.yml`) runs `npm ci && npm run check` on
-  `ubuntu-latest` and `windows-latest`.
+
+## Validation
+
+Same commands as `factory/checks.sh` and CI (`.github/workflows/ci.yml`, on
+`ubuntu-latest` and `windows-latest`):
+
+```bash
+npm ci
+N2A_OUT_DIR=<tmpdir> npm run check   # typecheck → vitest → build CLI → build app → smoke
+```
 
 ## Software factory
 

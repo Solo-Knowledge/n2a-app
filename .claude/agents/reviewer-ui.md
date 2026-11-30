@@ -46,10 +46,11 @@ never kill by process name.
 
 ## What to look for
 
-This project has no pages: it is a CLI. Its "UI" is terminal output in
-`src/n2a/cli.py` (Vietnamese messages, progress lines, the `voices` table) and
-the README's option table. Check new output matches the existing wording style,
-formatting and language there. Skip the dev server and browser steps above.
+This project has two UIs: terminal output from `src/cli` (Vietnamese messages
+and help text) and the Electron app in `src/renderer` (React). For CLI output,
+check new text matches the existing wording style, formatting and language,
+and skip the dev server and browser steps above. For the app, build it with
+`npm run build:app` (there is no browser dev server to point at).
 
 - It looks like it belongs in the app: the same colours, type scale, spacing,
   radii and backgrounds as the components around it.
