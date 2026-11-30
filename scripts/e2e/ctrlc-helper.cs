@@ -1,6 +1,6 @@
 // Windows only. Starts a program in its own console, waits, sends it a real Ctrl+C, and returns its exit code.
 //   ctrlc-helper.exe <delay-ms> <program> [args...]
-// Build (windows-latest has csc): csc /nologo /out:ctrlc-helper.exe ctrlc-helper.cs
+// Build (windows-latest has csc, which only speaks C# 5: no =>, no $""): csc /nologo /out:ctrlc-helper.exe ctrlc-helper.cs
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -26,7 +26,7 @@ static class Helper
     [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
     [DllImport("kernel32.dll")] static extern bool GenerateConsoleCtrlEvent(uint evt, uint group);
 
-    static string Quote(string s) => "\"" + s.Replace("\"", "\\\"") + "\"";
+    static string Quote(string s) { return "\"" + s.Replace("\"", "\\\"") + "\""; }
 
     static int Main(string[] a)
     {
