@@ -9,7 +9,8 @@ const HEADING = /^chương\s+\p{Nd}+/iu;
 const BLANK_LINES = /\n\s*\n/u;
 const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
 const ALNUM = /[\p{L}\p{N}]/u;
-const LOWER_START = /^\p{Ll}/u;
+// \p{Lowercase} (not \p{Ll}) matches Python's str.islower(): it also accepts ª, º, ⅰ, ⓐ, ʰ.
+const LOWER_START = /^\p{Lowercase}/u;
 
 export function cleanText(raw: string): string {
   const text = Array.from(raw.normalize("NFC").replace(/\r\n/g, "\n").replace(/\r/g, "\n"))

@@ -48,6 +48,7 @@ Hướng phụ thuộc: `cli` → `core/pipeline` → (`core/text`, `core/provid
 | `src/core/providers/fake.ts` | Provider giả cho test |
 | `src/core/providers/contract.ts` | Bộ test chung cho mọi provider |
 | `src/core/media/ffmpeg.ts` | Tìm ffmpeg/ffprobe, đo thời lượng, ghép audio |
+| `src/core/limiter.ts` | Giới hạn số tác vụ chạy cùng lúc (chuyển slot trực tiếp cho tác vụ đang chờ) |
 | `src/core/num.ts` | `roundHalfEven` (làm tròn như `round()` của Python) |
 | `src/core/text/fixtures/golden/` | Văn bản mẫu và JSON golden sinh từ bản Python |
 | `scripts/golden_from_python.py` | Sinh JSON golden; chỉ chạy được trên worktree của nhánh `backup` |
@@ -65,7 +66,7 @@ Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `
 - Parse tham số bằng `parseArgs` của Node. Lỗi parse (tuỳ chọn lạ, thiếu `INPUT`, `--rate abc`) in `Tham số không hợp lệ: <thông báo của parser>`, mã 2.
 - Kiểm tra theo thứ tự: `rate > 0`, `concurrency ≥ 1`, provider tồn tại, tìm ffmpeg, rồi mới chuyển.
 - Tiến độ trên stderr: `đoạn i/N`.
-- Đường dẫn tương đối tính từ thư mục đang chạy lệnh; thông báo in đường dẫn đúng như người dùng gõ.
+- Đường dẫn tương đối tính từ thư mục đang chạy lệnh. Dòng "Đã xong:" in đường dẫn đã chuẩn hoá như `Path` của Python (`./c1.mp3` → `c1.mp3`).
 
 **Mã thoát:**
 
@@ -86,7 +87,7 @@ Với mã 1 và 130, CLI in thêm "Chạy lại cùng lệnh để tiếp tục 
 
 **paragraphs.** Như bản Python, với regex Unicode (cờ `u`):
 - `cleanText`: NFC; `\r\n`/`\r` → `\n`; bỏ ký tự `\p{Cc}`/`\p{Cf}` (trừ `\n`, `\t`); gộp `[ \t]+`; trim từng dòng.
-- `splitParagraphs`: tách theo dòng trống; nối dòng khi dòng trước chưa hết câu và dòng sau bắt đầu bằng `\p{Ll}`.
+- `splitParagraphs`: tách theo dòng trống; nối dòng khi dòng trước chưa hết câu và dòng sau bắt đầu bằng `\p{Lowercase}` (khớp `str.islower()` của Python; `\p{Ll}` sẽ bỏ sót ª, º, ⅰ, ⓐ, ʰ).
 - Phân loại: `break` (không có `[\p{L}\p{N}]`), `heading` (đoạn đầu hoặc khớp `/^chương\s+\p{Nd}+/iu`), `text`.
 
 **chunker.** `chunkParagraphs(paragraphs, maxChars) → Chunk[]` với `Chunk { index, text, speak, pauseAfterMs }`. Quy tắc cắt và khoảng lặng giữ nguyên như MVP (xem [nghiệp vụ](nghiep-vu.md), BR-05). **Mọi phép đo độ dài, cắt chuỗi và tìm vị trí đều theo code point**, nên cắt cứng không bao giờ tách đôi một emoji hay ký tự ngoài BMP.

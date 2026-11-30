@@ -12,6 +12,7 @@ import {
   type TTSProvider,
 } from "./providers/base";
 import { type Chunk, chunkParagraphs, contentSignature } from "./text/chunker";
+import { limiter } from "./limiter";
 import { loadText } from "./text/loader";
 import { cleanText, splitParagraphs } from "./text/paragraphs";
 
@@ -55,21 +56,6 @@ const defaultSleep = (ms: number, signal?: AbortSignal) => delay(ms, undefined, 
 
 function isAbort(e: unknown, signal?: AbortSignal): boolean {
   return signal?.aborted === true || (e instanceof Error && e.name === "AbortError");
-}
-
-function limiter(n: number) {
-  let active = 0;
-  const waiting: (() => void)[] = [];
-  return async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (active >= n) await new Promise<void>((r) => waiting.push(r));
-    active++;
-    try {
-      return await fn();
-    } finally {
-      active--;
-      waiting.shift()?.();
-    }
-  };
 }
 
 export async function convert(

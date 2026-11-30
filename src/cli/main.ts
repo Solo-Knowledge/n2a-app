@@ -1,4 +1,4 @@
-import { extname } from "node:path";
+import { extname, parse as parsePath, sep } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { FfmpegError, FFmpegMissing, type FfmpegTools, resolveFfmpeg } from "../core/media/ffmpeg";
 import { roundHalfEven } from "../core/num";
@@ -130,6 +130,16 @@ function defaultOutput(input: string): string {
   return (ext ? input.slice(0, -ext.length) : input) + ".mp3";
 }
 
+/**
+ * Path as Python's `Path` prints it: "." segments and repeated or trailing separators dropped, ".." kept
+ * ("./c1.mp3" → "c1.mp3"), the platform's separator used.
+ */
+export function normalizeDisplayPath(p: string): string {
+  const { root } = parsePath(p);
+  const parts = p.slice(root.length).split(/[\\/]+/).filter((s) => s !== "" && s !== ".");
+  return root + parts.join(sep) || ".";
+}
+
 function formatDuration(seconds: number): string {
   const total = roundHalfEven(seconds);
   const mm = String(Math.floor(total / 60)).padStart(2, "0");
@@ -168,7 +178,7 @@ async function cmdConvert(args: string[], io: Io, o: RunOptions): Promise<number
       onProgress: (done, total) => io.err(`\rđoạn ${done}/${total}${done === total ? "\n" : ""}`),
     });
     const cached = result.chunksFromCache ? `, ${result.chunksFromCache} đoạn lấy từ cache` : "";
-    io.out(`Đã xong: ${output} (${formatDuration(result.durationS)}${cached})\n`);
+    io.out(`Đã xong: ${normalizeDisplayPath(output)} (${formatDuration(result.durationS)}${cached})\n`);
     return 0;
   } catch (e) {
     if (await abortedSoon(o.signal, e instanceof FfmpegError ? 200 : 0)) throw e;

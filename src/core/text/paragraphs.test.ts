@@ -53,3 +53,11 @@ test("'chương' without a number is text", () => {
   const ps = splitParagraphs(cleanText("Mở đầu.\n\nchương mở\n\nY."));
   expect(ps[1]!.kind).toBe("text");
 });
+
+test("a line starting with any lowercase character joins the unfinished line, like Python's islower()", () => {
+  for (const first of ["ª", "º", "ⅰ", "ⓐ", "ʰ", "đ"]) {
+    expect(splitParagraphs(cleanText(`Hắn đi rất\n${first}bc về nhà.`))).toHaveLength(1);
+  }
+  expect(splitParagraphs(cleanText("Hắn đi rất\nVề nhà."))).toHaveLength(2);
+  expect(splitParagraphs(cleanText("Hắn đi rất\n1 về nhà."))).toHaveLength(2);
+});

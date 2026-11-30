@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FFmpegMissing } from "../core/media/ffmpeg";
 import { PermanentProviderError, registerProvider, TransientProviderError } from "../core/providers/base";
 import { FakeProvider } from "../core/providers/fake";
-import { abortedSoon, run, type RunOptions } from "./main";
+import { abortedSoon, normalizeDisplayPath, run, type RunOptions } from "./main";
 
 const pkgVersion: string = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 const FIRST_LINE = "n2a — chuyển tiểu thuyết tiếng Việt thành sách nói";
@@ -213,4 +213,20 @@ test("abortedSoon sees an abort that lands just after an error", async () => {
   expect(await abortedSoon(c.signal, 200)).toBe(true);
   expect(await abortedSoon(new AbortController().signal, 20)).toBe(false);
   expect(await abortedSoon(undefined, 20)).toBe(false);
+});
+
+test("the result line shows the path normalised like Python's Path", async () => {
+  const r = await call(["convert", "./c1.txt", "--provider", "fake"]);
+  expect(r.code).toBe(0);
+  expect(r.out).toMatch(/^Đã xong: c1\.mp3 \(/);
+  const sub = await call(["convert", "c1.txt", "--provider", "fake", "-o", ".//out//x.mp3"]);
+  expect(sub.out).toMatch(new RegExp(`^Đã xong: out${sep === "\\" ? "\\\\" : sep}x\\.mp3 \\(`));
+});
+
+test("normalizeDisplayPath", () => {
+  expect(normalizeDisplayPath("./a.mp3")).toBe("a.mp3");
+  expect(normalizeDisplayPath("a//b/./c.mp3")).toBe(["a", "b", "c.mp3"].join(sep));
+  expect(normalizeDisplayPath("../a.mp3")).toBe(["..", "a.mp3"].join(sep));
+  expect(normalizeDisplayPath("a/../b.mp3")).toBe(["a", "..", "b.mp3"].join(sep));
+  expect(normalizeDisplayPath("a/b/")).toBe(["a", "b"].join(sep));
 });
