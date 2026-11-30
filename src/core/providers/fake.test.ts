@@ -62,3 +62,18 @@ test("cacheKeyPart is stable and distinct", () => {
     expect(cacheKeyPart(other)).not.toBe(a);
   }
 });
+
+test("delayMs slows each call and an abort cuts the wait short", async () => {
+  const p = new FakeProvider({ delayMs: 80 });
+  const t0 = Date.now();
+  await p.synthesize("a", synthesisSettings("fake-vi"));
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(70);
+
+  const c = new AbortController();
+  setTimeout(() => c.abort(), 10);
+  const t1 = Date.now();
+  await expect(new FakeProvider({ delayMs: 5000 }).synthesize("a", synthesisSettings("fake-vi"), c.signal)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(Date.now() - t1).toBeLessThan(1000);
+});

@@ -1,4 +1,5 @@
 // Fake provider for tests: silent WAV, optional injected failures and truncated audio.
+import { setTimeout as delay } from "node:timers/promises";
 import { roundHalfEven } from "../num";
 import type { AudioChunk, SynthesisSettings, TTSProvider, Voice } from "./base";
 
@@ -13,6 +14,8 @@ export type FakeOptions = {
   truncate?: string[];
   /** Called with the text at the start of every synthesize call. */
   onCall?: (text: string) => void;
+  /** Wait this long (abortable) in every call. Lets end-to-end tests interrupt a run with a real Ctrl+C. */
+  delayMs?: number;
 };
 
 const VOICES: Voice[] = [
@@ -27,18 +30,21 @@ export class FakeProvider implements TTSProvider {
   private readonly failures: Map<string, Error[]>;
   private readonly truncate: string[];
   private readonly onCall?: (text: string) => void;
+  private readonly delayMs: number;
 
   constructor(o: FakeOptions = {}) {
     this.maxChunkChars = o.maxChunkChars ?? 1000;
     this.failures = new Map(Object.entries(o.failures ?? {}).map(([k, v]) => [k, [...v]]));
     this.truncate = [...(o.truncate ?? [])];
     this.onCall = o.onCall;
+    this.delayMs = o.delayMs ?? 0;
   }
 
   async synthesize(text: string, settings: SynthesisSettings, signal?: AbortSignal): Promise<AudioChunk> {
     this.calls.push(text);
     this.onCall?.(text);
     signal?.throwIfAborted();
+    if (this.delayMs > 0) await delay(this.delayMs, undefined, { signal });
     for (const [key, errors] of this.failures) {
       if (text.includes(key) && errors.length > 0) throw errors.shift()!;
     }
