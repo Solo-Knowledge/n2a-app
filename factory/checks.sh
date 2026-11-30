@@ -16,3 +16,8 @@ uv run --frozen pytest -q
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 uv build --quiet --out-dir "$out"
+
+# TypeScript: install exactly what package-lock.json pins, then the same checks as CI.
+# Build output goes into the temp dir so nothing in the tree changes (node_modules/ is gitignored).
+npm ci --no-audit --no-fund
+N2A_OUT_DIR="$out/ts" npm run check

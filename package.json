@@ -12,7 +12,8 @@
     "build:cli": "node scripts/build-cli.mjs",
     "smoke": "node scripts/smoke.mjs",
     "build:app": "electron-vite build",
-    "dev:app": "electron-vite dev"
+    "dev:app": "electron-vite dev",
+    "check": "npm run typecheck && npm test && npm run build:cli && npm run build:app && npm run smoke"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
