@@ -104,3 +104,23 @@ test("paths with spaces and Vietnamese letters", async () => {
   await assemble(tools, [{ path: wav(join(sub, "đoạn 1.wav"), 1), pauseMs: 0 }], out);
   expect(existsSync(out)).toBe(true);
 });
+
+test("tools next to the executable are found before the bundled ones", async () => {
+  const ext = process.platform === "win32" ? ".exe" : "";
+  const side = join(dir, "bin");
+  mkdirSync(side);
+  const fakeFfmpeg = join(side, `ffmpeg${ext}`);
+  const fakeFfprobe = join(side, `ffprobe${ext}`);
+  writeFileSync(fakeFfmpeg, "x");
+  writeFileSync(fakeFfprobe, "x");
+  const got = await resolveFfmpeg({ env: {}, exeDir: side, bundled: async () => tools, which: () => null });
+  expect(got).toEqual({ ffmpeg: fakeFfmpeg, ffprobe: fakeFfprobe });
+});
+
+test("env var still wins over the executable's folder", async () => {
+  const side = join(dir, "bin");
+  mkdirSync(side);
+  writeFileSync(join(side, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"), "x");
+  const got = await resolveFfmpeg({ env: { N2A_FFMPEG: tools.ffmpeg }, exeDir: side, bundled: async () => tools, which: () => null });
+  expect(got.ffmpeg).toBe(tools.ffmpeg);
+});

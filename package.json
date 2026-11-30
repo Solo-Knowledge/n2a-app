@@ -28,6 +28,7 @@
     "electron": "^45.5.0",
     "electron-vite": "^6.0.0",
     "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",

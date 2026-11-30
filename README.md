@@ -4,16 +4,17 @@ Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một file `
 
 **Trạng thái:** đã xong giai đoạn 1a theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): lệnh `n2a` bằng TypeScript làm được như bản Python cũ (nhánh `backup`), chạy trên Linux và Windows. Ứng dụng desktop chưa có chức năng.
 
-## Dùng thử trên Windows
+## Dùng thử trên Windows (không cần cài gì)
 
-1. Cài [Node.js LTS](https://nodejs.org/) (một lần).
-2. Lấy thư mục `n2a-cli-windows` (artifact `n2a-cli-windows` của CI, hoặc tự dựng, xem bên dưới) và giải nén.
-3. Trong `cmd` hoặc PowerShell, ở thư mục đó:
+1. Tải artifact `n2a-windows` từ trang chạy CI (tab Actions → job `check (windows-latest)` → Artifacts) rồi giải nén.
+2. Trong `cmd` hoặc PowerShell, ở thư mục vừa giải nén:
 
 ```bat
-n2a.cmd convert "C:\Truyện\chương 1.txt"
-n2a.cmd voices
+n2a.exe convert "C:\Truyện\chương 1.txt"
+n2a.exe voices
 ```
+
+`n2a.exe` đã chứa sẵn Node; `ffmpeg.exe` và `ffprobe.exe` phải nằm cạnh nó. Windows SmartScreen có thể cảnh báo vì file chưa được ký ("Chạy tiếp"/"More info → Run anyway").
 
 ## Cách dùng
 
@@ -48,6 +49,6 @@ npm link                       # có lệnh `n2a` trong PATH
 npm run build:app && npx electron .     # mở cửa sổ ứng dụng
 ```
 
-Dựng thư mục chạy thử Windows: trên Windows `npm run build:cli && npm run package:win`; từ WSL thêm `-- --ffmpeg <đường dẫn ffmpeg.exe của Windows>`.
+Dựng gói Windows: trên Windows `npm run package:win`; từ WSL thêm `-- --node <node.exe> --ffmpeg <ffmpeg.exe>` của Windows (node.exe phải cùng phiên bản với `node` đang chạy).
 
 Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md).

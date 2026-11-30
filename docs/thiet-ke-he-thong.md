@@ -129,7 +129,7 @@ interface TTSProvider {
 
 ### 3.4 Audio (`core/media/ffmpeg.ts`)
 
-- `resolveFfmpeg()`: với mỗi công cụ, thứ tự tìm là biến môi trường `N2A_FFMPEG`/`N2A_FFPROBE` (phải tồn tại) → binary đi kèm từ `ffmpeg-static`/`ffprobe-static` → `PATH`. Không có thì `FFmpegMissing`.
+- `resolveFfmpeg()`: với mỗi công cụ, thứ tự tìm là biến môi trường `N2A_FFMPEG`/`N2A_FFPROBE` (phải tồn tại) → cạnh file chạy (gói Windows) → binary đi kèm từ `ffmpeg-static`/`ffprobe-static` → `PATH`. Không có thì `FFmpegMissing`.
 - `probeDuration(tools, path)`: đo bằng ffprobe.
 - `assemble(tools, segments, output)`:
   1. Giải mã từng file sang PCM s16le, mono, 24 kHz, ghi nối vào file tạm; chèn `pauseMs × 48` byte 0.
@@ -176,7 +176,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 - Runtime: `@andresaya/edge-tts`, `ffmpeg-static`, `ffprobe-static`. `ffmpeg-static` tải binary khi cài, nên `npm ci` cần mạng.
 - Build CLI: esbuild gộp thành một file ESM `dist/cli/n2a.js` (có shebang; `package.json` khai báo `bin: n2a`). `ffmpeg-static`/`ffprobe-static` không bị gộp, được tìm lúc chạy.
 - Test: `npm test` (offline, gồm golden và test ranh giới); `npm run test:network` (gọi edge-tts thật; workflow chạy tay `Network tests` trên Linux và Windows). Kiểm tra đầy đủ: `npm run check`.
-- Windows: `npm run package:win` dựng `dist/n2a-cli-windows/` gồm `n2a.js`, `ffmpeg.exe`, `ffprobe.exe` và `n2a.cmd` (đặt `N2A_FFMPEG`/`N2A_FFPROBE` trỏ vào hai file cạnh nó, trả lại mã thoát của `node`). CI dựng gói này khi push vào `main` hoặc chạy tay (artifact `n2a-cli-windows`, giữ 14 ngày). Từ WSL: `node scripts/package-win.mjs --ffmpeg <ffmpeg.exe của Windows>`.
+- Windows: `npm run package:win` dựng `dist/n2a-windows/` gồm `n2a.exe`, `ffmpeg.exe`, `ffprobe.exe`. `n2a.exe` là Node SEA: `node.exe` của Windows với bundle CommonJS của CLI được nhúng bằng `postject`, nên người dùng không cần cài Node. CLI tìm `ffmpeg.exe`/`ffprobe.exe` cạnh file chạy (`resolveFfmpeg({ exeDir })`, sau biến môi trường, trước bản `ffmpeg-static`). CI dựng và thử gói này khi push vào `main` hoặc chạy tay (artifact `n2a-windows`). Từ WSL: `npm run package:win -- --node <node.exe> --ffmpeg <ffmpeg.exe>`. File chưa được ký số (Authenticode của `node.exe` bị mất khi nhúng), nên SmartScreen có thể cảnh báo.
 - Parity với Python: `scripts/golden_from_python.py` chạy trên worktree của `backup` để sinh JSON golden; test TS so khớp tuyệt đối. Đặt `N2A_GOLDEN_DIR` để so một thư mục khác (ví dụ chương thật không commit).
 
 ## 6. Giới hạn đã biết
@@ -185,7 +185,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 - Chỉ nhận `.txt` UTF-8. Tiêu đề chỉ nhận theo mẫu "Chương N" hoặc đoạn đầu tiên.
 - Hằng số 11,5 ký tự/giây hiệu chỉnh cho edge.
 - Thư mục `.n2a/` nằm trong thư mục đang chạy lệnh.
-- Chạy qua `n2a.cmd`, sau Ctrl+C `cmd` có thể hỏi "Terminate batch job (Y/N)?".
+- `n2a.exe` chưa ký số: SmartScreen có thể cảnh báo lần chạy đầu.
 
 ## 7. Điểm khác bản Python có chủ ý
 

@@ -42,8 +42,10 @@ npm ci
   `scripts/golden_from_python.py`, which runs only on a worktree of `backup`.
   Never edit the JSON by hand. Chunker code counts code points, not UTF-16
   units.
-- Windows test package: `npm run package:win` (on Windows; from WSL add
-  `-- --ffmpeg <Windows ffmpeg.exe>`).
+- Standalone Windows package (`n2a.exe` = Node SEA + `ffmpeg.exe` +
+  `ffprobe.exe`, no Node needed): `npm run package:win` (on Windows; from WSL
+  add `-- --node <Windows node.exe, same version> --ffmpeg <Windows ffmpeg.exe>`).
+  `src/cli/index.ts` must stay free of top-level await (SEA bundle is CJS).
 - Run the app with `npm run build:app && npx electron .`, or `npm run dev:app`.
   Electron downloads its binary on first launch.
 - Test files sit beside the source as `*.test.ts`.

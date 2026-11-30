@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { run } from "./main";
 
 // First Ctrl+C: stop cleanly (abort provider calls, kill ffmpeg, exit 130). Second: exit at once.
@@ -7,8 +9,12 @@ process.on("SIGINT", () => {
   controller.abort();
 });
 
-process.exitCode = await run(
+// No top-level await: the standalone .exe (Node SEA) is bundled as CommonJS.
+void run(
   process.argv.slice(2),
   { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) },
-  { signal: controller.signal },
-);
+  // ffmpeg.exe/ffprobe.exe next to n2a.exe are found without any environment variable.
+  { signal: controller.signal, tools: () => resolveFfmpeg({ exeDir: dirname(process.execPath) }) },
+).then((code) => {
+  process.exitCode = code;
+});
