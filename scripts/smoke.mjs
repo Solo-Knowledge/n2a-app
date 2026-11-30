@@ -2,10 +2,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
-import { cliFile } from "./paths.mjs";
+import { cliFile as cliFileRel } from "./paths.mjs";
+
+const cliFile = resolve(cliFileRel);
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const HELP_LINE = "chuyển tiểu thuyết tiếng Việt thành sách nói";
