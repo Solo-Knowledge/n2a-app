@@ -20,7 +20,7 @@ from n2a.text.chunker import Chunk, chunk_paragraphs, content_signature
 from n2a.text.loader import load_text
 from n2a.text.paragraphs import clean_text, split_paragraphs
 
-CHARS_PER_SECOND = 14.0
+CHARS_PER_SECOND = 11.5  # chữ+số mỗi giây, đo thực tế với edge (god-eater-chapter1, 2026-11-30)
 MIN_COVERAGE = 0.4
 MIN_CHECK_CHARS = 20
 
