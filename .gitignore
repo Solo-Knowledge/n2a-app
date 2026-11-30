@@ -4,3 +4,5 @@ god-eater-chapter1.txt
 __pycache__/
 *.mp3
 .superpowers/
+/factory/jobs/
+/.worktrees/
