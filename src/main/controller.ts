@@ -63,6 +63,7 @@ export class Controller {
   async shutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.positionSaved();
     await this.stopWorker();
     this.library?.close();
     this.library = null;
@@ -173,6 +174,30 @@ export class Controller {
     return r;
   }
 
+  // ---- player position on exit (spec 3b, 3.4) ----
+  private flushWaiters: (() => void)[] = [];
+
+  /** Called by `savePosition`: wakes whoever waits in `flushPlayer`. */
+  positionSaved(): void {
+    const w = this.flushWaiters;
+    this.flushWaiters = [];
+    for (const f of w) f();
+  }
+
+  /** Asks the player to save where it is and waits for that (or `timeoutMs`). Safe when nothing is playing. */
+  flushPlayer(timeoutMs = 800): Promise<void> {
+    if (!this.library) return Promise.resolve();
+    return new Promise((resolve) => {
+      const t = setTimeout(done, timeoutMs);
+      function done() {
+        clearTimeout(t);
+        resolve();
+      }
+      this.flushWaiters.push(done);
+      this.deps.emit({ type: "flush" });
+    });
+  }
+
   // ---- renderer calls ----
   async invoke(name: string, args: unknown[]): Promise<Envelope> {
     const fn = (this.api as Record<string, (...a: any[]) => unknown>)[name];
@@ -195,5 +220,5 @@ export class Controller {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "previewDefaults", "previewStory", "pickLibraryFolder", "pickTextFiles", "pickImage",
+  "previewDefaults", "previewStory", "playInfo", "adjacentChapter", "resume", "savePosition", "playerIdle", "pickLibraryFolder", "pickTextFiles", "pickImage",
 ]);

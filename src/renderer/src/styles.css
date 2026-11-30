@@ -50,3 +50,12 @@ tr.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .toast { padding: 8px 12px; border-radius: 8px; background: var(--panel); border-left: 4px solid var(--ok); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .toast.error { border-color: var(--err); } .toast.warn { border-color: var(--warn); }
 .setup { text-align: center; padding-top: 12vh; }
+
+.player { border-top: 1px solid var(--line); background: var(--panel); padding: 6px 16px; }
+.player[hidden] { display: none; }
+.pl-title { display: flex; gap: 10px; align-items: center; }
+.pl-controls { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.pl-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-video { display: block; width: 100%; background: #000; height: 0; }
+.player.expanded .pl-video { height: min(50vh, 480px); margin-top: 6px; }
+.pl-video::cue { font-size: 1.1em; }

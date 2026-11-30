@@ -91,6 +91,15 @@ const MIGRATIONS: string[] = [
     path TEXT NOT NULL UNIQUE
   );
   `,
+  // Phase 3b: where each story was last listened to. No foreign key on chapter_id: deleting a chapter moves it (Library.deleteChapter).
+  `
+  CREATE TABLE listen_positions (
+    story_id INTEGER PRIMARY KEY REFERENCES stories(id) ON DELETE CASCADE,
+    chapter_id INTEGER NOT NULL,
+    seconds REAL NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

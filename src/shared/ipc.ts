@@ -7,7 +7,8 @@ export type Envelope<T = unknown> = { ok: true; value: T } | { ok: false; error:
 export type AppEvent =
   | { type: "changed" } // library data changed (by the app, the worker or another process such as the CLI)
   | { type: "state" } // which library is open changed
-  | { type: "queue"; event: QueueEvent };
+  | { type: "queue"; event: QueueEvent }
+  | { type: "flush" }; // the app is closing: the player must save its position now
 
 export type AppState =
   | { kind: "none" }

@@ -134,3 +134,11 @@ describe("cues", () => {
     expect(formatTimestamp(59_999.5)).toBe("00:01:00,000");
   });
 });
+
+import { srtToVtt } from "./vtt";
+
+test("srtToVtt: header, dots in timestamps, escaped text", () => {
+  const vtt = srtToVtt("﻿1\r\n00:00:01,500 --> 00:00:03,000\r\nA & <b>\r\nhai dòng\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,250\r\nXong\r\n");
+  expect(vtt).toBe("WEBVTT\n\n00:00:01.500 --> 00:00:03.000\nA &amp; &lt;b>\nhai dòng\n\n00:00:03.000 --> 00:00:04.250\nXong\n");
+  expect(srtToVtt("")).toBe("WEBVTT\n");
+});
