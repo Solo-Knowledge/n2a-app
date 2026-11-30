@@ -234,3 +234,12 @@ require_ffmpeg
 | `node-edge-tts` 1.2.12 | Không huỷ được bằng `AbortSignal`; API chủ yếu ghi ra file |
 
 **Dự phòng:** `msedge-tts` (còn được bảo trì, có `Sec-MS-GEC`). Thư viện chỉ được dùng trong `src/core/providers/edge.ts`, nên đổi thư viện chỉ cần sửa file đó.
+
+## Phụ lục: ffmpeg đi kèm (giai đoạn 1a)
+
+| Package | Phiên bản package | ffmpeg/ffprobe bên trong |
+|---|---|---|
+| `ffmpeg-static` | 5.3.0 | ffmpeg 7.0.2, có `libmp3lame`, `libx264`, `aac` (test `ffmpeg.test.ts` kiểm tra trên cả Linux và Windows) |
+| `ffprobe-static` | 3.1.0 | ffprobe 4.0.2 (binary có sẵn trong package, cho cả Windows) |
+
+`ffmpeg-static` tải binary ở bước cài (`allowScripts` trong `package.json`), nên `npm ci` cần mạng.
