@@ -72,6 +72,20 @@ describe("findViolations", () => {
     expect(check("cli/a.ts", `import t from "@andresaya/edge-tts/sub";`)).toHaveLength(1);
   });
 
+  test("lower core modules may not import core/library", () => {
+    expect(check("core/pipeline.ts", `import { x } from "./library/library";`)).toHaveLength(1);
+    expect(check("core/text/loader.ts", `import { x } from "../library";`)).toHaveLength(1);
+    expect(check("core/library/library.ts", `import { x } from "../pipeline";`)).toHaveLength(0);
+    expect(check("cli/main.ts", `import { x } from "../core/library";`)).toHaveLength(0);
+  });
+
+  test("the SQLite package only inside core/library/store.ts", () => {
+    expect(check("core/library/store.ts", `import { DatabaseSync } from "node:sqlite";`)).toHaveLength(0);
+    expect(check("core/library/library.ts", `import { DatabaseSync } from "node:sqlite";`)).toHaveLength(1);
+    expect(check("core/pipeline.ts", `import Database from "better-sqlite3";`)).toHaveLength(1);
+    expect(check("cli/main.ts", `import initSqlJs from "sql.js";`)).toHaveLength(1);
+  });
+
   test("reported paths use forward slashes", () => {
     const v = check("core/sub/a.ts", `import "electron";`);
     expect(v[0]?.file).toBe("core/sub/a.ts");

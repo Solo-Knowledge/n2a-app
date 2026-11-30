@@ -1,0 +1,142 @@
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { FONT } from "../core/library/test-helpers";
+import { openDb, SCHEMA_VERSION } from "../core/library/store";
+import { resolveFfmpeg } from "../core/media/ffmpeg";
+import { PermanentProviderError } from "../core/providers/base";
+import { FakeProvider } from "../core/providers/fake";
+import { run, type RunOptions } from "./main";
+
+let dir: string;
+let lib: string;
+let stdin = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "n2a-libcli-"));
+  lib = join(dir, "thu-vien");
+  stdin = "";
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const chapter = (n: number, extra = "") => `Chương ${n}: Mở đầu\n\nNội dung chương ${n}. ${extra}Gió thổi rất nhẹ.\n`;
+
+async function call(argv: string[], o: RunOptions = {}) {
+  let out = "";
+  let err = "";
+  const fake = new FakeProvider();
+  const code = await run(argv, { out: (s) => (out += s), err: (s) => (err += s) }, {
+    cwd: dir,
+    env: { N2A_CONFIG_DIR: join(dir, "cfg") },
+    tools: () => resolveFfmpeg(),
+    fontPath: FONT,
+    providerFactory: () => fake,
+    readStdin: async () => new TextEncoder().encode(stdin),
+    ...o,
+  });
+  return { code, out, err, json: () => JSON.parse(out), lines: () => out.trim().split("\n").map((l) => JSON.parse(l)) };
+}
+
+
+describe("library commands", () => {
+  test("init, story add, three chapters (one from stdin), run, status --json", async () => {
+    const init = await call(["library", "init", lib, "--json"]);
+    expect(init.code).toBe(0);
+    expect(init.json()).toMatchObject({ created: true });
+    // the chosen library is remembered: later commands need no --library
+    const added = await call(["story", "add", "--name", "Đấu Phá Thương Khung", "--json"]);
+    expect(added.json()).toMatchObject({ slug: "dau-pha-thuong-khung", thumbnailGenerated: true });
+    for (const n of [1, 3]) writeFileSync(join(dir, `c${n}.txt`), chapter(n));
+    expect((await call(["chapter", "add", "dau-pha-thuong-khung", join(dir, "c1.txt"), "--json"])).json().action).toBe("added");
+    stdin = chapter(2);
+    expect((await call(["chapter", "add", "dau-pha-thuong-khung", "-", "--json"])).json().action).toBe("added");
+    expect((await call(["chapter", "add", "dau-pha-thuong-khung", "c3.txt", "--title", "Tiêu đề: có dấu?", "--json"])).json().id).toBe(3);
+
+    const r = await call(["run", "--json"]);
+    expect(r.code).toBe(0);
+    const events = r.lines();
+    expect(events.at(-1)).toMatchObject({ event: "stopped", done: 3, failed: 0 });
+    expect(events.filter((e) => e.event === "chapter-done")).toHaveLength(3);
+
+    const st = (await call(["status", "--json"])).json();
+    expect(st.stories[0].chapters.map((c: any) => c.state)).toEqual(["co-video", "co-video", "co-video"]);
+    const out = join(lib, "dau-pha-thuong-khung", "out");
+    expect(readdirSync(out).sort()).toEqual([
+      "00001 - Chương 1 Mở đầu.mp4", "00001 - Chương 1 Mở đầu.srt",
+      "00002 - Chương 2 Mở đầu.mp4", "00002 - Chương 2 Mở đầu.srt",
+      "00003 - Tiêu đề có dấu.mp4", "00003 - Tiêu đề có dấu.srt",
+    ]);
+  });
+
+  test("human output and --library / N2A_LIBRARY precedence", async () => {
+    const init = await call(["library", "init", lib]);
+    expect(init.out).toContain("Đã tạo thư viện");
+    const add = await call(["story", "add", "--name", "Truyện A", "--library", lib]);
+    expect(add).toMatchObject({ code: 0, out: "truyen-a\n" });
+    const viaEnv = await call(["story", "list"], { env: { N2A_LIBRARY: lib, N2A_CONFIG_DIR: join(dir, "none") } });
+    expect(viaEnv.out).toContain("truyen-a");
+  });
+
+  test("errors: one {error} object in --json, exit codes 2 for input/missing", async () => {
+    const none = await call(["story", "list", "--json"]);
+    expect(none.code).toBe(2);
+    expect(none.json()).toEqual({ error: { code: "InputError", message: expect.stringContaining("Chưa chọn thư viện") } });
+    await call(["library", "init", lib]);
+    const nf = await call(["story", "show", "khong-co", "--json"]);
+    expect(nf.code).toBe(2);
+    expect(nf.json().error.code).toBe("NotFound");
+    const usage = await call(["story", "add", "--json"]);
+    expect(usage.code).toBe(2);
+    expect(usage.json().error.code).toBe("UsageError");
+    const noYes = await call(["story", "delete", "x", "--json"]);
+    expect(noYes.code).toBe(2);
+    expect(Object.keys(noYes.json())).toEqual(["error"]);
+    const bad = await call(["chapter", "show", "abc", "--json"]);
+    expect(bad.code).toBe(2);
+  });
+
+  test("a library from a newer n2a is refused with exit 2", async () => {
+    await call(["library", "init", lib]);
+    const db = openDb(join(lib, "library.db"), false);
+    db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+    db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+    const r = await call(["status", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json().error.code).toBe("LibraryTooNew");
+  });
+
+  test("run: a failed chapter gives exit 1; a second run while another worker is live gives exit 3", async () => {
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "T"]);
+    writeFileSync(join(dir, "a.txt"), chapter(1, "Hỏng. "));
+    await call(["chapter", "add", "t", "a.txt"]);
+    const bad = new FakeProvider({ failures: { "Hỏng.": [new PermanentProviderError("cấm")] } });
+    const r = await call(["run", "--json"], { providerFactory: () => bad });
+    expect(r.code).toBe(1);
+    expect(r.lines().find((e) => e.event === "chapter-failed")).toBeTruthy();
+    // a live lock (the parent process) → busy
+    const db = openDb(join(lib, "library.db"), false);
+    db.run("INSERT OR REPLACE INTO worker VALUES (1, 'x', ?, NULL, 'app', ?, ?)", process.ppid, Date.now(), Date.now());
+    db.close();
+    await call(["job", "retry", "1"]);
+    const busy = await call(["run", "--json"]);
+    expect(busy.code).toBe(3);
+    expect(busy.lines().at(-1).error.code).toBe("Busy");
+  });
+
+  test("queue pause makes run a no-op with exit 0", async () => {
+    await call(["library", "init", lib]);
+    await call(["queue", "pause"]);
+    const r = await call(["run", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.lines().at(-1)).toMatchObject({ event: "stopped", paused: true, pauseReason: "tay" });
+  });
+
+  test("--title and --name with diacritics survive; output is UTF-8", async () => {
+    await call(["library", "init", lib]);
+    const s = await call(["story", "add", "--name", "Truyện Ư Ơ Đ", "--json"]);
+    expect(s.json().name).toBe("Truyện Ư Ơ Đ");
+    expect(Buffer.from(s.out, "utf8").toString("utf8")).toBe(s.out);
+  });
+});

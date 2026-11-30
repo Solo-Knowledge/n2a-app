@@ -82,6 +82,11 @@ export type ConvertOptions = {
   image?: ImageInfo | null;
   /** Called before each of the 5 steps that write the mp4 + srt pair (tests inject failures). */
   onPublishStep?: (step: number) => void | Promise<void>;
+  /**
+   * Outcome of every chunk that went to the provider (cache hits are not reported): "ok", "permanent"
+   * (rejected, never retried) or "transient" (still failing after all retries). The library uses it to detect a blocked service.
+   */
+  onChunkResult?: (outcome: "ok" | "permanent" | "transient") => void;
 };
 
 const sha16 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
@@ -182,12 +187,14 @@ export async function convert(
           await rename(part, final);
           files.set(chunk.index, final);
           timings.set(chunk.index, sentences);
+          o.onChunkResult?.("ok");
           report();
           return;
         } catch (e) {
           if (isAbort(e, signal)) throw e;
           if (e instanceof PermanentProviderError) {
             failures.set(chunk.index, e.message || e.name);
+            o.onChunkResult?.("permanent");
             return;
           }
           if (e instanceof TransientProviderError || e instanceof CoverageError) {
@@ -200,6 +207,7 @@ export async function convert(
         }
       }
       failures.set(chunk.index, `${reason} (đã thử ${1 + maxRetries} lần)`);
+      o.onChunkResult?.("transient");
     });
   }
 

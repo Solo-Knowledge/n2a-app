@@ -7,6 +7,8 @@ import { ChunkFailed, convert } from "../core/pipeline";
 import { ProviderError, synthesisSettings, UnknownProviderError } from "../core/providers/base";
 import { getProvider } from "../core/providers/index";
 import { InputError } from "../core/text/loader";
+import { LIBRARY_COMMANDS, LIBRARY_HELP, runLibraryCommand } from "./library-cli";
+import { UsageError } from "./usage";
 import { VERSION } from "./version";
 
 export type Io = { out(s: string): void; err(s: string): void };
@@ -16,6 +18,11 @@ export type RunOptions = {
   /** Aborted on Ctrl+C. */
   signal?: AbortSignal;
   tools?: () => Promise<FfmpegTools>;
+  /** Library commands: environment, stdin reader, thumbnail font, provider factory (tests inject the fake one). */
+  env?: Record<string, string | undefined>;
+  readStdin?: () => Promise<Uint8Array>;
+  fontPath?: string;
+  providerFactory?: (name: string) => import("../core/providers/base").TTSProvider;
 };
 
 export const DEFAULT_VOICE = "vi-VN-HoaiMyNeural";
@@ -28,6 +35,7 @@ Cách dùng:
                     [--rate 1.0] [--concurrency 2] [--keep-work]
   n2a voices [--provider edge] [--lang vi]
   n2a --version
+  (thư viện, truyện, chương, job: xem phần "Thư viện" bên dưới)
 
 Lệnh:
   convert          chuyển file .txt thành video .mp4 + phụ đề .srt
@@ -50,10 +58,8 @@ Tuỳ chọn của voices:
 Tuỳ chọn chung:
   -h, --help       In hướng dẫn này
   -v, --version    In phiên bản
-`;
 
-/** Bad command line. The message comes from the parser (not translated); exit code 2 like argparse. */
-class UsageError extends Error {}
+${LIBRARY_HELP}`;
 
 const HELP = { help: { type: "boolean", short: "h" } } as const;
 
@@ -238,6 +244,9 @@ export async function run(argv: string[], io: Io, o: RunOptions = {}): Promise<n
     const [command, ...rest] = argv;
     if (command === "convert") return await cmdConvert(rest, io, o);
     if (command === "voices") return await cmdVoices(rest, io, o);
+    if (command !== undefined && LIBRARY_COMMANDS.has(command)) {
+      return await runLibraryCommand(argv, io, o);
+    }
     if (command === "-v" || command === "--version") {
       if (rest.length > 0) throw new UsageError(rest[0]!);
       io.out(`${VERSION}\n`);

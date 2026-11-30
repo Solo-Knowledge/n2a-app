@@ -1,10 +1,10 @@
-// Builds the standalone Windows package: <outRoot>/n2a-windows/{n2a.exe, ffmpeg.exe, ffprobe.exe}.
+// Builds the standalone Windows package: <outRoot>/n2a-windows/{n2a.exe, ffmpeg.exe, ffprobe.exe, fonts/}.
 // n2a.exe is a Node "single executable application": the Windows node.exe with the CLI bundle injected, so the
 // user needs no Node install. Run after `npm install`.
 //   On Windows:  npm run package:win
 //   From WSL:    npm run package:win -- --node <Windows node.exe, same version as the local node> --ffmpeg <Windows ffmpeg.exe>
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
@@ -64,5 +64,7 @@ execFileSync(
 );
 copyFileSync(ffmpegExe, join(dir, "ffmpeg.exe"));
 copyFileSync(ffprobeExe, join(dir, "ffprobe.exe"));
+// Font for the generated thumbnails, found next to n2a.exe (src/cli/font.ts).
+cpSync("assets/fonts", join(dir, "fonts"), { recursive: true });
 rmSync(work, { recursive: true, force: true });
 console.log(`Windows package: ${dir}`);

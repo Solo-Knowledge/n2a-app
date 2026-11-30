@@ -1,4 +1,6 @@
 // Bundles the CLI into one ESM file runnable with plain Node.
+import { cpSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { build } from "esbuild";
 import { cliFile } from "./paths.mjs";
 
@@ -17,4 +19,6 @@ await build({
   external: ["ffmpeg-static", "ffprobe-static"],
   logLevel: "warning",
 });
+// Font for the generated thumbnails, found next to the bundle (src/cli/font.ts).
+cpSync("assets/fonts", join(dirname(cliFile), "fonts"), { recursive: true });
 console.log(`CLI: ${cliFile}`);

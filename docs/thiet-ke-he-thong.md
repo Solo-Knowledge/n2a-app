@@ -1,6 +1,6 @@
 # Tài liệu thiết kế hệ thống — n2a
 
-> Phiên bản: 0.0.0 (giai đoạn 1a) · Cập nhật: 2026-11-30
+> Phiên bản: 0.0.0 (giai đoạn 2) · Cập nhật: 2026-11-30
 > Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Spec giai đoạn 1a](superpowers/specs/2026-11-30-n2a-phase-1a-design.md) · [Lộ trình](superpowers/specs/2026-11-30-n2a-roadmap-design.md)
 
 ## 1. Mục đích
@@ -242,3 +242,37 @@ Mã ở `src/core/subtitles/` (`timeline.ts`, `srt.ts`) và `src/core/output-fil
 - **Cue** (`buildCues`): chia câu dài bằng đóng gói tham lam tại `, ; :` rồi tại khoảng trắng, mỗi mảnh phải xếp được trong 2 dòng × 42 code point (từ dài hơn 42 bị cắt cứng). Thời gian của câu chia theo số code point. Cue kéo dài tới tối thiểu 1 giây nhưng dừng ở đầu cue sau và ở cuối audio.
 - **`.srt`**: UTF-8 NFC, không BOM, `\r\n` kể cả cuối file.
 - **Ghi cặp file** (`publishPair`): xem mục 3.5 của spec 1b; `onPublishStep` cho test chèn lỗi trước từng bước.
+
+## 8. Thư viện, job và CLI (giai đoạn 2)
+
+Spec: [giai đoạn 2](superpowers/specs/2026-11-30-n2a-phase-2-design.md). Định dạng `--json` và mã thoát: [cli-json.md](cli-json.md).
+
+```
+cli/library-cli.ts ─▶ core/library ─▶ core/pipeline ─▶ core/text, providers/base, media, subtitles
+```
+
+Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới không import `core/library`; chỉ `core/library/store.ts` import SQLite. Cả hai luật nằm trong `src/boundaries/scan.ts`.
+
+| Đường dẫn | Vai trò |
+|---|---|
+| `core/library/library.ts` | Lớp `Library`: mọi thao tác (truyện, chương, job, trạng thái, đổi tên file, dọn cache). Kết quả trả về là đối tượng được in ở `--json` |
+| `core/library/worker.ts` | `runQueue`: khoá worker, hàng chờ, tạm dừng, đếm lỗi edge, ghi video vào `out/`, sự kiện tiến độ |
+| `core/library/store.ts` | Mở `library.db`, nâng schema theo `PRAGMA user_version`, từ chối DB mới hơn |
+| `core/library/naming.ts` | Slug, tên file hợp lệ trên Windows, tiêu đề chương |
+| `core/library/thumbnail.ts` | Vẽ thumbnail tự tạo thành PNG |
+| `core/library/config.ts` | Thư viện hiện tại: `--library` → `N2A_LIBRARY` → file cấu hình |
+| `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew` và bảng mã thoát |
+| `cli/library-cli.ts` | Vỏ CLI: đọc tham số, gọi một thao tác, in kết quả, đổi lỗi thành mã thoát |
+| `cli/font.ts` | Tìm font đóng gói kèm theo vị trí của bundle (`assets/fonts/` → `fonts/` cạnh `n2a.js` hoặc `n2a.exe`) |
+
+### Các quyết định của người xây dựng (mục 6 của spec)
+
+- **SQLite: `node:sqlite`.** Có sẵn trong Node 24 (CLI) và trong Node của Electron 45, không cần cờ thử nghiệm, không có module native phải build lại. Không dùng `better-sqlite3`. Chế độ WAL, `busy_timeout` 5 giây, giao dịch ngắn `BEGIN IMMEDIATE`, không giữ giao dịch lúc chờ TTS.
+- **Schema:** `settings` (một dòng), `stories`, `chapters` (kèm cột video đã tạo và `wanted_file`/`rename_pending`), `jobs`, `job_items`, `worker` (một dòng), `pending_deletes`. Các bước nâng cấp là mảng `MIGRATIONS` trong `store.ts`; giai đoạn 3b thêm bảng vị trí nghe bằng một bước mới.
+- **Tốc độ** lưu dạng hệ số số thực làm tròn 2 chữ số thập phân (`1.0` và `1` là một), cùng dạng với `--rate` của `convert`.
+- **Thumbnail tự tạo** (khác spec, vì `ffmpeg-static` không có bộ lọc `drawtext`/freetype): vẽ bằng `opentype.js` từ `assets/fonts/DejaVuSans.ttf` (đủ dấu tiếng Việt, giấy phép tự do), rasterize 4× theo chiều dọc, ra PNG xám 1280×720: nền trắng, chữ đen ở giữa, tự xuống dòng và thu nhỏ khi tên dài. Không phụ thuộc bản ffmpeg nên CLI, app và CI Windows cho cùng một ảnh. Không áp dụng kerning/ghép chữ, tiếng Việt dựng sẵn (NFC) không cần.
+- **Khoá worker:** dòng `worker` có pid, mã khởi động tiến trình (Linux: `/proc/<pid>/stat`; nơi khác chỉ kiểm tra pid còn sống), tên và heartbeat. Heartbeat 10 giây, khoá bỏ sau 60 giây; pid chết thì lấy ngay. Worker kiểm tra khoá mỗi giây và trước khi ghi kết quả.
+- **Tiến độ** ghi vào DB tối đa mỗi giây; sự kiện `progress` phát cho mỗi đoạn.
+- **Chương mất file** (`mat-file`) cũng được `job create --missing` chọn, vì không còn video để phát.
+- `pipeline.convert` có thêm callback `onChunkResult` ("ok", "permanent", "transient") để worker đếm đoạn thất bại liên tiếp (dấu hiệu edge bị chặn). Không có thay đổi nào khác ở pipeline.
+- Chương được làm trong `.work/<id>/` (cache chunk ở thư mục con theo hash, kết quả tạm ở `video.mp4`/`.srt`), rồi chuyển vào `out/` với tên tính tại thời điểm xong.

@@ -15,6 +15,11 @@ export const EDGE_TTS_PACKAGES = [
 
 const EDGE_PROVIDER_FILE = "core/providers/edge.ts";
 
+// Phase 2: the library sits on top of the pipeline, never below it; only its store talks to SQLite.
+const LIBRARY_DIR = "core/library";
+const STORE_FILE = "core/library/store.ts";
+export const SQLITE_PACKAGES = ["node:sqlite", "sqlite", "sqlite3", "better-sqlite3", "sql.js", "@sqlite.org/sqlite-wasm"];
+
 type Rule = { from: string; forbiddenDirs: string[]; forbiddenPackages: string[] };
 
 const RULES: Rule[] = [
@@ -86,6 +91,12 @@ export function findViolations(srcRoot: string, files: { absPath: string; source
       }
       if (pkg && EDGE_TTS_PACKAGES.includes(pkg) && file !== EDGE_PROVIDER_FILE) {
         violations.push({ file, specifier, reason: `${pkg} chỉ được import trong ${EDGE_PROVIDER_FILE}` });
+      }
+      if (isIn(file, "core") && !isIn(file, LIBRARY_DIR) && target && isIn(target, LIBRARY_DIR)) {
+        violations.push({ file, specifier, reason: `${file} (tầng dưới) không được import ${LIBRARY_DIR}/` });
+      }
+      if (pkg && SQLITE_PACKAGES.includes(pkg) && file !== STORE_FILE) {
+        violations.push({ file, specifier, reason: `${pkg} chỉ được import trong ${STORE_FILE}` });
       }
     }
   }

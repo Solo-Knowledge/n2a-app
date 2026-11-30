@@ -1,0 +1,345 @@
+// The queue worker: one per library, guarded by a lock row (spec 3.7).
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { type FfmpegTools, probeImage } from "../media/ffmpeg";
+import { convert, type ConvertOptions } from "../pipeline";
+import { synthesisSettings, type TTSProvider } from "../providers/base";
+import { Busy } from "./errors";
+import { chapterFileName } from "./naming";
+import type { Library } from "./library";
+import type { Row } from "./store";
+
+export type QueueEvent =
+  | { event: "job-started"; jobId: number; chapters: number }
+  | { event: "chapter-started"; jobId: number; chapterId: number; title: string }
+  | { event: "progress"; jobId: number; chapterId: number; done: number; total: number }
+  | { event: "chapter-done"; jobId: number; chapterId: number; file: string; durationS: number }
+  | { event: "chapter-failed"; jobId: number; chapterId: number; error: string }
+  | { event: "job-done"; jobId: number; status: "xong" | "xong-co-loi" }
+  | { event: "queue-paused"; reason: "tay" | "edge" }
+  | ({ event: "stopped" } & RunSummary);
+
+export type RunSummary = {
+  done: number;
+  failed: number;
+  jobs: number;
+  paused: boolean;
+  pauseReason: "tay" | "edge" | null;
+  /** The queue was stopped during this run because the TTS service looks blocked. */
+  edgeBlocked: boolean;
+  interrupted: boolean;
+  lostLock: boolean;
+};
+
+export type RunOptions = {
+  provider: TTSProvider;
+  tools: FfmpegTools;
+  signal?: AbortSignal;
+  onEvent?: (e: QueueEvent) => void;
+  processName?: "cli" | "app";
+  /** Defaults: heartbeat 10 s, lock stale after 60 s, state poll 1 s. Tests shorten them. */
+  heartbeatMs?: number;
+  staleMs?: number;
+  pollMs?: number;
+  /** Passed to the pipeline (tests set backoffMs: 0). */
+  convert?: Partial<ConvertOptions>;
+};
+
+const EDGE_LIMIT = 2;
+
+/** Linux: the process start time from /proc, so a reused pid is not mistaken for the old owner. Elsewhere null. */
+export function processStartId(pid: number): string | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function processAlive(pid: number, startId: string | null): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
+  }
+  const now = processStartId(pid);
+  return !(startId !== null && now !== null && startId !== now);
+}
+
+type Stop = "pause" | "edge" | "cancel" | "deleted" | "lost" | "interrupt";
+
+export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary> {
+  const { db } = lib;
+  const token = randomUUID();
+  const staleMs = o.staleMs ?? 60_000;
+  const summary: RunSummary = { done: 0, failed: 0, jobs: 0, paused: false, pauseReason: null, edgeBlocked: false, interrupted: false, lostLock: false };
+  const emit = (e: QueueEvent) => o.onEvent?.(e);
+  const finish = (): RunSummary => {
+    emit({ event: "stopped", ...summary });
+    return summary;
+  };
+
+  const initial = lib.settingsRow();
+  if (initial.queue_paused) {
+    summary.paused = true;
+    summary.pauseReason = initial.pause_reason;
+    return finish();
+  }
+
+  // ---- lock ----
+  db.tx(() => {
+    const w = db.get("SELECT * FROM worker WHERE id = 1");
+    if (w && w.token !== token) {
+      const stale = lib.now() - w.heartbeat_at > staleMs;
+      if (!stale && processAlive(w.pid, w.start_id)) {
+        const since = new Date(w.started_at).toISOString();
+        throw new Busy(`Worker khác đang chạy (${w.name}, pid ${w.pid}, từ ${since}).`);
+      }
+    }
+    db.run("DELETE FROM worker WHERE id = 1");
+    db.run(
+      "INSERT INTO worker (id, token, pid, start_id, name, started_at, heartbeat_at) VALUES (1, ?, ?, ?, ?, ?, ?)",
+      token, process.pid, processStartId(process.pid), o.processName ?? lib.opts.processName ?? "cli", lib.now(), lib.now(),
+    );
+  });
+  let counter = 0; // consecutive chunks that failed for good after all retries, across chapters
+  const owns = () => db.get("SELECT 1 FROM worker WHERE id = 1 AND token = ?", token) !== undefined;
+  const heartbeat = () => db.run("UPDATE worker SET heartbeat_at = ? WHERE id = 1 AND token = ?", lib.now(), token).changes > 0;
+
+  try {
+    // A dead worker may have left a chapter or a job half done: start from a clean state.
+    db.tx(() => {
+      db.run("UPDATE job_items SET status = 'cho' WHERE status = 'dang-lam'");
+      for (const j of db.all("SELECT id FROM jobs WHERE status = 'dang-chay'")) requeueHead(j.id);
+    });
+    await lib.retryPending();
+
+    let announcedJob = -1;
+    for (;;) {
+      if (o.signal?.aborted) {
+        summary.interrupted = true;
+        break;
+      }
+      const st = lib.settingsRow();
+      if (st.queue_paused) {
+        summary.paused = true;
+        summary.pauseReason = st.pause_reason;
+        break;
+      }
+      const job = db.get(
+        `SELECT * FROM jobs WHERE status IN ('cho','dang-chay','tam-dung')
+         ORDER BY CASE status WHEN 'cho' THEN 1 ELSE 0 END, queue_order, id LIMIT 1`,
+      );
+      if (!job) break;
+      if (job.status !== "dang-chay" || announcedJob !== job.id) {
+        db.run("UPDATE jobs SET status = 'dang-chay', closed = 1, started_at = COALESCE(started_at, ?) WHERE id = ?", lib.now(), job.id);
+        if (announcedJob !== job.id) {
+          announcedJob = job.id;
+          summary.jobs++;
+          emit({ event: "job-started", jobId: job.id, chapters: db.get("SELECT COUNT(*) AS n FROM job_items WHERE job_id = ? AND status = 'cho'", job.id)!.n });
+        }
+      }
+      const item = db.get(
+        `SELECT ji.id AS item_id, ji.chapter_id FROM job_items ji JOIN chapters c ON c.id = ji.chapter_id JOIN stories s ON s.id = c.story_id
+         WHERE ji.job_id = ? AND ji.status = 'cho' ORDER BY s.sort_order, s.id, c.position LIMIT 1`,
+        job.id,
+      );
+      if (!item) {
+        const failed = db.get("SELECT COUNT(*) AS n FROM job_items WHERE job_id = ? AND status = 'loi'", job.id)!.n > 0;
+        const status = failed ? "xong-co-loi" : "xong";
+        db.run("UPDATE jobs SET status = ?, finished_at = ? WHERE id = ? AND status = 'dang-chay'", status, lib.now(), job.id);
+        lib.pruneHistory();
+        emit({ event: "job-done", jobId: job.id, status });
+        continue;
+      }
+
+      const r = await runChapter(job.id, item.item_id, item.chapter_id);
+      if (r === "done") summary.done++;
+      else if (r === "failed") summary.failed++;
+      else if (r === "lost") {
+        summary.lostLock = true;
+        return finish();
+      } else if (r === "interrupt") {
+        summary.interrupted = true;
+        break;
+      } else if (r === "pause" || r === "edge") {
+        summary.paused = true;
+        summary.pauseReason = r === "edge" ? "edge" : "tay";
+        summary.edgeBlocked = r === "edge";
+        emit({ event: "queue-paused", reason: summary.pauseReason });
+        break;
+      }
+    }
+    return finish();
+  } finally {
+    if (owns()) db.run("DELETE FROM worker WHERE id = 1 AND token = ?", token);
+  }
+
+  /** The job goes back to the head of the queue, as if it had not started. */
+  function requeueHead(jobId: number): void {
+    const min = db.get("SELECT COALESCE(MIN(queue_order), 0) - 1 AS n FROM jobs")!.n as number;
+    db.run("UPDATE jobs SET status = 'cho', queue_order = ? WHERE id = ?", min, jobId);
+  }
+
+  async function runChapter(jobId: number, itemId: number, chapterId: number): Promise<"done" | "failed" | Stop | "skipped"> {
+    // Everything the chapter needs is read now, not when the job was created (spec 3.6).
+    const snap = db.tx(() => {
+      const ch = db.get("SELECT * FROM chapters WHERE id = ?", chapterId);
+      if (!ch) return undefined;
+      const story = db.get("SELECT * FROM stories WHERE id = ?", ch.story_id)!;
+      db.run("UPDATE job_items SET status = 'dang-lam', progress_done = 0, progress_total = 0, error = NULL WHERE id = ?", itemId);
+      return { ch, story, eff: lib.effective(story, lib.settingsRow()) };
+    });
+    if (!snap) {
+      db.run("UPDATE job_items SET status = 'bo-qua', note = 'chương đã bị xoá' WHERE id = ?", itemId);
+      return "skipped";
+    }
+    const { ch, story, eff } = snap;
+    emit({ event: "chapter-started", jobId, chapterId, title: ch.title });
+
+    const ctl = new AbortController();
+    let stop: Stop | null = null;
+    const halt = (why: Stop) => {
+      if (stop === null) {
+        stop = why;
+        ctl.abort();
+      }
+    };
+    const onAbort = () => halt("interrupt");
+    o.signal?.addEventListener("abort", onAbort, { once: true });
+    let lastBeat = lib.now();
+    const timer = setInterval(() => {
+      try {
+        if (!owns()) return halt("lost");
+        if (lib.now() - lastBeat >= (o.heartbeatMs ?? 10_000)) {
+          lastBeat = lib.now();
+          if (!heartbeat()) return halt("lost");
+        }
+        if (lib.settingsRow().queue_paused) return halt("pause");
+        const it = db.get("SELECT ji.status, ji.chapter_id, j.status AS job_status FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE ji.id = ?", itemId);
+        if (!it || it.job_status === "da-huy") return halt("cancel");
+        if (it.chapter_id === null || it.status === "bo-qua") return halt("deleted");
+      } catch {
+        // a busy database: try again at the next tick
+      }
+    }, o.pollMs ?? 1000);
+
+    let lastProgress = 0;
+    const work = lib.workDir(chapterId);
+    try {
+      const bgPath = join(lib.storyDir(story.slug), story.bg_file);
+      const image = await probeImage(o.tools, bgPath, ctl.signal);
+      if (!image) throw new Error(`Nền video không đọc được: ${story.bg_file}`);
+      await mkdir(work, { recursive: true });
+      const result = await convert(
+        lib.textPath(story.slug, chapterId),
+        join(work, "video.mp4"),
+        o.provider,
+        synthesisSettings(eff.voice, { rate: eff.rate }),
+        {
+          maxRetries: 3,
+          ...o.convert,
+          tools: o.tools,
+          cwd: lib.root,
+          workRoot: work,
+          image,
+          signal: ctl.signal,
+          onProgress: (d, t) => {
+            emit({ event: "progress", jobId, chapterId, done: d, total: t });
+            if (lib.now() - lastProgress >= 1000 || d === t) {
+              lastProgress = lib.now();
+              db.run("UPDATE job_items SET progress_done = ?, progress_total = ? WHERE id = ?", d, t, itemId);
+            }
+          },
+          onChunkResult: (outcome) => {
+            if (stop !== null) return;
+            if (outcome === "ok") counter = 0;
+            else if (outcome === "transient" && ++counter >= EDGE_LIMIT) {
+              db.run("UPDATE settings SET queue_paused = 1, pause_reason = 'edge' WHERE id = 1");
+              halt("edge");
+            }
+          },
+        },
+      );
+      if (stop !== null) throw ctl.signal.reason;
+      if (!owns()) return "lost";
+      const out = await publish(story, ch, itemId, jobId, result.output, result.subtitles, eff, result.durationS);
+      if (out === "lost") return "lost";
+      return "done";
+    } catch (e) {
+      const why = stop as Stop | null;
+      if (why === "lost") return "lost";
+      if (why !== null || o.signal?.aborted) {
+        const reason: Stop = why ?? "interrupt";
+        if (reason === "pause" || reason === "edge") {
+          db.run("UPDATE job_items SET status = 'cho' WHERE id = ? AND status = 'dang-lam'", itemId);
+          db.run("UPDATE jobs SET status = 'tam-dung' WHERE id = ? AND status = 'dang-chay'", jobId);
+        } else if (reason === "interrupt") {
+          db.run("UPDATE job_items SET status = 'cho' WHERE id = ? AND status = 'dang-lam'", itemId);
+          requeueHead(jobId);
+        } else if (reason === "cancel") {
+          db.run("UPDATE job_items SET status = 'cho' WHERE id = ? AND status = 'dang-lam'", itemId);
+        }
+        return reason;
+      }
+      const message = (e as Error).message || String(e);
+      db.run("UPDATE job_items SET status = 'loi', error = ? WHERE id = ?", message, itemId);
+      emit({ event: "chapter-failed", jobId, chapterId, error: message });
+      return "failed";
+    } finally {
+      clearInterval(timer);
+      o.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  /** Moves the finished pair into out/ under the name the chapter has *now*, then records it in the DB. */
+  async function publish(
+    story: Row,
+    chSnap: Row,
+    itemId: number,
+    jobId: number,
+    mp4: string,
+    srt: string,
+    eff: { voice: string; rate: number },
+    durationS: number,
+  ): Promise<"ok" | "lost"> {
+    const chapterId = chSnap.id as number;
+    const cur = db.get("SELECT * FROM chapters WHERE id = ?", chapterId);
+    if (!cur) {
+      db.run("UPDATE job_items SET status = 'bo-qua', note = 'chương đã bị xoá' WHERE id = ?", itemId);
+      return "ok";
+    }
+    const name = chapterFileName(cur.position, cur.title);
+    const out = lib.outDir(story.slug);
+    const target = join(out, `${name}.mp4`);
+    if (process.platform === "win32" && target.length >= 260) throw new Error(`Đường dẫn quá dài (${target.length} ký tự), hãy chọn thư viện ở thư mục ngắn hơn: ${target}`);
+    if (!owns()) return "lost";
+    await mkdir(out, { recursive: true });
+    await rm(join(out, `${name}.srt`), { force: true });
+    await rename(mp4, target);
+    await rename(srt, join(out, `${name}.srt`));
+    const old = cur.video_file as string | null;
+    const committed = db.tx(() => {
+      if (!owns()) return false;
+      db.run(
+        `UPDATE chapters SET video_file = ?, video_text_hash = ?, video_provider = ?, video_voice = ?, video_rate = ?, video_bg_hash = ?,
+           video_duration = ?, video_at = ?, wanted_file = ?, rename_pending = 0 WHERE id = ?`,
+        name, chSnap.text_hash, o.provider.name, eff.voice, eff.rate, story.bg_hash, durationS, lib.now(), name, chapterId,
+      );
+      db.run("UPDATE job_items SET status = 'xong', progress_done = progress_total WHERE id = ?", itemId);
+      return true;
+    });
+    if (!committed) return "lost";
+    const warnings: string[] = [];
+    if (old !== null && old !== name) await lib.removeOutFiles(story.slug, old, warnings);
+    await rm(lib.workDir(chapterId), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+    emit({ event: "chapter-done", jobId, chapterId, file: `${name}.mp4`, durationS });
+    // A move or retitle during the run is caught up now.
+    await lib.syncNames(story.id as number);
+    return "ok";
+  }
+}
+
