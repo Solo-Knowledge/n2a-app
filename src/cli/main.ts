@@ -1,7 +1,8 @@
-import { extname, parse as parsePath, sep } from "node:path";
+import { extname, parse as parsePath, resolve, sep } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { FfmpegError, FFmpegMissing, type FfmpegTools, resolveFfmpeg } from "../core/media/ffmpeg";
+import { FfmpegError, FFmpegMissing, type FfmpegTools, type ImageInfo, probeImage, resolveFfmpeg } from "../core/media/ffmpeg";
 import { roundHalfEven } from "../core/num";
+import { srtPath } from "../core/output-files";
 import { ChunkFailed, convert } from "../core/pipeline";
 import { ProviderError, synthesisSettings, UnknownProviderError } from "../core/providers/base";
 import { getProvider } from "../core/providers/index";
@@ -23,17 +24,19 @@ const RESUME_HINT = "Chạy lại cùng lệnh để tiếp tục từ đoạn �
 export const HELP_TEXT = `n2a — chuyển tiểu thuyết tiếng Việt thành sách nói
 
 Cách dùng:
-  n2a convert INPUT [-o OUTPUT] [--provider edge] [--voice ${DEFAULT_VOICE}]
+  n2a convert INPUT [-o OUTPUT.mp4] [--image FILE] [--provider edge] [--voice ${DEFAULT_VOICE}]
                     [--rate 1.0] [--concurrency 2] [--keep-work]
   n2a voices [--provider edge] [--lang vi]
   n2a --version
 
 Lệnh:
-  convert          chuyển file .txt thành .mp3
+  convert          chuyển file .txt thành video .mp4 + phụ đề .srt
   voices           liệt kê giọng đọc
 
 Tuỳ chọn của convert:
-  -o, --output     file .mp3 kết quả (mặc định: cạnh file vào, đuôi .mp3)
+  -o, --output     file .mp4 kết quả (mặc định: cạnh file vào, đuôi .mp4);
+                   file .srt cùng tên được đặt cạnh
+  --image          ảnh JPG/PNG/GIF làm hình video (mặc định: nền tối)
   --provider       dịch vụ đọc (mặc định: edge)
   --voice          giọng đọc (mặc định: ${DEFAULT_VOICE})
   --rate           hệ số tốc độ (1.0 = bình thường)
@@ -57,6 +60,7 @@ const HELP = { help: { type: "boolean", short: "h" } } as const;
 const CONVERT_OPTIONS = {
   ...HELP,
   output: { type: "string", short: "o" },
+  image: { type: "string" },
   provider: { type: "string", default: "edge" },
   voice: { type: "string", default: DEFAULT_VOICE },
   rate: { type: "string", default: "1.0" },
@@ -127,7 +131,7 @@ function isFsError(e: unknown): boolean {
 
 function defaultOutput(input: string): string {
   const ext = extname(input);
-  return (ext ? input.slice(0, -ext.length) : input) + ".mp3";
+  return (ext ? input.slice(0, -ext.length) : input) + ".mp4";
 }
 
 /**
@@ -165,20 +169,33 @@ async function cmdConvert(args: string[], io: Io, o: RunOptions): Promise<number
     io.err("--concurrency phải từ 1 trở lên.\n");
     return 2;
   }
+  const output = values.output ?? defaultOutput(input);
+  if (extname(output).toLowerCase() !== ".mp4") {
+    io.err(`-o phải là file .mp4: ${output}\n`);
+    return 2;
+  }
   const provider = getProvider(values.provider);
   const tools = await (o.tools ?? resolveFfmpeg)();
-  const output = values.output ?? defaultOutput(input);
+  let image: ImageInfo | null = null;
+  if (values.image !== undefined) {
+    image = await probeImage(tools, resolve(o.cwd ?? process.cwd(), values.image), o.signal);
+    if (!image) {
+      io.err(`--image phải là ảnh JPG, PNG hoặc GIF đọc được: ${values.image}\n`);
+      return 2;
+    }
+  }
   try {
     const result = await convert(input, output, provider, synthesisSettings(values.voice, { rate }), {
       tools,
       cwd: o.cwd,
       signal: o.signal,
+      image,
       keepWork: values["keep-work"],
       concurrency,
       onProgress: (done, total) => io.err(`\rđoạn ${done}/${total}${done === total ? "\n" : ""}`),
     });
     const cached = result.chunksFromCache ? `, ${result.chunksFromCache} đoạn lấy từ cache` : "";
-    io.out(`Đã xong: ${normalizeDisplayPath(output)} (${formatDuration(result.durationS)}${cached})\n`);
+    io.out(`Đã xong: ${normalizeDisplayPath(output)} + ${normalizeDisplayPath(srtPath(output))} (${formatDuration(result.durationS)}${cached})\n`);
     return 0;
   } catch (e) {
     if (await abortedSoon(o.signal, e instanceof FfmpegError ? 200 : 0)) throw e;
@@ -187,7 +204,7 @@ async function cmdConvert(args: string[], io: Io, o: RunOptions): Promise<number
       return 1;
     }
     if (e instanceof FfmpegError || isFsError(e)) {
-      io.err(`\nLỗi khi ghi hoặc ghép audio: ${(e as Error).message}\n${RESUME_HINT}\n`);
+      io.err(`\nLỗi khi ghi file hoặc ghép audio/video: ${(e as Error).message}\n${RESUME_HINT}\n`);
       return 1;
     }
     throw e;

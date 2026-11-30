@@ -5,7 +5,7 @@
 
 ## 1. Mục đích
 
-n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một file `.mp3` duy nhất, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giai đoạn 1a có lệnh dòng lệnh `n2a`; ứng dụng desktop (Electron) chưa có chức năng.
+n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một video `.mp4` kèm phụ đề `.srt`, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giai đoạn 1b có lệnh dòng lệnh `n2a`; ứng dụng desktop (Electron) chưa có chức năng.
 
 Bản Python (MVP) đã bị xoá khỏi `main`, code còn ở nhánh `backup`. Bản TS cho ra cùng danh sách chunk, cùng cách xử lý lỗi và cùng mã thoát, trừ các điểm ở mục 7.
 
@@ -66,7 +66,7 @@ Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `
 - Parse tham số bằng `parseArgs` của Node. Lỗi parse (tuỳ chọn lạ, thiếu `INPUT`, `--rate abc`) in `Tham số không hợp lệ: <thông báo của parser>`, mã 2.
 - Kiểm tra theo thứ tự: `rate > 0`, `concurrency ≥ 1`, provider tồn tại, tìm ffmpeg, rồi mới chuyển.
 - Tiến độ trên stderr: `đoạn i/N`.
-- Đường dẫn tương đối tính từ thư mục đang chạy lệnh. Dòng "Đã xong:" in đường dẫn đã chuẩn hoá như `Path` của Python (`./c1.mp3` → `c1.mp3`).
+- Đường dẫn tương đối tính từ thư mục đang chạy lệnh. Dòng "Đã xong:" in đường dẫn đã chuẩn hoá như `Path` của Python (`./c1.mp4` → `c1.mp4`).
 
 **Mã thoát:**
 
@@ -111,12 +111,12 @@ interface TTSProvider {
 ```
 
 - `SynthesisSettings { voice, rate, volume, pitch }`; `cacheKeyPart(settings)` cho khoá cache.
-- `AudioChunk { data, format: "mp3" | "wav", sampleRate }`; `Voice { id, name, language, gender }`.
+- `AudioChunk { data, format: "mp3" | "wav", sampleRate, sentences? }`; `sentences` là `{ text, offsetMs, durationMs }[]` tương đối với đầu audio của chunk, có thể thiếu/`null`/rỗng (khi đó pipeline tự chia câu); `Voice { id, name, language, gender }`.
 - Lỗi: `ProviderError` (gốc), `TransientProviderError` (thử lại), `PermanentProviderError` (không thử lại).
 - Registry: `registerProvider(name, factory)`; dùng qua `providers/index.ts`, nơi đăng ký `edge` và `fake`.
 
 **EdgeProvider (`edge.ts`):**
-- `maxChunkChars = 1000`; trả về mp3 24 kHz (`audio-24khz-48kbitrate-mono-mp3`).
+- `maxChunkChars = 1000`; trả về mp3 24 kHz kèm `sentences` lấy từ `SentenceBoundary` (đổi đơn vị 100 ns sang ms) (`audio-24khz-48kbitrate-mono-mp3`).
 - `rate`/`volume` → `±N%`, `pitch` → `±NHz` (làm tròn như Python).
 - Thư viện được bọc sau `EdgeTransport` (`stream` trả sự kiện `audio` và `sentence` với offset/duration theo ms), nên test thay được transport mà không cần mạng.
 - **Hạn chót tổng 60 giây cho mỗi lời gọi** (`timeoutMs` đổi được). Hết hạn thì kết nối bị huỷ và ra `TransientProviderError`. Người dùng huỷ (Ctrl+C) thì ra `AbortError`, không phải lỗi tạm thời.
@@ -124,7 +124,7 @@ interface TTSProvider {
   - Cố định: giọng sai định dạng (kiểm tra trước khi gửi), lỗi `EdgeTTSError` mã `REFUSED`, `INVALID_OPTION`, `EdgeProtocolError`, `RangeError`.
   - Tạm thời: mọi lỗi khác (mạng, `HANDSHAKE`, `TIMEOUT`, `NO_AUDIO`, HTTP 429…), và trường hợp không nhận được byte audio nào.
 
-**FakeProvider (`fake.ts`):** WAV 16 kHz im lặng, dài (số code point ÷ 14 ÷ rate) giây. Cấu hình `failures`, `truncate` (còn 10%), `onCall`; ghi mọi lần gọi vào `calls`; tôn trọng `AbortSignal`.
+**FakeProvider (`fake.ts`):** WAV 16 kHz im lặng, dài (số code point ÷ 14 ÷ rate) giây. Cấu hình `failures`, `truncate` (còn 10%), `sentences` (mặc định bật: trả mốc theo câu, chia theo số code point), `misalign` (trả `text` lệch để test căn chỉnh thất bại), `onCall`; ghi mọi lần gọi vào `calls`; tôn trọng `AbortSignal`.
 
 **Thêm provider mới:** tạo `providers/<ten>.ts` cài `TTSProvider`, đổi lỗi thư viện sang hai loại chung; đăng ký trong `providers/index.ts`; gọi `providerContract(...)` trong test. Thêm tên package vào `src/boundaries/scan.ts` nếu cần giữ nó trong một file.
 
@@ -132,10 +132,9 @@ interface TTSProvider {
 
 - `resolveFfmpeg()`: với mỗi công cụ, thứ tự tìm là biến môi trường `N2A_FFMPEG`/`N2A_FFPROBE` (phải tồn tại) → cạnh file chạy (gói Windows) → binary đi kèm từ `ffmpeg-static`/`ffprobe-static` → `PATH`. Không có thì `FFmpegMissing`.
 - `probeDuration(tools, path)`: đo bằng ffprobe.
-- `assemble(tools, segments, output)`:
-  1. Giải mã từng file sang PCM s16le, mono, 24 kHz, ghi nối vào file tạm; chèn `pauseMs × 48` byte 0.
-  2. Mã hoá một lần (`libmp3lame`, 64 kbps) vào **`<tên>.part.mp3`** cạnh file đích, xong mới đổi tên. Lỗi hoặc bị ngắt thì xoá file tạm; không bao giờ có file `.mp3` cụt mang tên thật.
-  3. Trả về thời lượng file kết quả.
+- `decodeToPcm(tools, segments, pcmPath)`: giải mã từng file sang PCM s16le, mono, 24 kHz, ghi nối vào `pcmPath`; chèn `pauseMs × 48` byte 0. Trả về `layout` (thời điểm bắt đầu và độ dài audio của từng đoạn, chính xác tới mẫu) và tổng độ dài.
+- `probeImage(tools, path)`: ảnh hợp lệ khi byte đầu file là JPEG/PNG/GIF (không dựa vào đuôi), ffprobe thấy đúng một stream `mjpeg`/`png`/`gif` (APNG, WebP, mp3 có ảnh bìa bị loại), và ffmpeg giải mã được khung đầu. Không hợp lệ thì trả `null`.
+- `encodeVideo(tools, { pcm, durationMs, image, output })`: một lượt ffmpeg, PCM + ảnh → mp4 (`libx264 yuv420p`, `-tune stillimage` cho ảnh tĩnh; AAC mono 80 kbps; `+faststart`; `-f mp4`). Ảnh đặt lên nền tối `0x101418` 1280×720 bằng `overlay` (xử lý kênh trong suốt). Nền mặc định là nguồn `color` của ffmpeg, không có file ảnh nào được đóng gói. Số khung hình là `ceil(thời lượng × fps danh nghĩa)` với tốc độ khung `khung/thời lượng`, nên các khung đều nhau và video dài đúng bằng audio (một khung cuối 1 giây sẽ làm video dài hơn audio gần 1 giây); `-t` đặt độ dài theo PCM.
 - Tiến trình con chạy bằng `spawn` với mảng tham số (không qua shell), nhận `AbortSignal` để bị kill khi huỷ.
 - Lỗi của ffmpeg là `FfmpegError` kèm 500 ký tự cuối của stderr.
 
@@ -147,16 +146,18 @@ interface TTSProvider {
 loadText → cleanText → splitParagraphs → chunkParagraphs
   → work = <cwd>/.n2a/<sha256(văn bản sạch)[:16]>/
   → mỗi chunk speak=true (song song, giới hạn concurrency):
-        đã có trong cache → dùng lại
+        đã có audio + .json đọc được trong cache → dùng lại
         ngược lại thử tối đa 1 + maxRetries lần:
-            synthesize → ghi .part → kiểm tra độ phủ → đổi tên thành file thật
+            synthesize → ghi .json.part và audio .part → kiểm tra độ phủ → đổi tên .json → đổi tên audio (sau cùng)
   → chờ mọi chunk xong; đã huỷ → AbortError
   → có lỗi → ChunkFailed (chunk lỗi đầu tiên theo thứ tự)
   → segments (khoảng lặng của break cộng vào chunk đọc trước nó)
-  → assemble → xoá work (trừ khi keepWork)
+  → decodeToPcm (layout chính xác từng mẫu) → timeChunk (căn chỉnh hoặc tự chia) → buildCues → formatSrt
+  → publishPair: .part.srt → encodeVideo → .part.mp4 → xoá .srt cũ → đổi tên mp4 → đổi tên srt
+  → xoá work (trừ khi keepWork)
 ```
 
-**Cache:** tên file chunk `{index:05d}-{sha256(provider \0 cacheKeyPart \0 text)[:16]}.{format}`. File đuôi `.part` không bao giờ được coi là cache. Định dạng khoá khác bản Python, nên cache `.n2a/` cũ bị bỏ qua.
+**Cache:** tên file chunk `{index:05d}-{sha256(provider \0 cacheKeyPart \0 text)[:16]}.{format}`. Mỗi chunk có thêm `{tên gốc}.json` = `{ "v": 1, "sentences": [...] | null }`, kể cả khi provider không có mốc (nếu không chunk sẽ bị đọc lại mãi). Audio mà thiếu `.json` (cache giai đoạn 1a), hoặc `.json` hỏng/sai `v`, thì chunk bị đọc lại và ghi đè cả hai file; file audio có mặt nghĩa là chunk đã xong. File đuôi `.part` không bao giờ được coi là cache. Định dạng khoá khác bản Python, nên cache `.n2a/` cũ bị bỏ qua.
 
 **Retry:** chờ `backoffMs × 2^(lần−1)` (1 s, 2 s, 4 s). Lỗi tạm thời và lỗi độ phủ thì thử lại; lỗi cố định thì dừng chunk đó; huỷ thì dừng tất cả ngay.
 
@@ -166,7 +167,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 
 | Nguyên tắc | Cách thực hiện |
 |---|---|
-| Không bao giờ xuất file thiếu | Có chunk lỗi là không ghép; kiểm tra độ phủ; mp3 ghi qua `.part.mp3` |
+| Không bao giờ xuất file thiếu | Có chunk lỗi là không ghép; kiểm tra độ phủ; mp4/srt ghi qua `.part.mp4`/`.part.srt` |
 | Chạy tiếp được sau lỗi hoặc Ctrl+C | Cache theo nội dung; ghi `.part` rồi mới đổi tên; `AbortSignal` xuyên suốt |
 | Dễ thay provider | Interface + registry; hai loại lỗi; thư viện chỉ ở một file |
 | Test được khi không có mạng | `FakeProvider`, `EdgeTransport` thay được, `sleep` truyền vào được; test mạng tách riêng |
@@ -192,7 +193,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 
 | Điểm | Python | TS | Lý do |
 |---|---|---|---|
-| Ghi file kết quả | Ghi thẳng vào file đích | Qua `<tên>.part.mp3` rồi đổi tên | BR-02: ngắt lúc mã hoá không để lại mp3 cụt |
+| Ghi file kết quả | Ghi thẳng vào file đích | Qua `<tên>.part.mp4`/`.part.srt` rồi đổi tên theo 5 bước | BR-02: ngắt lúc mã hoá không để lại mp4 cụt, không có mp4 mới đi với srt cũ |
 | Thông báo `FFmpegMissing` | Gợi ý `sudo apt install ffmpeg` | Gợi ý biến môi trường và `PATH` | ffmpeg đã đi kèm |
 | Thông báo lỗi parse tham số | Của argparse | `Tham số không hợp lệ: <thông báo của parseArgs>` (vẫn mã 2) | Không cần giống từng chữ |
 | `n2a` không tham số | Lỗi argparse, mã 2 | In hướng dẫn, mã 0 | Giữ hành vi giai đoạn 0 |
@@ -231,3 +232,13 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 | `ffprobe-static` | 3.1.0 | ffprobe 4.0.2 (binary có sẵn trong package, cho cả Windows) |
 
 `ffmpeg-static` tải binary ở bước cài (`allowScripts` trong `package.json`), nên `npm ci` cần mạng.
+
+## 6. Phụ đề (giai đoạn 1b)
+
+Mã ở `src/core/subtitles/` (`timeline.ts`, `srt.ts`) và `src/core/output-files.ts`.
+
+- **Căn chỉnh** (`alignSentences`): chỉ khi nối `content_signature` của các câu provider ra đúng `content_signature` của văn bản chunk. Câu thứ *i* nhận đúng số ký tự chữ-số của nó; ranh giới được dời qua dấu câu và khoảng trắng đi liền sau. Các đoạn nối lại đúng bằng văn bản chunk. Không khớp (ví dụ edge đọc số thành chữ) thì bỏ mốc của cả chunk và **tự chia**. `ConvertResult.chunksSelfSplit` đếm số chunk phải tự chia, để đo rủi ro này trên chương mẫu.
+- **Mốc** của câu = thời điểm bắt đầu chunk + `offsetMs`, kẹp trong [đầu chunk, cuối audio chunk] và không lùi so với câu trước. Mốc của edge dùng nguyên, chưa hiệu chỉnh (chưa có số đo trên máy thật; sẽ ghi lại ở đây nếu cần).
+- **Cue** (`buildCues`): chia câu dài bằng đóng gói tham lam tại `, ; :` rồi tại khoảng trắng, mỗi mảnh phải xếp được trong 2 dòng × 42 code point (từ dài hơn 42 bị cắt cứng). Thời gian của câu chia theo số code point. Cue kéo dài tới tối thiểu 1 giây nhưng dừng ở đầu cue sau và ở cuối audio.
+- **`.srt`**: UTF-8 NFC, không BOM, `\r\n` kể cả cuối file.
+- **Ghi cặp file** (`publishPair`): xem mục 3.5 của spec 1b; `onPublishStep` cho test chèn lỗi trước từng bước.

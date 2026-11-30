@@ -77,6 +77,24 @@ test.each([
   await expect(new EdgeProvider({ transport }).synthesize("Xin chào.", S)).rejects.toBeInstanceOf(expected);
 });
 
+test("returns the sentence boundaries as sentences", async () => {
+  const { transport } = stub([
+    { type: "audio", data: bytes("ab") },
+    { type: "sentence", offsetMs: 50, durationMs: 1800, text: "Xin chào." },
+    { type: "sentence", offsetMs: 1900, durationMs: 700, text: "Tạm biệt." },
+  ]);
+  const chunk = await new EdgeProvider({ transport }).synthesize("Xin chào. Tạm biệt.", S);
+  expect(chunk.sentences).toEqual([
+    { text: "Xin chào.", offsetMs: 50, durationMs: 1800 },
+    { text: "Tạm biệt.", offsetMs: 1900, durationMs: 700 },
+  ]);
+});
+
+test("no sentence events gives sentences: null", async () => {
+  const { transport } = stub([{ type: "audio", data: bytes("ab") }]);
+  expect((await new EdgeProvider({ transport }).synthesize("Xin chào.", S)).sentences).toBeNull();
+});
+
 test("collects audio events only", async () => {
   const { transport, seen } = stub([
     { type: "sentence", offsetMs: 50, durationMs: 1800, text: "Xin chào." },

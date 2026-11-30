@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 import { PermanentProviderError, synthesisSettings } from "./base";
 import { providerContract } from "./contract";
+import { alignSentences } from "../subtitles/timeline";
 import { defaultEdgeTransport, type EdgeEvent, EdgeProvider } from "./edge";
 
 providerContract("edge", () => new EdgeProvider(), "vi-VN-HoaiMyNeural");
@@ -25,4 +26,14 @@ test("an unknown voice is a permanent error", async () => {
   await expect(new EdgeProvider().synthesize("Xin chào.", synthesisSettings("vi-VN-KhongCoAiNeural"))).rejects.toBeInstanceOf(
     PermanentProviderError,
   );
+});
+
+test("edge returns sentences for a multi-sentence Vietnamese text, and they align with the chunk text", async () => {
+  const text =
+    "Trời đã sáng. Hắn tỉnh dậy và nhìn ra ngoài cửa sổ. Ai đang gõ cửa vậy? Không ai trả lời cả, chỉ có tiếng gió thổi qua mái nhà cũ kỹ.";
+  const chunk = await new EdgeProvider().synthesize(text, synthesisSettings("vi-VN-HoaiMyNeural"));
+  expect(chunk.sentences?.length).toBeGreaterThan(0);
+  const aligned = alignSentences(text, chunk.sentences!);
+  expect(aligned).not.toBeNull();
+  expect(aligned!.map((a) => a.text).join("")).toBe(text);
 });

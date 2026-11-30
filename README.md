@@ -1,6 +1,6 @@
 # n2a — chuyển tiểu thuyết thành audio
 
-Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một file `.mp3` đọc liền mạch, bằng giọng đọc miễn phí của Microsoft Edge. Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
+Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video đọc truyện: file `.mp4` (audio kèm ảnh) và file phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge. Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
 
 **Trạng thái:** đã xong giai đoạn 1a theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): lệnh `n2a` bằng TypeScript làm được như bản Python cũ (nhánh `backup`), chạy trên Linux và Windows. Ứng dụng desktop chưa có chức năng.
 
@@ -19,14 +19,15 @@ n2a.exe voices
 ## Cách dùng
 
 ```bash
-n2a convert truyen.txt                      # → truyen.mp3
-n2a convert truyen.txt -o out/chuong1.mp3 --voice vi-VN-NamMinhNeural --rate 1.2
+n2a convert truyen.txt                      # → truyen.mp4 + truyen.srt
+n2a convert truyen.txt -o out/chuong1.mp4 --image bia.jpg --voice vi-VN-NamMinhNeural --rate 1.2
 n2a voices --lang vi
 ```
 
 | Tuỳ chọn | Ý nghĩa |
 |---|---|
-| `-o, --output` | File kết quả (mặc định: cùng tên file vào, đuôi `.mp3`) |
+| `-o, --output` | File `.mp4` kết quả (mặc định: cùng tên file vào, đuôi `.mp4`); file `.srt` cùng tên gốc nằm cạnh |
+| `--image` | Ảnh JPG, PNG hoặc GIF làm hình video, 1280×720 (mặc định: nền tối). GIF được lặp suốt video |
 | `--voice` | Giọng đọc (mặc định `vi-VN-HoaiMyNeural`) |
 | `--rate` | Hệ số tốc độ (1.0 = bình thường) |
 | `--concurrency` | Số lượt gửi cùng lúc (mặc định 2) |

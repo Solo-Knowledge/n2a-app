@@ -16,7 +16,16 @@ export function cacheKeyPart(s: SynthesisSettings): string {
   return JSON.stringify([s.voice, s.rate, s.volume, s.pitch]);
 }
 
-export type AudioChunk = { data: Uint8Array; format: "mp3" | "wav"; sampleRate: number | null };
+/** Timing of one sentence, relative to the start of the chunk's audio. `text` is only for alignment. */
+export type ProviderSentence = { text: string; offsetMs: number; durationMs: number };
+
+export type AudioChunk = {
+  data: Uint8Array;
+  format: "mp3" | "wav";
+  sampleRate: number | null;
+  /** Absent, null or empty: the provider gave no timing; the pipeline splits the chunk itself. */
+  sentences?: ProviderSentence[] | null;
+};
 
 /** Base error of every provider. */
 export class ProviderError extends Error {
