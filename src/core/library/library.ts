@@ -13,6 +13,7 @@ import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
+import { nextPlayable, type PlayItem, previousTarget, resumePoint } from "./player";
 import { renderThumbnail } from "./thumbnail";
 
 export const DEFAULT_VOICE = "vi-VN-HoaiMyNeural";
@@ -596,7 +597,15 @@ export class Library {
   async deleteChapter(id: number) {
     const ch = this.chapterRow(id);
     const story = this.storyById(ch.story_id);
+    const items = this.playItems(story.id);
     this.db.tx(() => {
+      // The saved listening spot moves to the start of the next chapter with a video, or goes away (spec 3b, 3.4).
+      const spot = this.db.get("SELECT chapter_id FROM listen_positions WHERE story_id = ?", story.id);
+      if (spot?.chapter_id === id) {
+        const next = nextPlayable(items, id);
+        if (next === null) this.db.run("DELETE FROM listen_positions WHERE story_id = ?", story.id);
+        else this.db.run("UPDATE listen_positions SET chapter_id = ?, seconds = 0, updated_at = ? WHERE story_id = ?", next, this.now(), story.id);
+      }
       this.db.run("UPDATE job_items SET status = 'bo-qua', chapter_id = NULL, note = 'chương đã bị xoá' WHERE chapter_id = ?", id);
       this.db.run("DELETE FROM chapters WHERE id = ?", id);
       this.db.run("UPDATE chapters SET position = position - 1 WHERE story_id = ? AND position > ?", story.id, ch.position);
@@ -623,6 +632,84 @@ export class Library {
       inJob: (job?.id as number | undefined) ?? null,
       ...(withText ? { text: await readFile(this.textPath(story.slug, id), "utf8") } : {}),
     };
+  }
+
+  // ---- player (spec 3b) ----
+  /** The chapters of a story in order, each marked playable when its .mp4 exists. */
+  playItems(storyId: number): PlayItem[] {
+    const s = this.storyById(storyId);
+    return this.db
+      .all("SELECT id, position, video_file FROM chapters WHERE story_id = ? ORDER BY position", storyId)
+      .map((c) => ({ id: c.id as number, position: c.position as number, playable: c.video_file !== null && existsSync(join(this.outDir(s.slug), `${c.video_file}.mp4`)) }));
+  }
+
+  /** What the player needs to play one chapter. Throws NotFound when the chapter is gone. */
+  playInfo(id: number) {
+    const ch = this.chapterRow(id);
+    const story = this.storyById(ch.story_id);
+    const base = join(this.outDir(story.slug), `${ch.video_file}`);
+    const hasVideo = ch.video_file !== null && existsSync(`${base}.mp4`);
+    return {
+      id,
+      slug: story.slug as string,
+      story: story.name as string,
+      title: ch.title as string,
+      position: ch.position as number,
+      hasVideo,
+      hasSubtitle: hasVideo && existsSync(`${base}.srt`),
+      durationS: (ch.video_duration as number | null) ?? null,
+      /** Changes when the video is rebuilt. */
+      rev: (ch.video_at as number | null) ?? 0,
+    };
+  }
+
+  /** Absolute path of a chapter's media file, looked up now (the name changes with reorders and renames); null when missing. */
+  mediaPath(id: number, kind: "video" | "subtitle" | "thumbnail"): string | null {
+    const ch = this.db.get("SELECT * FROM chapters WHERE id = ?", id);
+    if (!ch) return null;
+    const story = this.storyById(ch.story_id);
+    let path: string;
+    if (kind === "thumbnail") path = join(this.storyDir(story.slug), story.thumbnail_file);
+    else if (ch.video_file === null) return null;
+    else path = join(this.outDir(story.slug), `${ch.video_file}.${kind === "video" ? "mp4" : "srt"}`);
+    return existsSync(path) ? path : null;
+  }
+
+  /** The chapter before/after `id` that has a video; for "previous" pass the seconds listened so far. */
+  adjacentChapter(id: number, dir: "next" | "prev", seconds = 0): { chapterId: number; seconds: number } | null {
+    const ch = this.chapterRow(id);
+    const items = this.playItems(ch.story_id);
+    if (dir === "prev") return previousTarget(items, id, seconds);
+    const n = nextPlayable(items, id);
+    return n === null ? null : { chapterId: n, seconds: 0 };
+  }
+
+  /** Remembers where a story was last listened to. A chapter that no longer exists is ignored. */
+  savePosition(chapterId: number, seconds: number): boolean {
+    if (!Number.isFinite(seconds) || seconds < 0) throw new InputError("Vị trí nghe không hợp lệ.");
+    const ch = this.db.get("SELECT story_id FROM chapters WHERE id = ?", chapterId);
+    if (!ch) return false;
+    this.db.run(
+      `INSERT INTO listen_positions (story_id, chapter_id, seconds, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(story_id) DO UPDATE SET chapter_id = excluded.chapter_id, seconds = excluded.seconds, updated_at = excluded.updated_at`,
+      ch.story_id,
+      chapterId,
+      seconds,
+      this.now(),
+    );
+    return true;
+  }
+
+  /** Where "Nghe tiếp" would start for a story (already moved back, spec 3b 3.4), or null. */
+  resumeFor(slug: string): { chapterId: number; seconds: number; title: string; position: number } | null {
+    const s = this.storyRow(slug);
+    const saved = this.db.get("SELECT * FROM listen_positions WHERE story_id = ?", s.id);
+    if (!saved) return null;
+    const cur = this.db.get("SELECT video_duration FROM chapters WHERE id = ?", saved.chapter_id);
+    const r = resumePoint(this.playItems(s.id), { chapterId: saved.chapter_id, seconds: saved.seconds }, (cur?.video_duration as number | null | undefined) ?? null);
+    if (!r) return null;
+    const ch = this.chapterRow(r.chapterId);
+    return { ...r, title: ch.title, position: ch.position };
   }
 
   // ---- status ----

@@ -165,3 +165,30 @@ test("pause stops the worker and survives reopening", async () => {
   await ctl.tick();
   expect(launches).toBe(1);
 });
+
+test("player calls: info, next chapter, saved position per story, flush on exit", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt", "2.txt"));
+  await ctl.tick();
+  while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
+  const story = await call("story", "truyen-a");
+  const [a, b] = story.chapterList.map((c: any) => c.id);
+  expect(await call("playInfo", a)).toMatchObject({ hasVideo: true, hasSubtitle: true, story: "Truyện A" });
+  expect(await call("adjacentChapter", a, "next", 0)).toEqual({ chapterId: b, seconds: 0 });
+  expect(await call("resume", "truyen-a")).toBeNull();
+  expect(await call("savePosition", a, 0.2)).toBe(true);
+  expect(await call("resume", "truyen-a")).toMatchObject({ chapterId: a });
+  expect((await ctl.invoke("savePosition", [a, -1])).ok).toBe(false);
+  expect((await ctl.invoke("playInfo", [99999])).ok).toBe(false);
+  // exit: the player is asked to flush, answers, and the wait ends before the timeout
+  events.length = 0;
+  const waiting = ctl.flushPlayer(5000);
+  expect(events).toContainEqual({ type: "flush" });
+  await call("playerIdle");
+  await waiting;
+  // the position survives a restart
+  await ctl.shutdown();
+  await ctl.start();
+  expect(await call("resume", "truyen-a")).toMatchObject({ chapterId: a });
+});

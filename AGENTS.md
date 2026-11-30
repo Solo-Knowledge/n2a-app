@@ -2,10 +2,10 @@
 
 `n2a` turns a Vietnamese `.txt` novel (UTF-8) into audio. It is being rebuilt
 in TypeScript as a Node CLI plus an Electron desktop app, phase by phase (see
-`docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md`). Phases 0, 1a, 1b, 2 and 3a are
+`docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md`). Phases 0, 1a, 1b, 2, 3a and 3b are
 done: `n2a convert` / `n2a voices` match the earlier Python MVP (now only on
 the `backup` branch), and the library / job / `n2a run` commands manage many
-stories and chapters from the terminal, and the app (3a) manages the same library.
+stories and chapters from the terminal, the app (3a) manages the same library, and the app (3b) plays the videos (`n2a-media://chapter/<id>/video|subtitle|thumbnail` served by `src/main/media.ts`; listening spots in the `listen_positions` table; pure rules in `core/library/player.ts`).
 User-facing text (CLI messages, UI, README, docs) is in Vietnamese.
 
 Read before changing an area:

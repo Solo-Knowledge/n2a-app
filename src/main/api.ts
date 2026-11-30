@@ -145,6 +145,24 @@ export function makeApi(c: Controller) {
     moveChapter: (id: unknown, to: unknown) => lib().moveChapter(int(id, "Chương"), int(to, "Vị trí")),
     deleteChapter: (id: unknown) => lib().deleteChapter(int(id, "Chương")),
 
+    // ---- player (spec 3b) ----
+    playInfo: (id: unknown) => lib().playInfo(int(id, "Chương")),
+    adjacentChapter: (id: unknown, dir: unknown, seconds: unknown) =>
+      lib().adjacentChapter(int(id, "Chương"), dir === "prev" ? "prev" : "next", typeof seconds === "number" ? seconds : 0),
+    resume: (slug: unknown) => lib().resumeFor(str(slug, "Truyện")),
+    savePosition(id: unknown, seconds: unknown) {
+      if (typeof seconds !== "number") throw new InputError("Vị trí nghe không hợp lệ.");
+      const saved = lib().savePosition(int(id, "Chương"), seconds);
+      c.positionSaved();
+      return saved;
+    },
+
+    /** The player answers a "flush" event with this when it has nothing to save. */
+    playerIdle() {
+      c.positionSaved();
+      return true;
+    },
+
     // ---- jobs ----
     createJob: (story: unknown, chapters: unknown) => lib().createJob({ story: str(story, "Truyện"), chapters: ints(chapters, "Chương") }),
     createMissingJob: (story: unknown) => lib().createJob({ story: optStr(story), missing: true }),
