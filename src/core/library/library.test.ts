@@ -270,3 +270,18 @@ describe("move, retitle, delete", () => {
     expect((await c.lib.showChapter(oc!)).story).toBe(other.slug);
   });
 });
+
+describe("ensureOutDir", () => {
+  test("creates and returns the story's out folder, even before any video", async () => {
+    const s = await addStory("Truyện A");
+    const p = await c.lib.ensureOutDir(s.slug);
+    expect(p).toBe(join(c.lib.root, s.slug, "out"));
+    expect(existsSync(p)).toBe(true);
+    expect(await c.lib.ensureOutDir(s.slug)).toBe(p);
+  });
+
+  test("an unknown story throws NotFound and creates nothing", async () => {
+    await expect(c.lib.ensureOutDir("khong-co")).rejects.toBeInstanceOf(NotFound);
+    expect(existsSync(join(c.lib.root, "khong-co"))).toBe(false);
+  });
+});

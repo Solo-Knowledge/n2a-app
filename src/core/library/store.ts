@@ -100,6 +100,10 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  // The in-app player was removed (spec 2026-12-01-bo-trinh-phat): its listening spots go too.
+  `
+  DROP TABLE IF EXISTS listen_positions;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

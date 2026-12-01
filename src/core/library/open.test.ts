@@ -51,3 +51,26 @@ test("library choice: flag, then N2A_LIBRARY, then the config file; a missing fo
   expect(resolveLibraryPath(undefined, dir, { ...env, N2A_LIBRARY: join(dir, "fromenv") })).toBe(join(dir, "fromenv"));
   expect(resolveLibraryPath(join(dir, "fromcfg"), dir, { ...env, N2A_LIBRARY: join(dir, "fromenv") })).toBe(join(dir, "fromcfg"));
 });
+
+test("a library from before the player was removed loses listen_positions and keeps its other data", async () => {
+  const { library } = await initLibrary(join(dir, "l"));
+  library.setSettings({ autoJob: false });
+  library.close();
+  // rebuild the state of the previous schema version: the table exists and holds a spot
+  const db = openDb(join(dir, "l", "library.db"), false);
+  db.run("DROP TABLE IF EXISTS listen_positions");
+  db.run("CREATE TABLE listen_positions (story_id INTEGER PRIMARY KEY, chapter_id INTEGER NOT NULL, seconds REAL NOT NULL, updated_at INTEGER NOT NULL)");
+  db.run("INSERT INTO listen_positions VALUES (1, 1, 12.5, 0)");
+  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+  db.close();
+  const lib = openLibrary(join(dir, "l"));
+  expect(lib.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
+  expect(lib.getDefaults().autoJob).toBe(false);
+  lib.close();
+});
+
+test("a new library has no listen_positions table", async () => {
+  const { library } = await initLibrary(join(dir, "l"));
+  expect(library.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
+  library.close();
+});
