@@ -1,17 +1,11 @@
+import { ArrowLeft, FolderOpen, GripVertical, Gauge, Link, Mic, Pencil, Plus, RotateCw, Trash2, Upload, Wand2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, Modal, REASON, skippedText, Thumb, useUi } from "./ui";
+import { Empty, Modal, Pill, skippedText, Thumb, useUi } from "./ui";
+import { jobBadge, storyStats, videoBadge } from "./view";
 
 type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
-
-function videoLabel(c: Chapter): string {
-  const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
-  if (c.state === "co-video") return `✓ có video${notes}`;
-  if (c.state === "lech") return `⚠ lệch: ${c.reasons.map((r) => REASON[r]).join(", ")}${notes}`;
-  if (c.state === "mat-file") return `⚠ mất file video${notes}`;
-  return `chưa có video${notes}`;
-}
 
 function ChapterEditor({ chapter, onClose }: { chapter: Chapter; onClose: () => void }) {
   const { notify } = useUi();
@@ -102,8 +96,9 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
       }
     });
 
-  if (error) return <main><p className="error">{error}</p><button onClick={back}>← Quay lại</button></main>;
+  if (error) return <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main>;
   if (!s) return <main />;
+  const stats = storyStats(s.chapterList);
   const toggle = (id: number) => setSelected((cur) => (new Set(cur.has(id) ? [...cur].filter((x) => x !== id) : [...cur, id])));
 
   return (
@@ -120,77 +115,91 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
         else notify("Chỉ thêm được file .txt.", "warn");
       }}
     >
+      <section className="story-head">
+        <div className="story-head-thumb"><Thumb slug={s.slug} rev={s.thumbnailRev} /></div>
+        <div className="story-head-body">
+          <div className="story-head-title">
+            <button className="icon ghost" onClick={back} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
+            <h1>{s.name}</h1>
+          </div>
+          <div className="chips">
+            <span className="chip"><Mic size={13} />Giọng: {s.effectiveVoice}{s.voice === null ? " (mặc định)" : ""}</span>
+            <span className="chip"><Gauge size={13} />Tốc độ {s.effectiveRate}{s.rate === null ? " (mặc định)" : ""}</span>
+            {s.sourceUrl && <span className="chip chip-url" title={s.sourceUrl}><Link size={13} /><span>{s.sourceUrl}</span></span>}
+          </div>
+          <div className="story-head-actions">
+            <button className="primary" onClick={() => void guard(() => api.openStoryFolder(slug))}><FolderOpen size={15} />Mở thư mục video</button>
+            <button onClick={() => setEditStory(true)}><Pencil size={15} />Sửa truyện</button>
+            <button className="ghost danger" onClick={removeStory}><Trash2 size={15} />Xoá</button>
+          </div>
+          <div className="story-stats muted">
+            <span>{s.chapterList.filter((c) => c.state === "co-video").length}/{s.chapterList.length} có video</span>
+            {stats.outdated > 0 && <span className="warn-text">{stats.outdated} lệch</span>}
+            {stats.failed > 0 && <span className="error">{stats.failed} lỗi</span>}
+          </div>
+        </div>
+      </section>
       <div className="toolbar">
-        <button onClick={back} aria-label="Quay lại thư viện">←</button>
-        <h1>{s.name}</h1>
-        <span className="grow" />
-        <button onClick={() => void guard(() => api.openStoryFolder(slug))}>Mở thư mục video</button>
-        <button onClick={() => setEditStory(true)}>Sửa truyện</button>
-        <button className="danger" onClick={removeStory}>Xoá</button>
-      </div>
-      <div className="storyhead">
-        <Thumb slug={s.slug} rev={s.thumbnailRev} className="big" />
-        <p>
-          Giọng: {s.effectiveVoice}{s.voice === null ? " (mặc định)" : ""} · Tốc độ {s.effectiveRate}{s.rate === null ? " (mặc định)" : ""}
-          {s.sourceUrl && <><br /><span className="muted">{s.sourceUrl}</span></>}
-        </p>
-      </div>
-      <div className="toolbar">
-        <button onClick={() => job(() => api.createMissingJob(slug))}>Convert chương chưa có video</button>
+        <button onClick={() => job(() => api.createMissingJob(slug))}><Wand2 size={15} />Convert chương chưa có video</button>
         <button disabled={selected.size === 0} onClick={() => job(() => api.createJob(slug, [...selected]))}>Tạo job từ chương đã chọn ({selected.size})</button>
         <span className="grow" />
-        <button className="primary" onClick={pick}>+ Thêm chương .txt</button>
+        <button className="primary" onClick={pick}><Plus size={15} />Thêm chương .txt</button>
       </div>
-      {s.chapterList.length === 0 && <Empty>Chưa có chương. Bấm “+ Thêm chương .txt” hoặc thả file .txt vào đây.</Empty>}
-      <ol className="chapters">
-        {s.chapterList.map((c, i) => (
-          <li
-            key={c.id}
-            className={overId === c.id ? "over" : ""}
-            draggable
-            onDragStart={(e) => {
-              dragId.current = c.id;
-              e.dataTransfer.setData("application/x-n2a-chapter", String(c.id));
-              e.dataTransfer.effectAllowed = "move";
-            }}
-            onDragOver={(e) => dragId.current !== null && (e.preventDefault(), setOverId(c.id))}
-            onDrop={(e) => {
-              if (dragId.current === null) return;
-              e.preventDefault();
-              e.stopPropagation();
-              const id = dragId.current;
-              dragId.current = null;
-              setOverId(null);
-              if (id !== c.id) void move(id, c.position);
-            }}
-            onDragEnd={() => ((dragId.current = null), setOverId(null))}
-          >
-            <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Chọn chương ${c.position}`} />
-            <button
-              className="handle"
-              aria-label={`Đổi thứ tự chương ${c.position}: dùng phím mũi tên lên/xuống`}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowUp" && i > 0) (e.preventDefault(), void move(c.id, c.position - 1));
-                if (e.key === "ArrowDown" && i < s.chapterList.length - 1) (e.preventDefault(), void move(c.id, c.position + 1));
+      {s.chapterList.length === 0 && <Empty>Chưa có chương. Bấm “Thêm chương .txt” hoặc thả file .txt vào đây.</Empty>}
+      <ol className="chapters surface">
+        {s.chapterList.map((c, i) => {
+          const jb = jobBadge(c.job);
+          return (
+            <li
+              key={c.id}
+              className={`${overId === c.id ? "over" : ""}${selected.has(c.id) ? " sel" : ""}`}
+              draggable
+              onDragStart={(e) => {
+                dragId.current = c.id;
+                e.dataTransfer.setData("application/x-n2a-chapter", String(c.id));
+                e.dataTransfer.effectAllowed = "move";
               }}
-            >≡</button>
-            <span className="pos">{c.position}</span>
-            <button className="link title" onClick={() => setEditing(c)}>{c.title}</button>
-            <span className={`state ${c.state}`}>{videoLabel(c)}</span>
-            {c.job && (
-              <button className={`link jobstate ${c.job.status}`} onClick={() => openJob(c.job!.jobId)}>
-                {c.job.status === "cho" && `… chờ ở job #${c.job.jobId}`}
-                {c.job.status === "dang-lam" && `⟳ job #${c.job.jobId} · đoạn ${c.job.done}/${c.job.total}`}
-                {c.job.status === "loi" && `✗ lỗi ở job #${c.job.jobId}: ${c.job.error ?? ""}`}
-              </button>
-            )}
-            <span className="grow" />
-            {(c.state === "lech" || c.state === "mat-file") && <button onClick={() => job(() => api.createJob(slug, [c.id]))}>Tạo lại</button>}
-            <button onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}>🗑</button>
-          </li>
-        ))}
+              onDragOver={(e) => dragId.current !== null && (e.preventDefault(), setOverId(c.id))}
+              onDrop={(e) => {
+                if (dragId.current === null) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const id = dragId.current;
+                dragId.current = null;
+                setOverId(null);
+                if (id !== c.id) void move(id, c.position);
+              }}
+              onDragEnd={() => ((dragId.current = null), setOverId(null))}
+            >
+              <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Chọn chương ${c.position}`} />
+              <button
+                className="handle ghost icon"
+                aria-label={`Đổi thứ tự chương ${c.position}: dùng phím mũi tên lên/xuống`}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowUp" && i > 0) (e.preventDefault(), void move(c.id, c.position - 1));
+                  if (e.key === "ArrowDown" && i < s.chapterList.length - 1) (e.preventDefault(), void move(c.id, c.position + 1));
+                }}
+              ><GripVertical size={16} /></button>
+              <span className="pos">{c.position}</span>
+              <button className="link title" title={c.title} onClick={() => setEditing(c)}>{c.title}</button>
+              <span className="chapter-meta">
+                <Pill className={`state ${c.state}`} badge={videoBadge(c)} />
+                {jb && (
+                  <button className={`link jobstate ${c.job!.status}`} onClick={() => openJob(c.job!.jobId)}>
+                    <Pill badge={jb} />
+                  </button>
+                )}
+                {(c.state === "lech" || c.state === "mat-file") && <button className="link" onClick={() => job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
+              </span>
+              <button className="icon ghost danger" onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}><Trash2 size={15} /></button>
+            </li>
+          );
+        })}
       </ol>
-      <p className="muted">Kéo ≡ để đổi thứ tự (hoặc chọn ≡ rồi dùng phím ↑ ↓) · thả file .txt vào để thêm chương</p>
+      <p className="muted hint">
+        <span><GripVertical size={13} /> Kéo để đổi thứ tự (hoặc chọn rồi dùng phím ↑ ↓)</span>
+        <span><Upload size={13} /> thả file .txt vào để thêm chương</span>
+      </p>
       {editing && <ChapterEditor chapter={editing} onClose={() => (setEditing(null), reload())} />}
       {editStory && <StoryDialog story={s} onClose={() => (setEditStory(false), reload())} />}
     </main>
