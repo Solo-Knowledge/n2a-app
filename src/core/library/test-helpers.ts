@@ -49,7 +49,8 @@ export async function run(
   const provider = fake instanceof FakeProvider ? fake : new FakeProvider(fake);
   const events: QueueEvent[] = [];
   const summary = await runQueue(lib, {
-    provider,
+    // `providerFor` in `o` picks the provider per chapter instead of one provider for all of them
+    ...(o.providerFor ? {} : { provider }),
     tools: await getTools(),
     onEvent: (e) => events.push(e),
     convert: { backoffMs: 0, sleep: async () => {} },

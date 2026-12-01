@@ -2,6 +2,10 @@
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
 export type Badge = { tone: Tone; text: string };
 
+/** What the user sees for each provider; a name not in the list (a provider added later) shows as itself. */
+const PROVIDER_LABEL: Record<string, string> = { edge: "Edge", azure: "Azure AI Speech", google: "Google Cloud TTS", openai: "OpenAI TTS" };
+export const providerLabel = (name: string): string => PROVIDER_LABEL[name] ?? name;
+
 export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ", nen: "nền" };
 export const JOB_STATUS: Record<string, string> = {
   cho: "chờ",
@@ -80,8 +84,9 @@ export function nameLookup(stories: { slug: string; name: string }[] | undefined
 
 export function queueView(q: QueueStatus, nameOf: (slug: string) => string, clock: (ms: number) => string): QueueView {
   const none = { progress: null, ratio: null, jobId: null };
-  if (q.paused && q.pauseReason === "edge")
-    return { tone: "warn", title: "Hàng chờ đã dừng", detail: "Không gửi được tới dịch vụ đọc. Kiểm tra mạng rồi bấm Tiếp tục.", ...none };
+  // "tay" = paused by hand; any other reason is the provider whose service stopped answering.
+  if (q.paused && q.pauseReason && q.pauseReason !== "tay")
+    return { tone: "warn", title: "Hàng chờ đã dừng", detail: `Không gửi được tới ${providerLabel(q.pauseReason)}. Kiểm tra mạng rồi bấm Tiếp tục.`, ...none };
   if (q.paused) return { tone: "paused", title: "Hàng chờ đang tạm dừng", detail: null, ...none };
   const cur = q.current;
   const curText = cur ? `${nameOf(cur.story)} · ${cur.chapter}` : null;

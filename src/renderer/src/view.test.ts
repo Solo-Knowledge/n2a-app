@@ -35,7 +35,11 @@ const base = { paused: false, pauseReason: null, pendingJobs: 0, runner: null, c
 const names = nameLookup([{ slug: "kiem-lai", name: "Kiếm Lai" }]);
 const clock = () => "14:02";
 test("queueView", () => {
-  expect(queueView({ ...base, paused: true, pauseReason: "edge" } as any, names, clock)).toMatchObject({ tone: "warn", title: "Hàng chờ đã dừng", detail: "Không gửi được tới dịch vụ đọc. Kiểm tra mạng rồi bấm Tiếp tục." });
+  expect(queueView({ ...base, paused: true, pauseReason: "edge" } as any, names, clock)).toMatchObject({ tone: "warn", title: "Hàng chờ đã dừng", detail: "Không gửi được tới Edge. Kiểm tra mạng rồi bấm Tiếp tục." });
+  expect(queueView({ ...base, paused: true, pauseReason: "google" } as any, names, clock).detail).toMatch(/Google Cloud TTS/);
+  expect(queueView({ ...base, paused: true, pauseReason: "openai" } as any, names, clock).detail).toBe("Không gửi được tới OpenAI TTS. Kiểm tra mạng rồi bấm Tiếp tục.");
+  expect(queueView({ ...base, paused: true, pauseReason: "lạ" } as any, names, clock)).toMatchObject({ tone: "warn", detail: "Không gửi được tới lạ. Kiểm tra mạng rồi bấm Tiếp tục." });
+  expect(queueView({ ...base, paused: true, pauseReason: "tay" } as any, names, clock)).toMatchObject({ tone: "paused", detail: null });
   expect(queueView({ ...base, paused: true } as any, names, clock)).toMatchObject({ tone: "paused", title: "Hàng chờ đang tạm dừng", detail: null });
   const cur = { jobId: 7, story: "kiem-lai", chapter: "Chương 43", done: 12, total: 31 };
   expect(queueView({ ...base, current: cur } as any, names, clock)).toEqual({ tone: "run", title: "Đang chuyển thể", detail: "Kiếm Lai · Chương 43", progress: "đoạn 12/31 · job #7", ratio: 12 / 31, jobId: 7 });

@@ -1,5 +1,5 @@
 // Runs inside an Electron utilityProcess: takes the worker lock and works the queue (spec 3.1).
-// Parent → worker: { type: "start", library, provider } and { type: "stop" }. Worker → parent: { type: "event" | "error" | "exit" }.
+// Parent → worker: { type: "start", library, provider? } (a provider name plays every provider: tests only) and { type: "stop" }. Worker → parent: { type: "event" | "error" | "exit" }.
 import { findFont } from "../cli/font";
 import { openLibrary, runQueue } from "../core/library/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
@@ -16,7 +16,8 @@ port.on("message", async ({ data }) => {
     const lib = openLibrary(String(data.library), { tools: resolveFfmpeg, fontPath: findFont(), processName: "app" });
     try {
       await runQueue(lib, {
-        provider: getProvider(String(data.provider || "edge")),
+        // No name: each chapter uses the provider of its story, built from the keys in config.json.
+        ...(data.provider ? { provider: getProvider(String(data.provider)) } : {}),
         tools: await resolveFfmpeg(),
         signal: ac.signal,
         processName: "app",

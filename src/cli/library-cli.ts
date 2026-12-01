@@ -16,7 +16,7 @@ import {
   resolveLibraryPath,
   runQueue,
 } from "../core/library/index";
-import { type TTSProvider, UnknownProviderError } from "../core/providers/base";
+import { ProviderNotConfigured, type TTSProvider, UnknownProviderError } from "../core/providers/base";
 import { getProvider } from "../core/providers/index";
 import { UsageError } from "./usage";
 
@@ -276,7 +276,7 @@ function errorInfo(e: unknown): { code: string; message: string; exit: number } 
   const code = errorCode(e);
   if (code) return { code, message: (e as Error).message, exit: EXIT_CODES[code] };
   if (e instanceof FFmpegMissing) return { code: "FFmpegMissing", message: e.message, exit: 2 };
-  if (e instanceof UnknownProviderError) return { code: "InputError", message: e.message, exit: 2 };
+  if (e instanceof UnknownProviderError || e instanceof ProviderNotConfigured) return { code: "InputError", message: e.message, exit: 2 };
   return undefined;
 }
 
@@ -333,10 +333,15 @@ export async function runLibraryCommand(argv: string[], io: Io, o: LibraryRunOpt
 }
 
 async function runCommand(args: string[], io: Io, o: LibraryRunOptions, open: (flag?: string) => Library, json: boolean): Promise<number> {
-  const { values, positionals } = parse(args, { provider: { type: "string", default: "edge" } });
+  const { values, positionals } = parse(args, { provider: { type: "string" } });
   if (values.help) return io.out(LIBRARY_HELP), 0;
   if (positionals.length > 0) throw new UsageError(`run không nhận tham số: ${positionals.join(" ")}`);
-  const provider = (o.providerFactory ?? getProvider)(String((values as Values).provider));
+  // --provider only overrides (the fake one in tests); normally each story is read by its own provider.
+  const named = (values as Values).provider;
+  const which =
+    typeof named === "string"
+      ? { provider: (o.providerFactory ?? getProvider)(named) }
+      : { providerFor: o.providerFactory ?? ((name: string) => getProvider(name, o.env ?? process.env)) };
   const tools = await (o.tools ?? resolveFfmpeg)();
   const lib = open(values.library as string | undefined);
   const onEvent = (e: QueueEvent) => {
@@ -348,12 +353,12 @@ async function runCommand(args: string[], io: Io, o: LibraryRunOptions, open: (f
       case "chapter-done": return io.err(`Xong: ${e.file}\n`);
       case "chapter-failed": return io.err(`Lỗi chương #${e.chapterId}: ${e.error}\n`);
       case "job-done": return io.err(`Job #${e.jobId} ${e.status}\n`);
-      case "queue-paused": return io.err(e.reason === "edge" ? 'Hàng chờ dừng vì dịch vụ đọc có vẻ bị chặn. Chạy "n2a queue resume" để tiếp tục.\n' : "Hàng chờ đã tạm dừng.\n");
+      case "queue-paused": return io.err(e.reason === "tay" ? "Hàng chờ đã tạm dừng.\n" : `Hàng chờ dừng vì dịch vụ đọc (${e.reason}) có vẻ bị chặn. Chạy "n2a queue resume" để tiếp tục.\n`);
       default: return;
     }
   };
   try {
-    const s = await runQueue(lib, { provider, tools, signal: o.signal, onEvent, processName: "cli" });
+    const s = await runQueue(lib, { ...which, tools, signal: o.signal, onEvent, processName: "cli" });
     if (!json) {
       if (s.interrupted) io.err('\nĐã dừng. Chạy lại "n2a run" để tiếp tục từ đoạn đã xong.\n');
       else if (s.paused && s.done + s.failed === 0 && !s.edgeBlocked) io.out(`Hàng chờ đang tạm dừng (${s.pauseReason}). Chạy "n2a queue resume".\n`);

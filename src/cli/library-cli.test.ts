@@ -104,6 +104,23 @@ describe("library commands", () => {
     expect(bad.err).toContain("Truyện 'b' không dùng giọng mặc định.");
   });
 
+  test("run --provider overrides every story's provider; an unknown one exits 2", async () => {
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "A", "--provider", "fake", "--voice", "fake-vi"]);
+    writeFileSync(join(dir, "c1.txt"), chapter(1));
+    await call(["chapter", "add", "a", join(dir, "c1.txt")]);
+    // no injected factory: the real registry answers
+    const bad = await call(["run", "--provider", "nope"], { providerFactory: undefined });
+    expect(bad.code).toBe(2);
+    expect(bad.err).toContain("Không có provider 'nope'");
+    const ok = await call(["run", "--provider", "fake", "--json"]);
+    expect(ok.code).toBe(0);
+    expect(ok.lines().at(-1)).toMatchObject({ event: "stopped", done: 1, failed: 0, pauseReason: null });
+    // the video records the provider the story asked for, not the one that played it
+    const st = (await call(["status", "--json"])).json();
+    expect(st.stories[0].chapters[0]).toMatchObject({ state: "co-video" });
+  });
+
   test("a lone --provider, or an unknown one, exits 2", async () => {
     await call(["library", "init", lib]);
     await call(["story", "add", "--name", "A"]);

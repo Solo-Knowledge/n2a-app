@@ -14,7 +14,6 @@ if (!gotLock) app.quit();
 
 app.setAboutPanelOptions({ applicationName: "n2a", applicationVersion: VERSION, version: COMMIT ?? "" });
 
-const PROVIDER = process.env.N2A_PROVIDER || "edge";
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
@@ -80,7 +79,8 @@ function launchWorker(libraryPath: string, onEvent: Parameters<Controller["deps"
   child.on("message", (m: any) => {
     if (m?.type === "event") onEvent(m.event);
   });
-  child.postMessage({ type: "start", library: libraryPath, provider: PROVIDER });
+  // N2A_PROVIDER (tests) makes one provider play them all; normally absent, so each story uses its own.
+  child.postMessage({ type: "start", library: libraryPath, provider: process.env.N2A_PROVIDER || undefined });
   return {
     stop: () => child.postMessage({ type: "stop" }),
     exited,
@@ -89,7 +89,7 @@ function launchWorker(libraryPath: string, onEvent: Parameters<Controller["deps"
 
 const activity = new Activity();
 const controller = new Controller({
-  libraryOptions: () => ({ tools: resolveFfmpeg, fontPath: findFont() ?? join(import.meta.dirname, "../../../assets/fonts/DejaVuSans.ttf"), voiceProvider: () => getProvider(PROVIDER) }),
+  libraryOptions: () => ({ tools: resolveFfmpeg, fontPath: findFont() ?? join(import.meta.dirname, "../../../assets/fonts/DejaVuSans.ttf"), voiceProvider: (name) => getProvider(name) }),
   launchWorker,
   emit: (e: AppEvent) => {
     if (e.type === "queue") activity.apply(e.event);

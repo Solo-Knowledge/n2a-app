@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { PermanentProviderError, TransientProviderError } from "../providers/base";
+import { PermanentProviderError, ProviderNotConfigured, TransientProviderError } from "../providers/base";
 import { FakeProvider } from "../providers/fake";
 import { Busy, InputError } from "./errors";
 import { chapterText, type Ctx, makeLibrary, run, textFile } from "./test-helpers";
@@ -274,5 +274,106 @@ describe("worker lock", () => {
     await expect(runQueue(other, { provider: new FakeProvider(), tools: { ffmpeg: "x", ffprobe: "x" } })).rejects.toBeInstanceOf(Busy);
     other.close();
     expect((await first).summary.done).toBe(1);
+  });
+});
+
+describe("the provider is chosen per chapter", () => {
+  const NOT_CONFIGURED = "Chưa cấu hình provider Google Cloud TTS. Vào Cài đặt › Provider để nhập key.";
+  async function oneChapter(name: string, pin?: { provider: string; voice: string }) {
+    const s = await c.lib.addStory({ name, ...pin });
+    const f = await textFile(c.dir, `${s.slug}.txt`, chapterText(1, `Mã-${s.slug}. `));
+    await c.lib.addChapter(s.slug, { input: f });
+    return s;
+  }
+
+  test("providerFor per story: an unconfigured provider fails only its chapters, the queue goes on", async () => {
+    // b (google) comes first, so a (edge) proves that the next chapter still runs
+    const b = await oneChapter("B", { provider: "google", voice: "fake-vi" });
+    const a = await oneChapter("A");
+    const asked: string[] = [];
+    const providerFor = (n: string) => {
+      asked.push(n);
+      if (n === "google") throw new ProviderNotConfigured(NOT_CONFIGURED);
+      return new FakeProvider();
+    };
+    const { summary, events } = await run(c.lib, {}, { providerFor });
+    expect(summary).toMatchObject({ done: 1, failed: 1, paused: false, pauseReason: null, edgeBlocked: false });
+    expect(asked).toEqual(["google", "edge"]);
+    const job = c.lib.getJob(events.find((e) => e.event === "job-started")!.jobId);
+    expect(job.items.map((i) => [i.status, i.error ?? null])).toEqual([["loi", NOT_CONFIGURED], ["xong", null]]);
+    expect(events.find((e) => e.event === "chapter-failed")).toMatchObject({ error: NOT_CONFIGURED });
+    expect((await c.lib.showStory(b.slug)).chapterList[0]!.state).toBe("chua-co-video");
+    expect((await c.lib.showStory(a.slug)).chapterList[0]!.state).toBe("co-video");
+    expect(c.lib.queueInfo().paused).toBe(false);
+  });
+
+  test("providerFor is asked for every chapter, so a key saved meanwhile applies at once", async () => {
+    await oneChapter("A");
+    await oneChapter("B");
+    let configured = false;
+    const providerFor = (): FakeProvider => {
+      if (!configured) {
+        configured = true;
+        throw new ProviderNotConfigured(NOT_CONFIGURED);
+      }
+      return new FakeProvider();
+    };
+    const { summary } = await run(c.lib, {}, { providerFor });
+    expect(summary).toMatchObject({ done: 1, failed: 1 });
+  });
+
+  test("override records effective provider: a video made through the fake provider is still the story's pair", async () => {
+    const s = await oneChapter("A", { provider: "azure", voice: "fake-vi" });
+    await run(c.lib, new FakeProvider());
+    expect(c.lib.db.get("SELECT video_provider AS p, video_voice AS v FROM chapters")).toEqual({ p: "azure", v: "fake-vi" });
+    expect((await c.lib.showStory(s.slug)).chapterList[0]).toMatchObject({ state: "co-video", reasons: [] });
+  });
+
+  test("pause reason is provider name", async () => {
+    const s = await c.lib.addStory({ name: "Truyện thử", provider: "azure", voice: "fake-vi" });
+    await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "long.txt", chapterText(1, LONG)) });
+    const fake = new FakeProvider({ maxChunkChars: 60, failures: { a: Array.from({ length: 40 }, () => new TransientProviderError("mạng")) } });
+    const conv = { backoffMs: 0, sleep: async () => {}, maxRetries: 0, concurrency: 1 };
+    const { summary, events } = await run(c.lib, {}, { providerFor: () => fake, convert: conv });
+    expect(summary).toMatchObject({ paused: true, pauseReason: "azure", edgeBlocked: true, failed: 0, done: 0 });
+    expect(events.find((e) => e.event === "queue-paused")).toMatchObject({ reason: "azure" });
+    expect(c.lib.queueInfo()).toMatchObject({ paused: true, pauseReason: "azure" });
+  });
+
+  test("one provider playing all still pauses under the name of the provider each chapter wanted", async () => {
+    const s = await c.lib.addStory({ name: "Truyện thử", provider: "google", voice: "fake-vi" });
+    await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "long2.txt", chapterText(1, LONG)) });
+    const fake = new FakeProvider({ maxChunkChars: 60, failures: { a: Array.from({ length: 40 }, () => new TransientProviderError("mạng")) } });
+    const { summary } = await run(c.lib, fake, { convert: { backoffMs: 0, sleep: async () => {}, maxRetries: 0, concurrency: 1 } });
+    expect(summary).toMatchObject({ paused: true, pauseReason: "google" });
+  });
+
+  // The chapter's heading is a chunk of its own and a good one resets the count, so a run that spans chapters needs the
+  // last chunk of one chapter (its body) and the first chunk of the next (its heading) to fail.
+  const flaky = () =>
+    new FakeProvider({
+      failures: {
+        "Mã-a.": Array.from({ length: 5 }, () => new TransientProviderError("mạng")),
+        "Chương 2": Array.from({ length: 5 }, () => new TransientProviderError("mạng")),
+      },
+    });
+  const conv = { backoffMs: 0, sleep: async () => {}, maxRetries: 0, concurrency: 1 };
+  async function secondChapter(pin?: { provider: string; voice: string }) {
+    const s = await c.lib.addStory({ name: "B", ...pin });
+    await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "b2.txt", chapterText(2, "Mã-b. ")) });
+  }
+
+  test("failures in a row across chapters of the same provider pause the queue", async () => {
+    await oneChapter("A");
+    await secondChapter();
+    const { summary } = await run(c.lib, {}, { providerFor: flaky, convert: conv });
+    expect(summary).toMatchObject({ paused: true, pauseReason: "edge", edgeBlocked: true, failed: 1, done: 0 });
+  });
+
+  test("the failure count restarts when the next chapter uses another provider", async () => {
+    await oneChapter("A");
+    await secondChapter({ provider: "azure", voice: "fake-vi" });
+    const { summary } = await run(c.lib, {}, { providerFor: flaky, convert: conv });
+    expect(summary).toMatchObject({ paused: false, failed: 2, done: 0, edgeBlocked: false });
   });
 });

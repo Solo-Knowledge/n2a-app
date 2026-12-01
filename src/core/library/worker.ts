@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type FfmpegTools, probeImage } from "../media/ffmpeg";
 import { convert, type ConvertOptions } from "../pipeline";
 import { synthesisSettings, type TTSProvider } from "../providers/base";
+import { getProvider } from "../providers/index";
 import { Busy } from "./errors";
 import { chapterFileName } from "./naming";
 import type { Library } from "./library";
@@ -18,7 +19,7 @@ export type QueueEvent =
   | { event: "chapter-done"; jobId: number; chapterId: number; file: string; durationS: number }
   | { event: "chapter-failed"; jobId: number; chapterId: number; error: string }
   | { event: "job-done"; jobId: number; status: "xong" | "xong-co-loi" }
-  | { event: "queue-paused"; reason: "tay" | "edge" }
+  | { event: "queue-paused"; reason: string }
   | ({ event: "stopped" } & RunSummary);
 
 export type RunSummary = {
@@ -26,15 +27,22 @@ export type RunSummary = {
   failed: number;
   jobs: number;
   paused: boolean;
-  pauseReason: "tay" | "edge" | null;
-  /** The queue was stopped during this run because the TTS service looks blocked. */
+  /** `"tay"` (paused by hand), or the name of the provider whose service looked blocked. */
+  pauseReason: string | null;
+  /** The queue was stopped during this run because a TTS service looks blocked (the name is historical: it is in the JSON contract). */
   edgeBlocked: boolean;
   interrupted: boolean;
   lostLock: boolean;
 };
 
 export type RunOptions = {
-  provider: TTSProvider;
+  /** Plays every provider (tests, N2A_PROVIDER=fake). Each chapter still records the provider it was meant for. */
+  provider?: TTSProvider;
+  /**
+   * Builds the provider a chapter needs, by name, once per chapter: keys saved a moment ago apply at once.
+   * Used when `provider` is absent. Default: `getProvider`, which reads the keys in config.json.
+   */
+  providerFor?: (name: string) => TTSProvider;
   tools: FfmpegTools;
   signal?: AbortSignal;
   onEvent?: (e: QueueEvent) => void;
@@ -69,7 +77,7 @@ function processAlive(pid: number, startId: string | null): boolean {
   return !(startId !== null && now !== null && startId !== now);
 }
 
-type Stop = "pause" | "edge" | "cancel" | "deleted" | "lost" | "interrupt";
+type Stop = "pause" | "blocked" | "cancel" | "deleted" | "lost" | "interrupt";
 
 export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary> {
   const { db } = lib;
@@ -105,7 +113,9 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       token, process.pid, processStartId(process.pid), o.processName ?? lib.opts.processName ?? "cli", lib.now(), lib.now(),
     );
   });
-  let counter = 0; // consecutive chunks that failed for good after all retries, across chapters
+  let counter = 0; // consecutive chunks that failed for good after all retries, across chapters of one provider
+  let counterProvider: string | null = null;
+  let blockedBy: string | null = null; // the provider whose chunks tripped the counter
   const owns = () => db.get("SELECT 1 FROM worker WHERE id = 1 AND token = ?", token) !== undefined;
   const heartbeat = () => db.run("UPDATE worker SET heartbeat_at = ? WHERE id = 1 AND token = ?", lib.now(), token).changes > 0;
 
@@ -165,10 +175,10 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       } else if (r === "interrupt") {
         summary.interrupted = true;
         break;
-      } else if (r === "pause" || r === "edge") {
+      } else if (r === "pause" || r === "blocked") {
         summary.paused = true;
-        summary.pauseReason = r === "edge" ? "edge" : "tay";
-        summary.edgeBlocked = r === "edge";
+        summary.pauseReason = r === "blocked" ? (blockedBy ?? "edge") : "tay";
+        summary.edgeBlocked = r === "blocked";
         emit({ event: "queue-paused", reason: summary.pauseReason });
         break;
       }
@@ -198,6 +208,11 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       return "skipped";
     }
     const { ch, story, eff } = snap;
+    // A run of failures says something about one service; another provider starts from zero.
+    if (counterProvider !== eff.provider) {
+      counterProvider = eff.provider;
+      counter = 0;
+    }
     emit({ event: "chapter-started", jobId, chapterId, title: ch.title });
 
     const ctl = new AbortController();
@@ -230,6 +245,8 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     let lastProgress = 0;
     const work = lib.workDir(chapterId);
     try {
+      // Inside the try on purpose: a provider with no key fails this chapter, not the queue.
+      const provider = o.provider ?? (o.providerFor ?? ((name: string) => getProvider(name)))(eff.provider);
       const bgPath = join(lib.storyDir(story.slug), story.bg_file);
       const image = await probeImage(o.tools, bgPath, ctl.signal);
       if (!image) throw new Error(`Nền video không đọc được: ${story.bg_file}`);
@@ -237,7 +254,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       const result = await convert(
         lib.textPath(story.slug, chapterId),
         join(work, "video.mp4"),
-        o.provider,
+        provider,
         synthesisSettings(eff.voice, { rate: eff.rate }),
         {
           maxRetries: 3,
@@ -258,8 +275,10 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
             if (stop !== null) return;
             if (outcome === "ok") counter = 0;
             else if (outcome === "transient" && ++counter >= EDGE_LIMIT) {
-              db.run("UPDATE settings SET queue_paused = 1, pause_reason = 'edge' WHERE id = 1");
-              halt("edge");
+              // The chapter's provider, not the object's name: with one provider playing all, this is still the one meant.
+              blockedBy = eff.provider;
+              db.run("UPDATE settings SET queue_paused = 1, pause_reason = ? WHERE id = 1", eff.provider);
+              halt("blocked");
             }
           },
         },
@@ -274,7 +293,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       if (why === "lost") return "lost";
       if (why !== null || o.signal?.aborted) {
         const reason: Stop = why ?? "interrupt";
-        if (reason === "pause" || reason === "edge") {
+        if (reason === "pause" || reason === "blocked") {
           db.run("UPDATE job_items SET status = 'cho' WHERE id = ? AND status = 'dang-lam'", itemId);
           db.run("UPDATE jobs SET status = 'tam-dung' WHERE id = ? AND status = 'dang-chay'", jobId);
         } else if (reason === "interrupt") {
