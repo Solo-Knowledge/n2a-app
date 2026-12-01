@@ -42,16 +42,9 @@ try {
   // The auto job runs: every chapter ends up with a video.
   await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 5, null, { timeout: 120_000 });
 
-  // Player: "Nghe" plays the first chapter's video with its subtitle track, and the position is remembered.
-  await page.getByRole("button", { name: "Nghe chương 1" }).click();
-  await page.getByText("Đang nghe: Truyện thử · Chương 1").waitFor();
-  await page.waitForFunction(() => {
-    const v = document.querySelector("video");
-    return v && v.duration > 0 && v.readyState >= 2 && v.textTracks.length === 1;
-  }, null, { timeout: 30_000 });
-  await page.evaluate(() => (document.querySelector("video").currentTime = 0.4));
-  await page.getByRole("button", { name: "Tạm dừng" }).click().catch(() => {});
-  await page.getByRole("button", { name: /Nghe tiếp/ }).waitFor({ timeout: 10_000 });
+  // No in-app player any more: the story screen offers its video folder instead (spec 2026-12-01-bo-trinh-phat).
+  await page.getByRole("button", { name: "Mở thư mục video" }).waitFor();
+  if (await page.evaluate(() => document.querySelector("video") !== null)) throw new Error("vẫn còn thẻ <video> của trình phát");
   console.log("app e2e OK");
 } catch (e) {
   console.error(`app e2e FAIL: ${e.stack ?? e}`);

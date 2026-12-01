@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
-import { usePlayer } from "./Player";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Modal, REASON, skippedText, Thumb, useUi } from "./ui";
 
@@ -58,8 +57,6 @@ function ChapterEditor({ chapter, onClose }: { chapter: Chapter; onClose: () => 
 export function StoryScreen({ slug, back, openJob }: { slug: string; back: () => void; openJob: (id: number) => void }) {
   const { notify, confirm } = useUi();
   const { data: s, error, reload } = useLive(() => api.story(slug), [slug]);
-  const player = usePlayer();
-  const { data: resume } = useLive(() => api.resume(slug), [slug]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState<Chapter | null>(null);
   const [editStory, setEditStory] = useState(false);
@@ -127,7 +124,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
         <button onClick={back} aria-label="Quay lại thư viện">←</button>
         <h1>{s.name}</h1>
         <span className="grow" />
-        {resume && <button className="primary" onClick={() => void player.play(resume.chapterId, resume.seconds)}>Nghe tiếp: Chương {resume.position}{resume.seconds > 0 ? ` (${Math.floor(resume.seconds / 60)}:${String(Math.floor(resume.seconds % 60)).padStart(2, "0")})` : ""}</button>}
+        <button onClick={() => void guard(() => api.openStoryFolder(slug))}>Mở thư mục video</button>
         <button onClick={() => setEditStory(true)}>Sửa truyện</button>
         <button className="danger" onClick={removeStory}>Xoá</button>
       </div>
@@ -188,7 +185,6 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
               </button>
             )}
             <span className="grow" />
-            {(c.state === "co-video" || c.state === "lech") && <button onClick={() => void player.play(c.id)} aria-label={`Nghe chương ${c.position}`}>▶ Nghe</button>}
             {(c.state === "lech" || c.state === "mat-file") && <button onClick={() => job(() => api.createJob(slug, [c.id]))}>Tạo lại</button>}
             <button onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}>🗑</button>
           </li>

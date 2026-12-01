@@ -3,7 +3,6 @@ import type { AppState } from "../../shared/ipc";
 import { api } from "./api";
 import { JobsScreen } from "./JobsScreen";
 import { LibraryScreen } from "./LibraryScreen";
-import { PlayerProvider } from "./Player";
 import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
 import { StatusBar } from "./StatusBar";
@@ -35,7 +34,6 @@ function Shell() {
   const openJob = (job: number) => setScreen({ name: "jobs", job });
   return (
     <div className="app">
-      <PlayerProvider>
       <header>
         <strong>n2a</strong>
         <nav>
@@ -50,7 +48,6 @@ function Shell() {
         {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} />}
         {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (setScreen({ name: "library" }), refresh())} />}
       </div>
-      </PlayerProvider>
       <StatusBar go={openJob} />
     </div>
   );
