@@ -11,6 +11,7 @@ import { AzureProvider } from "./azure";
 import { readProviderSettings } from "./config";
 import { EdgeProvider } from "./edge";
 import { FakeProvider } from "./fake";
+import { GoogleProvider } from "./google";
 
 type Env = Record<string, string | undefined>;
 
@@ -33,6 +34,17 @@ registerProvider(
     ],
   },
   (cfg) => new AzureProvider({ key: cfg.key!, region: cfg.region! }),
+);
+
+registerProvider(
+  {
+    name: "google",
+    label: "Google Cloud TTS",
+    free: false,
+    removable: true,
+    fields: [{ id: "apiKey", label: "API key", secret: true }],
+  },
+  (cfg) => new GoogleProvider({ apiKey: cfg.apiKey! }),
 );
 
 export function providerNames(): string[] {
