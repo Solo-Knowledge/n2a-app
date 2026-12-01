@@ -62,7 +62,7 @@ jobs:
           Copy-Item src\core\text\fixtures\golden\bom-crlf.txt "$pkg\chuong 1.txt"
           Push-Location $pkg
           & .\n2a.exe convert "chuong 1.txt" --provider fake
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "chuong 1.mp3")) { exit 1 }
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "chuong 1.mp4")) { exit 1 }
           Pop-Location
           # The same real-Ctrl+C scenario against the standalone exe.
           node scripts/e2e/interrupt.mjs "$pkg\n2a.exe"
