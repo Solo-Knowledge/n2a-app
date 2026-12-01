@@ -6,6 +6,9 @@ export type Badge = { tone: Tone; text: string };
 const PROVIDER_LABEL: Record<string, string> = { edge: "Edge", azure: "Azure AI Speech", google: "Google Cloud TTS", openai: "OpenAI TTS" };
 export const providerLabel = (name: string): string => PROVIDER_LABEL[name] ?? name;
 
+/** "Google Cloud TTS · vi-VN-Neural2-A": how a (provider, voice) pair reads on screen. */
+export const voiceLabel = (provider: string, voice: string): string => `${providerLabel(provider)} · ${voice}`;
+
 export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ", nen: "nền" };
 export const JOB_STATUS: Record<string, string> = {
   cho: "chờ",
@@ -98,4 +101,28 @@ export function queueView(q: QueueStatus, nameOf: (slug: string) => string, cloc
   if (cur) return { tone: "run", title: "Đang chuyển thể", detail: curText, ...run };
   if (q.pendingJobs > 0) return { tone: "idle", title: `${q.pendingJobs} job đang chờ`, detail: null, ...none };
   return { tone: "idle", title: "Hàng chờ trống.", detail: null, ...none };
+}
+
+/** State of a "select all" checkbox over `total` ticks; "some" is shown with `indeterminate`. */
+export function selectAllState(checked: number, total: number): "all" | "none" | "some" {
+  if (total === 0 || checked <= 0) return "none";
+  return checked >= total ? "all" : "some";
+}
+
+/** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
+export function providerStatus(p: { name: string; configured: boolean }, lastTest: "ok" | "fail" | undefined): Badge {
+  if (p.name === "edge") return { tone: "ok", text: "Sẵn sàng" };
+  if (!p.configured) return { tone: "none", text: "Chưa cấu hình" };
+  if (lastTest === "fail") return { tone: "err", text: "Lỗi kết nối" };
+  return { tone: "ok", text: "Đã cấu hình" };
+}
+
+/** The bytes of a `data:<type>;base64,<payload>` URL (the voice samples come this way). */
+export function dataUrlBytes(dataUrl: string): Uint8Array {
+  const m = /^data:[^;,]+;base64,(.*)$/s.exec(dataUrl);
+  if (!m) throw new Error("Dữ liệu âm thanh không hợp lệ.");
+  const bin = atob(m[1]!);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }

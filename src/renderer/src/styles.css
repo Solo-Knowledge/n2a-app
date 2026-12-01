@@ -173,6 +173,31 @@ main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-
 .settings-section h2 { margin: 0; }
 .settings-section .field { width: min(420px, 100%); }
 .settings-section p { margin: 0; overflow-wrap: anywhere; }
+
+/* ---- provider và giọng ---- */
+.provider-list { list-style: none; margin: 0; padding: 0; width: 100%; }
+.provider-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.provider-row:last-child { border-bottom: 0; }
+.provider-name { font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
+.provider-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.test-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.test-row [role="status"] { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.voices-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 4px; }
+.voices-head h3 { margin: 0; font-size: 14px; color: var(--strong); }
+.voices-head input { width: min(220px, 100%); }
+.voice-list, .pick-list { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.voice-row { display: flex; gap: 8px; align-items: center; padding: 4px 10px; border-bottom: 1px solid var(--line); }
+.voice-row:last-child, .pick-list li:last-child { border-bottom: 0; }
+.voice-pick { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.voice-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+input[type="radio"] { accent-color: var(--accent); padding: 0; width: 15px; height: 15px; }
+.star { flex: none; color: var(--accent-text); }
+.pick-list li { padding: 2px 10px; border-bottom: 1px solid var(--line); }
+.pick-list .check { margin: 4px 0; }
+.pick-name { min-width: 0; overflow-wrap: anywhere; }
+.remove-row { display: flex; gap: 10px; align-items: center; padding: 6px 10px; }
+.form .voice-change { margin: 0; font-size: 13.5px; }
+.actions.wrap { flex-wrap: wrap; }
 .setup { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 100vh; text-align: center; }
 .setup > * { margin: 0; max-width: 560px; overflow-wrap: anywhere; }
 .logo-mark.big { width: 56px; height: 56px; border-radius: 14px; font-size: 18px; }

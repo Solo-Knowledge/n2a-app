@@ -1,5 +1,19 @@
 import { expect, test } from "vitest";
-import { cardFacts, jobBadge, jobCounts, jobsHeadline, nameLookup, queueView, storyStats, videoBadge } from "./view";
+import {
+  cardFacts,
+  dataUrlBytes,
+  jobBadge,
+  jobCounts,
+  jobsHeadline,
+  nameLookup,
+  providerLabel,
+  providerStatus,
+  queueView,
+  selectAllState,
+  storyStats,
+  videoBadge,
+  voiceLabel,
+} from "./view";
 
 test("videoBadge", () => {
   expect(videoBadge({ state: "co-video", reasons: [], notes: [] })).toEqual({ tone: "ok", text: "Có video" });
@@ -49,4 +63,36 @@ test("queueView", () => {
   expect(queueView({ ...base, pendingJobs: 2 } as any, names, clock)).toMatchObject({ tone: "idle", title: "2 job đang chờ" });
   expect(queueView(base as any, names, clock)).toMatchObject({ tone: "idle", title: "Hàng chờ trống." });
   expect(nameLookup(undefined)("x")).toBe("x");
+});
+
+test("selectAllState drives the three-state checkbox", () => {
+  expect(selectAllState(0, 3)).toBe("none");
+  expect(selectAllState(2, 3)).toBe("some");
+  expect(selectAllState(3, 3)).toBe("all");
+  expect(selectAllState(0, 0)).toBe("none");
+});
+
+test("providerStatus: Edge is always ready; then not configured; then a failed test; else configured", () => {
+  expect(providerStatus({ name: "edge", configured: true }, undefined)).toEqual({ tone: "ok", text: "Sẵn sàng" });
+  expect(providerStatus({ name: "edge", configured: true }, "fail")).toEqual({ tone: "ok", text: "Sẵn sàng" });
+  expect(providerStatus({ name: "google", configured: false }, undefined)).toEqual({ tone: "none", text: "Chưa cấu hình" });
+  expect(providerStatus({ name: "google", configured: false }, "fail")).toEqual({ tone: "none", text: "Chưa cấu hình" });
+  expect(providerStatus({ name: "google", configured: true }, "fail")).toEqual({ tone: "err", text: "Lỗi kết nối" });
+  expect(providerStatus({ name: "google", configured: true }, "ok")).toEqual({ tone: "ok", text: "Đã cấu hình" });
+  expect(providerStatus({ name: "google", configured: true }, undefined)).toEqual({ tone: "ok", text: "Đã cấu hình" });
+});
+
+test("voiceLabel names the provider the way the screen does", () => {
+  expect(voiceLabel("google", "vi-VN-Neural2-A")).toBe("Google Cloud TTS · vi-VN-Neural2-A");
+  expect(voiceLabel("edge", "vi-VN-HoaiMyNeural")).toBe("Edge · vi-VN-HoaiMyNeural");
+  expect(voiceLabel("azure", "x")).toBe("Azure AI Speech · x");
+  expect(voiceLabel("openai", "gpt-4o-mini-tts/nova")).toBe("OpenAI TTS · gpt-4o-mini-tts/nova");
+  expect(voiceLabel("lạ", "x")).toBe("lạ · x");
+  expect(providerLabel("openai")).toBe("OpenAI TTS");
+});
+
+test("dataUrlBytes reads the audio a sample call returns", () => {
+  expect([...dataUrlBytes("data:audio/mpeg;base64,AQI=")]).toEqual([1, 2]);
+  expect([...dataUrlBytes("data:audio/wav;base64,")]).toEqual([]);
+  expect(() => dataUrlBytes("hello")).toThrow();
 });
