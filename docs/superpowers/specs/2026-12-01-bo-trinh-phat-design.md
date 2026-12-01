@@ -22,7 +22,7 @@ Người dùng nghe video `.mp4` bằng trình phát khác (VLC, MPC…). App ch
 
 **Gỡ bỏ:**
 - Renderer: `Player.tsx`, `PlayerProvider` trong `App.tsx`, nút "▶ Nghe" trên chương và nút "Nghe tiếp" trong `StoryScreen.tsx`, CSS của trình phát, CSP/`index.html` nếu chỉ phục vụ `n2a-media:`.
-- Main: `media.ts` (+ test), đăng ký giao thức `n2a-media` trong `index.ts`, `backgroundThrottling: false`, bước chặn `close` để flush, `controller.flushPlayer`/`positionSaved`, sự kiện `{ type: "flush" }` trong `shared/ipc.ts`, các lệnh `playInfo`, `adjacentChapter`, `resume`, `savePosition`, `playerIdle` (trong `api.ts` và danh sách tên lệnh ở `controller.ts`), preload nếu có phần riêng.
+- Main: mục khay "Phát / Dừng" (`toggle-play` trong `tray-model.ts`, `index.ts`, sự kiện `{ type: "toggle-play" }` trong `shared/ipc.ts`), `media.ts` (+ test), đăng ký giao thức `n2a-media` trong `index.ts`, `backgroundThrottling: false`, bước chặn `close` để flush, `controller.flushPlayer`/`positionSaved`, sự kiện `{ type: "flush" }` trong `shared/ipc.ts`, các lệnh `playInfo`, `adjacentChapter`, `resume`, `savePosition`, `playerIdle` (trong `api.ts` và danh sách tên lệnh ở `controller.ts`), preload nếu có phần riêng.
 - Core: `player.ts` (+ test), `listen.test.ts`, các hàm `playItems`, `playInfo`, `mediaPath`, `adjacentChapter`, `savePosition`, `resumeFor` trong `library.ts`, phần dời chỗ nghe trong `deleteChapter`, `subtitles/vtt.ts` và test của nó.
 - Dữ liệu: thêm bước cuối vào `MIGRATIONS` trong `store.ts`: `DROP TABLE IF EXISTS listen_positions;`. Không sửa bước cũ.
 - E2E (`scripts/e2e/app.mjs`): bỏ phần kiểm tra trình phát.
@@ -33,7 +33,7 @@ Người dùng nghe video `.mp4` bằng trình phát khác (VLC, MPC…). App ch
 - *(quyết định của Claude)* Thư mục `out/` chưa có (truyện chưa có video): tạo thư mục rồi mở, thay vì báo lỗi.
 - *(quyết định của Claude)* `shell.openPath` trả về chuỗi lỗi khác rỗng: báo lỗi cho người dùng bằng thông báo tiếng Việt như các lỗi khác.
 
-**Tài liệu:** cập nhật `AGENTS.md` (bỏ mô tả 3b về `n2a-media` và `listen_positions`), roadmap §5.7 và bảng giai đoạn (3b: "đã bỏ, xem spec này"), `docs/thiet-ke-he-thong.md` (schema và module), thêm ghi chú "đã bị thay thế" ở đầu spec 3b.
+**Tài liệu:** cập nhật `AGENTS.md` (bỏ mô tả 3b về `n2a-media` và `listen_positions`), roadmap §5.7 và bảng giai đoạn (3b: "đã bỏ, xem spec này"), `docs/thiet-ke-he-thong.md` (schema và module), thêm ghi chú "đã bị thay thế" ở đầu spec 3b, và bỏ "Phát/Dừng" khỏi menu khay trong spec 3c.
 
 ## Để lại cho người xây dựng
 
