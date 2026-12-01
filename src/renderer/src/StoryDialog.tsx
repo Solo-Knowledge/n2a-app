@@ -1,15 +1,32 @@
 import { Image as ImageIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText } from "./api";
 import { Modal, useUi } from "./ui";
+import { providerLabel, voiceLabel } from "./view";
 
-// The two Vietnamese voices the app knows (the full list needs the network and stays out of 3a, spec 2).
-const VOICES = [
-  { id: "vi-VN-HoaiMyNeural", label: "HoaiMy (nữ)" },
-  { id: "vi-VN-NamMinhNeural", label: "NamMinh (nam)" },
+type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
+type Group = { name: string; label: string; voices: Voice[] };
+
+// Shown when Edge's own voice list cannot be loaded (no network), so a story can still pick one of the two usual voices.
+const EDGE_FALLBACK: Voice[] = [
+  { id: "vi-VN-HoaiMyNeural", name: "HoaiMy", language: "vi-VN", gender: "Female" },
+  { id: "vi-VN-NamMinhNeural", name: "NamMinh", language: "vi-VN", gender: "Male" },
 ];
 
-export type StoryForEdit = { slug: string; name: string; sourceUrl: string | null; voice: string | null; rate: number | null; thumbnailGenerated: boolean };
+const CUSTOM = "__custom";
+/** A select value is "<provider>/<voice>"; a voice id may hold "/" (OpenAI's "tts-1-hd/nova"), a provider name never does. */
+const keyOf = (provider: string, voice: string) => `${provider}/${voice}`;
+const splitKey = (k: string) => ({ provider: k.slice(0, k.indexOf("/")), voice: k.slice(k.indexOf("/") + 1) });
+
+export type StoryForEdit = {
+  slug: string;
+  name: string;
+  sourceUrl: string | null;
+  provider: string | null;
+  voice: string | null;
+  rate: number | null;
+  thumbnailGenerated: boolean;
+};
 
 const imgPath = (e: React.DragEvent): string | undefined => {
   const f = e.dataTransfer.files[0];
@@ -38,13 +55,38 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const [thumb, setThumb] = useState<string>();
   const [bg, setBg] = useState<string>();
   const [bgFromThumb, setBgFromThumb] = useState(false);
-  const initialVoice = story?.voice ?? "";
-  const known = VOICES.some((v) => v.id === initialVoice);
-  const [voiceMode, setVoiceMode] = useState<string>(initialVoice === "" ? "" : known ? initialVoice : "custom");
-  const [custom, setCustom] = useState(known ? "" : initialVoice);
+  // "" = follow the default, CUSTOM = typed by hand, else "<provider>/<voice>" from a list.
+  const current = story?.provider && story.voice ? { provider: story.provider, voice: story.voice } : null;
+  const [pick, setPick] = useState<string>(current ? keyOf(current.provider, current.voice) : "");
+  const [customProvider, setCustomProvider] = useState(current?.provider ?? "edge");
+  const [customVoice, setCustomVoice] = useState("");
+  const [groups, setGroups] = useState<Group[] | null>(null);
   const [rate, setRate] = useState(story?.rate === null || story?.rate === undefined ? "" : String(story.rate));
   const [busy, setBusy] = useState(false);
-  const voice = voiceMode === "custom" ? custom.trim() : voiceMode;
+  // The voices of every provider that has a key (Edge always): a provider that fails to load is left out.
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const ready = (await api.providers()).filter((p) => p.configured);
+      const loaded = await Promise.all(
+        ready.map(async (p): Promise<Group | null> => {
+          try {
+            return { name: p.name, label: p.label, voices: await api.providerVoices(p.name) };
+          } catch {
+            return p.name === "edge" ? { name: p.name, label: p.label, voices: EDGE_FALLBACK } : null;
+          }
+        }),
+      );
+      if (live) setGroups(loaded.filter((g): g is Group => g !== null));
+    })().catch(() => live && setGroups([{ name: "edge", label: "Edge", voices: EDGE_FALLBACK }]));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const pair = pick === "" ? null : pick === CUSTOM ? { provider: customProvider, voice: customVoice.trim() } : splitKey(pick);
+  const listed = (groups ?? []).some((g) => g.voices.some((v) => keyOf(g.name, v.id) === pick));
+  const customProviders = [...new Set([...(groups ?? []).map((g) => g.name), customProvider])];
 
   const rateValue = rate.trim() === "" ? null : Number(rate);
   const submit = async (ev: React.FormEvent) => {
@@ -52,19 +94,21 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
     setBusy(true);
     try {
       if (rateValue !== null && !Number.isFinite(rateValue)) throw new Error("Tốc độ phải là số.");
+      if (pair && pair.voice === "") throw new Error("Hãy nhập mã giọng.");
       if (!story) {
         if (!thumb && !(await confirm("Chưa chọn thumbnail: app sẽ tự tạo ảnh có tên truyện. Tiếp tục?", "Tiếp tục"))) return;
-        const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, thumbnail: thumb, background: bg, voice: voice || undefined, rate: rateValue ?? undefined });
+        const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, thumbnail: thumb, background: bg, provider: pair?.provider, voice: pair?.voice, rate: rateValue ?? undefined });
         r.warnings.forEach((w) => notify(w, "warn"));
         notify(`Đã thêm truyện “${r.name}”.`);
         onClose(r.slug);
       } else {
         const patch = {
           name, sourceUrl: url, thumbnail: thumb, background: bg, backgroundFromThumbnail: bgFromThumb || undefined,
-          voice: voice === "" ? null : voice, rate: rateValue,
+          // the pair goes whole: both null = follow the default
+          provider: pair?.provider ?? null, voice: pair?.voice ?? null, rate: rateValue,
         };
-        const same = (voice === "" ? null : voice) === story.voice && rateValue === story.rate;
-        const { affectedChapters } = await api.previewStory(story.slug, { ...(same ? {} : { voice: patch.voice, rate: patch.rate }), background: !!bg || bgFromThumb });
+        const same = (pair?.provider ?? null) === story.provider && (pair?.voice ?? null) === story.voice && rateValue === story.rate;
+        const { affectedChapters } = await api.previewStory(story.slug, { ...(same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate }), background: !!bg || bgFromThumb });
         if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch). Tiếp tục?`, "Lưu"))) return;
         const r = await api.setStory(story.slug, patch);
         r.warnings.forEach((w) => notify(w, "warn"));
@@ -96,15 +140,31 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         <div className="two">
           <label className="field">
             <span>Giọng</span>
-            <select value={voiceMode} onChange={(e) => setVoiceMode(e.target.value)}>
+            <select value={pick} onChange={(e) => setPick(e.target.value)}>
               <option value="">Theo mặc định</option>
-              {VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-              <option value="custom">Nhập mã giọng…</option>
+              {/* the story's own voice while the lists load, or when its provider has no list now */}
+              {current && pick === keyOf(current.provider, current.voice) && !listed && <option value={pick}>{voiceLabel(current.provider, current.voice)}</option>}
+              {groups?.map((g) => (
+                <optgroup key={g.name} label={g.label}>
+                  {g.voices.map((v) => <option key={v.id} value={keyOf(g.name, v.id)}>{v.gender ? `${v.id} · ${v.gender}` : v.id}</option>)}
+                </optgroup>
+              ))}
+              <option value={CUSTOM}>Mã giọng khác…</option>
             </select>
           </label>
           <label className="field"><span>Tốc độ</span><input value={rate} onChange={(e) => setRate(e.target.value)} placeholder="để trống = theo mặc định (1.0 = bình thường)" inputMode="decimal" /></label>
         </div>
-        {voiceMode === "custom" && <label className="field"><span>Mã giọng</span><input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="vi-VN-…Neural" /></label>}
+        {pick === CUSTOM && (
+          <div className="two">
+            <label className="field">
+              <span>Provider</span>
+              <select value={customProvider} onChange={(e) => setCustomProvider(e.target.value)}>
+                {customProviders.map((n) => <option key={n} value={n}>{providerLabel(n)}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>Mã giọng</span><input value={customVoice} onChange={(e) => setCustomVoice(e.target.value)} placeholder="vi-VN-…Neural" /></label>
+          </div>
+        )}
         <div className="actions">
           <button type="button" className="ghost" onClick={() => onClose()}>Huỷ</button>
           <button className="primary" disabled={busy || name.trim() === ""}>{story ? "Lưu" : "Thêm truyện"}</button>
