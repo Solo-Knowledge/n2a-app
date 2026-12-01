@@ -1,5 +1,33 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Check, CircleX, Clock, LoaderCircle, TriangleAlert } from "lucide-react";
 import { api } from "./api";
+import type { Badge, Tone } from "./view";
+
+// ---- status pills ----
+export function ToneIcon({ tone }: { tone: Tone }) {
+  const p = { size: 13 };
+  if (tone === "ok") return <Check {...p} />;
+  if (tone === "warn") return <TriangleAlert {...p} />;
+  if (tone === "err") return <CircleX {...p} />;
+  if (tone === "run") return <LoaderCircle {...p} className="spin" />;
+  return <Clock {...p} />;
+}
+export function Pill({ badge, className }: { badge: Badge; className?: string }) {
+  return (
+    <span className={`pill ${badge.tone}${className ? ` ${className}` : ""}`}>
+      <ToneIcon tone={badge.tone} />
+      {badge.text}
+    </span>
+  );
+}
+export function Progress({ ratio, ok }: { ratio: number; ok?: boolean }) {
+  const pct = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+  return (
+    <div className={`progress${ok ? " ok" : ""}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+      <span style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
 
 // ---- toasts and confirmations ----
 type Toast = { id: number; text: string; kind: "ok" | "error" | "warn" };
@@ -26,7 +54,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`}>
-            {t.text}
+            <ToneIcon tone={t.kind === "error" ? "err" : t.kind} />
+            <span>{t.text}</span>
           </div>
         ))}
       </div>
