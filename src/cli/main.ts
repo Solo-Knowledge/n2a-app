@@ -4,7 +4,7 @@ import { FfmpegError, FFmpegMissing, type FfmpegTools, type ImageInfo, probeImag
 import { roundHalfEven } from "../core/num";
 import { srtPath } from "../core/output-files";
 import { ChunkFailed, convert } from "../core/pipeline";
-import { ProviderError, synthesisSettings, UnknownProviderError } from "../core/providers/base";
+import { ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError } from "../core/providers/base";
 import { getProvider } from "../core/providers/index";
 import { InputError } from "../core/text/loader";
 import { LIBRARY_COMMANDS, LIBRARY_HELP, runLibraryCommand } from "./library-cli";
@@ -180,7 +180,7 @@ async function cmdConvert(args: string[], io: Io, o: RunOptions): Promise<number
     io.err(`-o phải là file .mp4: ${output}\n`);
     return 2;
   }
-  const provider = getProvider(values.provider);
+  const provider = getProvider(values.provider, o.env);
   const tools = await (o.tools ?? resolveFfmpeg)();
   let image: ImageInfo | null = null;
   if (values.image !== undefined) {
@@ -224,7 +224,7 @@ async function cmdVoices(args: string[], io: Io, o: RunOptions): Promise<number>
     return 0;
   }
   if (positionals.length > 0) throw new UsageError(`voices không nhận tham số: ${positionals.join(" ")}`);
-  const provider = getProvider(values.provider);
+  const provider = getProvider(values.provider, o.env);
   let voices;
   try {
     voices = await untilAborted(provider.listVoices(values.lang || undefined), o.signal);
@@ -267,7 +267,7 @@ export async function run(argv: string[], io: Io, o: RunOptions = {}): Promise<n
       io.err(`Tham số không hợp lệ: ${e.message}\nChạy "n2a --help" để xem cách dùng.\n`);
       return 2;
     }
-    if (e instanceof InputError || e instanceof UnknownProviderError || e instanceof FFmpegMissing) {
+    if (e instanceof InputError || e instanceof UnknownProviderError || e instanceof ProviderNotConfigured || e instanceof FFmpegMissing) {
       io.err(`${e.message}\n`);
       return 2;
     }

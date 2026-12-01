@@ -1,16 +1,50 @@
 // Registers the built-in providers. Import providers through this module so they are always registered.
-import { createProvider, registeredNames, registerProvider, type TTSProvider } from "./base";
+import {
+  createProvider,
+  providerMeta,
+  registeredNames,
+  registerProvider,
+  type ProviderSettings,
+  type TTSProvider,
+} from "./base";
+import { readProviderSettings } from "./config";
 import { EdgeProvider } from "./edge";
 import { FakeProvider } from "./fake";
 
-registerProvider("edge", () => new EdgeProvider());
+type Env = Record<string, string | undefined>;
+
+registerProvider({ name: "edge", label: "Edge", free: true, removable: false, fields: [] }, () => new EdgeProvider());
 // N2A_FAKE_DELAY_MS lets the end-to-end Ctrl+C test (scripts/e2e-interrupt.mjs) run a slow, interruptible conversion.
-registerProvider("fake", () => new FakeProvider({ delayMs: Number(process.env.N2A_FAKE_DELAY_MS) || 0 }));
+registerProvider(
+  { name: "fake", label: "Fake", free: true, removable: false, fields: [], hidden: true },
+  () => new FakeProvider({ delayMs: Number(process.env.N2A_FAKE_DELAY_MS) || 0 }),
+);
 
 export function providerNames(): string[] {
   return registeredNames();
 }
 
-export function getProvider(name: string): TTSProvider {
-  return createProvider(name);
+/** `N2A_PROVIDER` (tests) makes one provider stand in for every other; it wins when it differs from `name`. */
+function effectiveName(name: string, env: Env): string {
+  const o = env.N2A_PROVIDER;
+  return o && o !== name ? o : name;
+}
+
+/** The provider `name`, built from the settings saved in config.json. Throws `ProviderNotConfigured` when they are missing. */
+export function getProvider(name: string, env: Env = process.env): TTSProvider {
+  const target = effectiveName(name, env);
+  const needsConfig = providerMeta(target).fields.length > 0;
+  return createProvider(target, needsConfig ? (readProviderSettings(target, env) ?? {}) : {});
+}
+
+/** Like `getProvider`, but from settings the user has typed and not saved yet. */
+export function providerFromSettings(name: string, cfg: ProviderSettings, env: Env = process.env): TTSProvider {
+  const target = effectiveName(name, env);
+  return target === name ? createProvider(name, cfg) : getProvider(name, env);
+}
+
+/** Proves the provider's settings work: its own `testConnection`, else a voice list. */
+export async function testProvider(p: TTSProvider, signal?: AbortSignal): Promise<void> {
+  if (p.testConnection) await p.testConnection(signal);
+  else await p.listVoices("vi");
 }

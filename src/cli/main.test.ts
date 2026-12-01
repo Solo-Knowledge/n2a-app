@@ -4,9 +4,20 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FFmpegMissing, resolveFfmpeg } from "../core/media/ffmpeg";
-import { PermanentProviderError, registerProvider, TransientProviderError } from "../core/providers/base";
+import { PermanentProviderError, type ProviderMeta, registerProvider as register, TransientProviderError } from "../core/providers/base";
 import { FakeProvider } from "../core/providers/fake";
 import { abortedSoon, normalizeDisplayPath, run, type RunOptions } from "./main";
+
+const meta = (name: string, fields: ProviderMeta["fields"] = []): ProviderMeta => ({
+  name,
+  label: name,
+  free: true,
+  removable: false,
+  hidden: true,
+  fields,
+});
+const registerProvider = (name: string, factory: Parameters<typeof register>[1], fields?: ProviderMeta["fields"]) =>
+  register(meta(name, fields), factory);
 
 const pkgVersion: string = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 const FIRST_LINE = "n2a — chuyển tiểu thuyết tiếng Việt thành sách nói";
@@ -170,6 +181,15 @@ test("an abort wins over an error that follows it", async () => {
   }));
   const r = await call(["convert", "c1.txt", "--provider", "test-abort-then-fail"], { signal: c.signal });
   expect(r.code).toBe(130);
+});
+
+test("an unconfigured provider exits 2 with the standard message", async () => {
+  registerProvider("test-keyed-cli", () => new FakeProvider(), [{ id: "apiKey", label: "API key", secret: true }]);
+  const r = await call(["voices", "--provider", "test-keyed-cli"], { env: { N2A_CONFIG_DIR: join(dir, "cfg") } });
+  expect(r.code).toBe(2);
+  expect(r.err).toBe("Chưa cấu hình provider test-keyed-cli. Vào Cài đặt › Provider để nhập key.\n");
+  const c = await call(["convert", "c1.txt", "--provider", "test-keyed-cli"], { env: { N2A_CONFIG_DIR: join(dir, "cfg") } });
+  expect(c.code).toBe(2);
 });
 
 test("voices: a provider failure exits 1 without a stack trace", async () => {

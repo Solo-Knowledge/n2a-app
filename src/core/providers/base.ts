@@ -47,28 +47,79 @@ export interface TTSProvider {
   readonly maxChunkChars: number;
   synthesize(text: string, settings: SynthesisSettings, signal?: AbortSignal): Promise<AudioChunk>;
   listVoices(language?: string): Promise<Voice[]>;
+  /** Cheap authenticated call that proves the settings work. Absent: the framework falls back to `listVoices`. */
+  testConnection?(signal?: AbortSignal): Promise<void>;
+}
+
+/** The provider needs settings (a key...) that the user has not entered. Permanent: retrying cannot help. */
+export class ProviderNotConfigured extends PermanentProviderError {
+  override name = "ProviderNotConfigured";
 }
 
 export class UnknownProviderError extends Error {
   override name = "UnknownProviderError";
 }
 
-const registry = new Map<string, () => TTSProvider>();
+/** One setting the user fills in for a provider. `secret` fields are never sent back to the screen. */
+export type ProviderField = { id: string; label: string; secret: boolean };
 
-export function registerProvider(name: string, factory: () => TTSProvider): void {
-  registry.set(name, factory);
+export type ProviderMeta = {
+  name: string;
+  label: string;
+  free: boolean;
+  removable: boolean;
+  /** Settings the provider needs. Empty: it works without configuration. */
+  fields: ProviderField[];
+  /** Registered but not listed to the user (the fake provider of the tests). */
+  hidden?: boolean;
+};
+
+/** Saved settings of one provider: field id → value. */
+export type ProviderSettings = Record<string, string>;
+
+type Registered = { meta: ProviderMeta; factory: (cfg: ProviderSettings) => TTSProvider };
+const registry = new Map<string, Registered>();
+
+/** Display order of the providers the user can see. Other visible ones follow by name. */
+const DISPLAY_ORDER = ["edge", "azure", "google", "openai"];
+
+export function registerProvider(meta: ProviderMeta, factory: (cfg: ProviderSettings) => TTSProvider): void {
+  registry.set(meta.name, { meta, factory });
 }
 
 export function registeredNames(): string[] {
   return [...registry.keys()].sort();
 }
 
-export function createProvider(name: string): TTSProvider {
-  const factory = registry.get(name);
-  if (!factory) {
-    throw new UnknownProviderError(
-      `Không có provider '${name}'. Các provider có sẵn: ${registeredNames().join(", ")}`,
-    );
+function unknown(name: string): UnknownProviderError {
+  return new UnknownProviderError(`Không có provider '${name}'. Các provider có sẵn: ${registeredNames().join(", ")}`);
+}
+
+export function providerMeta(name: string): ProviderMeta {
+  const r = registry.get(name);
+  if (!r) throw unknown(name);
+  return r.meta;
+}
+
+/** The providers to show, in display order. */
+export function providerMetas(): ProviderMeta[] {
+  const visible = [...registry.values()].map((r) => r.meta).filter((m) => !m.hidden);
+  const rank = (m: ProviderMeta) => {
+    const i = DISPLAY_ORDER.indexOf(m.name);
+    return i < 0 ? DISPLAY_ORDER.length : i;
+  };
+  return visible.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+export const notConfiguredMessage = (label: string) =>
+  `Chưa cấu hình provider ${label}. Vào Cài đặt › Provider để nhập key.`;
+
+/** Builds the provider from `cfg`. A missing or blank field throws `ProviderNotConfigured`. */
+export function createProvider(name: string, cfg: ProviderSettings = {}): TTSProvider {
+  const r = registry.get(name);
+  if (!r) throw unknown(name);
+  if (r.meta.fields.some((f) => (cfg[f.id] ?? "").trim() === "")) {
+    throw new ProviderNotConfigured(notConfiguredMessage(r.meta.label));
   }
-  return factory();
+  return r.factory(cfg);
 }

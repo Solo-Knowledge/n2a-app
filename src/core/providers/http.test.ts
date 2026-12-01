@@ -1,0 +1,74 @@
+import { expect, test } from "vitest";
+import { PermanentProviderError, TransientProviderError } from "./base";
+import { requestBytes, requestJson, type Fetch } from "./http";
+
+const respond = (status: number, body: BodyInit = ""): Fetch => async () => new Response(body, { status });
+
+test("401 and 403 are permanent, with the key hint", async () => {
+  for (const status of [401, 403]) {
+    const p = requestBytes(respond(status, "denied"), "Azure", "https://x/y", {});
+    await expect(p).rejects.toBeInstanceOf(PermanentProviderError);
+    await expect(requestBytes(respond(status), "Azure", "https://x/y", {})).rejects.toThrow(
+      `Azure: key không hợp lệ hoặc không có quyền (HTTP ${status})`,
+    );
+  }
+});
+
+test("429, 408 and 5xx are transient", async () => {
+  for (const status of [429, 408, 500, 503]) {
+    await expect(requestBytes(respond(status), "X", "https://x/y", {})).rejects.toBeInstanceOf(TransientProviderError);
+  }
+});
+
+test("a failed fetch is transient", async () => {
+  const f: Fetch = async () => {
+    throw new TypeError("fetch failed");
+  };
+  await expect(requestBytes(f, "X", "https://x/y", {})).rejects.toBeInstanceOf(TransientProviderError);
+});
+
+test("an AbortError is rethrown unchanged", async () => {
+  const abort = new DOMException("aborted", "AbortError");
+  const f: Fetch = async () => {
+    throw abort;
+  };
+  await expect(requestBytes(f, "X", "https://x/y", {})).rejects.toBe(abort);
+});
+
+test("400 and 404 are permanent and carry at most 200 characters of the body", async () => {
+  const long = "e".repeat(500);
+  for (const status of [400, 404]) {
+    const err = await requestBytes(respond(status, long), "X", "https://x/y", {}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PermanentProviderError);
+    const msg = (err as Error).message;
+    expect(msg).toContain("e".repeat(200));
+    expect(msg).not.toContain("e".repeat(201));
+  }
+});
+
+test("200 returns the bytes", async () => {
+  const bytes = await requestBytes(respond(200, new Uint8Array([1, 2, 3])), "X", "https://x/y", {});
+  expect([...bytes]).toEqual([1, 2, 3]);
+});
+
+test("requestJson parses the body, and passes url, init and signal on", async () => {
+  let seen: { url: string; init?: RequestInit } | undefined;
+  const f: Fetch = async (url, init) => {
+    seen = { url: String(url), init };
+    return new Response(JSON.stringify({ a: 1 }), { status: 200 });
+  };
+  const signal = new AbortController().signal;
+  const j = await requestJson<{ a: number }>(f, "X", "https://x/y", { method: "POST", headers: { h: "1" } }, signal);
+  expect(j).toEqual({ a: 1 });
+  expect(seen?.url).toBe("https://x/y");
+  expect(seen?.init?.method).toBe("POST");
+  expect(seen?.init?.signal).toBe(signal);
+});
+
+test("a 200 body that is not JSON is transient", async () => {
+  await expect(requestJson(respond(200, "<html>"), "X", "https://x/y", {})).rejects.toBeInstanceOf(TransientProviderError);
+});
+
+test("other client errors are permanent", async () => {
+  await expect(requestBytes(respond(402, "pay"), "X", "https://x/y", {})).rejects.toBeInstanceOf(PermanentProviderError);
+});
