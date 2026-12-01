@@ -82,16 +82,7 @@ export function Thumb({ slug, rev, className }: { slug: string; rev: number; cla
 }
 
 // ---- labels ----
-export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ", nen: "nền" };
-export const JOB_STATUS: Record<string, string> = {
-  cho: "chờ",
-  "dang-chay": "đang chạy",
-  "tam-dung": "tạm dừng",
-  xong: "xong",
-  "xong-co-loi": "xong, có lỗi",
-  "da-huy": "đã huỷ",
-};
-export const ITEM_STATUS: Record<string, string> = { cho: "chờ", "dang-lam": "đang làm", xong: "xong", loi: "lỗi", "bo-qua": "bỏ qua" };
+export { ITEM_STATUS, JOB_STATUS, REASON } from "./view";
 export const fmtTime = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString("vi-VN") : "—");
 export const fmtClock = (ms: number) => new Date(ms).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 export const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);

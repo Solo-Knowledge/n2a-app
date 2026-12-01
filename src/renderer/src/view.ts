@@ -1,0 +1,96 @@
+// Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
+export type Tone = "ok" | "warn" | "err" | "run" | "none";
+export type Badge = { tone: Tone; text: string };
+
+export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ", nen: "nền" };
+export const JOB_STATUS: Record<string, string> = {
+  cho: "chờ",
+  "dang-chay": "đang chạy",
+  "tam-dung": "tạm dừng",
+  xong: "xong",
+  "xong-co-loi": "xong, có lỗi",
+  "da-huy": "đã huỷ",
+};
+export const ITEM_STATUS: Record<string, string> = { cho: "chờ", "dang-lam": "đang làm", xong: "xong", loi: "lỗi", "bo-qua": "bỏ qua" };
+export const JOB_TONE: Record<string, Tone> = { cho: "none", "dang-chay": "run", "tam-dung": "warn", xong: "ok", "xong-co-loi": "err", "da-huy": "none" };
+export const ITEM_TONE: Record<string, Tone> = { cho: "none", "dang-lam": "run", xong: "ok", loi: "err", "bo-qua": "warn" };
+
+const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
+
+export function videoBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
+  const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
+  switch (c.state) {
+    case "co-video":
+      return { tone: "ok", text: `Có video${notes}` };
+    case "lech":
+      return { tone: "warn", text: `Lệch: ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}${notes}` };
+    case "mat-file":
+      return { tone: "warn", text: `Mất file video${notes}` };
+    default:
+      return { tone: "none", text: `Chưa có video${notes}` };
+  }
+}
+
+export function jobBadge(j: { jobId: number; status: string; done: number; total: number; error: string | null } | null): Badge | null {
+  if (!j) return null;
+  if (j.status === "cho") return { tone: "none", text: `Chờ ở job #${j.jobId}` };
+  if (j.status === "dang-lam") return { tone: "run", text: `Job #${j.jobId} · đoạn ${j.done}/${j.total}` };
+  if (j.status === "loi") return { tone: "err", text: `Lỗi ở job #${j.jobId}${j.error ? `: ${j.error}` : ""}` };
+  return { tone: "none", text: `Job #${j.jobId}` };
+}
+
+export function storyStats(chapters: { state: string; job: { status: string } | null }[]): { outdated: number; failed: number } {
+  return {
+    outdated: chapters.filter((c) => c.state === "lech" || c.state === "mat-file").length,
+    failed: chapters.filter((c) => c.job?.status === "loi").length,
+  };
+}
+
+export function cardFacts(s: { slug: string; chapters: number; withVideo: number; outdated: number }, runningSlug: string | null) {
+  return { ratio: ratio(s.withVideo, s.chapters), full: s.chapters > 0 && s.withVideo === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
+}
+
+export function jobsHeadline(jobs: { status: string }[]): string {
+  const running = jobs.filter((j) => j.status === "dang-chay").length;
+  const waiting = jobs.filter((j) => j.status === "cho").length;
+  return [running && `${running} đang chạy`, waiting && `${waiting} đang chờ`].filter(Boolean).join(", ");
+}
+
+export function jobCounts(j: { items: Record<string, number> }) {
+  const done = j.items.xong ?? 0;
+  const failed = j.items.loi ?? 0;
+  const total = Object.values(j.items).reduce((a, b) => a + b, 0);
+  return { done, failed, total, ratio: ratio(done, total) };
+}
+
+export type QueueStatus = Awaited<ReturnType<typeof import("./api").api.queueStatus>>;
+export type QueueView = {
+  tone: "run" | "idle" | "paused" | "warn";
+  title: string;
+  detail: string | null;
+  progress: string | null;
+  ratio: number | null;
+  jobId: number | null;
+};
+
+export function nameLookup(stories: { slug: string; name: string }[] | undefined): (slug: string) => string {
+  const m = new Map((stories ?? []).map((s) => [s.slug, s.name]));
+  return (slug) => m.get(slug) ?? slug;
+}
+
+export function queueView(q: QueueStatus, nameOf: (slug: string) => string, clock: (ms: number) => string): QueueView {
+  const none = { progress: null, ratio: null, jobId: null };
+  if (q.paused && q.pauseReason === "edge")
+    return { tone: "warn", title: "Hàng chờ đã dừng", detail: "Không gửi được tới dịch vụ đọc. Kiểm tra mạng rồi bấm Tiếp tục.", ...none };
+  if (q.paused) return { tone: "paused", title: "Hàng chờ đang tạm dừng", detail: null, ...none };
+  const cur = q.current;
+  const curText = cur ? `${nameOf(cur.story)} · ${cur.chapter}` : null;
+  const run = cur ? { progress: `đoạn ${cur.done}/${cur.total} · job #${cur.jobId}`, ratio: ratio(cur.done, cur.total), jobId: cur.jobId } : none;
+  if (q.runner?.name === "cli") {
+    const since = `từ ${clock(q.runner.since)}`;
+    return { tone: "run", title: "CLI đang chuyển thể", detail: curText ? `${since} · ${curText}` : since, ...run };
+  }
+  if (cur) return { tone: "run", title: "Đang chuyển thể", detail: curText, ...run };
+  if (q.pendingJobs > 0) return { tone: "idle", title: `${q.pendingJobs} job đang chờ`, detail: null, ...none };
+  return { tone: "idle", title: "Hàng chờ trống.", detail: null, ...none };
+}

@@ -1,0 +1,48 @@
+import { expect, test } from "vitest";
+import { cardFacts, jobBadge, jobCounts, jobsHeadline, nameLookup, queueView, storyStats, videoBadge } from "./view";
+
+test("videoBadge", () => {
+  expect(videoBadge({ state: "co-video", reasons: [], notes: [] })).toEqual({ tone: "ok", text: "Có video" });
+  expect(videoBadge({ state: "lech", reasons: ["noi-dung", "nen"], notes: [] })).toEqual({ tone: "warn", text: "Lệch: nội dung, nền" });
+  expect(videoBadge({ state: "mat-file", reasons: [], notes: ["x"] })).toEqual({ tone: "warn", text: "Mất file video (x)" });
+  expect(videoBadge({ state: "chua-co", reasons: [], notes: [] })).toEqual({ tone: "none", text: "Chưa có video" });
+});
+test("jobBadge", () => {
+  expect(jobBadge(null)).toBeNull();
+  expect(jobBadge({ jobId: 8, status: "cho", done: 0, total: 0, error: null })).toEqual({ tone: "none", text: "Chờ ở job #8" });
+  expect(jobBadge({ jobId: 7, status: "dang-lam", done: 12, total: 31, error: null })).toEqual({ tone: "run", text: "Job #7 · đoạn 12/31" });
+  expect(jobBadge({ jobId: 6, status: "loi", done: 0, total: 0, error: "mất mạng" })).toEqual({ tone: "err", text: "Lỗi ở job #6: mất mạng" });
+  expect(jobBadge({ jobId: 6, status: "loi", done: 0, total: 0, error: null })).toEqual({ tone: "err", text: "Lỗi ở job #6" });
+});
+test("storyStats đếm lệch (lech + mat-file) và lỗi", () => {
+  expect(storyStats([{ state: "lech", job: null }, { state: "mat-file", job: null }, { state: "chua-co", job: { status: "loi" } }, { state: "co-video", job: { status: "cho" } }])).toEqual({ outdated: 2, failed: 1 });
+});
+test("cardFacts", () => {
+  expect(cardFacts({ slug: "a", chapters: 58, withVideo: 42, outdated: 1 }, "a")).toEqual({ ratio: 42 / 58, full: false, running: true });
+  expect(cardFacts({ slug: "b", chapters: 30, withVideo: 30, outdated: 0 }, null)).toEqual({ ratio: 1, full: true, running: false });
+  expect(cardFacts({ slug: "c", chapters: 0, withVideo: 0, outdated: 0 }, "a")).toEqual({ ratio: 0, full: false, running: false });
+});
+test("jobsHeadline", () => {
+  expect(jobsHeadline([{ status: "dang-chay" }, { status: "cho" }, { status: "xong" }])).toBe("1 đang chạy, 1 đang chờ");
+  expect(jobsHeadline([{ status: "cho" }, { status: "cho" }])).toBe("2 đang chờ");
+  expect(jobsHeadline([{ status: "xong" }])).toBe("");
+});
+test("jobCounts", () => {
+  expect(jobCounts({ items: { xong: 9, loi: 1 } })).toEqual({ done: 9, failed: 1, total: 10, ratio: 0.9 });
+  expect(jobCounts({ items: {} })).toEqual({ done: 0, failed: 0, total: 0, ratio: 0 });
+});
+const base = { paused: false, pauseReason: null, pendingJobs: 0, runner: null, current: null };
+const names = nameLookup([{ slug: "kiem-lai", name: "Kiếm Lai" }]);
+const clock = () => "14:02";
+test("queueView", () => {
+  expect(queueView({ ...base, paused: true, pauseReason: "edge" } as any, names, clock)).toMatchObject({ tone: "warn", title: "Hàng chờ đã dừng", detail: "Không gửi được tới dịch vụ đọc. Kiểm tra mạng rồi bấm Tiếp tục." });
+  expect(queueView({ ...base, paused: true } as any, names, clock)).toMatchObject({ tone: "paused", title: "Hàng chờ đang tạm dừng", detail: null });
+  const cur = { jobId: 7, story: "kiem-lai", chapter: "Chương 43", done: 12, total: 31 };
+  expect(queueView({ ...base, current: cur } as any, names, clock)).toEqual({ tone: "run", title: "Đang chuyển thể", detail: "Kiếm Lai · Chương 43", progress: "đoạn 12/31 · job #7", ratio: 12 / 31, jobId: 7 });
+  expect(queueView({ ...base, runner: { name: "cli", since: 0 }, current: null } as any, names, clock)).toMatchObject({ tone: "run", title: "CLI đang chuyển thể", detail: "từ 14:02", jobId: null });
+  expect(queueView({ ...base, runner: { name: "cli", since: 0 }, current: cur } as any, names, clock)).toMatchObject({ tone: "run", title: "CLI đang chuyển thể", detail: "từ 14:02 · Kiếm Lai · Chương 43", progress: "đoạn 12/31 · job #7", jobId: 7 });
+  expect(queueView({ ...base, paused: true, current: cur } as any, names, clock)).toMatchObject({ tone: "paused", jobId: null });
+  expect(queueView({ ...base, pendingJobs: 2 } as any, names, clock)).toMatchObject({ tone: "idle", title: "2 job đang chờ" });
+  expect(queueView(base as any, names, clock)).toMatchObject({ tone: "idle", title: "Hàng chờ trống." });
+  expect(nameLookup(undefined)("x")).toBe("x");
+});
