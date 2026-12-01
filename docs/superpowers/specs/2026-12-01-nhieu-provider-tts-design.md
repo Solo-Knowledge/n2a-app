@@ -218,9 +218,32 @@ Provider
 - Mẫu không đi qua cache chunk.
 
 **Xóa provider**
-- Bị chặn nếu giọng mặc định hoặc bất kỳ truyện nào đang dùng provider đó.
-- Khi bị chặn, thông báo liệt kê các truyện liên quan.
-- Xóa chỉ gỡ mục đó khỏi `config.json`.
+- **Giọng mặc định đang dùng provider này**: bị chặn. Thông báo "Hãy chọn giọng mặc định thuộc provider khác trước khi xóa." *(quyết định của Claude: nếu không chặn thì sẽ không có giọng mặc định nào để chuyển truyện sang.)*
+- **Không truyện nào dùng provider này**: hỏi xác nhận đơn giản rồi xóa.
+- **Có truyện đang ghim giọng của provider này**: mở hộp xác nhận liệt kê các truyện đó và đề xuất chuyển tất cả sang **giọng mặc định**.
+
+```
+┌ Xóa provider Google Cloud TTS ──────────────────┐
+│ Các truyện sau đang dùng giọng của Google:      │
+│   God Eater   vi-VN-Neural2-A   12 chương sẽ làm lại │
+│   Truyện B    vi-VN-Neural2-D    3 chương sẽ làm lại │
+│                                                 │
+│ Khi xóa, các truyện này sẽ chuyển sang dùng     │
+│ giọng mặc định (Edge · vi-VN-HoaiMyNeural).     │
+│                       [Hủy]  [Chuyển và xóa]    │
+└─────────────────────────────────────────────────┘
+```
+
+- Hộp này **không có checkbox**: provider bị xóa thì không truyện nào giữ được giọng của nó.
+- Bấm **Chuyển và xóa**:
+  - trong **một giao dịch**, các truyện đó được đặt `stories.provider/voice = null` (theo mặc định), còn tốc độ riêng của truyện giữ nguyên;
+  - sau đó gỡ mục provider khỏi `config.json`;
+  - nếu bước ghi `config.json` lỗi, các truyện đã chuyển vẫn giữ nguyên (chúng vẫn chạy được bằng giọng mặc định). App báo lỗi để người dùng thử xóa lại.
+- **Core** (`core/library`):
+  - `previewRemoveProvider(name)` → `{ blockedByDefault, stories: [{ slug, name, voice, affectedChapters }] }`;
+  - `moveStoriesToDefault(name)` chuyển các truyện của provider đó về mặc định.
+  - Việc gỡ khỏi `config.json` nằm ở module cấu hình provider. Lệnh `api` gọi lần lượt hai bước.
+- Video đã có của các truyện bị chuyển sẽ bị đánh dấu **lệch** như mọi lần đổi giọng. Con số này hiện ngay trong hộp, nên người dùng được báo trước.
 
 **Giọng riêng của truyện.** `StoryDialog` thay danh sách cứng bằng:
 - ô chọn "Theo mặc định";
