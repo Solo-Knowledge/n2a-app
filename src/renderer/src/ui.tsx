@@ -63,8 +63,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
         <Modal title="Xác nhận" onClose={() => (ask.done(false), setAsk(null))}>
           <p className="pre">{ask.text}</p>
           <div className="actions">
-            <button onClick={() => (ask.done(false), setAsk(null))}>Huỷ</button>
-            <button className="danger" autoFocus onClick={() => (ask.done(true), setAsk(null))}>
+            <button className="ghost" onClick={() => (ask.done(false), setAsk(null))}>Huỷ</button>
+            <button className="primary danger" autoFocus onClick={() => (ask.done(true), setAsk(null))}>
               {ask.ok}
             </button>
           </div>

@@ -85,20 +85,17 @@ button.queue-text:hover { text-decoration: none; }
 .content { overflow: auto; min-width: 0; }
 main { padding: 16px 20px; max-width: 1100px; margin: 0 auto; }
 main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 12px; }
-.toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0 16px; flex-wrap: wrap; }
 .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--line); }
-.detail, .panel { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 12px 0; background: var(--surface); }
 .backdrop { position: fixed; inset: 0; background: rgb(5 5 15 / .6); backdrop-filter: blur(2px); display: grid; place-items: center; z-index: 10; }
 .modal { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; width: min(460px, 92vw); max-height: 90vh; overflow: auto; box-shadow: 0 20px 50px rgb(0 0 0 / .5); }
 .modal.wide { width: min(640px, 94vw); }
-.form, .field.col { display: grid; gap: 10px; } .field { display: grid; grid-template-columns: 120px 1fr; gap: 8px; align-items: center; }
-.field.col { grid-template-columns: 1fr; } .row { display: flex; gap: 8px; align-items: center; }
+.modal h2 { font-size: 18px; margin-bottom: 14px; }
 .check { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 6px; z-index: 20; max-width: 420px; }
 .toast { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--ok); box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
 .toast.error { border-left-color: var(--err); } .toast.warn { border-left-color: var(--warn); }
-.setup { text-align: center; padding-top: 12vh; }
 
 /* ---- thư viện ---- */
 .page-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
@@ -154,3 +151,23 @@ main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-
 .job-item-title { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .job-item-progress { display: grid; gap: 3px; font-size: 12px; }
 .job-item-note { font-size: 12px; overflow-wrap: anywhere; }
+
+/* ---- hộp thoại và form ---- */
+.form { display: grid; gap: 12px; }
+.field { display: grid; gap: 5px; }
+.field > span:first-child { font-size: 12px; font-weight: 600; color: var(--label); }
+.field > input, .field > select, .field > textarea { width: 100%; }
+.field.col { display: grid; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.image-pick { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
+.image-pick-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.modal textarea { background: var(--bg); font-size: 14px; line-height: 1.6; resize: vertical; }
+
+/* ---- cài đặt, setup ---- */
+.settings-section { display: grid; gap: 10px; justify-items: start; margin-bottom: 16px; }
+.settings-section h2 { margin: 0; }
+.settings-section .field { width: min(420px, 100%); }
+.settings-section p { margin: 0; overflow-wrap: anywhere; }
+.setup { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 100vh; text-align: center; }
+.setup > * { margin: 0; max-width: 560px; overflow-wrap: anywhere; }
+.logo-mark.big { width: 56px; height: 56px; border-radius: 14px; font-size: 18px; }

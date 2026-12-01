@@ -31,9 +31,9 @@ function ChapterEditor({ chapter, onClose }: { chapter: Chapter; onClose: () => 
       <label className="field"><span>Tiêu đề</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
       <label className="field col"><span>Nội dung</span><textarea rows={14} value={body} onChange={(e) => setText(e.target.value)} /></label>
       <div className="actions">
-        <button onClick={upload}>Upload lại file…</button>
+        <button onClick={upload}><Upload size={14} />Upload lại file…</button>
         <span className="grow" />
-        <button onClick={onClose}>Huỷ</button>
+        <button className="ghost" onClick={onClose}>Huỷ</button>
         <button
           className="primary"
           onClick={() =>

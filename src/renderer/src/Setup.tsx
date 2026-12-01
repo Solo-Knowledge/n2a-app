@@ -27,6 +27,7 @@ export function Setup({ state, onChange }: { state: AppState; onChange: () => vo
   };
   return (
     <main className="setup">
+      <span className="logo-mark big">n2a</span>
       <h1>n2a</h1>
       {state.kind === "none" && <p>Chưa có thư viện. Chọn một thư mục để tạo thư viện mới, hoặc mở thư viện n2a có sẵn.</p>}
       {state.kind === "missing" && (

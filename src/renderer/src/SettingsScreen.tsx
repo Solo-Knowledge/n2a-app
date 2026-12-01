@@ -1,3 +1,4 @@
+import { FolderOpen, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
@@ -44,8 +45,8 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
 
   return (
     <main>
-      <div className="toolbar"><h1>Cài đặt</h1></div>
-      <section className="panel">
+      <div className="page-head"><h1>Cài đặt</h1></div>
+      <section className="surface settings-section">
         <h2>Thiết lập mặc định</h2>
         <label className="field"><span>Giọng</span><input value={voice} onChange={(e) => setVoice(e.target.value)} /></label>
         <label className="field"><span>Tốc độ</span><input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" /></label>
@@ -54,15 +55,15 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
           <input type="checkbox" checked={d?.autoJob ?? true} onChange={(e) => guard(async () => (await api.setAutoJob(e.target.checked), reload()))} /> Tự tạo job cho chương mới
         </label>
       </section>
-      <section className="panel">
+      <section className="surface settings-section">
         <h2>Thư viện</h2>
         <p>{state.kind === "ready" ? state.path : ""}</p>
-        <button onClick={change}>Đổi thư viện</button>
+        <button onClick={change}><FolderOpen size={15} />Đổi thư viện</button>
       </section>
-      <section className="panel">
+      <section className="surface settings-section">
         <h2>Cache</h2>
         <p>{cache ? `Dọn được ${fmtBytes(cache.freedBytes)}.` : "…"}</p>
-        <button onClick={clean} disabled={!cache || cache.removable === 0}>Dọn cache</button>
+        <button onClick={clean} disabled={!cache || cache.removable === 0}><Trash2 size={15} />Dọn cache</button>
       </section>
     </main>
   );

@@ -1,3 +1,4 @@
+import { Image as ImageIcon } from "lucide-react";
 import { useState } from "react";
 import { api, errorText } from "./api";
 import { Modal, useUi } from "./ui";
@@ -19,9 +20,10 @@ function ImagePick({ label, value, onChange }: { label: string; value: string | 
   return (
     <div className="field" onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), onChange(imgPath(e) ?? value))}>
       <span>{label}</span>
-      <span className="row">
-        <button type="button" onClick={async () => onChange((await api.pickImage()) ?? value)}>Chọn ảnh…</button>
-        <span className="muted">{value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)"}</span>
+      <span className="image-pick">
+        <ImageIcon size={18} aria-hidden="true" />
+        <span className="muted image-pick-name">{value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)"}</span>
+        <button type="button" className="sm" onClick={async () => onChange((await api.pickImage()) ?? value)}>Chọn ảnh…</button>
       </span>
     </div>
   );
@@ -91,18 +93,20 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
             <input type="checkbox" checked={bgFromThumb} disabled={!!bg} onChange={(e) => setBgFromThumb(e.target.checked)} /> Dùng thumbnail làm nền video
           </label>
         )}
-        <label className="field">
-          <span>Giọng</span>
-          <select value={voiceMode} onChange={(e) => setVoiceMode(e.target.value)}>
-            <option value="">Theo mặc định</option>
-            {VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-            <option value="custom">Nhập mã giọng…</option>
-          </select>
-        </label>
+        <div className="two">
+          <label className="field">
+            <span>Giọng</span>
+            <select value={voiceMode} onChange={(e) => setVoiceMode(e.target.value)}>
+              <option value="">Theo mặc định</option>
+              {VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+              <option value="custom">Nhập mã giọng…</option>
+            </select>
+          </label>
+          <label className="field"><span>Tốc độ</span><input value={rate} onChange={(e) => setRate(e.target.value)} placeholder="để trống = theo mặc định (1.0 = bình thường)" inputMode="decimal" /></label>
+        </div>
         {voiceMode === "custom" && <label className="field"><span>Mã giọng</span><input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="vi-VN-…Neural" /></label>}
-        <label className="field"><span>Tốc độ</span><input value={rate} onChange={(e) => setRate(e.target.value)} placeholder="để trống = theo mặc định (1.0 = bình thường)" inputMode="decimal" /></label>
         <div className="actions">
-          <button type="button" onClick={() => onClose()}>Huỷ</button>
+          <button type="button" className="ghost" onClick={() => onClose()}>Huỷ</button>
           <button className="primary" disabled={busy || name.trim() === ""}>{story ? "Lưu" : "Thêm truyện"}</button>
         </div>
       </form>
