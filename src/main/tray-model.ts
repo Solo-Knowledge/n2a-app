@@ -1,7 +1,7 @@
 // What the tray shows (spec 3c, 3.3), free of Electron so it can be tested: the tooltip text and the menu.
 import type { QueueEvent } from "../core/library/index";
 
-export type TrayAction = "open" | "toggle-queue" | "toggle-play" | "quit";
+export type TrayAction = "open" | "toggle-queue" | "quit";
 export type TrayItem = { id: TrayAction; label: string } | { id: "separator" };
 
 /** Follows the worker's events to say what it is doing right now. */
@@ -42,7 +42,6 @@ export function trayMenu(paused: boolean): TrayItem[] {
     { id: "open", label: "Mở n2a" },
     { id: "separator" },
     { id: "toggle-queue", label: paused ? "Tiếp tục hàng chờ" : "Tạm dừng hàng chờ" },
-    { id: "toggle-play", label: "Phát / Dừng" },
     { id: "separator" },
     { id: "quit", label: "Thoát" },
   ];

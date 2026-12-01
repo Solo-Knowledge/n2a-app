@@ -3,7 +3,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import { InputError } from "../core/library/index";
+import { InputError, ProcessingError } from "../core/library/index";
 import type { Controller } from "./controller";
 
 const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
@@ -145,22 +145,12 @@ export function makeApi(c: Controller) {
     moveChapter: (id: unknown, to: unknown) => lib().moveChapter(int(id, "Chương"), int(to, "Vị trí")),
     deleteChapter: (id: unknown) => lib().deleteChapter(int(id, "Chương")),
 
-    // ---- player (spec 3b) ----
-    playInfo: (id: unknown) => lib().playInfo(int(id, "Chương")),
-    adjacentChapter: (id: unknown, dir: unknown, seconds: unknown) =>
-      lib().adjacentChapter(int(id, "Chương"), dir === "prev" ? "prev" : "next", typeof seconds === "number" ? seconds : 0),
-    resume: (slug: unknown) => lib().resumeFor(str(slug, "Truyện")),
-    savePosition(id: unknown, seconds: unknown) {
-      if (typeof seconds !== "number") throw new InputError("Vị trí nghe không hợp lệ.");
-      const saved = lib().savePosition(int(id, "Chương"), seconds);
-      c.positionSaved();
-      return saved;
-    },
-
-    /** The player answers a "flush" event with this when it has nothing to save. */
-    playerIdle() {
-      c.positionSaved();
-      return true;
+    /** Opens the story's out/ folder (created if missing) in the system file manager; returns its path. */
+    async openStoryFolder(slug: unknown) {
+      const dir = await lib().ensureOutDir(str(slug, "Truyện"));
+      const err = await c.deps.dialogs.openFolder(dir);
+      if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
+      return dir;
     },
 
     // ---- jobs ----

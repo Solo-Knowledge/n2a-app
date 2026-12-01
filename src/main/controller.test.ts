@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -12,6 +13,8 @@ import { Controller, type WorkerHandle } from "./controller";
 let dir: string;
 let events: AppEvent[];
 let launches: number;
+let opened: string[];
+let openError: string;
 let ctl: Controller;
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
@@ -33,12 +36,22 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "n2a-app-"));
   events = [];
   launches = 0;
+  opened = [];
+  openError = "";
   ctl = new Controller({
     env: { N2A_CONFIG_DIR: join(dir, "cfg") },
     libraryOptions: () => ({ tools: getTools, fontPath: FONT, voiceProvider: () => new FakeProvider() }),
     launchWorker: (p) => inProcessWorker(p),
     emit: (e) => events.push(e),
-    dialogs: { pickFolder: async () => null, pickTextFiles: async () => null, pickImage: async () => null },
+    dialogs: {
+      pickFolder: async () => null,
+      pickTextFiles: async () => null,
+      pickImage: async () => null,
+      openFolder: async (p) => {
+        opened.push(p);
+        return openError;
+      },
+    },
     pollMs: 100_000,
   });
 });
@@ -166,29 +179,33 @@ test("pause stops the worker and survives reopening", async () => {
   expect(launches).toBe(1);
 });
 
-test("player calls: info, next chapter, saved position per story, flush on exit", async () => {
+test("openStoryFolder opens the story's out folder, even before any video", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện A" });
-  await call("addChapters", "truyen-a", await files("1.txt", "2.txt"));
-  await ctl.tick();
-  while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
-  const story = await call("story", "truyen-a");
-  const [a, b] = story.chapterList.map((c: any) => c.id);
-  expect(await call("playInfo", a)).toMatchObject({ hasVideo: true, hasSubtitle: true, story: "Truyện A" });
-  expect(await call("adjacentChapter", a, "next", 0)).toEqual({ chapterId: b, seconds: 0 });
-  expect(await call("resume", "truyen-a")).toBeNull();
-  expect(await call("savePosition", a, 0.2)).toBe(true);
-  expect(await call("resume", "truyen-a")).toMatchObject({ chapterId: a });
-  expect((await ctl.invoke("savePosition", [a, -1])).ok).toBe(false);
-  expect((await ctl.invoke("playInfo", [99999])).ok).toBe(false);
-  // exit: the player is asked to flush, answers, and the wait ends before the timeout
-  events.length = 0;
-  const waiting = ctl.flushPlayer(5000);
-  expect(events).toContainEqual({ type: "flush" });
-  await call("playerIdle");
-  await waiting;
-  // the position survives a restart
-  await ctl.shutdown();
-  await ctl.start();
-  expect(await call("resume", "truyen-a")).toMatchObject({ chapterId: a });
+  const p = await call("openStoryFolder", "truyen-a");
+  expect(opened).toEqual([join(dir, "lib", "truyen-a", "out")]);
+  expect(p).toBe(opened[0]);
+  expect(existsSync(p)).toBe(true);
+});
+
+test("openStoryFolder reports the system's error when the folder cannot be opened", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Truyện A" });
+  openError = "No application";
+  const r = await ctl.invoke("openStoryFolder", ["truyen-a"]);
+  expect(r).toMatchObject({ ok: false, error: { message: "Không mở được thư mục: No application" } });
+});
+
+test("openStoryFolder for an unknown story fails and opens nothing", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  expect((await ctl.invoke("openStoryFolder", ["khong-co"])).ok).toBe(false);
+  expect(opened).toEqual([]);
+});
+
+test("the old player calls are gone", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  for (const name of ["playInfo", "adjacentChapter", "resume", "savePosition", "playerIdle"]) {
+    const r = await ctl.invoke(name, [1]);
+    expect(r.ok ? "" : r.error.message).toMatch(/Lệnh không hợp lệ/);
+  }
 });

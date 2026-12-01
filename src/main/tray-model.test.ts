@@ -13,9 +13,9 @@ test("tooltip follows the worker", () => {
   expect(a.tooltip(false)).toBe("n2a");
 });
 
-test("menu has the four actions, queue label follows the pause state", () => {
+test("menu has the three actions, queue label follows the pause state", () => {
   const ids = (p: boolean) => trayMenu(p).flatMap((i) => (i.id === "separator" ? [] : [i.id]));
-  expect(ids(false)).toEqual(["open", "toggle-queue", "toggle-play", "quit"]);
+  expect(ids(false)).toEqual(["open", "toggle-queue", "quit"]);
   expect(trayMenu(false).find((i) => i.id === "toggle-queue")).toMatchObject({ label: "Tạm dừng hàng chờ" });
   expect(trayMenu(true).find((i) => i.id === "toggle-queue")).toMatchObject({ label: "Tiếp tục hàng chờ" });
 });

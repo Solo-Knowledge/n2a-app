@@ -23,6 +23,8 @@ export type Dialogs = {
   pickFolder(): Promise<string | null>;
   pickTextFiles(): Promise<string[] | null>;
   pickImage(): Promise<string | null>;
+  /** Opens a folder in the system file manager: "" when it worked, else the system's error message (like `shell.openPath`). */
+  openFolder(path: string): Promise<string>;
 };
 export type ControllerDeps = {
   env?: Record<string, string | undefined>;
@@ -63,7 +65,6 @@ export class Controller {
   async shutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    this.positionSaved();
     await this.stopWorker();
     this.library?.close();
     this.library = null;
@@ -174,30 +175,6 @@ export class Controller {
     return r;
   }
 
-  // ---- player position on exit (spec 3b, 3.4) ----
-  private flushWaiters: (() => void)[] = [];
-
-  /** Called by `savePosition`: wakes whoever waits in `flushPlayer`. */
-  positionSaved(): void {
-    const w = this.flushWaiters;
-    this.flushWaiters = [];
-    for (const f of w) f();
-  }
-
-  /** Asks the player to save where it is and waits for that (or `timeoutMs`). Safe when nothing is playing. */
-  flushPlayer(timeoutMs = 800): Promise<void> {
-    if (!this.library) return Promise.resolve();
-    return new Promise((resolve) => {
-      const t = setTimeout(done, timeoutMs);
-      function done() {
-        clearTimeout(t);
-        resolve();
-      }
-      this.flushWaiters.push(done);
-      this.deps.emit({ type: "flush" });
-    });
-  }
-
   // ---- renderer calls ----
   async invoke(name: string, args: unknown[]): Promise<Envelope> {
     const fn = (this.api as Record<string, (...a: any[]) => unknown>)[name];
@@ -220,5 +197,5 @@ export class Controller {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "previewDefaults", "previewStory", "playInfo", "adjacentChapter", "resume", "savePosition", "playerIdle", "pickLibraryFolder", "pickTextFiles", "pickImage",
+  "previewDefaults", "previewStory", "openStoryFolder", "pickLibraryFolder", "pickTextFiles", "pickImage",
 ]);

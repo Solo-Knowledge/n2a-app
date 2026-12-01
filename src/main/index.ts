@@ -1,18 +1,12 @@
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, protocol, Tray, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray, utilityProcess } from "electron";
 import { findFont } from "../cli/font";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
 import { Controller, type WorkerHandle } from "./controller";
 import { COMMIT, VERSION } from "../cli/version";
-import { MEDIA_SCHEME, serveMedia } from "./media";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
-
-// Must run before the app is ready. `stream` lets the video element seek through Range requests.
-protocol.registerSchemesAsPrivileged([
-  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
-]);
 
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
 const gotLock = app.requestSingleInstanceLock();
@@ -63,7 +57,6 @@ function refreshTray(): void {
 async function trayAction(id: TrayAction): Promise<void> {
   if (id === "open") return showWindow();
   if (id === "quit") return quitApp();
-  if (id === "toggle-play") return void win?.webContents.send("n2a:event", { type: "toggle-play" } satisfies AppEvent);
   if (id === "toggle-queue" && controller.library) {
     // The same paused state as the queue page and `n2a pause`: stops at once, remembered on reopen.
     await (queuePaused() ? controller.resume() : controller.pause());
@@ -101,7 +94,7 @@ const controller = new Controller({
   emit: (e: AppEvent) => {
     if (e.type === "queue") activity.apply(e.event);
     win?.webContents.send("n2a:event", e);
-    if (e.type !== "flush" && e.type !== "toggle-play") refreshTray();
+    refreshTray();
   },
   dialogs: {
     pickFolder: async () => {
@@ -116,6 +109,7 @@ const controller = new Controller({
       const r = await dialog.showOpenDialog({ title: "Chọn ảnh", properties: ["openFile"], filters: [{ name: "Ảnh", extensions: ["jpg", "jpeg", "png", "gif"] }] });
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
+    openFolder: (path) => shell.openPath(path),
   },
 });
 
@@ -129,11 +123,9 @@ function createWindow(): void {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      // The player saves its position every 5 s even when the window is hidden (spec 3b, 3.4).
-      backgroundThrottling: false,
     },
   });
-  // Closing the window hides it to the tray: the queue and the player keep running (spec 3c, 3.3).
+  // Closing the window hides it to the tray: the queue keeps running (spec 3c, 3.3).
   win.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -159,21 +151,20 @@ app.on("second-instance", showWindow);
 
 if (gotLock) {
   void app.whenReady().then(async () => {
-    protocol.handle(MEDIA_SCHEME, (req) => serveMedia(controller.library, req));
     await controller.start();
     createWindow();
     createTray();
   });
 }
 
-// Thoát: stop the worker cleanly (the chapter goes back to "cho"), save the listening spot, release the lock.
+// Thoát: stop the worker cleanly (the chapter goes back to "cho"), release the lock.
 let shuttingDown = false;
 app.on("before-quit", (e) => {
   quitting = true;
   if (shuttingDown) return;
   e.preventDefault();
   shuttingDown = true;
-  void controller.flushPlayer().then(() => controller.shutdown()).finally(() => app.quit());
+  void controller.shutdown().finally(() => app.quit());
 });
 
 // Stay alive in the tray when every window is gone.
