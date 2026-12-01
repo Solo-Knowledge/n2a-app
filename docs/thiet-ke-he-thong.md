@@ -5,7 +5,7 @@
 
 ## 1. Mục đích
 
-n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một video `.mp4` kèm phụ đề `.srt`, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giai đoạn 1b có lệnh dòng lệnh `n2a`; ứng dụng desktop (Electron) chưa có chức năng.
+n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một video `.mp4` kèm phụ đề `.srt`, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts; ngoài ra Azure AI Speech, Google Cloud TTS, OpenAI TTS nếu người dùng nhập key trong app). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giai đoạn 1b có lệnh dòng lệnh `n2a`; ứng dụng desktop (Electron) chưa có chức năng.
 
 Bản Python (MVP) đã bị xoá khỏi `main`, code còn ở nhánh `backup`. Bản TS cho ra cùng danh sách chunk, cùng cách xử lý lỗi và cùng mã thoát, trừ các điểm ở mục 7.
 
@@ -113,7 +113,8 @@ interface TTSProvider {
 - `SynthesisSettings { voice, rate, volume, pitch }`; `cacheKeyPart(settings)` cho khoá cache.
 - `AudioChunk { data, format: "mp3" | "wav", sampleRate, sentences? }`; `sentences` là `{ text, offsetMs, durationMs }[]` tương đối với đầu audio của chunk, có thể thiếu/`null`/rỗng (khi đó pipeline tự chia câu); `Voice { id, name, language, gender }`.
 - Lỗi: `ProviderError` (gốc), `TransientProviderError` (thử lại), `PermanentProviderError` (không thử lại).
-- Registry: `registerProvider(name, factory)`; dùng qua `providers/index.ts`, nơi đăng ký `edge` và `fake`.
+- Registry: `registerProvider(meta, factory)` với `meta = { name, label, free, removable, fields, hidden? }` (`fields` rỗng = không cần cấu hình; `fake` là `hidden`); `providerMeta`, `providerMetas()` (thứ tự edge, azure, google, openai). Dùng qua `providers/index.ts`, nơi đăng ký `edge`, `azure`, `google`, `openai` và `fake`.
+- `getProvider(name, env)` tạo provider từ khoá lưu trong `config.json` (xem dưới); thiếu trường nào thì ném `ProviderNotConfigured` (lỗi cố định, thông điệp chuẩn "Chưa cấu hình provider <Nhãn>. Vào Cài đặt › Provider để nhập key."). `N2A_PROVIDER` có giá trị và khác `name` thì trả provider đó (đóng vai mọi provider, dùng cho test). `providerFromSettings` làm như vậy cho bản nháp chưa lưu; `testProvider` gọi `testConnection()` nếu provider có, không thì `listVoices("vi")`.
 
 **EdgeProvider (`edge.ts`):**
 - `maxChunkChars = 1000`; trả về mp3 24 kHz kèm `sentences` lấy từ `SentenceBoundary` (đổi đơn vị 100 ns sang ms) (`audio-24khz-48kbitrate-mono-mp3`).
@@ -126,7 +127,22 @@ interface TTSProvider {
 
 **FakeProvider (`fake.ts`):** WAV 16 kHz im lặng, dài (số code point ÷ 14 ÷ rate) giây. Cấu hình `failures`, `truncate` (còn 10%), `sentences` (mặc định bật: trả mốc theo câu, chia theo số code point), `misalign` (trả `text` lệch để test căn chỉnh thất bại), `onCall`; ghi mọi lần gọi vào `calls`; tôn trọng `AbortSignal`.
 
-**Thêm provider mới:** tạo `providers/<ten>.ts` cài `TTSProvider`, đổi lỗi thư viện sang hai loại chung; đăng ký trong `providers/index.ts`; gọi `providerContract(...)` trong test. Thêm tên package vào `src/boundaries/scan.ts` nếu cần giữ nó trong một file.
+**Azure, Google, OpenAI (`azure.ts`, `google.ts`, `openai.ts`):** gọi REST bằng `fetch`, không SDK. `providers/http.ts` (`requestBytes`, `requestJson`) gửi yêu cầu, có hạn chót tổng 120 giây và phân loại lỗi: 401/403 → cố định ("key không hợp lệ hoặc không có quyền"); 400/404 và các mã 4xx khác → cố định kèm tối đa 200 ký tự nội dung lỗi; 408, 429, 5xx, lỗi `fetch` và JSON hỏng → tạm thời; `AbortError` ném lại nguyên.
+
+| | Azure AI Speech | Google Cloud TTS | OpenAI TTS |
+|---|---|---|---|
+| Trường cấu hình | `key`, `region` | `apiKey` | `apiKey` |
+| `maxChunkChars` | 3000 | 1500 (giới hạn 5000 *byte*, tiếng Việt UTF-8 tới 3 byte/ký tự) | 4000 (giới hạn 4096) |
+| Tốc độ | SSML `<prosody rate>`, kẹp 0,5–2 | `speakingRate`, kẹp 0,25–4 | `speed`, kẹp 0,25–4 |
+| Mốc thời gian câu | không có (REST không trả) | không có | không có |
+| Danh sách giọng | `voices/list` của vùng: `vi-VN` trước, giọng đa ngôn ngữ có `vi-VN` trong `SecondaryLocaleList` sau (đánh dấu "đa ngôn ngữ") | `voices?languageCode=vi-VN` | cố định trong code (22 giọng); mã giọng là `<model>/<voice>`, ví dụ `gpt-4o-mini-tts/nova`, nên đổi model là đổi giọng |
+| Kiểm tra kết nối | `voices/list` | `voices` | `GET /v1/models` |
+
+Vùng của Azure trở thành tên miền, nên chỉ nhận chữ, số và dấu gạch ngang (tránh gửi key tới máy chủ khác).
+
+**Cấu hình provider** nằm trong `config.json` của người dùng (`%APPDATA%\n2a`, hoặc `N2A_CONFIG_DIR`), dạng `{ "library": "…", "providers": { "azure": { "key", "region" }, "google": { "apiKey" }, "openai": { "apiKey" } } }`, không bao giờ trong thư mục thư viện. Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`: ghi gộp, ghi file tạm rồi đổi tên, quyền `0600` ngoài Windows, các lần ghi trong cùng tiến trình xếp hàng) và `core/providers/config.ts` (`readProviderSettings`, `writeProviderSettings`). Đổi thư viện không làm mất key và lưu key không làm mất thư viện. Key lưu dạng chữ thường (không mã hoá), vì CLI chạy ngoài Electron cũng phải đọc được.
+
+**Thêm provider mới:** tạo `providers/<ten>.ts` cài `TTSProvider` (gọi REST qua `http.ts`, đổi lỗi sang hai loại chung); đăng ký với `meta` trong `providers/index.ts`; gọi `providerContract(...)` trong một `*.network.test.ts` đọc key từ biến môi trường. Nếu bắt buộc dùng SDK thì thêm tên package vào `src/boundaries/scan.ts` để giữ nó trong một file.
 
 ### 3.4 Audio (`core/media/ffmpeg.ts`)
 
@@ -256,11 +272,11 @@ Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới khôn
 | Đường dẫn | Vai trò |
 |---|---|
 | `core/library/library.ts` | Lớp `Library`: mọi thao tác (truyện, chương, job, trạng thái, đổi tên file, dọn cache). Kết quả trả về là đối tượng được in ở `--json` |
-| `core/library/worker.ts` | `runQueue`: khoá worker, hàng chờ, tạm dừng, đếm lỗi edge, ghi video vào `out/`, sự kiện tiến độ |
+| `core/library/worker.ts` | `runQueue`: khoá worker, hàng chờ, tạm dừng, đếm lỗi liên tiếp của dịch vụ đọc (theo provider của chương), ghi video vào `out/`, sự kiện tiến độ |
 | `core/library/store.ts` | Mở `library.db`, nâng schema theo `PRAGMA user_version`, từ chối DB mới hơn |
 | `core/library/naming.ts` | Slug, tên file hợp lệ trên Windows, tiêu đề chương |
 | `core/library/thumbnail.ts` | Vẽ thumbnail tự tạo thành PNG |
-| `core/library/config.ts` | Thư viện hiện tại: `--library` → `N2A_LIBRARY` → file cấu hình |
+| `core/library/config.ts` | Thư viện hiện tại: `--library` → `N2A_LIBRARY` → file cấu hình (đọc/ghi qua `core/user-config.ts`) |
 | `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew` và bảng mã thoát |
 | `cli/library-cli.ts` | Vỏ CLI: đọc tham số, gọi một thao tác, in kết quả, đổi lỗi thành mã thoát |
 | `cli/font.ts` | Tìm font đóng gói kèm theo vị trí của bundle (`assets/fonts/` → `fonts/` cạnh `n2a.js` hoặc `n2a.exe`) |
@@ -268,7 +284,10 @@ Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới khôn
 ### Các quyết định của người xây dựng (mục 6 của spec)
 
 - **SQLite: `node:sqlite`.** Có sẵn trong Node 24 (CLI) và trong Node của Electron 45, không cần cờ thử nghiệm, không có module native phải build lại. Không dùng `better-sqlite3`. Chế độ WAL, `busy_timeout` 5 giây, giao dịch ngắn `BEGIN IMMEDIATE`, không giữ giao dịch lúc chờ TTS.
-- **Schema:** `settings` (một dòng), `stories`, `chapters` (kèm cột video đã tạo và `wanted_file`/`rename_pending`), `jobs`, `job_items`, `worker` (một dòng), `pending_deletes`. Các bước nâng cấp là mảng `MIGRATIONS` trong `store.ts`; giai đoạn 3b thêm bảng vị trí nghe `listen_positions` bằng một bước mới, và một bước sau đó xoá bảng này khi trình phát bị gỡ (spec 2026-12-01-bo-trinh-phat).
+- **Giọng là cặp provider + giọng** (spec 2026-12-01-nhieu-provider-tts): `settings.provider` (mặc định `edge`) và `stories.provider`, cùng `voice`; truyện theo mặc định thì cả hai null (bất biến: cùng null hoặc cùng có giá trị). Bước nâng cấp mới thêm hai cột và đặt `provider = 'edge'` cho truyện đã ghim giọng; chương cũ không có `video_provider` coi là `edge`, nên không video nào bị lệch oan. `effective(story)` trả `{ provider, voice, rate }`; `reasonsFor` so thêm provider với `video_provider`.
+- **Worker chọn provider theo từng chương:** `runQueue` nhận `provider` (đóng vai mọi provider: test, `N2A_PROVIDER=fake`) hoặc `providerFor(name)` (mặc định `getProvider`, gọi **mỗi chương**, nên đọc lại `config.json`). Chương ghi `video_provider` bằng provider *hiệu lực*, không phải tên `fake`. Tạo provider nằm trong khối `try` của chương: provider chưa có key chỉ làm lỗi chương của nó, hàng chờ không dừng. Bộ đếm lỗi liên tiếp (`EDGE_LIMIT` = 2) về 0 khi provider hiệu lực đổi giữa hai chương; chạm ngưỡng thì dừng hàng chờ với `pause_reason` là tên provider đó (`tay` là dừng bằng tay). Giao diện ghi "Không gửi được tới <Nhãn>".
+- **Đổi giọng mặc định** (`setDefaults`, `previewDefaultVoice`): `keep` ghim các truyện đang theo mặc định vào cặp cũ, trong cùng một giao dịch với việc đổi `settings`. **Gỡ provider** (`previewRemoveProvider`, `moveStoriesToDefault`): chặn khi giọng mặc định dùng nó; chuyển các truyện ghim về mặc định (giữ tốc độ riêng) trong một giao dịch, rồi `api.removeProvider` mới xoá mục trong `config.json`.
+- **Schema:** `settings` (một dòng), `stories`, `chapters` (kèm cột video đã tạo và `wanted_file`/`rename_pending`), `jobs`, `job_items`, `worker` (một dòng), `pending_deletes`. Các bước nâng cấp là mảng `MIGRATIONS` trong `store.ts`; giai đoạn 3b thêm bảng vị trí nghe `listen_positions` bằng một bước mới, một bước sau đó xoá bảng này khi trình phát bị gỡ (spec 2026-12-01-bo-trinh-phat), và bước thứ tư thêm cột `provider`.
 - **Tốc độ** lưu dạng hệ số số thực làm tròn 2 chữ số thập phân (`1.0` và `1` là một), cùng dạng với `--rate` của `convert`.
 - **Thumbnail tự tạo** (khác spec, vì `ffmpeg-static` không có bộ lọc `drawtext`/freetype): vẽ bằng `opentype.js` từ `assets/fonts/DejaVuSans.ttf` (đủ dấu tiếng Việt, giấy phép tự do), rasterize 4× theo chiều dọc, ra PNG xám 1280×720: nền trắng, chữ đen ở giữa, tự xuống dòng và thu nhỏ khi tên dài. Không phụ thuộc bản ffmpeg nên CLI, app và CI Windows cho cùng một ảnh. Không áp dụng kerning/ghép chữ, tiếng Việt dựng sẵn (NFC) không cần.
 - **Khoá worker:** dòng `worker` có pid, mã khởi động tiến trình (Linux: `/proc/<pid>/stat`; nơi khác chỉ kiểm tra pid còn sống), tên và heartbeat. Heartbeat 10 giây, khoá bỏ sau 60 giây; pid chết thì lấy ngay. Worker kiểm tra khoá mỗi giây và trước khi ghi kết quả.

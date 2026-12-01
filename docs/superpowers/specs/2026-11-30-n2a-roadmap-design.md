@@ -211,7 +211,7 @@ Mỗi giai đoạn có spec riêng; spec giai đoạn là nguồn chính về ph
 | 3b | [App: trình phát](2026-11-30-n2a-phase-3b-design.md) — **đã bỏ**, xem [2026-12-01-bo-trinh-phat-design.md](2026-12-01-bo-trinh-phat-design.md) | Thay bằng nút mở thư mục video; nghe bằng trình phát ngoài |
 | 3c | [Bộ cài và dùng hằng ngày](2026-11-30-n2a-phase-3c-design.md) | Cài như app Windows bình thường, CLI trong `PATH`, khay hệ thống |
 | 4 | Crawler (dự án riêng, ngoài repo này) | Chương mới của truyện theo dõi tự vào thư viện qua CLI |
-| Sau | Provider TTS dự phòng; các cải tiến khác khi có nhu cầu | — |
+| Sau | Provider TTS dự phòng: **đã làm Azure, Google, OpenAI** ([2026-12-01-nhieu-provider-tts-design.md](2026-12-01-nhieu-provider-tts-design.md)), còn FPT.AI, Vbee, ElevenLabs…; các cải tiến khác khi có nhu cầu | — |
 
 Giai đoạn 1 đi trước giao diện để có kết quả nghe được sớm và để lõi được kiểm chứng trên Windows trước khi đắp UI. Giai đoạn 1 và 3 được tách nhỏ để rủi ro lớn (bản port edge-tts trên Windows; đóng gói) lộ ra sớm và mỗi phần đủ nhỏ để lập kế hoạch riêng.
 

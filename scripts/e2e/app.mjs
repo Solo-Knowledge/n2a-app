@@ -172,6 +172,48 @@ try {
     await buttonsInside("Truyện (có lỗi job dài)");
   });
 
+  // Nhiều provider (spec 2026-12-01-nhieu-provider-tts). N2A_PROVIDER=fake đóng vai mọi provider, nên key "test" qua được.
+  // Để cuối: kiểm tra này đổi giọng mặc định của thư viện.
+  await check("Cài đặt: provider, nghe thử và đổi giọng mặc định", async () => {
+    // Thông báo lỗi của các kiểm tra trước còn treo (9 giây): chờ chúng tắt để chỉ thấy lỗi mới, nếu có.
+    await page.waitForFunction(() => document.querySelectorAll(".toast.error").length === 0, null, { timeout: 20_000 });
+    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await page.getByRole("heading", { name: "Provider" }).waitFor();
+    const edge = page.locator('[data-provider="edge"]');
+    if ((await edge.count()) !== 1) throw new Error("không thấy hàng Edge");
+    if ((await edge.getByRole("button", { name: /Xóa/ }).count()) !== 0) throw new Error("hàng Edge có nút Xóa");
+    if (!(await edge.getByText("Sẵn sàng").count())) throw new Error("Edge không báo Sẵn sàng");
+
+    await page.locator('[data-provider="google"]').getByRole("button", { name: "Cấu hình" }).click();
+    const dlg = page.getByRole("dialog", { name: "Google Cloud TTS" });
+    await dlg.waitFor();
+    await dlg.getByLabel("API key").fill("test");
+    await dlg.getByRole("button", { name: "Kiểm tra kết nối" }).click();
+    await dlg.getByText(/Kết nối được/).waitFor();
+    await buttonsInside("Hộp provider");
+    // Nghe thử: không có thông báo lỗi nào.
+    await dlg.getByRole("button", { name: "Nghe thử" }).first().click();
+    await page.waitForTimeout(1500);
+    if ((await page.locator(".toast.error").count()) !== 0) throw new Error(`nghe thử báo lỗi: ${await page.locator(".toast.error").first().innerText()}`);
+
+    // Đặt làm mặc định: hộp xác nhận liệt kê truyện mẫu; bỏ tích thì truyện giữ giọng cũ.
+    await dlg.getByRole("radio").first().check();
+    await dlg.getByRole("button", { name: "Đặt giọng đã chọn làm mặc định" }).click();
+    const ask = page.getByRole("dialog", { name: "Đổi giọng mặc định" });
+    await ask.waitFor();
+    await ask.getByText("Truyện thử").waitFor();
+    await ask.getByText("Chọn tất cả (1)").waitFor();
+    await ask.getByRole("checkbox", { name: /Truyện thử/ }).uncheck();
+    await ask.getByRole("button", { name: "Đổi giọng" }).click();
+    await ask.waitFor({ state: "detached" });
+    await page.getByText("Google Cloud TTS · fake-vi").first().waitFor();
+
+    await openStory();
+    const chip = page.locator(".chip", { hasText: "Edge · vi-VN-HoaiMyNeural" });
+    await chip.waitFor();
+    if ((await chip.innerText()).includes("(mặc định)")) throw new Error("truyện bỏ tích vẫn ở chế độ mặc định");
+  });
+
   if (failures.length) throw new Error(`${failures.length} kiểm tra hỏng:\n- ${failures.join("\n- ")}`);
   console.log("app e2e OK");
 } catch (e) {
