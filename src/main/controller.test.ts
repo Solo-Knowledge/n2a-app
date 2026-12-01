@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { type Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
@@ -374,4 +374,26 @@ test("a story can pin a provider and voice through the app calls", async () => {
   expect((await call("previewStory", "a", { provider: null, voice: null })).affectedChapters).toBe(0);
   await call("setStory", "a", { provider: null, voice: null });
   expect(await call("story", "a")).toMatchObject({ provider: null, voice: null });
+});
+
+test("a config.json that cannot be parsed is never overwritten: saving a key and choosing a library both refuse", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "A" });
+  const file = join(dir, "cfg", "config.json");
+  const broken = '{"library":"x","providers":{"google":{"apiKey":"SECRET"}},}';
+  await writeFile(file, broken, "utf8");
+
+  const save = await ctl.invoke("saveProvider", ["google", { apiKey: "new" }]);
+  expect(save).toMatchObject({ ok: false, error: { code: "ProcessingError" } });
+  expect(save.ok ? "" : save.error.message).toContain("không ghi đè");
+
+  const choose = await ctl.invoke("chooseLibrary", [join(dir, "lib2")]);
+  expect(choose).toMatchObject({ ok: false, error: { code: "ProcessingError" } });
+
+  expect(await readFile(file, "utf8")).toBe(broken);
+  // the refusal leaves the app on the library it had: same state, same stories, still working
+  expect(await call("appState")).toEqual({ kind: "ready", path: join(dir, "lib") });
+  expect((await call("overview")).stories.map((s: any) => s.slug)).toEqual(["a"]);
+  await call("addStory", { name: "B" });
+  expect((await call("overview")).stories).toHaveLength(2);
 });

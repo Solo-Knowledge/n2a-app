@@ -15,6 +15,7 @@ import {
 } from "../core/providers/base";
 import { readProviderSettings, writeProviderSettings } from "../core/providers/config";
 import { testProvider as probeProvider } from "../core/providers/index";
+import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
 /** The sentence every voice sample reads. */
@@ -38,13 +39,13 @@ const ints = (v: unknown, what: string): number[] => {
 const optStr = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
 const optRate = (v: unknown) => (typeof v === "number" ? v : undefined);
 
-/** A provider that is unknown or has no key is the user's to fix (InputError); any other provider error keeps its Vietnamese reason. */
+/** A provider that is unknown or has no key is the user's to fix (InputError); any other provider error, or a config file n2a will not overwrite, keeps its Vietnamese reason. */
 async function providerCall<T>(fn: () => Promise<T> | T): Promise<T> {
   try {
     return await fn();
   } catch (e) {
     if (e instanceof ProviderNotConfigured || e instanceof UnknownProviderError) throw new InputError(e.message);
-    if (e instanceof ProviderError) throw new ProcessingError(e.message);
+    if (e instanceof ProviderError || e instanceof UserConfigError) throw new ProcessingError(e.message);
     throw e;
   }
 }

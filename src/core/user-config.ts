@@ -17,11 +17,43 @@ export function configDir(env: Env = process.env): string {
 
 export const configFile = (env?: Env) => join(configDir(env), "config.json");
 
-/** The whole file as an object. A missing, broken or non-object file reads as `{}`. */
+/** The file exists but cannot be used, so writing over it could lose what is in it (the keys, the chosen library). */
+export class UserConfigError extends Error {
+  override name = "UserConfigError";
+}
+
+/** The file as an object. Missing or blank = `{}`; anything else that cannot be read or parsed throws `UserConfigError`. */
+function readStrict(file: string): UserConfig {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return {};
+    throw new UserConfigError(
+      `Không đọc được file cấu hình ${file} (${code ?? (e as Error).message}). n2a không ghi đè nó để khỏi mất key đã lưu; hãy kiểm tra quyền truy cập rồi thử lại.`,
+    );
+  }
+  text = text.replace(/^\uFEFF/, ""); // Windows editors may save a BOM
+  if (text.trim() === "") return {};
+  let j: unknown;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    j = undefined;
+  }
+  if (j === null || typeof j !== "object" || Array.isArray(j)) {
+    throw new UserConfigError(
+      `File cấu hình không đọc được dưới dạng JSON: ${file}. n2a không ghi đè nó để khỏi mất key và thư viện đã chọn; hãy sửa lại cho đúng (hoặc xoá file) rồi thử lại.`,
+    );
+  }
+  return j as UserConfig;
+}
+
+/** The whole file as an object, for reading. A missing, broken or non-object file reads as `{}`. */
 export function readUserConfig(env: Env = process.env): UserConfig {
   try {
-    const j: unknown = JSON.parse(readFileSync(configFile(env), "utf8"));
-    return j !== null && typeof j === "object" && !Array.isArray(j) ? (j as UserConfig) : {};
+    return readStrict(configFile(env));
   } catch {
     return {};
   }
@@ -30,12 +62,15 @@ export function readUserConfig(env: Env = process.env): UserConfig {
 // Serializes writers inside one process, so two updates cannot read the same old file.
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Read-modify-write. `fn` gets the current content and returns the new one. */
+/**
+ * Read-modify-write. `fn` gets the current content and returns the new one. A file that exists but cannot be read
+ * or parsed is refused (`UserConfigError`), never replaced: the keys inside it would be lost without a word.
+ */
 export function updateUserConfig(fn: (cur: UserConfig) => UserConfig, env: Env = process.env): Promise<void> {
   const run = async (): Promise<void> => {
     const file = configFile(env);
     await mkdir(configDir(env), { recursive: true });
-    const next = fn(readUserConfig(env));
+    const next = fn(readStrict(file));
     const tmp = `${file}.${process.pid}.tmp`;
     try {
       // `mode` only applies to a new file, which is what the temp file always is. Windows ignores it.

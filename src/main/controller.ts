@@ -111,13 +111,19 @@ export class Controller {
   async chooseLibrary(path: string): Promise<AppState> {
     const root = resolve(path);
     const options = { ...this.deps.libraryOptions(), processName: "app" as const };
-    // Open the new one first: a failure (too new, not writable) must leave the old one working.
+    // Open the new one first, and save the choice before switching: a failure (too new, not writable, a config file
+    // that cannot be parsed) must leave the old one working.
     const { library } = await initLibrary(root, options);
+    try {
+      await writeConfiguredLibrary(root, this.env);
+    } catch (e) {
+      library.close();
+      throw e;
+    }
     await this.stopWorker();
     this.library?.close();
     this.library = library;
     this.dataVersion = -1;
-    await writeConfiguredLibrary(root, this.env);
     await library.retryPending();
     this.state = { kind: "ready", path: root };
     this.deps.emit({ type: "state" });

@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -11,6 +11,7 @@ import {
   UnknownProviderError,
 } from "./base";
 import { readProviderSettings, writeProviderSettings } from "./config";
+import { configFile, UserConfigError } from "../user-config";
 import { FakeProvider } from "./fake";
 import { getProvider, providerFromSettings, testProvider } from "./index";
 
@@ -170,4 +171,12 @@ test("writeProviderSettings merges, and null removes the entry", async () => {
   await writeProviderSettings("google", null, env);
   expect(readProviderSettings("google", env)).toBeNull();
   expect(readProviderSettings("azure", env)).toEqual({ key: "a", region: "r" });
+});
+
+test("saving a key into a config.json that cannot be parsed is refused and the other keys survive", async () => {
+  const env = cfgEnv();
+  const broken = '{"providers":{"azure":{"key":"A","region":"r"}},}';
+  writeFileSync(configFile(env), broken);
+  await expect(writeProviderSettings("google", { apiKey: "k" }, env)).rejects.toBeInstanceOf(UserConfigError);
+  expect(readFileSync(configFile(env), "utf8")).toBe(broken);
 });
