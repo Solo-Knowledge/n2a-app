@@ -25,6 +25,7 @@
     "test:launcher": "cd tools/launcher && go test ./..."
   },
   "devDependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.0",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -33,6 +34,7 @@
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "esbuild": "^0.28.2",
+    "lucide-react": "^1.85.0",
     "playwright-core": "^1.65.1",
     "postject": "^1.0.0-alpha.6",
     "react": "^19.3.1",

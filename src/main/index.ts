@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell, Tray, utilityProcess } from "electron";
 import { findFont } from "../cli/font";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { getProvider } from "../core/providers/index";
@@ -114,9 +114,13 @@ const controller = new Controller({
 });
 
 function createWindow(): void {
+  nativeTheme.themeSource = "dark";
   win = new BrowserWindow({
     width: 1100,
     height: 760,
+    minWidth: 960,
+    minHeight: 600,
+    backgroundColor: "#0F0F23",
     title: "n2a",
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
