@@ -1,7 +1,12 @@
+import { ArrowUpToLine, ListRestart, RotateCw, Trash2, X } from "lucide-react";
 import { api, errorText, useLive } from "./api";
-import { Empty, fmtTime, ITEM_STATUS, JOB_STATUS, skippedText, useUi } from "./ui";
+import { Empty, fmtTime, ITEM_STATUS, JOB_STATUS, Pill, Progress, skippedText, useUi } from "./ui";
+import { ITEM_TONE, JOB_TONE, jobCounts, jobsHeadline, nameLookup } from "./view";
 
-function JobDetail({ id, close, open }: { id: number; close: () => void; open: (id: number) => void }) {
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const jobPill = (status: string) => ({ tone: JOB_TONE[status] ?? "none", text: cap(JOB_STATUS[status] ?? status) });
+
+function JobDetail({ id, close, open, nameOf }: { id: number; close: () => void; open: (id: number) => void; nameOf: (slug: string) => string }) {
   const { notify, confirm } = useUi();
   const { data: j, error, reload } = useLive(() => api.job(id), [id]);
   const act = async (fn: () => Promise<any>, ok: string, then?: (r: any) => void) => {
@@ -15,76 +20,102 @@ function JobDetail({ id, close, open }: { id: number; close: () => void; open: (
       notify(errorText(e), "error");
     }
   };
-  if (error) return <section className="detail"><p className="error">{error}</p><button onClick={close}>Đóng</button></section>;
-  if (!j) return <section className="detail" />;
+  if (error) return <section className="surface"><p className="error">{error}</p></section>;
+  if (!j) return <section className="surface" />;
   const finished = !["cho", "dang-chay", "tam-dung"].includes(j.status);
+  const c = (st: string) => j.items.filter((i) => i.status === st).length;
   return (
-    <section className="detail" aria-label={`Job #${j.id}`}>
-      <div className="toolbar">
-        <h2>Job #{j.id} · {JOB_STATUS[j.status]}</h2>
+    <section className="surface job-detail" aria-label={`Job #${j.id}`}>
+      <div className="job-detail-head">
+        <h2>Job #{j.id}</h2>
+        <Pill badge={jobPill(j.status)} />
         <span className="grow" />
-        {finished && <button onClick={() => act(() => api.retryJob(id), "Đã đưa job vào hàng chờ chạy lại.")}>Chạy lại job</button>}
+        {finished && <button onClick={() => act(() => api.retryJob(id), "Đã đưa job vào hàng chờ chạy lại.")}><RotateCw size={14} />Chạy lại job</button>}
         {finished && j.items.some((i) => i.status === "loi") && (
-          <button onClick={() => act(() => api.retryFailed(id), "Đã tạo job từ chương lỗi.", (r) => open(r.jobId))}>Tạo job từ chương lỗi</button>
+          <button onClick={() => act(() => api.retryFailed(id), "Đã tạo job từ chương lỗi.", (r) => open(r.jobId))}><ListRestart size={14} />Tạo job từ chương lỗi</button>
         )}
-        {j.status === "cho" && <button onClick={() => act(() => api.topJob(id), "Đã đưa lên đầu hàng chờ.")}>Đưa lên đầu</button>}
+        {j.status === "cho" && <button onClick={() => act(() => api.topJob(id), "Đã đưa lên đầu hàng chờ.")}><ArrowUpToLine size={14} />Đưa lên đầu</button>}
         {!finished && (
-          <button className="danger" onClick={async () => (await confirm(`Huỷ job #${id}?`, "Huỷ job")) && void act(() => api.cancelJob(id), "Đã huỷ job.")}>Huỷ</button>
+          <button className="danger" onClick={async () => (await confirm(`Huỷ job #${id}?`, "Huỷ job")) && void act(() => api.cancelJob(id), "Đã huỷ job.")}><X size={14} />Huỷ</button>
         )}
         {finished && (
-          <button className="danger" onClick={async () => (await confirm(`Xoá job #${id} khỏi lịch sử?`, "Xoá")) && void act(() => api.deleteJob(id), "Đã xoá job.", close)}>Xoá</button>
+          <button className="danger" onClick={async () => (await confirm(`Xoá job #${id} khỏi lịch sử?`, "Xoá")) && void act(() => api.deleteJob(id), "Đã xoá job.", close)}><Trash2 size={14} />Xoá</button>
         )}
-        <button onClick={close} aria-label="Đóng chi tiết job">✕</button>
       </div>
-      <table>
-        <thead><tr><th>Truyện</th><th>Chương</th><th>Trạng thái</th><th>Tiến độ</th><th>Lỗi / ghi chú</th><th /></tr></thead>
-        <tbody>
-          {j.items.map((i, n) => (
-            <tr key={n}>
-              <td>{i.story ?? "—"}</td>
-              <td>{i.position ?? ""} {i.title ?? "(đã xoá)"}</td>
-              <td>{ITEM_STATUS[i.status] ?? i.status}</td>
-              <td>{i.progress ? `đoạn ${i.progress.done}/${i.progress.total}` : ""}</td>
-              <td>{i.error ?? i.note ?? ""}</td>
-              <td>{finished && i.chapterId !== null && (i.status === "loi" || i.status === "bo-qua") && <button onClick={() => act(() => api.retryChapter(id, i.chapterId!), "Đã đưa chương vào hàng chờ chạy lại.")}>Chạy lại chương</button>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="job-summary muted">
+        <span>{c("xong")} xong</span>
+        <span>{c("dang-lam")} đang làm</span>
+        <span>{c("cho")} chờ</span>
+        <span>{c("loi")} lỗi</span>
+        <span>tạo lúc {fmtTime(j.createdAt)}</span>
+        {finished && <span>kết thúc {fmtTime(j.finishedAt)}</span>}
+      </div>
+      <ul className="job-items">
+        {j.items.map((i, n) => (
+          <li key={n}>
+            <div className="job-item-title">
+              <strong>{i.position ?? ""} {i.title ?? "(đã xoá)"}</strong>
+              <span className="muted">{i.story ? nameOf(i.story) : "—"}</span>
+            </div>
+            <Pill badge={{ tone: ITEM_TONE[i.status] ?? "none", text: cap(ITEM_STATUS[i.status] ?? i.status) }} />
+            <div className="job-item-progress">
+              {i.progress && (
+                <>
+                  <Progress ratio={i.progress.total > 0 ? i.progress.done / i.progress.total : 0} />
+                  <span className="muted">đoạn {i.progress.done}/{i.progress.total}</span>
+                </>
+              )}
+            </div>
+            <span className="error job-item-note">{i.error ?? i.note ?? ""}</span>
+            {finished && i.chapterId !== null && (i.status === "loi" || i.status === "bo-qua") ? (
+              <button className="sm" onClick={() => act(() => api.retryChapter(id, i.chapterId!), "Đã đưa chương vào hàng chờ chạy lại.")}>Chạy lại chương</button>
+            ) : <span />}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
 
 export function JobsScreen({ selected, select }: { selected: number | null; select: (id: number | null) => void }) {
   const { data: jobs, error } = useLive(() => api.jobs(), []);
+  const { data: overview } = useLive(() => api.overview(), []);
+  const nameOf = nameLookup(overview?.stories);
+  const headline = jobs ? jobsHeadline(jobs) : "";
   return (
     <main>
-      <div className="toolbar"><h1>Job</h1></div>
+      <div className="page-head">
+        <h1>Job</h1>
+        {headline && <span className="muted">· {headline}</span>}
+      </div>
       {error && <p className="error">{error}</p>}
       {jobs && jobs.length === 0 && <Empty>Chưa có job. Thêm chương hoặc bấm “Convert chương chưa có video” để tạo job.</Empty>}
       {jobs && jobs.length > 0 && (
-        <table className="jobs">
-          <thead><tr><th>Job</th><th>Nguồn</th><th>Trạng thái</th><th>Xong</th><th>Lỗi</th><th>Tổng</th><th>Tạo lúc</th><th>Kết thúc</th></tr></thead>
-          <tbody>
+        <div className="jobs-layout">
+          <ul className="job-list">
             {jobs.map((j) => {
-              const total = Object.values(j.items).reduce((a, b) => a + b, 0);
+              const n = jobCounts(j);
               return (
-                <tr key={j.id} className={selected === j.id ? "sel" : ""}>
-                  <td><button className="link" onClick={() => select(j.id)}>#{j.id}</button></td>
-                  <td>{j.kind === "auto" ? "tự động" : "tay"}</td>
-                  <td>{JOB_STATUS[j.status] ?? j.status}</td>
-                  <td>{j.items.xong ?? 0}</td>
-                  <td>{j.items.loi ?? 0}</td>
-                  <td>{total}</td>
-                  <td>{fmtTime(j.createdAt)}</td>
-                  <td>{fmtTime(j.finishedAt)}</td>
-                </tr>
+                <li key={j.id}>
+                  <button className="job-item" aria-current={selected === j.id} onClick={() => select(j.id)}>
+                    <span className="job-item-top">
+                      <strong>#{j.id}</strong>
+                      <span className="muted">{j.kind === "auto" ? "tự động" : "tay"}</span>
+                      <span className="grow" />
+                      <Pill badge={jobPill(j.status)} />
+                    </span>
+                    <span className="muted job-item-sub">
+                      {n.done}/{n.total} xong{n.failed > 0 ? ` · ${n.failed} lỗi` : ""} · {fmtTime(j.finishedAt ?? j.createdAt)}
+                    </span>
+                    {j.status === "dang-chay" && <Progress ratio={n.ratio} />}
+                  </button>
+                </li>
               );
             })}
-          </tbody>
-        </table>
+          </ul>
+          {selected !== null ? <JobDetail id={selected} close={() => select(null)} open={select} nameOf={nameOf} /> : <section className="surface"><Empty>Chọn một job để xem chi tiết.</Empty></section>}
+        </div>
       )}
-      {selected !== null && <JobDetail id={selected} close={() => select(null)} open={select} />}
     </main>
   );
 }

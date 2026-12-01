@@ -87,8 +87,6 @@ main { padding: 16px 20px; max-width: 1100px; margin: 0 auto; }
 main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 12px; }
 .toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
 .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--line); }
-table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
-tr.sel { background: rgb(249 115 22 / .07); }
 .detail, .panel { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 12px 0; background: var(--surface); }
 .backdrop { position: fixed; inset: 0; background: rgb(5 5 15 / .6); backdrop-filter: blur(2px); display: grid; place-items: center; z-index: 10; }
 .modal { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; width: min(460px, 92vw); max-height: 90vh; overflow: auto; box-shadow: 0 20px 50px rgb(0 0 0 / .5); }
@@ -140,3 +138,19 @@ tr.sel { background: rgb(249 115 22 / .07); }
 .chapter-meta .pill { max-width: 100%; overflow-wrap: anywhere; }
 .hint { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; }
 .hint span { display: inline-flex; gap: 4px; align-items: center; }
+
+/* ---- job ---- */
+.jobs-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
+.job-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.job-item { display: grid; gap: 6px; width: 100%; padding: 10px 12px; border-radius: 12px; text-align: left; justify-content: stretch; }
+.job-item[aria-current="true"] { background: var(--sel); border-color: var(--accent); }
+.job-item-top { display: flex; gap: 8px; align-items: center; }
+.job-item-sub { font-size: 12px; overflow-wrap: anywhere; }
+.job-detail-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.job-detail-head h2 { margin: 0; }
+.job-summary { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; margin: 10px 0; }
+.job-items { list-style: none; margin: 0; padding: 0; }
+.job-items li { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(90px, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.job-item-title { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.job-item-progress { display: grid; gap: 3px; font-size: 12px; }
+.job-item-note { font-size: 12px; overflow-wrap: anywhere; }
