@@ -62,7 +62,7 @@ test("requestJson parses the body, and passes url, init and signal on", async ()
   expect(j).toEqual({ a: 1 });
   expect(seen?.url).toBe("https://x/y");
   expect(seen?.init?.method).toBe("POST");
-  expect(seen?.init?.signal).toBe(signal);
+  expect(seen?.init?.signal).toBeInstanceOf(AbortSignal);
 });
 
 test("a 200 body that is not JSON is transient", async () => {
@@ -71,4 +71,13 @@ test("a 200 body that is not JSON is transient", async () => {
 
 test("other client errors are permanent", async () => {
   await expect(requestBytes(respond(402, "pay"), "X", "https://x/y", {})).rejects.toBeInstanceOf(PermanentProviderError);
+});
+
+test("a request that outlives its deadline is transient, and a caller's abort still wins", async () => {
+  const hang: Fetch = (_url, init) =>
+    new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }));
+  await expect(requestBytes(hang, "X", "https://x/y", {}, undefined, 20)).rejects.toBeInstanceOf(TransientProviderError);
+  const c = new AbortController();
+  setTimeout(() => c.abort(), 5);
+  await expect(requestBytes(hang, "X", "https://x/y", {}, c.signal, 5000)).rejects.toMatchObject({ name: "AbortError" });
 });

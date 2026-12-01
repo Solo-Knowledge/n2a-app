@@ -7,6 +7,7 @@ import {
   type ProviderSettings,
   type TTSProvider,
 } from "./base";
+import { AzureProvider } from "./azure";
 import { readProviderSettings } from "./config";
 import { EdgeProvider } from "./edge";
 import { FakeProvider } from "./fake";
@@ -18,6 +19,20 @@ registerProvider({ name: "edge", label: "Edge", free: true, removable: false, fi
 registerProvider(
   { name: "fake", label: "Fake", free: true, removable: false, fields: [], hidden: true },
   () => new FakeProvider({ delayMs: Number(process.env.N2A_FAKE_DELAY_MS) || 0 }),
+);
+
+registerProvider(
+  {
+    name: "azure",
+    label: "Azure AI Speech",
+    free: false,
+    removable: true,
+    fields: [
+      { id: "key", label: "Key", secret: true },
+      { id: "region", label: "Vùng (region)", secret: false },
+    ],
+  },
+  (cfg) => new AzureProvider({ key: cfg.key!, region: cfg.region! }),
 );
 
 export function providerNames(): string[] {

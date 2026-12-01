@@ -5,6 +5,8 @@ import { PermanentProviderError, TransientProviderError } from "./base";
 export type Fetch = typeof fetch;
 
 const MAX_DETAIL = 200;
+/** Total time for one request, body included. A hung socket then fails as transient instead of stalling the run. */
+const DEFAULT_TIMEOUT_MS = 120_000;
 
 const isAbort = (e: unknown) => e instanceof Error && e.name === "AbortError";
 
@@ -16,12 +18,20 @@ async function detail(res: Response): Promise<string> {
   }
 }
 
-async function send(fetchFn: Fetch, label: string, url: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
+async function send(
+  fetchFn: Fetch,
+  label: string,
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<Response> {
+  const deadline = AbortSignal.timeout(timeoutMs);
   let res: Response;
   try {
-    res = await fetchFn(url, { ...init, signal });
+    res = await fetchFn(url, { ...init, signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
   } catch (e) {
-    if (isAbort(e)) throw e;
+    if (signal?.aborted || isAbort(e)) throw e;
     throw new TransientProviderError(`${label}: không kết nối được (${e instanceof Error ? e.message : String(e)})`);
   }
   if (res.ok) return res;
@@ -38,12 +48,13 @@ export async function requestBytes(
   url: string,
   init: RequestInit,
   signal?: AbortSignal,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<Uint8Array> {
-  const res = await send(fetchFn, label, url, init, signal);
+  const res = await send(fetchFn, label, url, init, signal, timeoutMs);
   try {
     return new Uint8Array(await res.arrayBuffer());
   } catch (e) {
-    if (isAbort(e)) throw e;
+    if (signal?.aborted || isAbort(e)) throw e;
     throw new TransientProviderError(`${label}: bị ngắt khi nhận dữ liệu (${e instanceof Error ? e.message : String(e)})`);
   }
 }
@@ -54,8 +65,9 @@ export async function requestJson<T>(
   url: string,
   init: RequestInit,
   signal?: AbortSignal,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<T> {
-  const bytes = await requestBytes(fetchFn, label, url, init, signal);
+  const bytes = await requestBytes(fetchFn, label, url, init, signal, timeoutMs);
   try {
     return JSON.parse(new TextDecoder().decode(bytes)) as T;
   } catch {
