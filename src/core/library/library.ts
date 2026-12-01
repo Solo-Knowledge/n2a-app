@@ -348,6 +348,33 @@ export class Library {
     return { old: { provider: cur.provider as string, voice: cur.voice as string }, stories };
   }
 
+  /**
+   * What removing a provider from the settings would do: whether the default voice itself uses it (then removal is
+   * refused), and the stories that pin one of its voices with the chapters that would be redone on the default.
+   */
+  previewRemoveProvider(name: string) {
+    const defaults = this.settingsRow();
+    const stories = this.db.all("SELECT * FROM stories WHERE provider = ? ORDER BY sort_order, id", name).map((s) => {
+      const next: Row = { ...s, provider: null, voice: null };
+      let n = 0;
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+        const was = this.reasonsFor(ch, s, defaults);
+        if (this.reasonsFor(ch, next, defaults).some((r) => !was.includes(r))) n++;
+      }
+      return { slug: s.slug as string, name: s.name as string, voice: s.voice as string, affectedChapters: n };
+    });
+    return { blockedByDefault: defaults.provider === name, stories };
+  }
+
+  /** Puts every story that pins `name` back on the default voice (its own rate stays), in one transaction. */
+  moveStoriesToDefault(name: string): { moved: number } {
+    return this.db.tx(() => {
+      if (this.settingsRow().provider === name) throw new InputError("Hãy chọn giọng mặc định thuộc provider khác trước khi xóa.");
+      const r = this.db.run("UPDATE stories SET provider = NULL, voice = NULL WHERE provider = ?", name);
+      return { moved: r.changes };
+    });
+  }
+
   /** How many chapters with a video `setStory` would newly mark out of date (`background`: the background image changes). */
   previewStory(slug: string, p: { provider?: string | null; voice?: string | null; rate?: number | null; background?: boolean }) {
     const s = this.storyRow(slug);

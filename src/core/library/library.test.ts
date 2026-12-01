@@ -493,3 +493,43 @@ describe("changing the default voice with stories kept on the old one", () => {
     expect(c.lib.getDefaults().rate).toBe(1.2);
   });
 });
+
+describe("taking a provider away from the stories that pin it", () => {
+  test("moveStoriesToDefault clears provider and voice but keeps the story's own rate", async () => {
+    const s = await c.lib.addStory({ name: "Riêng", provider: "fake", voice: "fake-en", rate: 1.2 });
+    const other = await c.lib.addStory({ name: "Khác", provider: "edge", voice: "fake-vi" });
+    expect(await c.lib.moveStoriesToDefault("fake")).toEqual({ moved: 1 });
+    expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null, rate: 1.2, effectiveProvider: "edge" });
+    expect(await c.lib.showStory(other.slug)).toMatchObject({ provider: "edge", voice: "fake-vi" });
+  });
+
+  test("a default voice that uses the provider blocks the removal", async () => {
+    const s = await c.lib.addStory({ name: "Riêng", provider: "fake", voice: "fake-en" });
+    c.lib.db.run("UPDATE settings SET provider = 'fake', voice = 'fake-vi'");
+    expect(c.lib.previewRemoveProvider("fake").blockedByDefault).toBe(true);
+    expect(() => c.lib.moveStoriesToDefault("fake")).toThrow(InputError);
+    expect(() => c.lib.moveStoriesToDefault("fake")).toThrow("Hãy chọn giọng mặc định thuộc provider khác trước khi xóa.");
+    expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: "fake", voice: "fake-en" });
+    expect(c.lib.previewRemoveProvider("edge").blockedByDefault).toBe(false);
+  });
+
+  test("previewRemoveProvider lists only the stories that pin it, with the chapters that would be redone", async () => {
+    const a = await c.lib.addStory({ name: "A", provider: "fake", voice: "fake-en" });
+    await c.lib.addStory({ name: "B", provider: "fake", voice: "fake-vi" });
+    await c.lib.addStory({ name: "C", provider: "edge", voice: "fake-vi" });
+    await c.lib.addStory({ name: "D" });
+    for (const n of [1, 2]) await c.lib.addChapter(a.slug, { input: await textFile(c.dir, `ra${n}.txt`, chapterText(n)) });
+    await run(c.lib);
+    const pre = c.lib.previewRemoveProvider("fake");
+    expect(pre.blockedByDefault).toBe(false);
+    expect(pre.stories).toEqual([
+      { slug: "a", name: "A", voice: "fake-en", affectedChapters: 2 },
+      { slug: "b", name: "B", voice: "fake-vi", affectedChapters: 0 },
+    ]);
+    expect(c.lib.previewRemoveProvider("google").stories).toEqual([]);
+    // the preview changed nothing, and the move then marks exactly those chapters
+    expect(await c.lib.showStory(a.slug)).toMatchObject({ provider: "fake" });
+    await c.lib.moveStoriesToDefault("fake");
+    expect((await stateOf(a.slug)).map((x) => x.state)).toEqual(["lech", "lech"]);
+  });
+});
