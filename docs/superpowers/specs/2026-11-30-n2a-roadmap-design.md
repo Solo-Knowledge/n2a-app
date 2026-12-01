@@ -185,6 +185,7 @@ Các điểm khác:
 - Màn hình job: danh sách job, chương trong từng job, chạy lại, huỷ.
 - Màn hình truyện: thumbnail, giọng, tốc độ; danh sách chương với trạng thái, tiến độ chương đang xử lý (`đoạn i/N`), lỗi và nút thử lại, **cảnh báo lệch phiên bản và nút tạo lại**; upload file `.txt` để thêm chương (chọn hoặc kéo thả, nhiều file một lúc thì xếp theo thứ tự tên file *(quyết định của Claude)*); kéo thả để đổi thứ tự chương; sửa/upload lại nội dung một chương; xoá chương; thêm, sửa, xoá truyện.
 - ~~Trình phát~~ (đã bỏ, xem [spec bỏ trình phát](2026-12-01-bo-trinh-phat-design.md)): màn hình truyện có nút mở thư mục video của truyện; nghe bằng trình phát ngoài.
+- Giao diện: phong cách A "Đêm đọc truyện", xem [spec giao diện](2026-12-01-giao-dien-phong-cach-a-design.md).
 - Hàng đợi chạy nền khi app mở; có thể thu nhỏ xuống khay hệ thống. Tự bật cùng Windows: không bắt buộc. *(quyết định của Claude)*
 
 ### 5.8 Repo và CI
