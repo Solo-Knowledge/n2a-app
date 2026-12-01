@@ -4,7 +4,21 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { InputError, ProcessingError } from "../core/library/index";
+import {
+  ProviderError,
+  ProviderNotConfigured,
+  providerMeta,
+  providerMetas,
+  type ProviderSettings,
+  synthesisSettings,
+  UnknownProviderError,
+} from "../core/providers/base";
+import { readProviderSettings, writeProviderSettings } from "../core/providers/config";
+import { testProvider as probeProvider } from "../core/providers/index";
 import type { Controller } from "./controller";
+
+/** The sentence every voice sample reads. */
+export const PREVIEW_TEXT = "Xin chào, đây là giọng đọc thử của n2a.";
 
 const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif" };
@@ -24,6 +38,17 @@ const ints = (v: unknown, what: string): number[] => {
 const optStr = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
 const optRate = (v: unknown) => (typeof v === "number" ? v : undefined);
 
+/** A provider that is unknown or has no key is the user's to fix (InputError); any other provider error keeps its Vietnamese reason. */
+async function providerCall<T>(fn: () => Promise<T> | T): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof ProviderNotConfigured || e instanceof UnknownProviderError) throw new InputError(e.message);
+    if (e instanceof ProviderError) throw new ProcessingError(e.message);
+    throw e;
+  }
+}
+
 /** Text from the editor goes through a temp file so the library reads it like any other input. */
 async function withTempText<T>(text: string, fn: (path: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "n2a-edit-"));
@@ -38,6 +63,22 @@ async function withTempText<T>(text: string, fn: (path: string) => Promise<T>): 
 
 export function makeApi(c: Controller) {
   const lib = () => c.requireLibrary();
+
+  /**
+   * What the form holds, completed with what is saved: a secret box left blank keeps the saved value
+   * (the screen never receives it, so blank cannot mean "erase"). Values are trimmed.
+   */
+  const mergeDraft = (name: string, draft: unknown): ProviderSettings => {
+    const saved = readProviderSettings(name, c.env) ?? {};
+    const typed = draft !== null && typeof draft === "object" ? (draft as Record<string, unknown>) : {};
+    const out: ProviderSettings = {};
+    for (const f of providerMeta(name).fields) {
+      const v = typeof typed[f.id] === "string" ? (typed[f.id] as string).trim() : "";
+      out[f.id] = f.secret && v === "" ? (saved[f.id] ?? "") : v;
+    }
+    return out;
+  };
+  const AUDIO_MIME = { mp3: "audio/mpeg", wav: "audio/wav" } as const;
   return {
     // ---- which library ----
     appState: () => c.state,
@@ -193,8 +234,74 @@ export function makeApi(c: Controller) {
 
     // ---- settings ----
     settings: () => lib().getDefaults(),
-    setDefaults: (p: any) => lib().setDefaults({ provider: optStr(p?.provider), voice: optStr(p?.voice), rate: optRate(p?.rate) }),
-    previewDefaults: (p: any) => lib().previewDefaults({ provider: optStr(p?.provider), voice: optStr(p?.voice), rate: optRate(p?.rate) }),
+    setDefaults: (p: any) =>
+      lib().setDefaults({
+        provider: optStr(p?.provider),
+        voice: optStr(p?.voice),
+        rate: optRate(p?.rate),
+        keep: Array.isArray(p?.keep) ? p.keep.map((s: unknown) => str(s, "Truyện")) : undefined,
+      }),
+    /** What saving a new speed would put out of date (the voice has its own box: previewDefaultVoice). */
+    previewDefaults: (p: any) => lib().previewDefaults({ rate: optRate(p?.rate) }),
+    previewDefaultVoice: (p: any) => lib().previewDefaultVoice({ provider: str(p?.provider, "Provider"), voice: str(p?.voice, "Giọng") }),
+
+    // ---- providers (config.json) ----
+    providers() {
+      return providerMetas().map((m) => {
+        const saved = readProviderSettings(m.name, c.env) ?? {};
+        const values: Record<string, string> = {};
+        // A secret is never sent to the screen: `configured` says whether one is saved.
+        for (const f of m.fields) values[f.id] = f.secret ? "" : (saved[f.id] ?? "");
+        const { name, label, free, removable, fields } = m;
+        return { name, label, free, removable, fields, configured: m.fields.every((f) => (saved[f.id] ?? "").trim() !== ""), values };
+      });
+    },
+    /** Tries the form as typed (merged with the saved key), without saving it. */
+    testProvider: (name: unknown, draft: unknown) =>
+      providerCall(async () => {
+        const n = str(name, "Provider");
+        const p = c.createProvider(n, mergeDraft(n, draft));
+        await probeProvider(p);
+        return { voices: await p.listVoices("vi") };
+      }),
+    providerVoices: (name: unknown) => providerCall(() => c.createProvider(str(name, "Provider")).listVoices("vi")),
+    /** A sample of one voice as a data URL; `draft` tries a key that is not saved yet. No chunk cache. */
+    previewVoice: (name: unknown, voice: unknown, draft?: unknown) =>
+      providerCall(async () => {
+        const n = str(name, "Provider");
+        const p = c.createProvider(n, draft === undefined || draft === null ? undefined : mergeDraft(n, draft));
+        const chunk = await p.synthesize(PREVIEW_TEXT, synthesisSettings(str(voice, "Giọng")));
+        return { dataUrl: `data:${AUDIO_MIME[chunk.format]};base64,${Buffer.from(chunk.data).toString("base64")}` };
+      }),
+    saveProvider: (name: unknown, draft: unknown) =>
+      providerCall(async () => {
+        const n = str(name, "Provider");
+        const meta = providerMeta(n);
+        if (meta.fields.length === 0) throw new InputError(`${meta.label} không cần cấu hình.`);
+        const cfg = mergeDraft(n, draft);
+        const blank = meta.fields.find((f) => cfg[f.id] === "");
+        if (blank) throw new InputError(`Chưa nhập ${blank.label}.`);
+        await writeProviderSettings(n, cfg, c.env);
+        return null;
+      }),
+    previewRemoveProvider: (name: unknown) =>
+      providerCall(() => {
+        const n = str(name, "Provider");
+        return { ...lib().previewRemoveProvider(n), inConfig: readProviderSettings(n, c.env) !== null };
+      }),
+    /** Stories first (one transaction), then the key; if the key cannot be erased the stories stay moved. */
+    removeProvider: (name: unknown) =>
+      providerCall(async () => {
+        const n = str(name, "Provider");
+        if (!providerMeta(n).removable) throw new InputError(`Không xóa được ${providerMeta(n).label}.`);
+        const { moved } = lib().moveStoriesToDefault(n);
+        try {
+          await writeProviderSettings(n, null, c.env);
+        } catch (e) {
+          throw new ProcessingError(`Đã chuyển các truyện về giọng mặc định nhưng chưa xóa được provider: ${(e as Error).message}`);
+        }
+        return { moved };
+      }),
     setAutoJob: (on: unknown) => lib().setSettings({ autoJob: on === true }),
     cacheInfo: () => lib().cacheInfo(),
     cleanCache: () => lib().cleanCache(),

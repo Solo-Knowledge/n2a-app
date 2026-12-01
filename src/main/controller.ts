@@ -15,6 +15,8 @@ import {
   readConfiguredLibrary,
   writeConfiguredLibrary,
 } from "../core/library/index";
+import type { ProviderSettings, TTSProvider } from "../core/providers/base";
+import { getProvider, providerFromSettings } from "../core/providers/index";
 import type { AppEvent, AppState, Envelope } from "../shared/ipc";
 import { makeApi } from "./api";
 
@@ -32,6 +34,11 @@ export type ControllerDeps = {
   launchWorker: (libraryPath: string, onEvent: (e: QueueEvent) => void) => WorkerHandle;
   emit: (e: AppEvent) => void;
   dialogs: Dialogs;
+  /**
+   * Builds providers for the Settings screen (test connection, voice list, sample). `draft` = settings typed but not
+   * saved yet. Default: from `draft`, else from the key saved in config.json; both honor N2A_PROVIDER. Tests pass a fake.
+   */
+  providers?: { create(name: string, draft?: ProviderSettings): TTSProvider };
   /** Poll period for changes made by other processes (spec 3.2: 3–5 s). */
   pollMs?: number;
 };
@@ -68,6 +75,11 @@ export class Controller {
     await this.stopWorker();
     this.library?.close();
     this.library = null;
+  }
+
+  createProvider(name: string, draft?: ProviderSettings): TTSProvider {
+    if (this.deps.providers) return this.deps.providers.create(name, draft);
+    return draft ? providerFromSettings(name, draft, this.env) : getProvider(name, this.env);
   }
 
   requireLibrary(): Library {
@@ -197,5 +209,6 @@ export class Controller {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "previewDefaults", "previewStory", "openStoryFolder", "pickLibraryFolder", "pickTextFiles", "pickImage",
+  "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice",
+  "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
 ]);
