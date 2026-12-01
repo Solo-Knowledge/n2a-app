@@ -12,6 +12,7 @@ import { readProviderSettings } from "./config";
 import { EdgeProvider } from "./edge";
 import { FakeProvider } from "./fake";
 import { GoogleProvider } from "./google";
+import { OpenAIProvider } from "./openai";
 
 type Env = Record<string, string | undefined>;
 
@@ -45,6 +46,17 @@ registerProvider(
     fields: [{ id: "apiKey", label: "API key", secret: true }],
   },
   (cfg) => new GoogleProvider({ apiKey: cfg.apiKey! }),
+);
+
+registerProvider(
+  {
+    name: "openai",
+    label: "OpenAI TTS",
+    free: false,
+    removable: true,
+    fields: [{ id: "apiKey", label: "API key", secret: true }],
+  },
+  (cfg) => new OpenAIProvider({ apiKey: cfg.apiKey! }),
 );
 
 export function providerNames(): string[] {

@@ -56,8 +56,42 @@ test("providerMetas starts with Edge, which cannot be removed and needs no confi
   expect(metas.map((m) => m.name)).not.toContain("test-keyed");
 });
 
-test.todo("providerMetas lists edge, azure, google, openai in that order (enabled in Task 5)");
-test.todo("getProvider('google') without config throws the standard Vietnamese message (enabled in Task 5)");
+test("providerMetas lists edge, azure, google, openai in that order", () => {
+  expect(providerMetas().map((m) => m.name)).toEqual(["edge", "azure", "google", "openai"]);
+  expect(providerMetas().map((m) => [m.label, m.free, m.removable, m.fields.map((f) => [f.id, f.secret])])).toEqual([
+    ["Edge", true, false, []],
+    [
+      "Azure AI Speech",
+      false,
+      true,
+      [
+        ["key", true],
+        ["region", false],
+      ],
+    ],
+    ["Google Cloud TTS", false, true, [["apiKey", true]]],
+    ["OpenAI TTS", false, true, [["apiKey", true]]],
+  ]);
+});
+
+test("each paid provider without config throws its standard Vietnamese message", () => {
+  const env = cfgEnv();
+  expect(() => getProvider("google", env)).toThrow(/Chưa cấu hình provider Google Cloud TTS\. Vào Cài đặt › Provider để nhập key\./);
+  expect(() => getProvider("azure", env)).toThrow(/Chưa cấu hình provider Azure AI Speech\./);
+  expect(() => getProvider("openai", env)).toThrow(/Chưa cấu hình provider OpenAI TTS\./);
+});
+
+test("N2A_PROVIDER=fake makes a paid provider usable without config", () => {
+  expect(getProvider("google", cfgEnv({ N2A_PROVIDER: "fake" })).name).toBe("fake");
+});
+
+test("a saved key builds the real provider", async () => {
+  const env = cfgEnv();
+  await writeProviderSettings("google", { apiKey: "k" }, env);
+  await writeProviderSettings("azure", { key: "k", region: "eastus" }, env);
+  await writeProviderSettings("openai", { apiKey: "k" }, env);
+  expect(["google", "azure", "openai"].map((n) => getProvider(n, env).name)).toEqual(["google", "azure", "openai"]);
+});
 
 test("providerMeta of an unknown name throws UnknownProviderError", () => {
   expect(() => providerMeta("nope")).toThrow(UnknownProviderError);
