@@ -74,15 +74,43 @@ export function UiProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+/** Open dialogs, topmost last: only the topmost one reacts to the keyboard (Esc in a confirm must not close the form behind it). */
+const modalStack: symbol[] = [];
+
 export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  // Read while rendering, before React's autoFocus moves focus into the dialog: where focus goes back to on close.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const me = Symbol();
+    modalStack.push(me);
+    const el = box.current!;
+    const focusables = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+    if (!el.contains(document.activeElement)) (focusables()[0] ?? el).focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== me) return;
+      if (e.key === "Escape") return closeRef.current();
+      if (e.key !== "Tab") return;
+      // Keep Tab inside the dialog: the page behind it is covered, so focus there would be invisible.
+      const f = focusables();
+      if (f.length === 0) return e.preventDefault();
+      const active = document.activeElement;
+      if (!el.contains(active) || (e.shiftKey && (active === f[0] || active === el))) (e.preventDefault(), f[e.shiftKey ? f.length - 1 : 0].focus());
+      else if (!e.shiftKey && active === f[f.length - 1]) (e.preventDefault(), f[0].focus());
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      modalStack.splice(modalStack.indexOf(me), 1);
+      if (opener?.isConnected && opener !== document.body) opener.focus();
+    };
+  }, [opener]);
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={box} tabIndex={-1} className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         {children}
       </div>

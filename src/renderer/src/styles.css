@@ -89,12 +89,15 @@ main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-
 .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--line); }
 .backdrop { position: fixed; inset: 0; background: rgb(5 5 15 / .6); backdrop-filter: blur(2px); display: grid; place-items: center; z-index: 10; }
 .modal { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; width: min(460px, 92vw); max-height: 90vh; overflow: auto; box-shadow: 0 20px 50px rgb(0 0 0 / .5); }
+.modal:focus-visible { outline: none; }
 .modal.wide { width: min(640px, 94vw); }
 .modal h2 { font-size: 18px; margin-bottom: 14px; }
 .check { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
-.toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 6px; z-index: 20; max-width: 420px; }
+.toasts { position: fixed; right: 18px; bottom: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; z-index: 20; max-width: 420px; }
 .toast { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--ok); box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
+.toast > span { min-width: 0; overflow-wrap: anywhere; }
+.toast > svg { flex: none; margin-top: 3px; }
 .toast.error { border-left-color: var(--err); } .toast.warn { border-left-color: var(--warn); }
 
 /* ---- thư viện ---- */
@@ -147,10 +150,11 @@ main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-
 .job-detail-head h2 { margin: 0; }
 .job-summary { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; margin: 10px 0; }
 .job-items { list-style: none; margin: 0; padding: 0; }
-.job-items li { display: grid; grid-template-columns: minmax(0, 2.2fr) auto minmax(80px, .8fr) minmax(0, .8fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.job-items li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .job-item-title { display: grid; min-width: 0; overflow-wrap: anywhere; }
-.job-item-progress { display: grid; gap: 3px; font-size: 12px; }
-.job-item-note { font-size: 12px; overflow-wrap: anywhere; }
+.job-item-progress { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; font-size: 12px; }
+.job-item-progress .progress { flex: 1; max-width: 240px; }
+.job-item-note { grid-column: 1 / -1; font-size: 12px; overflow-wrap: anywhere; }
 
 /* ---- hộp thoại và form ---- */
 .form { display: grid; gap: 10px; }

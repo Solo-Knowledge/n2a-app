@@ -3,6 +3,7 @@
 // Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:cli`.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron } from "playwright-core";
@@ -73,6 +74,105 @@ try {
   await nav.getByRole("button", { name: /^Job/ }).click();
   await page.getByRole("heading", { name: "Job", exact: true }).waitFor();
   await noHScroll("Job");
+
+  // ---- Bàn phím, hộp thoại, chữ dài (Review Focus 1, 3, 4). Mỗi mục chạy riêng để một lỗi không che các lỗi khác. ----
+  const failures = [];
+  const check = async (name, fn) => {
+    try {
+      await fn();
+    } catch (e) {
+      failures.push(`${name}: ${String(e.message ?? e).split("\n")[0]}`);
+    } finally {
+      // Dọn: đóng mọi hộp thoại còn mở bằng cách bấm nền (không phụ thuộc phím Esc đang được kiểm tra).
+      for (let i = 0; i < 3 && (await page.getByRole("dialog").count()) > 0; i++) await page.mouse.click(2, 2);
+    }
+  };
+  const openStory = async () => {
+    await nav.getByRole("button", { name: /^Thư viện/ }).click();
+    await page.locator(".story-card").first().click();
+    await page.getByRole("heading", { name: "Truyện thử" }).waitFor();
+  };
+  // Không nút nào bị đẩy ra ngoài cửa sổ theo chiều ngang.
+  const buttonsInside = async (where) => {
+    const out = await page.evaluate(() =>
+      [...document.querySelectorAll("button")]
+        .filter((b) => b.getClientRects().length > 0)
+        .filter((b) => { const r = b.getBoundingClientRect(); return r.right > window.innerWidth + 1 || r.left < -1; })
+        .map((b) => b.getAttribute("aria-label") || b.textContent.trim().slice(0, 30)),
+    );
+    if (out.length) throw new Error(`${where}: nút nằm ngoài cửa sổ: ${out.join(", ")}`);
+  };
+
+  await check("Esc chỉ đóng hộp thoại trên cùng", async () => {
+    await nav.getByRole("button", { name: /^Thư viện/ }).click();
+    await page.getByRole("button", { name: "Truyện", exact: true }).click();
+    const add = page.getByRole("dialog", { name: "Thêm truyện" });
+    await add.getByLabel("Tên truyện").fill("Truyện Esc");
+    await add.getByRole("button", { name: "Thêm truyện", exact: true }).click();
+    const ask = page.getByRole("dialog", { name: "Xác nhận" });
+    await ask.waitFor();
+    await page.keyboard.press("Escape");
+    await ask.waitFor({ state: "detached" });
+    if ((await add.count()) !== 1 || (await add.getByLabel("Tên truyện").inputValue()) !== "Truyện Esc") throw new Error("Esc ở hộp xác nhận đã đóng cả hộp Thêm truyện, mất chữ đã nhập");
+    await page.keyboard.press("Escape");
+    await add.waitFor({ state: "detached" });
+  });
+
+  await check("Hộp thoại nhận và giữ tiêu điểm bàn phím", async () => {
+    await openStory();
+    await page.locator(".chapters .title").first().click();
+    const dlg = page.getByRole("dialog", { name: "Sửa chương 1" });
+    await dlg.waitFor();
+    const inDialog = () => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
+    if (!(await inDialog())) throw new Error("mở hộp thoại nhưng tiêu điểm vẫn ở phía sau");
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let i = 1; i <= 12; i++) {
+        await page.keyboard.press(key);
+        if (!(await inDialog())) throw new Error(`${key} lần ${i} đưa tiêu điểm ra ngoài hộp thoại`);
+      }
+    }
+    await page.keyboard.press("Escape");
+    await dlg.waitFor({ state: "detached" });
+    if (!(await page.evaluate(() => document.activeElement?.classList.contains("title")))) throw new Error("đóng hộp thoại nhưng tiêu điểm không về nút đã mở nó");
+  });
+
+  await check("Toast có tên file rất dài không tràn khỏi cửa sổ", async () => {
+    const bad = join(dir, `${"x".repeat(150)}.txt`);
+    writeFileSync(bad, "...\n", "utf8"); // không có gì để đọc: bị từ chối, app báo bằng toast
+    await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, bad);
+    await openStory();
+    await page.getByRole("button", { name: "Thêm chương .txt" }).click();
+    const toast = page.locator(".toast.error").first();
+    await toast.waitFor();
+    const box = await toast.boundingBox();
+    const vw = await page.evaluate(() => window.innerWidth);
+    if (box.width > 430 || box.x + box.width > vw) throw new Error(`toast rộng ${Math.round(box.width)}px, mép phải ${Math.round(box.x + box.width)}px (cửa sổ rộng ${vw}px)`);
+  });
+
+  await check("Lỗi dài của job vẫn đọc được và không đẩy nút ra ngoài ở 960×600", async () => {
+    const longError = "Không gửi được tới dịch vụ đọc: request to https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1 failed, reason: connect ETIMEDOUT 20.43.161.105:443";
+    const db = new DatabaseSync(join(lib, "library.db"));
+    try {
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.prepare("UPDATE job_items SET status = 'loi', error = ? WHERE id = (SELECT MIN(id) FROM job_items)").run(longError);
+    } finally {
+      db.close();
+    }
+    await nav.getByRole("button", { name: /^Job/ }).click();
+    await page.locator(".job-item").first().click();
+    const note = page.locator(".job-item-note", { hasText: "Không gửi được" }).first();
+    await note.waitFor({ timeout: 15_000 });
+    const box = await note.boundingBox();
+    if (box.width < 250 || box.height > 120) throw new Error(`ô lỗi rộng ${Math.round(box.width)}px, cao ${Math.round(box.height)}px`);
+    await noHScroll("Job (có lỗi dài)");
+    await buttonsInside("Job (có lỗi dài)");
+    await openStory();
+    await page.locator(".chapter-meta .jobstate").first().waitFor({ timeout: 15_000 });
+    await noHScroll("Truyện (có lỗi job dài)");
+    await buttonsInside("Truyện (có lỗi job dài)");
+  });
+
+  if (failures.length) throw new Error(`${failures.length} kiểm tra hỏng:\n- ${failures.join("\n- ")}`);
   console.log("app e2e OK");
 } catch (e) {
   console.error(`app e2e FAIL: ${e.stack ?? e}`);

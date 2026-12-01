@@ -58,18 +58,16 @@ function JobDetail({ id, close, open, nameOf }: { id: number; close: () => void;
               <span className="muted">{i.story ? nameOf(i.story) : "—"}</span>
             </div>
             <Pill badge={{ tone: ITEM_TONE[i.status] ?? "none", text: cap(ITEM_STATUS[i.status] ?? i.status) }} />
-            <div className="job-item-progress">
-              {i.progress && (
-                <>
-                  <Progress ratio={i.progress.total > 0 ? i.progress.done / i.progress.total : 0} />
-                  <span className="muted">đoạn {i.progress.done}/{i.progress.total}</span>
-                </>
-              )}
-            </div>
-            <span className="error job-item-note">{i.error ?? i.note ?? ""}</span>
-            {finished && i.chapterId !== null && (i.status === "loi" || i.status === "bo-qua") ? (
+            {finished && i.chapterId !== null && (i.status === "loi" || i.status === "bo-qua") && (
               <button className="sm" onClick={() => act(() => api.retryChapter(id, i.chapterId!), "Đã đưa chương vào hàng chờ chạy lại.")}>Chạy lại chương</button>
-            ) : <span />}
+            )}
+            {i.progress && (
+              <div className="job-item-progress">
+                <Progress ratio={i.progress.total > 0 ? i.progress.done / i.progress.total : 0} />
+                <span className="muted">đoạn {i.progress.done}/{i.progress.total}</span>
+              </div>
+            )}
+            {(i.error ?? i.note) && <span className="error job-item-note">{i.error ?? i.note}</span>}
           </li>
         ))}
       </ul>
