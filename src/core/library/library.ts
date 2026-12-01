@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type FfmpegTools, probeImage } from "../media/ffmpeg";
-import type { TTSProvider } from "../providers/base";
+import { ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
@@ -24,8 +24,8 @@ export type LibraryOptions = {
   tools?: () => Promise<FfmpegTools>;
   /** Font file for the generated thumbnail. */
   fontPath?: string;
-  /** Provider used to check voice codes. Default: edge. */
-  voiceProvider?: () => TTSProvider;
+  /** Provider (by name) used to check voice codes. Default: `getProvider`, which reads the keys saved in config.json. */
+  voiceProvider?: (name: string) => TTSProvider;
   /** Reads stdin when an input is "-". */
   readStdin?: () => Promise<Uint8Array>;
   now?: () => number;
@@ -118,8 +118,12 @@ export class Library {
     return r;
   }
 
-  effective(story: Row, defaults: Row = this.settingsRow()): { voice: string; rate: number } {
-    return { voice: story.voice ?? defaults.voice, rate: story.rate ?? defaults.rate };
+  effective(story: Row, defaults: Row = this.settingsRow()): { provider: string; voice: string; rate: number } {
+    return {
+      provider: story.provider ?? defaults.provider,
+      voice: story.voice ?? defaults.voice,
+      rate: story.rate ?? defaults.rate,
+    };
   }
 
   /** Why the chapter's video differs from the current content and settings (empty = in sync). */
@@ -128,7 +132,8 @@ export class Library {
     const eff = this.effective(story, defaults);
     const reasons: OutdatedReason[] = [];
     if (ch.text_hash !== ch.video_text_hash) reasons.push("noi-dung");
-    if (eff.voice !== ch.video_voice || eff.rate !== ch.video_rate) reasons.push("giong-toc-do");
+    // A video that never recorded its provider was made by Edge, the only one there was.
+    if (eff.provider !== (ch.video_provider ?? "edge") || eff.voice !== ch.video_voice || eff.rate !== ch.video_rate) reasons.push("giong-toc-do");
     if (story.bg_hash !== ch.video_bg_hash) reasons.push("nen");
     return reasons;
   }
@@ -191,17 +196,44 @@ export class Library {
     return text;
   }
 
-  /** Voice must exist in the provider's list; no network = saved with a warning (spec 3.3). */
-  async checkVoice(voice: string, warnings: string[]): Promise<void> {
+  /**
+   * The voice must exist in that provider's list; no network = saved with a warning (spec 3.3).
+   * A provider that is unknown or has no key yet is the user's mistake, not a network problem: InputError.
+   */
+  async checkVoice(provider: string, voice: string, warnings: string[]): Promise<void> {
     let ids: Set<string>;
     try {
-      const provider = (this.opts.voiceProvider ?? (() => getProvider("edge")))();
-      ids = new Set((await provider.listVoices()).map((v) => v.id));
-    } catch {
+      const p = (this.opts.voiceProvider ?? ((name: string) => getProvider(name)))(provider);
+      ids = new Set((await p.listVoices()).map((v) => v.id));
+    } catch (e) {
+      if (e instanceof UnknownProviderError || e instanceof ProviderNotConfigured) throw new InputError(e.message);
       warnings.push("chưa kiểm tra được giọng (không lấy được danh sách giọng)");
       return;
     }
-    if (ids.size > 0 && !ids.has(voice)) throw new InputError(`Không có giọng '${voice}'. Chạy "n2a voices" để xem danh sách.`);
+    if (ids.size > 0 && !ids.has(voice)) throw new InputError(`Không có giọng '${voice}'. Chạy "n2a voices --provider ${provider}" để xem danh sách.`);
+  }
+
+  /**
+   * The (provider, voice) a story ends up with after `p`, or undefined when `p` changes neither. The pair stays whole:
+   * both null (follow the default) or both set. A voice alone keeps the story's provider (the default's, if it had none).
+   */
+  private resolvePair(
+    cur: Row | null,
+    p: { provider?: string | null; voice?: string | null },
+  ): { provider: string | null; voice: string | null } | undefined {
+    const { provider, voice } = p;
+    if (provider === undefined && voice === undefined) return undefined;
+    if (voice === null || (voice === undefined && provider === null)) {
+      if (typeof provider === "string") throw new InputError("Chọn provider thì phải chọn luôn giọng; muốn theo mặc định thì bỏ cả hai.");
+      return { provider: null, voice: null };
+    }
+    if (typeof voice === "string") {
+      if (provider === null) throw new InputError("Giọng riêng phải đi kèm provider; muốn theo mặc định thì bỏ cả hai.");
+      return { provider: provider ?? cur?.provider ?? this.settingsRow().provider, voice };
+    }
+    // Only a provider was given.
+    if (cur !== null && cur.provider === provider && cur.voice !== null) return undefined;
+    throw new InputError(`Đổi sang provider '${provider}' thì phải chọn luôn giọng (--voice).`);
   }
 
   private async importImage(src: string, destBase: string, what: string): Promise<{ file: string; hash: string }> {
@@ -228,16 +260,22 @@ export class Library {
   // ---- defaults & settings ----
   getDefaults() {
     const s = this.settingsRow();
-    return { voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job };
+    return { provider: s.provider as string, voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job };
   }
 
-  async setDefaults(p: { voice?: string; rate?: number }) {
+  async setDefaults(p: { provider?: string; voice?: string; rate?: number }) {
+    const cur = this.settingsRow();
+    // The default is always a whole pair: a new provider needs its own voice.
+    if (p.provider !== undefined && p.provider !== cur.provider && p.voice === undefined) {
+      throw new InputError(`Đổi sang provider '${p.provider}' thì phải chọn luôn giọng (--voice).`);
+    }
+    const provider = p.provider ?? (cur.provider as string);
     const warnings: string[] = [];
-    if (p.voice !== undefined) await this.checkVoice(p.voice, warnings);
+    if (p.voice !== undefined) await this.checkVoice(provider, p.voice, warnings);
     const rate = p.rate === undefined ? undefined : normalizeRate(p.rate);
     const before = this.inheritingOutdated();
     this.db.tx(() => {
-      if (p.voice !== undefined) this.db.run("UPDATE settings SET voice = ? WHERE id = 1", p.voice);
+      if (p.voice !== undefined) this.db.run("UPDATE settings SET provider = ?, voice = ? WHERE id = 1", provider, p.voice);
       if (rate !== undefined) this.db.run("UPDATE settings SET rate = ? WHERE id = 1", rate);
     });
     const after = this.inheritingOutdated();
@@ -264,20 +302,21 @@ export class Library {
   }
 
   /** What `setDefaults` would mark out of date, without changing anything (the app warns before saving). */
-  previewDefaults(p: { voice?: string; rate?: number }) {
+  previewDefaults(p: { provider?: string; voice?: string; rate?: number }) {
     const cur = this.settingsRow();
-    const next: Row = { ...cur, voice: p.voice ?? cur.voice, rate: p.rate === undefined ? cur.rate : normalizeRate(p.rate) };
+    const next: Row = { ...cur, provider: p.provider ?? cur.provider, voice: p.voice ?? cur.voice, rate: p.rate === undefined ? cur.rate : normalizeRate(p.rate) };
     const before = this.inheritingOutdated(cur);
     const after = this.inheritingOutdated(next);
     return { affectedChapters: Math.max(0, after.chapters - before.chapters), affectedStories: Math.max(0, after.stories - before.stories) };
   }
 
   /** How many chapters with a video `setStory` would newly mark out of date (`background`: the background image changes). */
-  previewStory(slug: string, p: { voice?: string | null; rate?: number | null; background?: boolean }) {
+  previewStory(slug: string, p: { provider?: string | null; voice?: string | null; rate?: number | null; background?: boolean }) {
     const s = this.storyRow(slug);
     const defaults = this.settingsRow();
     const next: Row = { ...s };
-    if (p.voice !== undefined) next.voice = p.voice;
+    const pair = this.resolvePair(s, p);
+    if (pair) Object.assign(next, pair);
     if (p.rate !== undefined) next.rate = p.rate === null ? null : normalizeRate(p.rate);
     let n = 0;
     for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
@@ -301,6 +340,8 @@ export class Library {
     sourceUrl?: string;
     thumbnail?: string;
     background?: string;
+    /** With `voice`; without `provider` it is the library default's provider. */
+    provider?: string;
     voice?: string;
     rate?: number;
   }) {
@@ -314,7 +355,8 @@ export class Library {
       slug = p.slug;
     } else slug = uniqueSlug(slugify(name), taken);
     const warnings: string[] = [];
-    if (p.voice !== undefined) await this.checkVoice(p.voice, warnings);
+    const pair = this.resolvePair(null, p);
+    if (pair?.voice) await this.checkVoice(pair.provider!, pair.voice, warnings);
     const rate = p.rate === undefined ? null : normalizeRate(p.rate);
     const dir = this.storyDir(slug);
     await mkdir(join(dir, "text"), { recursive: true });
@@ -340,9 +382,9 @@ export class Library {
       const id = this.db.tx(() => {
         const order = (this.db.get("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM stories")!.n as number) ?? 1;
         return this.db.run(
-          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, voice, rate, sort_order, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, p.voice ?? null, rate, order, this.now(),
+          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, provider, voice, rate, sort_order, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(),
         ).id;
       });
       return { id, slug, name, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, background: base(bg.file), backgroundFromThumbnail: !!fromThumb, warnings };
@@ -379,8 +421,10 @@ export class Library {
       thumbnailGenerated: !!s.thumbnail_auto,
       background: s.bg_file as string,
       backgroundFromThumbnail: !!s.bg_from_thumbnail,
+      provider: (s.provider ?? null) as string | null,
       voice: s.voice as string | null,
       rate: s.rate as number | null,
+      effectiveProvider: eff.provider,
       effectiveVoice: eff.voice,
       effectiveRate: eff.rate,
     };
@@ -422,6 +466,8 @@ export class Library {
       thumbnail?: string;
       background?: string;
       backgroundFromThumbnail?: boolean;
+      /** `null` (with no voice, or `voice: null`) = inherit the library default. */
+      provider?: string | null;
       /** `null` = inherit the library default. */
       voice?: string | null;
       rate?: number | null;
@@ -430,7 +476,8 @@ export class Library {
     if (p.background !== undefined && p.backgroundFromThumbnail) throw new InputError("Không dùng cùng lúc --background và --background-from-thumbnail.");
     const s = this.storyRow(slug);
     const warnings: string[] = [];
-    if (typeof p.voice === "string") await this.checkVoice(p.voice, warnings);
+    const pair = this.resolvePair(s, p);
+    if (pair?.voice) await this.checkVoice(pair.provider!, pair.voice, warnings);
     const rate = p.rate === undefined || p.rate === null ? p.rate : normalizeRate(p.rate);
     const before = this.outdatedCount(s.id);
     const dir = this.storyDir(slug);
@@ -463,7 +510,10 @@ export class Library {
       thumbChanged = true;
     }
     if (p.sourceUrl !== undefined) set.source_url = p.sourceUrl === "" ? null : p.sourceUrl;
-    if (p.voice !== undefined) set.voice = p.voice;
+    if (pair) {
+      set.provider = pair.provider;
+      set.voice = pair.voice;
+    }
     if (rate !== undefined) set.rate = rate;
 
     // The background follows the thumbnail when asked, or when it is a copy of it and no video would go out of date.

@@ -104,6 +104,12 @@ const MIGRATIONS: string[] = [
   `
   DROP TABLE IF EXISTS listen_positions;
   `,
+  // A voice is a (provider, voice) pair. Old pinned voices were all Edge's. Both story columns are null or neither is.
+  `
+  ALTER TABLE settings ADD COLUMN provider TEXT NOT NULL DEFAULT 'edge';
+  ALTER TABLE stories ADD COLUMN provider TEXT;
+  UPDATE stories SET provider = 'edge' WHERE voice IS NOT NULL;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

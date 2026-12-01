@@ -61,7 +61,10 @@ test("a library from before the player was removed loses listen_positions and ke
   db.run("DROP TABLE IF EXISTS listen_positions");
   db.run("CREATE TABLE listen_positions (story_id INTEGER PRIMARY KEY, chapter_id INTEGER NOT NULL, seconds REAL NOT NULL, updated_at INTEGER NOT NULL)");
   db.run("INSERT INTO listen_positions VALUES (1, 1, 12.5, 0)");
-  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+  // schema version 2: before the provider columns (migration 4) existed
+  db.run("ALTER TABLE settings DROP COLUMN provider");
+  db.run("ALTER TABLE stories DROP COLUMN provider");
+  db.run("PRAGMA user_version = 2");
   db.close();
   const lib = openLibrary(join(dir, "l"));
   expect(lib.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();

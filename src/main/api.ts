@@ -61,7 +61,7 @@ export function makeApi(c: Controller) {
         } catch {
           // missing file: no thumbnail
         }
-        withThumb.push({ ...s, thumbnailRev: rev, effectiveVoice: info.effectiveVoice, effectiveRate: info.effectiveRate });
+        withThumb.push({ ...s, thumbnailRev: rev, effectiveProvider: info.effectiveProvider, effectiveVoice: info.effectiveVoice, effectiveRate: info.effectiveRate });
       }
       return { stories: withThumb, defaults: l.getDefaults() };
     },
@@ -88,6 +88,7 @@ export function makeApi(c: Controller) {
         sourceUrl: optStr(form?.sourceUrl),
         thumbnail: optStr(form?.thumbnail),
         background: optStr(form?.background),
+        provider: optStr(form?.provider),
         voice: optStr(form?.voice),
         rate: optRate(form?.rate),
       });
@@ -99,12 +100,14 @@ export function makeApi(c: Controller) {
         thumbnail: optStr(p?.thumbnail),
         background: optStr(p?.background),
         backgroundFromThumbnail: p?.backgroundFromThumbnail === true ? true : undefined,
+        provider: p?.provider === null ? null : optStr(p?.provider),
         voice: p?.voice === null ? null : optStr(p?.voice),
         rate: p?.rate === null ? null : optRate(p?.rate),
       });
     },
     previewStory(slug: unknown, p: any) {
       return lib().previewStory(str(slug, "Truyện"), {
+        provider: p?.provider === null ? null : optStr(p?.provider),
         voice: p?.voice === null ? null : optStr(p?.voice),
         rate: p?.rate === null ? null : optRate(p?.rate),
         background: p?.background === true,
@@ -190,8 +193,8 @@ export function makeApi(c: Controller) {
 
     // ---- settings ----
     settings: () => lib().getDefaults(),
-    setDefaults: (p: any) => lib().setDefaults({ voice: optStr(p?.voice), rate: optRate(p?.rate) }),
-    previewDefaults: (p: any) => lib().previewDefaults({ voice: optStr(p?.voice), rate: optRate(p?.rate) }),
+    setDefaults: (p: any) => lib().setDefaults({ provider: optStr(p?.provider), voice: optStr(p?.voice), rate: optRate(p?.rate) }),
+    previewDefaults: (p: any) => lib().previewDefaults({ provider: optStr(p?.provider), voice: optStr(p?.voice), rate: optRate(p?.rate) }),
     setAutoJob: (on: unknown) => lib().setSettings({ autoJob: on === true }),
     cacheInfo: () => lib().cacheInfo(),
     cleanCache: () => lib().cleanCache(),

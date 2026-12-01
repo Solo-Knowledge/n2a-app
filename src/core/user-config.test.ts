@@ -2,25 +2,26 @@ import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { writeConfiguredLibrary } from "./library/config";
 import { configFile, readUserConfig, updateUserConfig } from "./user-config";
 
 function tmpEnv(): Record<string, string> {
   return { N2A_CONFIG_DIR: mkdtempSync(join(tmpdir(), "n2a-uc-")) };
 }
 
-test("writeConfiguredLibrary keeps providers", async () => {
+test("updateUserConfig keeps the keys it does not touch", async () => {
   const env = tmpEnv();
-  writeFileSync(configFile(env), JSON.stringify({ providers: { google: { apiKey: "k" } } }));
-  await writeConfiguredLibrary("/x", env);
-  expect(readUserConfig(env)).toEqual({ providers: { google: { apiKey: "k" } }, library: "/x" });
-});
-
-test("updateUserConfig keeps library", async () => {
-  const env = tmpEnv();
-  await writeConfiguredLibrary("/x", env);
+  writeFileSync(configFile(env), JSON.stringify({ library: "/x" }));
   await updateUserConfig((c) => ({ ...c, providers: { google: { apiKey: "k" } } }), env);
   expect(readUserConfig(env)).toEqual({ library: "/x", providers: { google: { apiKey: "k" } } });
+});
+
+test("two updates at once both land", async () => {
+  const env = tmpEnv();
+  await Promise.all([
+    updateUserConfig((c) => ({ ...c, a: 1 }), env),
+    updateUserConfig((c) => ({ ...c, b: 2 }), env),
+  ]);
+  expect(readUserConfig(env)).toEqual({ a: 1, b: 2 });
 });
 
 test("updateUserConfig creates the folder and leaves no temp file behind", async () => {

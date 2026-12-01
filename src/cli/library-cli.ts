@@ -79,15 +79,15 @@ const rateArg = (v: Values) => (typeof v.rate === "string" ? num("--rate", v.rat
 
 const STORY_OPTS = {
   name: { type: "string" }, slug: { type: "string" }, "source-url": { type: "string" }, thumbnail: { type: "string" },
-  background: { type: "string" }, "background-from-thumbnail": { type: "boolean" }, voice: { type: "string" }, rate: { type: "string" },
+  background: { type: "string" }, "background-from-thumbnail": { type: "boolean" }, provider: { type: "string" }, voice: { type: "string" }, rate: { type: "string" },
 } as const satisfies Opts;
 
 const COMMANDS: Record<string, Command> = {
-  "defaults show": { handler: (lib) => lib.getDefaults(), format: (r) => `giọng: ${r.voice}\ntốc độ: ${r.rate}\njob tự động: ${r.autoJob ? "bật" : "tắt"}` },
+  "defaults show": { handler: (lib) => lib.getDefaults(), format: (r) => `giọng: ${r.provider} · ${r.voice}\ntốc độ: ${r.rate}\njob tự động: ${r.autoJob ? "bật" : "tắt"}` },
   "defaults set": {
-    options: { voice: { type: "string" }, rate: { type: "string" } },
-    handler: (lib, v) => lib.setDefaults({ voice: v.voice as string | undefined, rate: rateArg(v) }),
-    format: (r) => `Đã lưu: giọng ${r.voice}, tốc độ ${r.rate}. Ảnh hưởng ${r.affectedChapters} chương của ${r.affectedStories} truyện (video lệch).${warn(r)}`,
+    options: { provider: { type: "string" }, voice: { type: "string" }, rate: { type: "string" } },
+    handler: (lib, v) => lib.setDefaults({ provider: v.provider as string | undefined, voice: v.voice as string | undefined, rate: rateArg(v) }),
+    format: (r) => `Đã lưu: giọng ${r.provider} · ${r.voice}, tốc độ ${r.rate}. Ảnh hưởng ${r.affectedChapters} chương của ${r.affectedStories} truyện (video lệch).${warn(r)}`,
   },
   "settings set": {
     options: { "auto-job": { type: "string" } },
@@ -108,6 +108,7 @@ const COMMANDS: Record<string, Command> = {
         sourceUrl: v["source-url"] as string | undefined,
         thumbnail: typeof v.thumbnail === "string" ? c.path(v.thumbnail) : undefined,
         background: typeof v.background === "string" ? c.path(v.background) : undefined,
+        provider: v.provider as string | undefined,
         voice: v.voice as string | undefined,
         rate: rateArg(v),
       });
@@ -121,7 +122,7 @@ const COMMANDS: Record<string, Command> = {
   "story show": {
     handler: (lib, _v, pos) => (need(pos, 1, "story show <slug>"), lib.showStory(pos[0]!)),
     format: (r) =>
-      `${r.name} (${r.slug})\ngiọng: ${r.effectiveVoice}${r.voice ? "" : " (mặc định)"}, tốc độ: ${r.effectiveRate}${r.rate ? "" : " (mặc định)"}\n` +
+      `${r.name} (${r.slug})\ngiọng: ${r.effectiveProvider} · ${r.effectiveVoice}${r.voice ? "" : " (mặc định)"}, tốc độ: ${r.effectiveRate}${r.rate ? "" : " (mặc định)"}\n` +
       r.chapterList.map((c: any) => `${c.position}\t#${c.id}\t${c.state}${c.reasons.length ? ` (${list(c.reasons)})` : ""}\t${c.title}`).join("\n"),
   },
   "story set": {
@@ -135,6 +136,7 @@ const COMMANDS: Record<string, Command> = {
         thumbnail: typeof v.thumbnail === "string" ? c.path(v.thumbnail) : undefined,
         background: typeof v.background === "string" ? c.path(v.background) : undefined,
         backgroundFromThumbnail: v["background-from-thumbnail"] === true ? true : undefined,
+        provider: def(v.provider),
         voice: def(v.voice),
         rate: v.rate === "default" ? null : rateArg(v),
       });
@@ -239,12 +241,12 @@ export const LIBRARY_COMMANDS = new Set([...GROUPS, "status", "run"]);
 
 export const LIBRARY_HELP = `Thư viện:
   n2a library init <thư mục>
-  n2a defaults show | set [--voice V] [--rate R]
+  n2a defaults show | set [--provider P --voice V] [--rate R]
   n2a settings set --auto-job on|off
-  n2a story add --name <tên> [--slug S] [--source-url URL] [--thumbnail FILE] [--background FILE] [--voice V] [--rate R]
+  n2a story add --name <tên> [--slug S] [--source-url URL] [--thumbnail FILE] [--background FILE] [--provider P --voice V] [--rate R]
   n2a story list | show <slug> | delete <slug> --yes
   n2a story set <slug> [--name] [--source-url] [--thumbnail FILE] [--background FILE | --background-from-thumbnail]
-                       [--voice V|default] [--rate R|default]
+                       [--provider P --voice V | --voice default] [--rate R|default]
   n2a chapter add <slug> <FILE | -> [--title T] [--source-url URL]
   n2a chapter show <id> [--text] | update <id> <FILE | -> | set <id> --title T | move <id> --to N | delete <id> --yes
   n2a status [<slug>] [--outdated]
@@ -282,6 +284,7 @@ export async function runLibraryCommand(argv: string[], io: Io, o: LibraryRunOpt
       fontPath: o.fontPath,
       readStdin: o.readStdin ?? readAllStdin,
       processName: "cli",
+      voiceProvider: (name) => getProvider(name, env),
       ...o.libraryOptions,
     });
     const open = (flag: string | undefined) => openLibrary(resolveLibraryPath(flag, cwd, env), libOptions());

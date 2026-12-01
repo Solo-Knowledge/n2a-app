@@ -303,7 +303,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     jobId: number,
     mp4: string,
     srt: string,
-    eff: { voice: string; rate: number },
+    eff: { provider: string; voice: string; rate: number },
     durationS: number,
   ): Promise<"ok" | "lost"> {
     const chapterId = chSnap.id as number;
@@ -327,7 +327,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       db.run(
         `UPDATE chapters SET video_file = ?, video_text_hash = ?, video_provider = ?, video_voice = ?, video_rate = ?, video_bg_hash = ?,
            video_duration = ?, video_at = ?, wanted_file = ?, rename_pending = 0 WHERE id = ?`,
-        name, chSnap.text_hash, o.provider.name, eff.voice, eff.rate, story.bg_hash, durationS, lib.now(), name, chapterId,
+        name, chSnap.text_hash, eff.provider, eff.voice, eff.rate, story.bg_hash, durationS, lib.now(), name, chapterId,
       );
       db.run("UPDATE job_items SET status = 'xong', progress_done = progress_total WHERE id = ?", itemId);
       return true;

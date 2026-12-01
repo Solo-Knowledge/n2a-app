@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { probeImage } from "../media/ffmpeg";
 import { InputError, NotFound } from "./errors";
-import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
+import { FakeProvider } from "../providers/fake";
+import { initLibrary, openLibrary } from "./library";
+import { openDb, SCHEMA_VERSION } from "./store";
+import { chapterText, type Ctx, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
 
 let c: Ctx;
 beforeEach(async () => {
@@ -283,5 +286,142 @@ describe("ensureOutDir", () => {
   test("an unknown story throws NotFound and creates nothing", async () => {
     await expect(c.lib.ensureOutDir("khong-co")).rejects.toBeInstanceOf(NotFound);
     expect(existsSync(join(c.lib.root, "khong-co"))).toBe(false);
+  });
+});
+
+describe("a voice is a provider + voice pair", () => {
+  async function withVideos(n = 1) {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    await addChapters(s.slug, n);
+    await run(c.lib);
+    return s;
+  }
+
+  test("old library migrates to edge: pinned voices get provider edge, finished videos stay in sync", async () => {
+    const root = join(c.dir, "old");
+    const { library: first } = await initLibrary(root, { tools: getTools, fontPath: FONT, voiceProvider: () => new FakeProvider() });
+    first.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await first.addStory({ name: "Truyện cũ" });
+    await first.addChapter(s.slug, { input: await textFile(c.dir, "old1.txt", chapterText(1)) });
+    await run(first);
+    // the state a pre-migration library had: a story that pinned its own voice, and a video made with it
+    first.db.run("UPDATE stories SET voice = 'vi-VN-NamMinhNeural'");
+    first.db.run("UPDATE chapters SET video_voice = 'vi-VN-NamMinhNeural', video_provider = 'edge'");
+    first.close();
+    const raw = openDb(join(root, "library.db"), false);
+    raw.run("ALTER TABLE settings DROP COLUMN provider");
+    raw.run("ALTER TABLE stories DROP COLUMN provider");
+    raw.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+    raw.close();
+
+    const lib = openLibrary(root);
+    try {
+      const info = await lib.showStory(s.slug);
+      expect(info).toMatchObject({ provider: "edge", voice: "vi-VN-NamMinhNeural", effectiveProvider: "edge" });
+      expect(lib.getDefaults().provider).toBe("edge");
+      expect(info.chapterList.map((x) => x.state)).toEqual(["co-video"]);
+    } finally {
+      lib.close();
+    }
+  });
+
+  test("a story that follows the default stays null after migration", async () => {
+    const s = await addStory();
+    expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null, effectiveProvider: "edge" });
+  });
+
+  test("a video made through the fake provider records the effective provider, not 'fake'", async () => {
+    await withVideos();
+    expect(c.lib.db.get("SELECT video_provider AS p FROM chapters")!.p).toBe("edge");
+  });
+
+  test("story with voice but no provider takes the default provider, and keeps its own afterwards", async () => {
+    c.lib.db.run("UPDATE settings SET provider = 'fake', voice = 'fake-vi'");
+    const a = await c.lib.addStory({ name: "A", voice: "fake-en" });
+    expect(await c.lib.showStory(a.slug)).toMatchObject({ provider: "fake", voice: "fake-en", effectiveProvider: "fake" });
+    c.lib.db.run("UPDATE settings SET provider = 'edge'");
+    const r = await c.lib.setStory(a.slug, { voice: "fake-vi" });
+    expect(r).toMatchObject({ provider: "fake", voice: "fake-vi", effectiveProvider: "fake" });
+  });
+
+  test("changing story provider marks outdated", async () => {
+    const s = await withVideos(1);
+    expect(c.lib.previewStory(s.slug, { provider: "fake", voice: "fake-vi" }).affectedChapters).toBe(1);
+    const r = await c.lib.setStory(s.slug, { provider: "fake", voice: "fake-vi" });
+    expect(r.affectedChapters).toBe(1);
+    expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["giong-toc-do"] });
+    await c.lib.setStory(s.slug, { voice: null });
+    expect((await stateOf(s.slug))[0]!.state).toBe("co-video");
+  });
+
+  test("a video with no recorded provider counts as Edge", async () => {
+    const s = await withVideos(1);
+    c.lib.db.run("UPDATE chapters SET video_provider = NULL");
+    expect((await stateOf(s.slug))[0]!.state).toBe("co-video");
+    c.lib.db.run("UPDATE settings SET provider = 'fake'");
+    expect((await stateOf(s.slug))[0]!.state).toBe("lech");
+  });
+
+  test("unconfigured provider is InputError", async () => {
+    await c.cleanup();
+    c = await makeLibrary({ voiceProvider: undefined });
+    const before = process.env.N2A_CONFIG_DIR;
+    process.env.N2A_CONFIG_DIR = join(c.dir, "cfg");
+    try {
+      const s = await addStory();
+      const err = await c.lib.setStory(s.slug, { provider: "google", voice: "x" }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(InputError);
+      expect((err as Error).message).toMatch(/Chưa cấu hình provider Google Cloud TTS\. Vào Cài đặt › Provider để nhập key\./);
+      const unknown = await c.lib.setStory(s.slug, { provider: "nope", voice: "x" }).catch((e: unknown) => e);
+      expect(unknown).toBeInstanceOf(InputError);
+      expect((unknown as Error).message).toMatch(/Không có provider 'nope'/);
+      await expect(c.lib.setDefaults({ provider: "azure", voice: "x" })).rejects.toThrow(/Chưa cấu hình provider Azure AI Speech/);
+      expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null });
+      expect(c.lib.getDefaults().provider).toBe("edge");
+    } finally {
+      if (before === undefined) delete process.env.N2A_CONFIG_DIR;
+      else process.env.N2A_CONFIG_DIR = before;
+    }
+  });
+
+  test("the pair stays whole: voice null or provider null clears both, a lone provider is refused", async () => {
+    const s = await addStory();
+    const pinned = () => c.lib.setStory(s.slug, { provider: "fake", voice: "fake-en" });
+    await pinned();
+    expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: "fake", voice: "fake-en" });
+    await c.lib.setStory(s.slug, { voice: null });
+    expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null });
+    await pinned();
+    await c.lib.setStory(s.slug, { provider: null });
+    expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null });
+    await expect(c.lib.setStory(s.slug, { provider: "fake" })).rejects.toBeInstanceOf(InputError);
+    await expect(c.lib.setStory(s.slug, { provider: "fake", voice: null })).rejects.toBeInstanceOf(InputError);
+    await expect(c.lib.setStory(s.slug, { provider: null, voice: "fake-en" })).rejects.toBeInstanceOf(InputError);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM stories WHERE (provider IS NULL) != (voice IS NULL)")!.n).toBe(0);
+  });
+
+  test("previewStory understands the pair too", async () => {
+    const s = await withVideos(1);
+    expect(c.lib.previewStory(s.slug, { voice: "fake-vi" }).affectedChapters).toBe(0);
+    expect(c.lib.previewStory(s.slug, { provider: "fake", voice: "fake-vi" }).affectedChapters).toBe(1);
+    expect(c.lib.previewStory(s.slug, { provider: null }).affectedChapters).toBe(0);
+  });
+
+  test("setDefaults takes a pair; a voice alone keeps the provider; a new provider alone is refused", async () => {
+    expect(c.lib.getDefaults()).toMatchObject({ provider: "edge", voice: "vi-VN-HoaiMyNeural" });
+    expect(await c.lib.setDefaults({ provider: "fake", voice: "fake-en" })).toMatchObject({ provider: "fake", voice: "fake-en" });
+    expect(await c.lib.setDefaults({ voice: "fake-vi" })).toMatchObject({ provider: "fake", voice: "fake-vi" });
+    await expect(c.lib.setDefaults({ provider: "edge" })).rejects.toBeInstanceOf(InputError);
+    expect(c.lib.getDefaults()).toMatchObject({ provider: "fake", voice: "fake-vi" });
+    expect(await c.lib.setDefaults({ provider: "fake", rate: 1.1 })).toMatchObject({ provider: "fake", voice: "fake-vi", rate: 1.1 });
+  });
+
+  test("changing the default provider marks the stories that follow it", async () => {
+    const s = await withVideos(2);
+    const pre = c.lib.previewDefaults({ provider: "fake", voice: "fake-vi" });
+    expect(pre).toMatchObject({ affectedChapters: 2, affectedStories: 1 });
+    expect(await c.lib.setDefaults({ provider: "fake", voice: "fake-vi" })).toMatchObject({ affectedChapters: 2, affectedStories: 1 });
+    expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["lech", "lech"]);
   });
 });

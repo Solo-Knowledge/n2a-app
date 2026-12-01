@@ -68,6 +68,35 @@ describe("library commands", () => {
     ]);
   });
 
+  test("defaults and story take --provider with --voice, and show prints provider · voice", async () => {
+    await call(["library", "init", lib]);
+    expect((await call(["defaults", "show"])).out).toContain("giọng: edge · vi-VN-HoaiMyNeural");
+    const d = await call(["defaults", "set", "--provider", "fake", "--voice", "fake-en", "--json"]);
+    expect(d.code).toBe(0);
+    expect(d.json()).toMatchObject({ provider: "fake", voice: "fake-en" });
+    expect((await call(["defaults", "show"])).out).toContain("giọng: fake · fake-en");
+    expect((await call(["defaults", "set", "--provider", "fake", "--voice", "fake-vi"])).out).toContain("giọng fake · fake-vi");
+
+    const add = await call(["story", "add", "--name", "A", "--provider", "fake", "--voice", "fake-en", "--json"]);
+    expect(add.code).toBe(0);
+    expect((await call(["story", "show", "a"])).out).toContain("giọng: fake · fake-en");
+    expect((await call(["story", "show", "a", "--json"])).json()).toMatchObject({ provider: "fake", voice: "fake-en", effectiveProvider: "fake" });
+
+    const reset = await call(["story", "set", "a", "--voice", "default", "--json"]);
+    expect(reset.json()).toMatchObject({ provider: null, voice: null, effectiveProvider: "fake" });
+    expect((await call(["story", "show", "a"])).out).toContain("giọng: fake · fake-vi (mặc định)");
+  });
+
+  test("a lone --provider, or an unknown one, exits 2", async () => {
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "A"]);
+    const lone = await call(["story", "set", "a", "--provider", "fake"]);
+    expect(lone.code).toBe(2);
+    const unknown = await call(["defaults", "set", "--provider", "nope", "--voice", "x"]);
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toContain("Không có provider 'nope'");
+  });
+
   test("human output and --library / N2A_LIBRARY precedence", async () => {
     const init = await call(["library", "init", lib]);
     expect(init.out).toContain("Đã tạo thư viện");
