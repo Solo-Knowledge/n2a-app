@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>n2a — mockup phong cách A</title>
+<style>body{font-family:system-ui,sans-serif;background:#f4f4f6;color:#222;max-width:1300px;margin:24px auto;padding:0 16px}.subtitle{color:#555}</style></head><body>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  .w { --bg:#0F0F23; --fg:#E8E8F2; --muted:#9A9AB5; --line:#26264A; --side:#0B0B1C; --nav-on:#1E1B4B; --card:#17172F; --chip:#26264A; --accent:#F97316; --on-accent:#1A0E05; --accent-text:#FDBA74; --ok:#4ADE80; --warn:#FBBF24; --err:#F87171;
+    position:relative; display:grid; grid-template-columns:188px 1fr; height:540px; border-radius:12px; overflow:hidden; font-family:"Be Vietnam Pro",sans-serif; font-size:13px; color:var(--fg); background:var(--bg); box-shadow:0 8px 30px rgba(0,0,0,.3); text-align:left; margin-bottom:28px; }
+  .w * { box-sizing:border-box; }
+  .w svg { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .sd { background:var(--side); color:#C9C9E0; padding:16px 12px; display:flex; flex-direction:column; gap:4px; border-right:1px solid var(--line); }
+  .lg { font-weight:700; font-size:20px; padding:0 8px 14px; display:flex; gap:8px; align-items:center; color:#fff; }
+  .lg i { width:26px; height:26px; border-radius:8px; background:var(--accent); display:inline-grid; place-items:center; color:var(--on-accent); font-style:normal; font-size:12px; }
+  .nv { display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:8px; opacity:.8; }
+  .nv.on { background:var(--nav-on); color:#fff; opacity:1; font-weight:600; box-shadow:inset 3px 0 0 var(--accent); }
+  .nv b { margin-left:auto; background:var(--accent); color:var(--on-accent); border-radius:99px; font-size:11px; padding:0 7px; }
+  .q { margin-top:auto; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:10px; font-size:11.5px; }
+  .q .t { display:flex; gap:6px; align-items:center; font-weight:600; margin-bottom:4px; }
+  .q .qb { margin-top:8px; display:flex; justify-content:center; gap:6px; padding:5px; border-radius:99px; border:1px solid var(--line); font-weight:600; }
+  .live { width:7px; height:7px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px rgba(74,222,128,.25); }
+  .br { height:5px; background:var(--line); border-radius:99px; overflow:hidden; margin-top:6px; }
+  .br span { display:block; height:100%; background:var(--accent); border-radius:99px; } .br.ok span { background:var(--ok); }
+  .mu { color:var(--muted); }
+  .mn { padding:20px 24px; overflow:hidden; }
+  .top { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+  .top h1 { font-size:24px; margin:0; color:#fff; font-weight:700; }
+  .grow { flex:1; }
+  .bt { display:inline-flex; gap:6px; align-items:center; padding:7px 14px; border-radius:99px; border:1px solid var(--line); background:var(--card); color:var(--fg); font-weight:600; font-size:12.5px; white-space:nowrap; }
+  .bt.p { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+  .bt.g { background:transparent; } .bt.dg { color:var(--err); } .bt.dis { opacity:.45; }
+  .bt.ic { padding:7px; } .bt.sm { padding:4px 10px; font-size:11.5px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .sc { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .sc.hov { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .th { aspect-ratio:16/9; position:relative; display:grid; place-items:center; font-weight:700; font-size:18px; color:#fff; }
+  .th.white { background:#fff; color:#111; }
+  .bd { position:absolute; left:8px; top:8px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background:rgba(15,15,35,.85); display:inline-flex; gap:4px; align-items:center; }
+  .bd.wn { color:var(--warn); } .bd.r { color:var(--accent-text); }
+  .sb { padding:10px 12px 12px; } .sb strong { display:block; font-size:14px; color:#fff; margin-bottom:2px; }
+  .sb .r { display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); }
+  .ad { border:1.5px dashed var(--line); border-radius:12px; display:grid; place-items:center; color:var(--muted); text-align:center; }
+  .ad svg { width:22px; height:22px; }
+  /* story */
+  .hero { display:flex; gap:18px; padding:14px; border-radius:12px; background:linear-gradient(120deg,#1E1B4B,#2A1A3A 60%,#3A1E22); margin-bottom:12px; }
+  .hero .th { width:200px; border-radius:8px; flex:none; font-size:15px; box-shadow:0 4px 14px rgba(0,0,0,.35); }
+  .hero h1 { margin:0 0 6px; font-size:24px; color:#fff; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .chip { font-size:11px; padding:2px 9px; border-radius:99px; background:rgba(255,255,255,.08); color:#C9C9E0; display:inline-flex; gap:4px; align-items:center; }
+  .chip svg { width:12px; height:12px; }
+  .row-b { display:flex; gap:8px; align-items:center; }
+  .stats { display:flex; gap:14px; font-size:12px; margin-top:10px; color:#C9C9E0; }
+  .stats b { color:#fff; }
+  .tb { display:flex; gap:8px; align-items:center; margin-bottom:10px; }
+  .list { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .cr { display:grid; grid-template-columns:18px 16px 26px 1fr auto auto 26px; gap:10px; align-items:center; padding:7px 12px; border-bottom:1px solid var(--line); }
+  .cr:last-child { border:0; } .cr.sel { background:rgba(249,115,22,.07); }
+  .cb { width:15px; height:15px; border-radius:4px; border:1.5px solid #4A4A75; display:grid; place-items:center; }
+  .cb.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); } .cb svg { width:11px; height:11px; stroke-width:3; }
+  .hd { color:#4A4A75; } .pos { color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }
+  .st { display:inline-flex; gap:5px; align-items:center; font-size:11px; padding:2px 8px; border-radius:99px; font-weight:600; white-space:nowrap; justify-self:start; }
+  .st.ok { color:var(--ok); background:rgba(74,222,128,.13); } .st.warn { color:var(--warn); background:rgba(251,191,36,.14); }
+  .st.err { color:var(--err); background:rgba(248,113,113,.13); } .st.run { color:var(--accent-text); background:rgba(249,115,22,.16); } .st.none { color:var(--muted); background:var(--chip); }
+  .lk { color:var(--accent-text); font-size:11.5px; font-weight:600; display:inline-flex; gap:4px; align-items:center; white-space:nowrap; }
+  .del { color:var(--muted); }
+  .hint { font-size:11px; color:var(--muted); margin-top:8px; display:flex; gap:6px; align-items:center; }
+  /* jobs */
+  .jl { display:grid; grid-template-columns:270px 1fr; gap:16px; height:calc(100% - 52px); }
+  .jc { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:6px; overflow:hidden; }
+  .ji { padding:10px; border-radius:8px; display:grid; gap:4px; }
+  .ji.sel { background:var(--nav-on); box-shadow:inset 3px 0 0 var(--accent); }
+  .ji .h { display:flex; align-items:center; gap:8px; } .ji .h strong { color:#fff; }
+  .jd { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .jd .hh { padding:14px 16px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px; }
+  .jd .hh h2 { margin:0; font-size:17px; color:#fff; }
+  .sum { display:flex; gap:18px; padding:10px 16px; border-bottom:1px solid var(--line); font-size:12px; }
+  .sum b { font-size:16px; color:#fff; display:block; }
+  .it { display:grid; grid-template-columns:1fr 110px 110px; gap:10px; align-items:center; padding:8px 16px; border-bottom:1px solid var(--line); }
+  .it small { display:block; color:var(--muted); font-size:11px; } .it .br { margin:0; }
+  /* dialog */
+  .scrim { position:absolute; inset:0; background:rgba(5,5,15,.6); backdrop-filter:blur(2px); display:grid; place-items:center; }
+  .dlg { width:460px; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:0 20px 50px rgba(0,0,0,.5); }
+  .dlg h2 { margin:0 0 14px; font-size:18px; color:#fff; }
+  .f { display:grid; gap:5px; margin-bottom:11px; } .f label { font-size:12px; font-weight:600; color:#C9C9E0; }
+  .in { padding:8px 11px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  .in.fo { border-color:var(--accent); box-shadow:0 0 0 3px rgba(249,115,22,.2); } .in.ph { color:#5D5D80; }
+  .drop { border:1.5px dashed var(--line); border-radius:8px; padding:10px; display:flex; gap:10px; align-items:center; color:var(--muted); font-size:12px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .act { display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
+  .toast { position:absolute; right:18px; bottom:18px; background:var(--card); border:1px solid var(--line); border-left:3px solid var(--ok); border-radius:10px; padding:9px 12px; display:flex; gap:8px; align-items:center; box-shadow:0 8px 20px rgba(0,0,0,.4); color:var(--fg); font-size:12px; }
+  .toast svg { color:var(--ok); }
+  .lbl { font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#666; margin:6px 0 10px; }
+</style>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="lib" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V21h16"/></symbol>
+  <symbol id="job" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="wand" viewBox="0 0 24 24"><path d="m15 4-1 3M19 8l-3 1M6 21 18 9l-3-3L3 18z"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+  <symbol id="load" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+  <symbol id="grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
+  <symbol id="redo" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
+  <symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></symbol>
+  <symbol id="img" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+</svg>
+
+<h2>Phong cách A, bản không có trình phát</h2>
+<p class="subtitle">Theo đúng app hiện tại: không còn thanh phát, không còn "Nghe tiếp" hay "Nghe tới chương…". Nút chính ở màn Truyện là “Mở thư mục video”. Ô hàng chờ ở thanh bên có nút Tạm dừng/Tiếp tục, thay cho thanh trạng thái ở cuối màn hình.</p>
+
+<template id="side">
+  <div class="lg"><i>n2a</i>n2a</div>
+  <div class="nv" data-k="lib"><svg><use href="#lib"/></svg>Thư viện</div>
+  <div class="nv" data-k="job"><svg><use href="#job"/></svg>Job <b>2</b></div>
+  <div class="nv" data-k="set"><svg><use href="#set"/></svg>Cài đặt</div>
+  <div class="q">
+    <div class="t"><span class="live"></span>Đang chuyển thể</div>
+    <div class="mu">Kiếm Lai · Chương 43</div>
+    <div class="br"><span style="width:39%"></span></div>
+    <div class="mu" style="margin-top:4px">đoạn 12/31 · job #7</div>
+    <div class="qb"><svg><use href="#pause"/></svg>Tạm dừng</div>
+  </div>
+</template>
+
+<div class="lbl">1 · Truyện (màn hình dùng nhiều nhất)</div>
+<div class="w" data-s="lib">
+  <aside class="sd"></aside>
+  <section class="mn">
+    <div class="hero">
+      <div class="th" style="background:linear-gradient(135deg,#F97316,#7C2D12 75%)">Kiếm Lai</div>
+      <div class="grow">
+        <div class="row-b"><span class="bt g ic"><svg><use href="#back"/></svg></span><h1>Kiếm Lai</h1></div>
+        <div class="chips"><span class="chip"><svg><use href="#mic"/></svg>Hoài My (mặc định)</span><span class="chip"><svg><use href="#gauge"/></svg>Tốc độ 1.0 (mặc định)</span><span class="chip"><svg><use href="#link"/></svg>truyenfull.vn/kiem-lai</span></div>
+        <div class="row-b">
+          <span class="bt p"><svg><use href="#folder"/></svg>Mở thư mục video</span>
+          <span class="bt"><svg><use href="#edit"/></svg>Sửa truyện</span>
+          <span class="bt g dg"><svg><use href="#trash"/></svg>Xoá</span>
+        </div>
+        <div class="stats"><span><b>42</b>/58 có video</span><span style="color:var(--warn)"><b style="color:var(--warn)">1</b> lệch</span><span><b>1</b> lỗi</span></div>
+      </div>
+    </div>
+    <div class="tb">
+      <span class="bt"><svg><use href="#wand"/></svg>Convert chương chưa có video</span>
+      <span class="bt">Tạo job từ chương đã chọn (2)</span>
+      <span class="grow"></span>
+      <span class="bt p"><svg><use href="#plus"/></svg>Thêm chương .txt</span>
+    </div>
+    <div class="list">
+      <div class="cr"><span class="cb"></span><svg class="hd"><use href="#grip"/></svg><span class="pos">41</span><span>Chương 41: Kiếm khí trường hà</span><span class="st ok"><svg><use href="#check"/></svg>Có video</span><span></span><svg class="del"><use href="#trash"/></svg></div>
+      <div class="cr sel"><span class="cb on"><svg><use href="#check"/></svg></span><svg class="hd"><use href="#grip"/></svg><span class="pos">42</span><span>Chương 42: Một kiếm phá vạn pháp</span><span class="st warn"><svg><use href="#alert"/></svg>Lệch: nội dung</span><span class="lk"><svg><use href="#redo"/></svg>Tạo lại</span><svg class="del"><use href="#trash"/></svg></div>
+      <div class="cr"><span class="cb"></span><svg class="hd"><use href="#grip"/></svg><span class="pos">43</span><span>Chương 43: Thanh sam khách</span><span class="st run"><svg><use href="#load"/></svg>Job #7 · đoạn 12/31</span><span></span><svg class="del"><use href="#trash"/></svg></div>
+      <div class="cr sel"><span class="cb on"><svg><use href="#check"/></svg></span><svg class="hd"><use href="#grip"/></svg><span class="pos">44</span><span>Chương 44: Núi Lạc Phách</span><span class="st none">Chưa có video</span><span class="lk mu"><svg><use href="#clock"/></svg>chờ ở job #8</span><svg class="del"><use href="#trash"/></svg></div>
+      <div class="cr"><span class="cb"></span><svg class="hd"><use href="#grip"/></svg><span class="pos">45</span><span>Chương 45: Trời nghiêng đất lệch</span><span class="st err"><svg><use href="#xc"/></svg>Lỗi ở job #6</span><span class="lk">Xem job</span><svg class="del"><use href="#trash"/></svg></div>
+    </div>
+    <div class="hint"><svg><use href="#grip"/></svg>Kéo để đổi thứ tự (hoặc chọn rồi dùng ↑ ↓) · <svg><use href="#upload"/></svg>thả file .txt vào để thêm chương</div>
+  </section>
+</div>
+
+<div class="lbl">2 · Thư viện</div>
+<div class="w" data-s="lib">
+  <aside class="sd"></aside>
+  <section class="mn">
+    <div class="top"><h1>Thư viện</h1><span class="mu">· 4 truyện</span><span class="grow"></span>
+      <span class="bt"><svg><use href="#wand"/></svg>Convert chương chưa có video</span>
+      <span class="bt p"><svg><use href="#plus"/></svg>Truyện</span></div>
+    <div class="grid">
+      <div class="sc hov"><div class="th" style="background:linear-gradient(135deg,#F97316,#7C2D12 75%)">Kiếm Lai<span class="bd r"><svg><use href="#load"/></svg>Đang làm</span></div>
+        <div class="sb"><strong>Kiếm Lai</strong><div class="r"><span>42/58 chương có video</span><span style="color:var(--warn)">1 lệch</span></div><div class="br"><span style="width:72%"></span></div></div></div>
+      <div class="sc"><div class="th" style="background:linear-gradient(135deg,#6366F1,#1E1B4B 75%)">Đấu Phá Thương Khung<span class="bd wn"><svg><use href="#alert"/></svg>3 lệch</span></div>
+        <div class="sb"><strong>Đấu Phá Thương Khung</strong><div class="r"><span>120/126 chương có video</span><span style="color:var(--warn)">3 lệch</span></div><div class="br"><span style="width:95%"></span></div></div></div>
+      <div class="sc"><div class="th" style="background:linear-gradient(135deg,#0EA5E9,#0F172A 75%)">Thế Giới Hoàn Mỹ</div>
+        <div class="sb"><strong>Thế Giới Hoàn Mỹ</strong><div class="r"><span>30/30 chương có video</span><span style="color:var(--ok)">Đủ</span></div><div class="br ok"><span style="width:100%"></span></div></div></div>
+      <div class="sc"><div class="th white">God Eater</div>
+        <div class="sb"><strong>God Eater</strong><div class="r"><span>0/1 chương có video</span><span></span></div><div class="br"><span style="width:0"></span></div></div></div>
+      <div class="ad"><div><svg><use href="#plus"/></svg><div>Thêm truyện</div></div></div>
+    </div>
+  </section>
+</div>
+
+<div class="lbl">3 · Job</div>
+<div class="w" data-s="job">
+  <aside class="sd"></aside>
+  <section class="mn">
+    <div class="top"><h1>Job</h1><span class="mu">· 1 đang chạy, 1 đang chờ</span></div>
+    <div class="jl">
+      <div class="jc">
+        <div class="ji sel"><div class="h"><strong>#7</strong><span class="mu">tự động</span><span class="grow"></span><span class="st run"><svg><use href="#load"/></svg>Đang chạy</span></div><div class="mu">Kiếm Lai · 2/5 chương</div><div class="br"><span style="width:47%"></span></div></div>
+        <div class="ji"><div class="h"><strong>#8</strong><span class="mu">tay</span><span class="grow"></span><span class="st none"><svg><use href="#clock"/></svg>Chờ</span></div><div class="mu">Kiếm Lai · 2 chương</div></div>
+        <div class="ji"><div class="h"><strong>#6</strong><span class="mu">tay</span><span class="grow"></span><span class="st err"><svg><use href="#xc"/></svg>Xong, có lỗi</span></div><div class="mu">Kiếm Lai · 9/10 xong · 1 lỗi</div></div>
+        <div class="ji"><div class="h"><strong>#5</strong><span class="mu">tự động</span><span class="grow"></span><span class="st ok"><svg><use href="#check"/></svg>Xong</span></div><div class="mu">Thế Giới Hoàn Mỹ · 30/30 · 30/11 22:14</div></div>
+      </div>
+      <div class="jd">
+        <div class="hh"><h2>Job #7</h2><span class="st run"><svg><use href="#load"/></svg>Đang chạy</span><span class="grow"></span><span class="bt sm dg"><svg><use href="#x"/></svg>Huỷ</span></div>
+        <div class="sum"><div><b>2</b><span class="mu">xong</span></div><div><b>1</b><span class="mu">đang làm</span></div><div><b>2</b><span class="mu">chờ</span></div><div><b>0</b><span class="mu">lỗi</span></div><div><b>14:02</b><span class="mu">tạo lúc</span></div></div>
+        <div class="it"><div>Chương 41: Kiếm khí trường hà<small>Kiếm Lai</small></div><span class="st ok"><svg><use href="#check"/></svg>Xong</span><span class="mu"></span></div>
+        <div class="it"><div>Chương 42: Một kiếm phá vạn pháp<small>Kiếm Lai</small></div><span class="st ok"><svg><use href="#check"/></svg>Xong</span><span class="mu"></span></div>
+        <div class="it"><div>Chương 43: Thanh sam khách<small>Kiếm Lai</small></div><span class="st run"><svg><use href="#load"/></svg>Đang làm</span><div><div class="br"><span style="width:39%"></span></div><small>đoạn 12/31</small></div></div>
+        <div class="it"><div>Chương 44: Núi Lạc Phách<small>Kiếm Lai</small></div><span class="st none"><svg><use href="#clock"/></svg>Chờ</span><span class="mu">—</span></div>
+        <div class="it"><div>Chương 45: Trời nghiêng đất lệch<small>Kiếm Lai</small></div><span class="st none"><svg><use href="#clock"/></svg>Chờ</span><span class="mu">—</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="lbl">4 · Hộp thoại và thông báo (Thêm truyện)</div>
+<div class="w" data-s="lib">
+  <aside class="sd"></aside>
+  <section class="mn">
+    <div class="top"><h1>Thư viện</h1></div>
+    <div class="grid">
+      <div class="sc"><div class="th" style="background:linear-gradient(135deg,#F97316,#7C2D12 75%)">Kiếm Lai</div><div class="sb"><strong>Kiếm Lai</strong></div></div>
+      <div class="sc"><div class="th" style="background:linear-gradient(135deg,#6366F1,#1E1B4B 75%)">Đấu Phá</div><div class="sb"><strong>Đấu Phá Thương Khung</strong></div></div>
+      <div class="sc"><div class="th" style="background:linear-gradient(135deg,#0EA5E9,#0F172A 75%)">Thế Giới Hoàn Mỹ</div><div class="sb"><strong>Thế Giới Hoàn Mỹ</strong></div></div>
+    </div>
+  </section>
+  <div class="scrim">
+    <div class="dlg">
+      <h2>Thêm truyện</h2>
+      <div class="f"><label>Tên truyện</label><div class="in fo">Phàm Nhân Tu Tiên|</div></div>
+      <div class="f"><label>URL nguồn</label><div class="in ph">(không bắt buộc)</div></div>
+      <div class="f"><label>Thumbnail</label><div class="drop"><svg><use href="#img"/></svg><span class="grow">chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)</span><span class="bt sm">Chọn ảnh…</span></div></div>
+      <div class="two">
+        <div class="f"><label>Giọng</label><div class="in">Theo mặc định (Hoài My)</div></div>
+        <div class="f"><label>Tốc độ</label><div class="in ph">theo mặc định</div></div>
+      </div>
+      <div class="act"><span class="bt g">Huỷ</span><span class="bt p">Thêm truyện</span></div>
+    </div>
+  </div>
+  <div class="toast"><svg><use href="#check"/></svg>Đã thêm 3 chương.</div>
+</div>
+
+<script>
+  document.querySelectorAll('.w').forEach(w => {
+    const s = w.querySelector('.sd'); s.appendChild(document.getElementById('side').content.cloneNode(true));
+    s.querySelector(`[data-k="${w.dataset.s}"]`).classList.add('on');
+  });
+</script>
+
+</body></html>
