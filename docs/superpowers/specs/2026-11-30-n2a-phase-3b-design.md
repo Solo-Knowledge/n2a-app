@@ -1,5 +1,7 @@
 # n2a — Giai đoạn 3b: App — trình phát
 
+> **Đã bị thay thế** bởi [2026-12-01-bo-trinh-phat-design.md](2026-12-01-bo-trinh-phat-design.md): trình phát trong app đã được gỡ bỏ.
+
 Ngày: 2026-11-30
 Liên quan: [Roadmap](2026-11-30-n2a-roadmap-design.md) (mục 5.7) · Trước: [3a](2026-11-30-n2a-phase-3a-design.md) · Sau: [3c](2026-11-30-n2a-phase-3c-design.md)
 

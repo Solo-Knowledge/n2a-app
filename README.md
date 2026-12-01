@@ -4,6 +4,8 @@ Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video 
 
 **Trạng thái:** giai đoạn 3c đã được viết theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): bộ cài Windows, ứng dụng chạy ở khay hệ thống, lệnh `n2a` trong `PATH`. Chưa kiểm trên máy Windows thật (điều kiện 2–7 của spec cần người dùng thử). Bản Python cũ nằm ở nhánh `backup`.
 
+**Nghe truyện:** n2a không có trình phát riêng. Ở màn hình truyện, bấm **Mở thư mục video** để mở thư mục `out/` của truyện rồi mở các file `.mp4` bằng trình phát bạn thích (VLC, MPC-HC…). Phụ đề `.srt` cùng tên nằm ngay cạnh, nên trình phát tự nạp.
+
 ## Cài đặt (Windows)
 
 1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`).
@@ -12,7 +14,7 @@ Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video 
 
 Cài đè bản mới lên bản cũ không làm mất thư viện hay cấu hình. Gỡ cài đặt (Settings → Apps) bỏ `n2a` khỏi `PATH` và **không bao giờ** xoá thư mục thư viện; trình gỡ chỉ hỏi có xoá cấu hình (`%APPDATA%\n2a`) hay không.
 
-**Khay hệ thống.** Đóng cửa sổ thì n2a ẩn xuống khay: hàng chờ và trình phát vẫn chạy. Bấm phải vào biểu tượng khay: Mở n2a · Tạm dừng/Tiếp tục hàng chờ · Phát/Dừng · Thoát. **Thoát** dừng sạch (chương đang làm quay về hàng chờ, lần sau làm tiếp từ cache). Tắt máy hoặc đăng xuất cũng dừng sạch. Chỉ chạy được một bản n2a; mở lần hai thì hiện cửa sổ đang chạy.
+**Khay hệ thống.** Đóng cửa sổ thì n2a ẩn xuống khay: hàng chờ vẫn chạy. Bấm phải vào biểu tượng khay: Mở n2a · Tạm dừng/Tiếp tục hàng chờ · Thoát. **Thoát** dừng sạch (chương đang làm quay về hàng chờ, lần sau làm tiếp từ cache). Tắt máy hoặc đăng xuất cũng dừng sạch. Chỉ chạy được một bản n2a; mở lần hai thì hiện cửa sổ đang chạy.
 
 **Windows Defender báo nhầm.** Launcher `bin\n2a.exe` viết bằng Go và chưa ký số nên đôi khi bị báo nhầm. Thêm ngoại lệ cho thư mục cài đặt: Windows Security → Virus & threat protection → Manage settings → Exclusions → thêm `%LOCALAPPDATA%\Programs\n2a`.
 

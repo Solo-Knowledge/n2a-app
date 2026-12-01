@@ -92,7 +92,7 @@ Code và test nhanh trong WSL; **CI GitHub Actions chạy test trên Linux và `
 
 ```
 ┌──────────── Electron app (n2a.exe) ────────────┐      ┌── n2a CLI (terminal) ──┐
-│ Renderer: UI thư viện, chương, tiến độ, player │      │ crawler / người dùng   │
+│ Renderer: UI thư viện, chương, tiến độ, mở out │      │ crawler / người dùng   │
 │        │ IPC                                    │      └──────────┬─────────────┘
 │ Main / tiến trình nền: hàng đợi, worker         │                 │
 └────────┬────────────────────────────────────────┘                 │
@@ -157,7 +157,7 @@ Thư mục gốc do người dùng chọn, trên ổ Windows. Bố cục đề x
 
 Các điểm khác:
 - Tên file phải an toàn trên Windows: bỏ ký tự cấm `<>:"/\|?*`, tránh tên dành riêng (`CON`, `AUX`…), giữ đường dẫn ngắn, chuẩn hoá NFC.
-- `library.db` lưu: thiết lập mặc định, truyện (tên, nguồn, thumbnail, nền, giọng, tốc độ), chương (id, vị trí, tiêu đề, URL nguồn nếu có, hash văn bản, hash văn bản và thiết lập đã dùng để tạo video), job, vị trí nghe.
+- `library.db` lưu: thiết lập mặc định, truyện (tên, nguồn, thumbnail, nền, giọng, tốc độ), chương (id, vị trí, tiêu đề, URL nguồn nếu có, hash văn bản, hash văn bản và thiết lập đã dùng để tạo video), job. (Vị trí nghe của 3b đã bị xoá cùng trình phát.)
 - **Job**: mỗi job là một danh sách chương cố định cần chuyển thể, tạo bằng cách chọn chương trong một truyện hoặc chọn các chương chưa có video. Chương mới được đưa vào một job tự động (tắt được). Chương lệch phiên bản chỉ được làm lại khi người dùng tạo job chứa nó. Chi tiết ở [giai đoạn 2](2026-11-30-n2a-phase-2-design.md), mục 3.6.
 - **Chỉ một worker chuyển thể tại một thời điểm** trên toàn thư viện, dù được gọi từ app hay CLI, vì edge-tts dễ bị chặn. Lần chạy thứ hai phải nhận ra đã có worker và không chạy song song. Cơ chế khoá do người xây dựng chọn. *(Quyết định của Claude:)* khi app đang giữ worker mà CLI được gọi chạy chuyển thể, CLI thoát ngay với một **mã thoát "bận" riêng** (khác 0/1/2/130) và thông báo rõ; app đang mở **tự phát hiện chương mới** do CLI thêm vào (ví dụ kiểm tra database định kỳ) và xếp hàng chúng.
 - Mọi tiến trình mở `library.db` đều chạy phía Windows. Không hỗ trợ truy cập thư viện từ tiến trình Linux trong WSL (SQLite và khoá file không đáng tin qua ổ `/mnt/c`). *(quyết định của Claude)*
@@ -184,7 +184,7 @@ Các điểm khác:
 - Màn hình thư viện: danh sách truyện, số chương đã có video / tổng.
 - Màn hình job: danh sách job, chương trong từng job, chạy lại, huỷ.
 - Màn hình truyện: thumbnail, giọng, tốc độ; danh sách chương với trạng thái, tiến độ chương đang xử lý (`đoạn i/N`), lỗi và nút thử lại, **cảnh báo lệch phiên bản và nút tạo lại**; upload file `.txt` để thêm chương (chọn hoặc kéo thả, nhiều file một lúc thì xếp theo thứ tự tên file *(quyết định của Claude)*); kéo thả để đổi thứ tự chương; sửa/upload lại nội dung một chương; xoá chương; thêm, sửa, xoá truyện.
-- Trình phát: phát video/audio của chương, tự sang chương kế, nhớ vị trí theo từng truyện, hiện phụ đề.
+- ~~Trình phát~~ (đã bỏ, xem [spec bỏ trình phát](2026-12-01-bo-trinh-phat-design.md)): màn hình truyện có nút mở thư mục video của truyện; nghe bằng trình phát ngoài.
 - Hàng đợi chạy nền khi app mở; có thể thu nhỏ xuống khay hệ thống. Tự bật cùng Windows: không bắt buộc. *(quyết định của Claude)*
 
 ### 5.8 Repo và CI
@@ -207,7 +207,7 @@ Mỗi giai đoạn có spec riêng; spec giai đoạn là nguồn chính về ph
 | 1b | [Phụ đề `.srt` và video `.mp4`](2026-11-30-n2a-phase-1b-design.md) | Đầu ra là video đọc truyện thay cho mp3 |
 | 2 | [Thư viện, job, CLI cho crawler](2026-11-30-n2a-phase-2-design.md) | Quản lý nhiều truyện, nhiều chương hoàn toàn bằng CLI |
 | 3a | [App: quản lý thư viện](2026-11-30-n2a-phase-3a-design.md) | Làm bằng app mọi việc CLI giai đoạn 2 làm được |
-| 3b | [App: trình phát](2026-11-30-n2a-phase-3b-design.md) | Nghe hằng ngày trong app, tự sang chương kế, nhớ chỗ nghe |
+| 3b | [App: trình phát](2026-11-30-n2a-phase-3b-design.md) — **đã bỏ**, xem [2026-12-01-bo-trinh-phat-design.md](2026-12-01-bo-trinh-phat-design.md) | Thay bằng nút mở thư mục video; nghe bằng trình phát ngoài |
 | 3c | [Bộ cài và dùng hằng ngày](2026-11-30-n2a-phase-3c-design.md) | Cài như app Windows bình thường, CLI trong `PATH`, khay hệ thống |
 | 4 | Crawler (dự án riêng, ngoài repo này) | Chương mới của truyện theo dõi tự vào thư viện qua CLI |
 | Sau | Provider TTS dự phòng; các cải tiến khác khi có nhu cầu | — |

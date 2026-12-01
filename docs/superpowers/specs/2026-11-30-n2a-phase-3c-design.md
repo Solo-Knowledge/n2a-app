@@ -79,10 +79,10 @@ Gõ `n2a` không có tham số thì in hướng dẫn của CLI, không mở app
 
 ### 3.3 Khay hệ thống và một bản app
 
-- Bấm nút đóng cửa sổ thì **ẩn xuống khay**. Hàng đợi và trình phát vẫn chạy *(quyết định của Claude)*. Lần đầu ẩn thì có một thông báo ngắn "n2a vẫn chạy ở khay".
-- Menu khay gồm: Mở n2a; Tạm dừng/Tiếp tục hàng đợi; Phát/Dừng; Thoát. Tooltip hiện việc đang làm (ví dụ "Truyện A · Chương 13 · đoạn 7/18").
+- Bấm nút đóng cửa sổ thì **ẩn xuống khay**. Hàng đợi vẫn chạy *(quyết định của Claude)*. Lần đầu ẩn thì có một thông báo ngắn "n2a vẫn chạy ở khay".
+- Menu khay gồm: Mở n2a; Tạm dừng/Tiếp tục hàng đợi; Thoát. (Mục Phát/Dừng đã bỏ cùng trình phát, xem [2026-12-01-bo-trinh-phat-design.md](2026-12-01-bo-trinh-phat-design.md).) Tooltip hiện việc đang làm (ví dụ "Truyện A · Chương 13 · đoạn 7/18").
 - Tạm dừng/Tiếp tục ở khay dùng chung trạng thái tạm dừng của hàng chờ (giai đoạn 2, mục 3.7): dừng ngay, được nhớ khi mở lại.
-- **Thoát** thì dừng worker sạch (như Ctrl+C ở CLI: chương đang làm trở về `cho`, job giữ đầu hàng chờ), lưu vị trí nghe, nhả khoá.
+- **Thoát** thì dừng worker sạch (như Ctrl+C ở CLI: chương đang làm trở về `cho`, job giữ đầu hàng chờ), nhả khoá.
 - **Tắt máy hoặc đăng xuất Windows** *(người dùng đồng ý)*: app bắt sự kiện kết thúc phiên và dừng sạch như **Thoát**. Nếu không kịp, lần mở sau lấy khoá ngay vì tiến trình cũ đã chết (giai đoạn 2, mục 3.7).
 - Chỉ cho chạy một bản (`requestSingleInstanceLock`): mở app lần hai thì hiện cửa sổ của bản đang chạy.
 
@@ -103,8 +103,8 @@ Gỡ app và bỏ `PATH`. **Không** xoá thư mục thư viện. Cũng không x
    Có test tự động trên CI Windows cho launcher: tham số chứa `% & ^ !` và chữ có dấu đi nguyên vẹn, stdin tới được CLI, mã thoát 0/1/2/3 được trả lại đúng.
 4. Từ WSL, một script giả lập crawler gọi thẳng `n2a.exe chapter add …` (stdin), không qua `cmd.exe`: chương mới hiện trong app đang mở và được tạo video. Script đọc được JSON ở stdout và mã thoát.
 4b. Bấm Ctrl+C khi `n2a run` đang chạy trong cmd: không có hộp thoại "Terminate batch job", mã thoát là 130, và chạy lại thì làm tiếp từ cache.
-5. Đóng cửa sổ thì app vẫn ở khay, hàng chờ vẫn chạy, nhạc vẫn kêu, vị trí nghe vẫn được lưu đều. **Thoát** từ khay thì dừng sạch. Mở lại thì làm tiếp từ cache. Khởi động lại Windows trong lúc đang chuyển thể: mở lại app thì app lấy khoá ngay và làm tiếp từ cache. Mở app lần hai thì không sinh bản thứ hai.
-6. Cài đè bản mới hơn: thư viện, vị trí nghe, job và cấu hình còn nguyên. Hai bộ cài liên tiếp từ CI có số phiên bản khác nhau. Gỡ cài đặt: `n2a` không còn trong `PATH`, thư mục thư viện còn nguyên.
+5. Đóng cửa sổ thì app vẫn ở khay, hàng chờ vẫn chạy. **Thoát** từ khay thì dừng sạch. Mở lại thì làm tiếp từ cache. Khởi động lại Windows trong lúc đang chuyển thể: mở lại app thì app lấy khoá ngay và làm tiếp từ cache. Mở app lần hai thì không sinh bản thứ hai.
+6. Cài đè bản mới hơn: thư viện, job và cấu hình còn nguyên. Hai bộ cài liên tiếp từ CI có số phiên bản khác nhau. Gỡ cài đặt: `n2a` không còn trong `PATH`, thư mục thư viện còn nguyên.
 7. **Dùng thật:** người dùng dùng app hằng ngày ít nhất 3 ngày liên tục (thêm chương, để chạy nền, nghe), không phải quay lại CLI trong WSL hay gói zip. Các lỗi gặp phải được sửa hoặc ghi thành việc cần làm.
 8. README viết lại cho người dùng cuối: cài, chọn thư viện, dùng CLI, gọi từ crawler/WSL (gồm `wslpath -w`), chuyển từ gói zip sang bộ cài, thêm ngoại lệ Windows Defender nếu bị báo nhầm.
 
