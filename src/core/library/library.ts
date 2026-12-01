@@ -263,7 +263,21 @@ export class Library {
     return { provider: s.provider as string, voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job };
   }
 
-  async setDefaults(p: { provider?: string; voice?: string; rate?: number }) {
+  /** Every slug must be a story that follows the default; anything else is the caller's mistake. */
+  private checkKeep(keep: string[]): void {
+    for (const slug of keep) {
+      const s = this.db.get("SELECT voice FROM stories WHERE slug = ?", slug);
+      if (!s || s.voice !== null) throw new InputError(`Truyện '${slug}' không dùng giọng mặc định.`);
+    }
+  }
+
+  /**
+   * `keep` = stories (now following the default) that stay on the old pair instead of following the new one.
+   * It only matters when the pair changes. Pinning and the change of settings are one transaction.
+   */
+  async setDefaults(p: { provider?: string; voice?: string; rate?: number; keep?: string[] }) {
+    const keep = p.keep ?? [];
+    this.checkKeep(keep);
     const cur = this.settingsRow();
     // The default is always a whole pair: a new provider needs its own voice.
     if (p.provider !== undefined && p.provider !== cur.provider && p.voice === undefined) {
@@ -275,7 +289,13 @@ export class Library {
     const rate = p.rate === undefined ? undefined : normalizeRate(p.rate);
     const before = this.inheritingOutdated();
     this.db.tx(() => {
-      if (p.voice !== undefined) this.db.run("UPDATE settings SET provider = ?, voice = ? WHERE id = 1", provider, p.voice);
+      this.checkKeep(keep);
+      if (p.voice !== undefined) {
+        if (provider !== cur.provider || p.voice !== cur.voice) {
+          for (const slug of keep) this.db.run("UPDATE stories SET provider = ?, voice = ? WHERE slug = ?", cur.provider, cur.voice, slug);
+        }
+        this.db.run("UPDATE settings SET provider = ?, voice = ? WHERE id = 1", provider, p.voice);
+      }
       if (rate !== undefined) this.db.run("UPDATE settings SET rate = ? WHERE id = 1", rate);
     });
     const after = this.inheritingOutdated();
@@ -308,6 +328,24 @@ export class Library {
     const before = this.inheritingOutdated(cur);
     const after = this.inheritingOutdated(next);
     return { affectedChapters: Math.max(0, after.chapters - before.chapters), affectedStories: Math.max(0, after.stories - before.stories) };
+  }
+
+  /**
+   * What the confirmation box of a default-voice change shows: the stories that follow the default, and per story
+   * how many chapters with a video would newly go out of date if it followed the new pair.
+   */
+  previewDefaultVoice(p: { provider: string; voice: string }) {
+    const cur = this.settingsRow();
+    const next: Row = { ...cur, provider: p.provider, voice: p.voice };
+    const stories = this.db.all("SELECT * FROM stories WHERE voice IS NULL ORDER BY sort_order, id").map((s) => {
+      let n = 0;
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+        const was = this.reasonsFor(ch, s, cur);
+        if (this.reasonsFor(ch, s, next).some((r) => !was.includes(r))) n++;
+      }
+      return { slug: s.slug as string, name: s.name as string, affectedChapters: n };
+    });
+    return { old: { provider: cur.provider as string, voice: cur.voice as string }, stories };
   }
 
   /** How many chapters with a video `setStory` would newly mark out of date (`background`: the background image changes). */

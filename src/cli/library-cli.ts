@@ -85,8 +85,14 @@ const STORY_OPTS = {
 const COMMANDS: Record<string, Command> = {
   "defaults show": { handler: (lib) => lib.getDefaults(), format: (r) => `giọng: ${r.provider} · ${r.voice}\ntốc độ: ${r.rate}\njob tự động: ${r.autoJob ? "bật" : "tắt"}` },
   "defaults set": {
-    options: { provider: { type: "string" }, voice: { type: "string" }, rate: { type: "string" } },
-    handler: (lib, v) => lib.setDefaults({ provider: v.provider as string | undefined, voice: v.voice as string | undefined, rate: rateArg(v) }),
+    options: { provider: { type: "string" }, voice: { type: "string" }, rate: { type: "string" }, keep: { type: "string", multiple: true } },
+    handler: (lib, v) =>
+      lib.setDefaults({
+        provider: v.provider as string | undefined,
+        voice: v.voice as string | undefined,
+        rate: rateArg(v),
+        keep: (v as Record<string, unknown>).keep as string[] | undefined,
+      }),
     format: (r) => `Đã lưu: giọng ${r.provider} · ${r.voice}, tốc độ ${r.rate}. Ảnh hưởng ${r.affectedChapters} chương của ${r.affectedStories} truyện (video lệch).${warn(r)}`,
   },
   "settings set": {
@@ -241,7 +247,7 @@ export const LIBRARY_COMMANDS = new Set([...GROUPS, "status", "run"]);
 
 export const LIBRARY_HELP = `Thư viện:
   n2a library init <thư mục>
-  n2a defaults show | set [--provider P --voice V] [--rate R]
+  n2a defaults show | set [--provider P --voice V [--keep <slug>]…] [--rate R]
   n2a settings set --auto-job on|off
   n2a story add --name <tên> [--slug S] [--source-url URL] [--thumbnail FILE] [--background FILE] [--provider P --voice V] [--rate R]
   n2a story list | show <slug> | delete <slug> --yes

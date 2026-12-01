@@ -425,3 +425,71 @@ describe("a voice is a provider + voice pair", () => {
     expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["lech", "lech"]);
   });
 });
+
+describe("changing the default voice with stories kept on the old one", () => {
+  // a and b follow the default (edge · fake-vi); c pins fake · fake-en
+  async function threeStories() {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    await c.lib.addStory({ name: "A" });
+    await c.lib.addStory({ name: "B" });
+    await c.lib.addStory({ name: "C", provider: "fake", voice: "fake-en" });
+  }
+  const pair = async (slug: string) => {
+    const i = await c.lib.showStory(slug);
+    return { provider: i.provider, voice: i.voice, effectiveProvider: i.effectiveProvider, effectiveVoice: i.effectiveVoice };
+  };
+
+  test("previewDefaultVoice lists only the stories that follow the default, in order, with the old pair", async () => {
+    await threeStories();
+    const pre = c.lib.previewDefaultVoice({ provider: "fake", voice: "fake-en" });
+    expect(pre.stories.map((x) => x.slug)).toEqual(["a", "b"]);
+    expect(pre.stories[0]).toEqual({ slug: "a", name: "A", affectedChapters: 0 });
+    expect(pre.old).toEqual({ provider: "edge", voice: "fake-vi" });
+  });
+
+  test("previewDefaultVoice counts the chapters with a video that would go out of date", async () => {
+    await threeStories();
+    await c.lib.addChapter("a", { input: await textFile(c.dir, "pa.txt", chapterText(1)) });
+    await c.lib.addChapter("c", { input: await textFile(c.dir, "pc.txt", chapterText(1)) });
+    await run(c.lib);
+    const pre = c.lib.previewDefaultVoice({ provider: "fake", voice: "fake-en" });
+    expect(pre.stories.map((x) => [x.slug, x.affectedChapters])).toEqual([["a", 1], ["b", 0]]);
+    expect(c.lib.previewDefaultVoice({ provider: "edge", voice: "fake-vi" }).stories.map((x) => x.affectedChapters)).toEqual([0, 0]);
+  });
+
+  test("keep pins a story to the old pair; the others follow the new one; a pinned story is untouched", async () => {
+    await threeStories();
+    const r = await c.lib.setDefaults({ provider: "fake", voice: "fake-en", keep: ["b"] });
+    expect(r).toMatchObject({ provider: "fake", voice: "fake-en" });
+    expect(await pair("a")).toEqual({ provider: null, voice: null, effectiveProvider: "fake", effectiveVoice: "fake-en" });
+    expect(await pair("b")).toEqual({ provider: "edge", voice: "fake-vi", effectiveProvider: "edge", effectiveVoice: "fake-vi" });
+    expect(await pair("c")).toMatchObject({ provider: "fake", voice: "fake-en" });
+  });
+
+  test("kept stories do not count as affected", async () => {
+    await threeStories();
+    await c.lib.addChapter("b", { input: await textFile(c.dir, "pb.txt", chapterText(1)) });
+    await run(c.lib);
+    const r = await c.lib.setDefaults({ provider: "fake", voice: "fake-en", keep: ["b"] });
+    expect(r).toMatchObject({ affectedChapters: 0, affectedStories: 0 });
+    expect((await stateOf("b"))[0]!.state).toBe("co-video");
+  });
+
+  test("keep naming a pinned story or an unknown one is an InputError and changes nothing", async () => {
+    await threeStories();
+    const bad = await c.lib.setDefaults({ provider: "fake", voice: "fake-en", keep: ["c"] }).catch((e: unknown) => e);
+    expect(bad).toBeInstanceOf(InputError);
+    expect((bad as Error).message).toBe("Truyện 'c' không dùng giọng mặc định.");
+    await expect(c.lib.setDefaults({ provider: "fake", voice: "fake-en", keep: ["khong-co"] })).rejects.toBeInstanceOf(InputError);
+    await expect(c.lib.setDefaults({ provider: "fake", voice: "fake-en", keep: ["b", "c"] })).rejects.toBeInstanceOf(InputError);
+    expect(c.lib.getDefaults()).toMatchObject({ provider: "edge", voice: "fake-vi" });
+    expect(await pair("b")).toMatchObject({ provider: null, voice: null });
+  });
+
+  test("keep has no effect when the voice does not change", async () => {
+    await threeStories();
+    await c.lib.setDefaults({ rate: 1.2, keep: ["b"] });
+    expect(await pair("b")).toMatchObject({ provider: null, voice: null });
+    expect(c.lib.getDefaults().rate).toBe(1.2);
+  });
+});

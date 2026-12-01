@@ -87,6 +87,23 @@ describe("library commands", () => {
     expect((await call(["story", "show", "a"])).out).toContain("giọng: fake · fake-vi (mặc định)");
   });
 
+  test("defaults set --keep pins the named stories to the old voice", async () => {
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "A"]);
+    await call(["story", "add", "--name", "B"]);
+    await call(["story", "add", "--name", "C"]);
+    const r = await call(["defaults", "set", "--provider", "fake", "--voice", "fake-en", "--keep", "b", "--keep", "c", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json()).toMatchObject({ provider: "fake", voice: "fake-en" });
+    expect((await call(["story", "show", "a", "--json"])).json()).toMatchObject({ provider: null, effectiveProvider: "fake" });
+    for (const slug of ["b", "c"]) {
+      expect((await call(["story", "show", slug, "--json"])).json()).toMatchObject({ provider: "edge", voice: "vi-VN-HoaiMyNeural" });
+    }
+    const bad = await call(["defaults", "set", "--provider", "edge", "--voice", "vi-VN-HoaiMyNeural", "--keep", "b"]);
+    expect(bad.code).toBe(2);
+    expect(bad.err).toContain("Truyện 'b' không dùng giọng mặc định.");
+  });
+
   test("a lone --provider, or an unknown one, exits 2", async () => {
     await call(["library", "init", lib]);
     await call(["story", "add", "--name", "A"]);
