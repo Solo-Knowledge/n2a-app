@@ -23,10 +23,10 @@ try {
     env,
   });
   const page = await app.firstWindow();
-  await page.getByRole("button", { name: "+ Truyện" }).click();
+  await page.getByRole("button", { name: "Truyện", exact: true }).click();
   await page.getByLabel("Tên truyện").fill("Truyện thử");
-  await page.getByRole("button", { name: "Thêm truyện" }).click();
-  await page.getByRole("button", { name: "Tiếp tục" }).click(); // "tự tạo ảnh tên truyện"
+  await page.getByRole("dialog").getByRole("button", { name: "Thêm truyện", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Tiếp tục" }).click(); // "tự tạo ảnh tên truyện"
   await page.getByRole("heading", { name: "Truyện thử" }).waitFor();
 
   // Chapters added from a terminal while the app is open show up on their own.

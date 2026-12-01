@@ -86,11 +86,7 @@ button.queue-text:hover { text-decoration: none; }
 main { padding: 16px 20px; max-width: 1100px; margin: 0 auto; }
 main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 12px; }
 .toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
-.cards { list-style: none; padding: 0; display: grid; gap: 8px; }
-.card { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 8px; border-radius: 12px; }
-.thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--line); flex: none; }
-.thumb.big { width: 120px; height: 120px; }
-.badge.warn { color: var(--warn); }
+.thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--line); }
 .storyhead { display: flex; gap: 16px; align-items: center; }
 .chapters { list-style: none; padding: 0; margin: 8px 0; }
 .chapters li { display: flex; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); }
@@ -112,3 +108,17 @@ tr.sel { background: rgb(249 115 22 / .07); }
 .toast { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--ok); box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
 .toast.error { border-left-color: var(--err); } .toast.warn { border-left-color: var(--warn); }
 .setup { text-align: center; padding-top: 12vh; }
+
+/* ---- thư viện ---- */
+.page-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.story-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.story-grid > li { display: flex; min-width: 0; }
+.story-card, .add-tile { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.story-card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; padding: 10px; text-align: left; }
+.story-card:hover:not(:disabled), .add-tile:hover:not(:disabled) { border-color: var(--accent); }
+.story-thumb { position: relative; display: block; }
+.story-badge { position: absolute; top: 8px; left: 8px; backdrop-filter: blur(4px); background: rgb(15 15 35 / .75); }
+.story-name { font-weight: 600; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-facts { display: flex; gap: 8px; font-size: 12px; }
+.ok-text { color: var(--ok); } .warn-text { color: var(--warn); }
+.add-tile { flex-direction: column; min-height: 140px; gap: 8px; border-style: dashed; background: transparent; color: var(--muted); }
