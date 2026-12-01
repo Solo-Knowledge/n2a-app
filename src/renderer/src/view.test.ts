@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   cardFacts,
   dataUrlBytes,
+  defaultVoiceBlock,
   jobBadge,
   jobCounts,
   jobsHeadline,
@@ -95,4 +96,17 @@ test("dataUrlBytes reads the audio a sample call returns", () => {
   expect([...dataUrlBytes("data:audio/mpeg;base64,AQI=")]).toEqual([1, 2]);
   expect([...dataUrlBytes("data:audio/wav;base64,")]).toEqual([]);
   expect(() => dataUrlBytes("hello")).toThrow();
+});
+
+test("defaultVoiceBlock: a key typed or edited since the last good test is never saved on the way to a new default", () => {
+  const ok = { hasFields: true, dirty: false, configured: true, testOk: false };
+  // nothing to save: a saved, untouched provider (and Edge, which has no fields) may go on
+  expect(defaultVoiceBlock(ok)).toBeNull();
+  expect(defaultVoiceBlock({ ...ok, hasFields: false, configured: true })).toBeNull();
+  // something would be saved, and the connection test has not passed on it
+  expect(defaultVoiceBlock({ ...ok, dirty: true })).toMatch(/Kiểm tra kết nối/);
+  expect(defaultVoiceBlock({ ...ok, configured: false })).toMatch(/Kiểm tra kết nối/);
+  // ... or it has
+  expect(defaultVoiceBlock({ ...ok, dirty: true, testOk: true })).toBeNull();
+  expect(defaultVoiceBlock({ ...ok, configured: false, dirty: true, testOk: true })).toBeNull();
 });

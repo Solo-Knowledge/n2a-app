@@ -126,3 +126,15 @@ export function dataUrlBytes(dataUrl: string): Uint8Array {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+
+/**
+ * Why "Đặt giọng đã chọn làm mặc định" must wait, or null when it may go on. It saves the provider's form first when
+ * the form differs from what is saved; that save follows the same rule as "Lưu": only after a connection test that passed
+ * on what is typed now. Otherwise a typo after a good test would send every story that follows the default to a provider
+ * with a wrong key.
+ */
+export function defaultVoiceBlock(p: { hasFields: boolean; dirty: boolean; configured: boolean; testOk: boolean }): string | null {
+  const wouldSave = p.hasFields && (p.dirty || !p.configured);
+  if (!wouldSave || p.testOk) return null;
+  return "Thông tin vừa nhập chưa được kiểm tra. Hãy bấm “Kiểm tra kết nối” trước (hoặc bấm “Lưu dù chưa kiểm tra được”), rồi chọn lại giọng.";
+}

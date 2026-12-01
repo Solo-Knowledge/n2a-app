@@ -4,6 +4,7 @@ import { api, errorText } from "./api";
 import { DefaultVoiceDialog } from "./DefaultVoiceDialog";
 import { useSamplePlayer } from "./sample";
 import { Modal, useUi } from "./ui";
+import { defaultVoiceBlock } from "./view";
 
 export type ProviderInfo = Awaited<ReturnType<typeof api.providers>>[number];
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
@@ -117,6 +118,8 @@ export function ProviderDialog({
   const makeDefault = async () => {
     if (!selected) return;
     if (def?.provider === provider.name && def.voice === selected) return notify("Đây đã là giọng mặc định.");
+    const block = defaultVoiceBlock({ hasFields, dirty, configured: provider.configured, testOk: test.state === "ok" });
+    if (block) return notify(block, "warn");
     if (hasFields && (dirty || !provider.configured) && !(await save())) return;
     setSwitching(true);
   };
