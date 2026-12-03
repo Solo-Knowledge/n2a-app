@@ -4,8 +4,19 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import {
+  AiNotConfigured,
+  getImageProvider,
+  getTextProvider,
+  type ImageProvider,
+  SUMMARY_MAX_CHARS,
+  summaryPrompt,
+  summarySource,
+  type TextProvider,
+  withSafeRetry,
+} from "../ai/index";
 import { type FfmpegTools, probeImage } from "../media/ffmpeg";
-import { ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
+import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
@@ -33,6 +44,12 @@ export type LibraryOptions = {
   fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void> };
   /** Lock owner name shown to other processes. */
   processName?: "cli" | "app";
+  /** Text provider for summaries. Default: `getTextProvider()` (the CLI and app pass their env). */
+  textProvider?: () => TextProvider;
+  /** Image provider for covers. Default: `getImageProvider()`. */
+  imageProvider?: () => ImageProvider;
+  /** First wait before a retry-safe summary retry (tests: 0). */
+  aiBackoffMs?: number;
 };
 
 export type ChapterState = "chua-co-video" | "co-video" | "lech" | "mat-file";
@@ -637,6 +654,51 @@ export class Library {
       this.db.run("INSERT OR IGNORE INTO pending_deletes (path) VALUES (?)", slug);
     }
     return { slug, deletedChapters: ids.length, deletedVideos, warnings };
+  }
+
+  // ---- AI: summary and covers (spec 2026-12-03-anh-bia-ai). Nothing here writes to the database. ----
+  /**
+   * Runs one AI call: a cancelled call is "Đã huỷ.", a provider failure a ProcessingError with its message.
+   * AiNotConfigured (an InputError) passes through.
+   */
+  private async aiCall<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const cancelled = () => new ProcessingError("Đã huỷ.");
+    if (signal?.aborted) throw cancelled();
+    try {
+      const r = await fn();
+      if (signal?.aborted) throw cancelled();
+      return r;
+    } catch (e) {
+      if (signal?.aborted) throw cancelled();
+      if (e instanceof AiNotConfigured) throw e;
+      if (e instanceof ProviderError) throw new ProcessingError(e.message);
+      throw e;
+    }
+  }
+
+  /** A description written by AI from the story's opening chapters. Returned only: saving is `setStory`'s job. */
+  async summarizeStory(slug: string, o: { signal?: AbortSignal } = {}): Promise<{ description: string; chaptersUsed: number; truncated: boolean }> {
+    const s = this.storyRow(slug);
+    const rows = this.db.all("SELECT id, title FROM chapters WHERE story_id = ? ORDER BY position", s.id);
+    if (rows.length === 0) throw new InputError("Truyện chưa có chương nào để tóm tắt.");
+    // Read only as many chapters as can fit: a long story need not be read in full.
+    const chapters: { title: string; text: string }[] = [];
+    let size = 0;
+    for (const r of rows) {
+      if (size > SUMMARY_MAX_CHARS) break;
+      const text = await readFile(this.textPath(s.slug, r.id), "utf8");
+      chapters.push({ title: r.title as string, text });
+      size += Array.from(cleanText(text)).length;
+    }
+    const { source, chaptersUsed, truncated } = summarySource(chapters);
+    const prompt = summaryPrompt(s.name as string, source);
+    const description = await this.aiCall(async () => {
+      const provider = (this.opts.textProvider ?? (() => getTextProvider()))();
+      return withSafeRetry(() => provider.complete(prompt, { signal: o.signal }), { signal: o.signal, backoffMs: this.opts.aiBackoffMs });
+    }, o.signal);
+    const text = description.normalize("NFC").trim();
+    if (text === "") throw new ProcessingError("AI không trả về mô tả.");
+    return { description: text, chaptersUsed, truncated };
   }
 
   // ---- chapters ----
