@@ -2,7 +2,7 @@
 // the CLI while the app is open (the app must notice it), and waits until the chapter shows "có video".
 // Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:cli`.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -172,6 +172,38 @@ try {
     await buttonsInside("Truyện (có lỗi job dài)");
   });
 
+  // Ảnh bìa AI (spec 2026-12-03-anh-bia-ai): N2A_PROVIDER=fake cũng đóng vai provider văn bản và ảnh.
+  await check("Sửa truyện: tóm tắt, tạo ảnh bìa bằng AI, chọn ảnh, lưu", async () => {
+    await openStory();
+    const thumb = page.locator(".story-head-thumb img");
+    await thumb.waitFor();
+    const before = await thumb.getAttribute("src");
+    await page.getByRole("button", { name: "Sửa truyện" }).click();
+    const edit = page.getByRole("dialog", { name: "Sửa truyện" });
+    await edit.getByRole("button", { name: "Tóm tắt từ các chương" }).click();
+    await page.waitForFunction(() => document.querySelector('[role="dialog"] textarea')?.value === "Mô tả giả của truyện.", null, { timeout: 15_000 });
+    await edit.getByRole("button", { name: "Tạo bằng AI" }).click();
+    const cover = page.getByRole("dialog", { name: "Tạo ảnh bìa" });
+    await cover.getByLabel("Phong cách").fill("tranh thuỷ mặc");
+    await cover.getByRole("button", { name: "Tạo ảnh" }).click();
+    await cover.getByRole("button", { name: "Ảnh 1" }).click();
+    await cover.getByRole("button", { name: "Dùng ảnh đã chọn" }).click();
+    await cover.waitFor({ state: "detached" });
+    await edit.getByRole("img", { name: "Ảnh bìa đã chọn" }).waitFor();
+    await edit.getByRole("button", { name: "Lưu", exact: true }).click();
+    await edit.waitFor({ state: "detached" });
+    await page.waitForFunction((b) => document.querySelector(".story-head-thumb img")?.getAttribute("src") !== b, before, { timeout: 15_000 });
+    // ảnh tạm được dọn (việc xoá chạy sau khi đóng hộp thoại)
+    const tmp = join(lib, ".cover-tmp");
+    for (let i = 0; i < 50 && existsSync(tmp) && readdirSync(tmp).length > 0; i++) await page.waitForTimeout(100);
+    if (existsSync(tmp) && readdirSync(tmp).length > 0) throw new Error(`.cover-tmp còn file: ${readdirSync(tmp).join(", ")}`);
+    const desc = JSON.parse(cli("story", "show", "truyen-thu")).description;
+    if (desc !== "Mô tả giả của truyện.") throw new Error(`mô tả chưa được lưu: ${desc}`);
+    // đổi ảnh bìa ở truyện đã có video thì video không lệch
+    const st = JSON.parse(cli("status", "truyen-thu"));
+    if (st.stories[0].chapters.some((c) => c.reasons.includes("nen"))) throw new Error("đổi ảnh bìa làm video lệch nền");
+  });
+
   // Nhiều provider (spec 2026-12-01-nhieu-provider-tts). N2A_PROVIDER=fake đóng vai mọi provider, nên key "test" qua được.
   // Để cuối: kiểm tra này đổi giọng mặc định của thư viện.
   await check("Cài đặt: provider, nghe thử và đổi giọng mặc định", async () => {
@@ -180,6 +212,7 @@ try {
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
     await page.getByRole("heading", { name: "Provider" }).waitFor();
     const edge = page.locator('[data-provider="edge"]');
+    await edge.waitFor({ timeout: 10_000 }).catch(() => {}); // the rows load after the heading
     if ((await edge.count()) !== 1) throw new Error("không thấy hàng Edge");
     if ((await edge.getByRole("button", { name: /Xóa/ }).count()) !== 0) throw new Error("hàng Edge có nút Xóa");
     if (!(await edge.getByText("Sẵn sàng").count())) throw new Error("Edge không báo Sẵn sàng");

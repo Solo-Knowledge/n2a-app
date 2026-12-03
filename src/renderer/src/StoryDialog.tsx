@@ -1,6 +1,7 @@
-import { Image as ImageIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Image as ImageIcon, LoaderCircle, Sparkles } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
+import { CoverDialog, type CoverImage } from "./CoverDialog";
 import { Modal, useUi } from "./ui";
 import { providerLabel, voiceLabel } from "./view";
 
@@ -26,21 +27,40 @@ export type StoryForEdit = {
   voice: string | null;
   rate: number | null;
   thumbnailGenerated: boolean;
+  description: string | null;
+  /** Only its length is used: "Tóm tắt từ các chương" needs at least one chapter. */
+  chapterList: unknown[];
 };
+
+const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
 
 const imgPath = (e: React.DragEvent): string | undefined => {
   const f = e.dataTransfer.files[0];
   return f ? window.n2a.pathForFile(f) : undefined;
 };
 
-function ImagePick({ label, value, onChange }: { label: string; value: string | undefined; onChange: (p: string | undefined) => void }) {
+function ImagePick({
+  label,
+  value,
+  shown,
+  extra,
+  onChange,
+}: {
+  label: string;
+  value: string | undefined;
+  /** Text in place of the file name (an AI cover lives in a temp file with a meaningless name). */
+  shown?: string;
+  extra?: ReactNode;
+  onChange: (p: string | undefined) => void;
+}) {
   return (
     <div className="field" onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), onChange(imgPath(e) ?? value))}>
       <span>{label}</span>
       <span className="image-pick">
         <ImageIcon size={18} aria-hidden="true" />
-        <span className="muted image-pick-name">{value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)"}</span>
+        <span className="muted image-pick-name">{shown ?? (value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)")}</span>
         <button type="button" className="sm" onClick={async () => onChange((await api.pickImage()) ?? value)}>Chọn ảnh…</button>
+        {extra}
       </span>
     </div>
   );
@@ -63,6 +83,59 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [rate, setRate] = useState(story?.rate === null || story?.rate === undefined ? "" : String(story.rate));
   const [busy, setBusy] = useState(false);
+  const [desc, setDesc] = useState(story?.description ?? "");
+  // The summary call in flight (its id), or null; a late answer after a cancel is dropped.
+  const [summarizing, setSummarizing] = useState<string | null>(null);
+  const summaryId = useRef<string | null>(null);
+  const [coverOpen, setCoverOpen] = useState(false);
+  // The AI cover picked for this form: a temp file, removed once the form closes (saved or not).
+  const [aiThumb, setAiThumb] = useState<CoverImage | null>(null);
+  const aiThumbRef = useRef<CoverImage | null>(null);
+  aiThumbRef.current = aiThumb;
+  const dropAiThumb = (img: CoverImage | null) => {
+    if (img) void api.discardCovers([img.path]).catch(() => {});
+  };
+  const close = (slug?: string) => {
+    if (summaryId.current) void api.cancelAi(summaryId.current);
+    dropAiThumb(aiThumbRef.current);
+    onClose(slug);
+  };
+
+  const summarize = async () => {
+    if (!story) return;
+    if (summaryId.current) {
+      void api.cancelAi(summaryId.current);
+      summaryId.current = null;
+      setSummarizing(null);
+      return;
+    }
+    const id = newId();
+    summaryId.current = id;
+    setSummarizing(id);
+    try {
+      const r = await api.summarizeStory(story.slug, id);
+      if (summaryId.current !== id) return;
+      summaryId.current = null;
+      setSummarizing(null);
+      if (desc.trim() !== "" && !(await confirm("Thay mô tả hiện tại bằng bản tóm tắt?", "Thay"))) return;
+      setDesc(r.description);
+    } catch (e) {
+      if (summaryId.current === id) notify(errorText(e), "error");
+    } finally {
+      if (summaryId.current === id) {
+        summaryId.current = null;
+        setSummarizing(null);
+      }
+    }
+  };
+
+  const pickThumb = (p: string | undefined) => {
+    if (p !== aiThumb?.path) {
+      dropAiThumb(aiThumb);
+      setAiThumb(null);
+    }
+    setThumb(p);
+  };
   // The voices of every provider that has a key (Edge always): a provider that fails to load is left out.
   useEffect(() => {
     let live = true;
@@ -97,13 +170,13 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
       if (pair && pair.voice === "") throw new Error("Hãy nhập mã giọng.");
       if (!story) {
         if (!thumb && !(await confirm("Chưa chọn thumbnail: app sẽ tự tạo ảnh có tên truyện. Tiếp tục?", "Tiếp tục"))) return;
-        const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, thumbnail: thumb, background: bg, provider: pair?.provider, voice: pair?.voice, rate: rateValue ?? undefined });
+        const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, description: desc, thumbnail: thumb, background: bg, provider: pair?.provider, voice: pair?.voice, rate: rateValue ?? undefined });
         r.warnings.forEach((w) => notify(w, "warn"));
         notify(`Đã thêm truyện “${r.name}”.`);
-        onClose(r.slug);
+        close(r.slug);
       } else {
         const patch = {
-          name, sourceUrl: url, thumbnail: thumb, background: bg, backgroundFromThumbnail: bgFromThumb || undefined,
+          name, sourceUrl: url, description: desc, thumbnail: thumb, background: bg, backgroundFromThumbnail: bgFromThumb || undefined,
           // the pair goes whole: both null = follow the default
           provider: pair?.provider ?? null, voice: pair?.voice ?? null, rate: rateValue,
         };
@@ -113,7 +186,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         const r = await api.setStory(story.slug, patch);
         r.warnings.forEach((w) => notify(w, "warn"));
         notify("Đã lưu truyện.");
-        onClose(r.slug);
+        close(r.slug);
       }
     } catch (e) {
       notify(errorText(e), "error");
@@ -123,12 +196,35 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   };
 
   return (
-    <Modal title={story ? "Sửa truyện" : "Thêm truyện"} onClose={() => onClose()} wide>
+    <Modal title={story ? "Sửa truyện" : "Thêm truyện"} onClose={() => close()} wide>
       <form onSubmit={submit} className="form">
         <label className="field"><span>Tên truyện</span><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus /></label>
+        <label className="field">
+          <span>Mô tả</span>
+          <textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="(không bắt buộc) bối cảnh, nhân vật chính, mâu thuẫn chính" />
+        </label>
+        {story && story.chapterList.length > 0 && (
+          <p>
+            <button type="button" className="sm" onClick={() => void summarize()}>
+              {summarizing ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
+              {summarizing ? "Huỷ tóm tắt" : "Tóm tắt từ các chương"}
+            </button>
+          </p>
+        )}
         <label className="field"><span>URL nguồn</span><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="(không bắt buộc)" /></label>
         {!story && <label className="field"><span>Slug</span><input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="để trống thì tự tạo từ tên" /></label>}
-        <ImagePick label="Thumbnail" value={thumb} onChange={setThumb} />
+        <ImagePick
+          label="Thumbnail"
+          value={thumb}
+          shown={aiThumb && thumb === aiThumb.path ? "ảnh bìa tạo bằng AI" : undefined}
+          onChange={pickThumb}
+          extra={
+            <button type="button" className="sm" disabled={name.trim() === ""} onClick={() => setCoverOpen(true)}>
+              <Sparkles size={14} aria-hidden="true" /> Tạo bằng AI
+            </button>
+          }
+        />
+        {aiThumb && thumb === aiThumb.path && <img className="thumb cover-preview" src={aiThumb.dataUrl} alt="Ảnh bìa đã chọn" />}
         {!story && !thumb && <p className="muted">Không chọn thumbnail thì app tự tạo ảnh tên truyện.</p>}
         <ImagePick label="Nền video" value={bg} onChange={(p) => (setBg(p), p && setBgFromThumb(false))} />
         {!story && !bg && <p className="muted">Không chọn nền thì nền là bản sao của thumbnail.</p>}
@@ -166,10 +262,23 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
           </div>
         )}
         <div className="actions">
-          <button type="button" className="ghost" onClick={() => onClose()}>Huỷ</button>
+          <button type="button" className="ghost" onClick={() => close()}>Huỷ</button>
           <button className="primary" disabled={busy || name.trim() === ""}>{story ? "Lưu" : "Thêm truyện"}</button>
         </div>
       </form>
+      {coverOpen && (
+        <CoverDialog
+          name={name}
+          description={desc}
+          onClose={() => setCoverOpen(false)}
+          onPick={(img) => {
+            dropAiThumb(aiThumb);
+            setAiThumb(img);
+            setThumb(img.path);
+            setCoverOpen(false);
+          }}
+        />
+      )}
     </Modal>
   );
 }
