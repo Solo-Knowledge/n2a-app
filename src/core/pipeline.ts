@@ -150,7 +150,7 @@ export async function convert(
   }
 
   async function synth(chunk: Chunk): Promise<void> {
-    const prefix = `${String(chunk.index).padStart(5, "0")}-${sha16(`${provider.name}\0${cacheKeyPart(settings)}\0${chunk.text}`)}`;
+    const prefix = `${String(chunk.index).padStart(5, "0")}-${sha16(`${provider.name}\0${provider.cacheTag ? `${provider.cacheTag}\0` : ""}${cacheKeyPart(settings)}\0${chunk.text}`)}`;
     const jsonName = `${prefix}.json`;
     const cached = existing.find((f) => f.startsWith(`${prefix}.`) && !f.endsWith(".part") && f !== jsonName);
     // Audio without a readable .json (e.g. a 1a cache) is not a finished chunk: read it again.

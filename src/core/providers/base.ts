@@ -45,6 +45,8 @@ export class PermanentProviderError extends ProviderError {
 export interface TTSProvider {
   readonly name: string;
   readonly maxChunkChars: number;
+  /** Extra part of the chunk cache key: a hash of the provider's own settings (custom providers). Absent: none. */
+  readonly cacheTag?: string;
   synthesize(text: string, settings: SynthesisSettings, signal?: AbortSignal): Promise<AudioChunk>;
   listVoices(language?: string): Promise<Voice[]>;
   /** Cheap authenticated call that proves the settings work. Absent: the framework falls back to `listVoices`. */
