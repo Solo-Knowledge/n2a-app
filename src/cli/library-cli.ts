@@ -293,7 +293,17 @@ export async function runLibraryCommand(argv: string[], io: Io, o: LibraryRunOpt
       voiceProvider: (name) => getProvider(name, env),
       ...o.libraryOptions,
     });
-    const open = (flag: string | undefined) => openLibrary(resolveLibraryPath(flag, cwd, env), libOptions());
+    // A one-time notice left by a migration goes to stderr (never into --json), and only the first opener sees it.
+    const open = (flag: string | undefined) => {
+      const lib = openLibrary(resolveLibraryPath(flag, cwd, env), libOptions());
+      try {
+        const notice = lib.takeNotice();
+        if (notice) io.err(`${notice}\n`);
+      } catch {
+        // a busy database: the notice waits for the next opener
+      }
+      return lib;
+    };
     const emit = (result: unknown, text: string) => io.out(json ? `${JSON.stringify(result)}\n` : text === "" ? "" : `${text}\n`);
 
     const [group, ...tail] = argv;

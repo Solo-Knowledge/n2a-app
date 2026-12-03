@@ -64,12 +64,92 @@ test("a library from before the player was removed loses listen_positions and ke
   // schema version 2: before the provider columns (migration 4) existed
   db.run("ALTER TABLE settings DROP COLUMN provider");
   db.run("ALTER TABLE stories DROP COLUMN provider");
+  db.run("ALTER TABLE settings DROP COLUMN notice");
   db.run("PRAGMA user_version = 2");
   db.close();
   const lib = openLibrary(join(dir, "l"));
   expect(lib.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
   expect(lib.getDefaults().autoJob).toBe(false);
   lib.close();
+});
+
+/** A library as n2a left it before the Azure/Google/OpenAI removal (schema version 4), with `sql` run on it. */
+async function legacyLibrary(sql: string[]): Promise<string> {
+  const root = join(dir, "old");
+  const { library } = await initLibrary(root);
+  library.close();
+  const db = openDb(join(root, "library.db"), false);
+  db.run("ALTER TABLE settings DROP COLUMN notice");
+  db.run("PRAGMA user_version = 4");
+  const at = Date.now();
+  for (const [i, s] of ["a", "b", "c", "d"].entries()) {
+    db.run(
+      "INSERT INTO stories (slug, name, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, sort_order, created_at) VALUES (?, ?, 't.png', 1, 'b.png', 'h', 1, ?, ?)",
+      s,
+      s.toUpperCase(),
+      i,
+      at,
+    );
+  }
+  for (const s of sql) db.run(s);
+  db.close();
+  return root;
+}
+
+test("stories on azure/google/openai go back to the default, keep their rate, and leave a notice", async () => {
+  const root = await legacyLibrary([
+    "UPDATE stories SET provider = 'azure', voice = 'vi-VN-HoaiMyNeural', rate = 1.3 WHERE slug = 'a'",
+    "UPDATE stories SET provider = 'openai', voice = 'tts-1-hd/nova' WHERE slug = 'b'",
+    "UPDATE stories SET provider = 'edge', voice = 'vi-VN-NamMinhNeural' WHERE slug = 'c'",
+  ]);
+  const lib = openLibrary(root);
+  try {
+    const rows = lib.db.all("SELECT slug, provider, voice, rate FROM stories ORDER BY slug");
+    expect(rows).toEqual([
+      { slug: "a", provider: null, voice: null, rate: 1.3 },
+      { slug: "b", provider: null, voice: null, rate: null },
+      { slug: "c", provider: "edge", voice: "vi-VN-NamMinhNeural", rate: null },
+      { slug: "d", provider: null, voice: null, rate: null },
+    ]);
+    expect(lib.getDefaults()).toMatchObject({ provider: "edge", voice: "vi-VN-HoaiMyNeural" });
+    expect(lib.takeNotice()).toBe("2 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.");
+    expect(lib.takeNotice()).toBeNull();
+  } finally {
+    lib.close();
+  }
+});
+
+test("a default on openai becomes Edge HoaiMy and the notice counts the stories on the default", async () => {
+  const root = await legacyLibrary([
+    "UPDATE settings SET provider = 'openai', voice = 'gpt-4o-mini-tts/nova'",
+    "UPDATE stories SET provider = 'google', voice = 'vi-VN-Neural2-A' WHERE slug = 'a'",
+    "UPDATE stories SET provider = 'edge', voice = 'vi-VN-NamMinhNeural' WHERE slug = 'b'",
+  ]);
+  const lib = openLibrary(root);
+  try {
+    expect(lib.getDefaults()).toMatchObject({ provider: "edge", voice: "vi-VN-HoaiMyNeural" });
+    expect(lib.takeNotice()).toBe(
+      "1 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định. Giọng mặc định (Azure/Google/OpenAI) đã đổi về Edge · vi-VN-HoaiMyNeural; 3 truyện theo mặc định sẽ đọc bằng giọng này.",
+    );
+  } finally {
+    lib.close();
+  }
+});
+
+test("only the default moved: the notice is that one sentence", async () => {
+  const root = await legacyLibrary(["UPDATE settings SET provider = 'azure', voice = 'x'"]);
+  const lib = openLibrary(root);
+  expect(lib.takeNotice()).toBe("Giọng mặc định (Azure/Google/OpenAI) đã đổi về Edge · vi-VN-HoaiMyNeural; 4 truyện theo mặc định sẽ đọc bằng giọng này.");
+  lib.close();
+});
+
+test("nothing to move leaves no notice, and a new library has none", async () => {
+  const lib = openLibrary(await legacyLibrary([]));
+  expect(lib.takeNotice()).toBeNull();
+  lib.close();
+  const { library } = await initLibrary(join(dir, "new"));
+  expect(library.takeNotice()).toBeNull();
+  library.close();
 });
 
 test("a new library has no listen_positions table", async () => {

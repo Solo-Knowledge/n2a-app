@@ -313,7 +313,9 @@ describe("a voice is a provider + voice pair", () => {
     const raw = openDb(join(root, "library.db"), false);
     raw.run("ALTER TABLE settings DROP COLUMN provider");
     raw.run("ALTER TABLE stories DROP COLUMN provider");
-    raw.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+    // schema version 3: before the provider columns (migration 4); every later migration's column goes too
+    raw.run("ALTER TABLE settings DROP COLUMN notice");
+    raw.run("PRAGMA user_version = 3");
     raw.close();
 
     const lib = openLibrary(root);

@@ -39,6 +39,17 @@ async function call(argv: string[], o: RunOptions = {}) {
 
 
 describe("library commands", () => {
+  test("a library notice is printed once to stderr, never into --json", async () => {
+    await call(["library", "init", lib]);
+    const db = openDb(join(lib, "library.db"), false);
+    db.run("UPDATE settings SET notice = '2 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.'");
+    db.close();
+    const first = await call(["story", "list", "--json"]);
+    expect(first.json()).toEqual([]);
+    expect(first.err).toBe("2 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.\n");
+    expect((await call(["story", "list", "--json"])).err).toBe("");
+  });
+
   test("init, story add, three chapters (one from stdin), run, status --json", async () => {
     const init = await call(["library", "init", lib, "--json"]);
     expect(init.code).toBe(0);

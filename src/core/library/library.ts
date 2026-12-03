@@ -258,6 +258,15 @@ export class Library {
   }
 
   // ---- defaults & settings ----
+  /** A one-time message left by a migration, cleared as it is read: whichever program opens the library first shows it. */
+  takeNotice(): string | null {
+    return this.db.tx(() => {
+      const n = this.settingsRow().notice as string | null;
+      if (n !== null) this.db.run("UPDATE settings SET notice = NULL WHERE id = 1");
+      return n;
+    });
+  }
+
   getDefaults() {
     const s = this.settingsRow();
     return { provider: s.provider as string, voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job };
