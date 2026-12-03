@@ -1,9 +1,9 @@
 // The one operation layer shared by the CLI and the app (spec 3.0). Each method is a complete call:
 // dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   AiNotConfigured,
   getImageProvider,
@@ -699,6 +699,96 @@ export class Library {
     const text = description.normalize("NFC").trim();
     if (text === "") throw new ProcessingError("AI không trả về mô tả.");
     return { description: text, chaptersUsed, truncated };
+  }
+
+  /** Where generated covers wait for the user's choice: in the library, never in a story folder. */
+  coverTmpDir = () => join(this.root, ".cover-tmp");
+
+  /**
+   * Checks one image from the provider the way `importImage` does (by content, JPG/PNG/GIF only): writes it to
+   * `<dir>/<uuid>.bin`, then renames it to its real extension. Not an image: the file is removed and null returned.
+   */
+  private async storeCoverImage(bytes: Uint8Array, dir: string, written: string[]): Promise<string | null> {
+    if (!this.opts.tools) throw new ProcessingError("Chưa cấu hình ffmpeg.");
+    const base = join(dir, randomUUID());
+    await writeFile(`${base}.bin`, bytes);
+    written.push(`${base}.bin`);
+    const info = await probeImage(await this.opts.tools(), `${base}.bin`);
+    if (!info) return null;
+    const file = `${base}.${IMAGE_EXT[info.codec]}`;
+    await rename(`${base}.bin`, file);
+    written.push(file);
+    return file;
+  }
+
+  /**
+   * Asks the image provider for `count` covers (1..4, default 2) and keeps the readable ones in `.cover-tmp/`.
+   * Never retried (an image call may be billed even when its answer is lost). Fewer images than asked is fine;
+   * none at all is a ProcessingError. On any failure or cancel, this call's files are removed.
+   */
+  async generateCovers(p: { prompt: string; count?: number; signal?: AbortSignal }): Promise<{ files: string[] }> {
+    const count = p.count ?? 2;
+    if (!Number.isInteger(count) || count < 1 || count > 4) throw new InputError("Số ảnh phải từ 1 đến 4.");
+    const prompt = p.prompt.normalize("NFC").trim();
+    if (prompt === "") throw new InputError("Yêu cầu gửi cho AI không được để trống.");
+    const images = await this.aiCall(async () => {
+      const provider = (this.opts.imageProvider ?? (() => getImageProvider()))();
+      return provider.generate(prompt, { count, signal: p.signal });
+    }, p.signal);
+    const dir = this.coverTmpDir();
+    const written: string[] = [];
+    try {
+      await mkdir(dir, { recursive: true });
+      const files: string[] = [];
+      for (const bytes of images.slice(0, count)) {
+        const f = await this.storeCoverImage(bytes, dir, written);
+        if (f) files.push(f);
+      }
+      if (p.signal?.aborted) throw new ProcessingError("Đã huỷ.");
+      if (files.length === 0) throw new ProcessingError("AI không trả về ảnh dùng được.");
+      for (const f of written) if (!files.includes(f)) await rm(f, { force: true });
+      return { files };
+    } catch (e) {
+      for (const f of written) await rm(f, { force: true }).catch(() => {});
+      throw e;
+    }
+  }
+
+  /** Removes generated covers. Only files directly inside `.cover-tmp/` are touched, whatever the caller sends. */
+  async discardCovers(files: string[]): Promise<{ removed: number }> {
+    const dir = resolve(this.coverTmpDir());
+    let removed = 0;
+    for (const f of files) {
+      const abs = resolve(f);
+      if (dirname(abs) !== dir || !existsSync(abs)) continue;
+      try {
+        await rm(abs, { force: true });
+        removed++;
+      } catch {
+        // in use: the next cleanCoverTmp gets it
+      }
+    }
+    return { removed };
+  }
+
+  /** Removes covers left behind (older than `maxAgeMs`, default one day). Run when the library is opened. */
+  async cleanCoverTmp(maxAgeMs = 86_400_000): Promise<void> {
+    const dir = this.coverTmpDir();
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return;
+    }
+    const limit = this.now() - maxAgeMs;
+    for (const n of names) {
+      const f = join(dir, n);
+      try {
+        if ((await stat(f)).mtimeMs < limit) await rm(f, { force: true, recursive: true });
+      } catch {
+        // vanished or in use
+      }
+    }
   }
 
   // ---- chapters ----
