@@ -124,11 +124,22 @@ export function validateCustomProvider<T extends CustomProviderConfig>(cfg: T): 
 
 const toEntry = ({ id: _id, ...rest }: CustomProviderConfig) => rest;
 
-/** Rewrites `providers` with only valid custom entries (old keys go), after `change`. */
-function writeEntries(change: (list: CustomProviderConfig[]) => CustomProviderConfig[], env: Env): Promise<void> {
+/**
+ * Rewrites `providers` only (other top-level keys stay). `entry` = the new value of `id` (undefined removes it).
+ * Entries with no `kind` (the old azure/google/openai keys) are dropped so old keys do not linger; an entry with a `kind`
+ * this version does not know (a later "text") is kept as it is, in place.
+ */
+function writeEntry(id: string, entry: Record<string, unknown> | undefined, env: Env): Promise<void> {
   return updateUserConfig((cur) => {
     const providers: Record<string, unknown> = {};
-    for (const p of change(entriesOf(cur))) providers[p.id] = toEntry(p);
+    let placed = false;
+    for (const [k, raw] of Object.entries(providersOf(cur))) {
+      if (k === id) {
+        placed = true;
+        if (entry) providers[k] = entry;
+      } else if (isObject(raw) && raw.kind !== undefined) providers[k] = raw;
+    }
+    if (!placed && entry) providers[id] = entry;
     return { ...cur, providers };
   }, env);
 }
@@ -136,11 +147,16 @@ function writeEntries(change: (list: CustomProviderConfig[]) => CustomProviderCo
 /** Validates and saves one provider (replacing the entry with the same id, in place). */
 export async function saveCustomProvider(cfg: CustomProviderConfig, env: Env = process.env): Promise<void> {
   const clean = validateCustomProvider(cfg);
-  await writeEntries((list) => (list.some((p) => p.id === clean.id) ? list.map((p) => (p.id === clean.id ? clean : p)) : [...list, clean]), env);
+  await writeEntry(clean.id, toEntry(clean), env);
 }
 
 export async function removeCustomProvider(id: string, env: Env = process.env): Promise<void> {
-  await writeEntries((list) => list.filter((p) => p.id !== id), env);
+  await writeEntry(id, undefined, env);
+}
+
+/** A fresh id for a new provider: unlike every key under `providers`, the ignored ones included, and every built-in name. */
+export function newProviderId(env: Env = process.env, rand?: () => number): string {
+  return newCustomId([...Object.keys(providersOf(readUserConfig(env))), "edge", "fake"], rand);
 }
 
 const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";

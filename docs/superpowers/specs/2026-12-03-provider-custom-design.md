@@ -86,7 +86,7 @@ Provider custom vẫn nằm dưới `providers`, mỗi mục khóa theo **id**. 
       "kind": "image", "label": "Gemini ảnh",
       "baseUrl": "http://localhost:20128/v1", "apiKey": "sk-…",
       "model": "ag/gemini-3.1-flash-image",
-      "extra": { "n": 1, "size": "auto", "quality": "auto", "output_format": "png", "watermark": true }
+      "extra": { "size": "auto", "quality": "auto", "output_format": "png", "watermark": true }
     }
   }
 }
@@ -102,7 +102,9 @@ Provider custom vẫn nằm dưới `providers`, mỗi mục khóa theo **id**. 
   - `voices`: mảng chuỗi;
   - `maxChunkChars`: số;
   - `extra`: object.
-- Mục thiếu `kind` hoặc có `kind` lạ (gồm các mục `azure`, `google`, `openai` cũ) bị **bỏ qua khi đọc**. Chúng bị **xóa ở lần ghi kế tiếp**, để key cũ không nằm lại mãi.
+- Mục thiếu `kind` hoặc có `kind` lạ (gồm các mục `azure`, `google`, `openai` cũ) bị **bỏ qua khi đọc**. Mục **không có `kind`** (các mục cũ) bị **xóa ở lần ghi kế tiếp**, để key cũ không nằm lại mãi.
+- *(Đổi theo spec nối [2026-12-03-noi-anh-bia-provider-custom-design](2026-12-03-noi-anh-bia-provider-custom-design.md))* Mục có `kind` lạ (ví dụ `"text"` do nhánh nối thêm sau) được **giữ nguyên khi ghi**, chỉ bị bỏ qua khi đọc. Lần ghi chỉ đụng khóa `providers`; các khóa cấp cao khác (`library`, `ai`) giữ nguyên. Id mới tránh mọi khóa đang có trong `providers`, kể cả mục bị bỏ qua.
+- *(Theo spec nối)* Provider ảnh: body luôn có `n: 1`, và `n` là khóa cấm của `extra` ảnh.
 
 **Tham số thêm (`extra`)**
 - Là một JSON object, gộp vào body trước các trường do app đặt.

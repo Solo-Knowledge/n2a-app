@@ -9,6 +9,7 @@ import {
   type CustomTTSConfig,
   listCustomProviders,
   newCustomId,
+  newProviderId,
   readCustomProvider,
   readCustomProviders,
   removeCustomProvider,
@@ -119,6 +120,28 @@ test("newCustomId matches c-xxxxxx and avoids ids already taken", () => {
   const id = newCustomId(["c-aaaaaa"], () => seq[i++ % seq.length]!);
   expect(id).toBe("c-999999");
   expect(newCustomId([])).toMatch(/^c-[a-z0-9]{6}$/);
+});
+
+test("an entry with a kind this version does not know is ignored when read but kept by writes", async () => {
+  const env = cfgEnv();
+  const text = { kind: "text", label: "Chat", baseUrl: "http://g/v1", apiKey: "sk-t", model: "m", extra: {} };
+  writeFileSync(configFile(env), JSON.stringify({ providers: { google: { apiKey: "old" }, "c-tttttt": text } }));
+  expect(readCustomProviders(env)).toEqual([]);
+  await saveCustomProvider(tts(), env);
+  await saveCustomProvider(img(), env);
+  await removeCustomProvider("c-bbbbbb", env);
+  const providers = (readUserConfig(env) as { providers: Record<string, unknown> }).providers;
+  expect(providers["c-tttttt"]).toEqual(text);
+  expect(providers.google).toBeUndefined();
+  expect(Object.keys(providers)).toEqual(["c-tttttt", "c-aaaaaa"]);
+});
+
+test("newProviderId avoids every key under providers, the ignored ones too", () => {
+  const env = cfgEnv();
+  writeFileSync(configFile(env), JSON.stringify({ providers: { "c-aaaaaa": { kind: "text" }, "c-bbbbbb": { x: 1 } } }));
+  const seq = [...Array(6).fill(0), ...Array(6).fill(1 / 36), ...Array(6).fill(2 / 36)];
+  let i = 0;
+  expect(newProviderId(env, () => seq[i++]!)).toBe("c-cccccc");
 });
 
 test("removeCustomProvider removes only that entry", async () => {

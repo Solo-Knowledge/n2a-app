@@ -65,7 +65,9 @@
 - `readCustomProviders(env?, kind?: CustomKind): CustomProviderConfig[]` theo thứ tự trong file.
 - `readCustomProvider(id: string, env?): CustomProviderConfig | null`
 - `validateCustomProvider(cfg: CustomProviderConfig): CustomProviderConfig` — chuẩn hóa (trim, bỏ `/` cuối baseUrl, voices trim + bỏ trùng + bỏ rỗng) và ném `InputError` (từ `../text/loader`) khi: label rỗng, baseUrl không phải `http(s)://`, extra không phải object, khóa cấm (`Tham số thêm không được chứa khóa 'voice' (app tự đặt).`), maxChunkChars ngoài 200–10000.
-- `saveCustomProvider(cfg: CustomProviderConfig, env?): Promise<void>` — validate rồi ghi qua `updateUserConfig`; mọi lần ghi (cả remove) giữ lại **chỉ** các mục custom hợp lệ dưới `providers`.
+- `saveCustomProvider(cfg: CustomProviderConfig, env?): Promise<void>` — validate rồi ghi qua `updateUserConfig`; mọi lần ghi (cả remove) chỉ đụng khóa `providers`, xóa các mục **không có `kind`** (azure/google/openai cũ) và giữ nguyên mục có `kind` lạ (vd `"text"` của nhánh nối).
+- `newProviderId(env?, rand?): string` — id mới tránh mọi khóa trong `providers` (cả mục bị bỏ qua) và `edge`/`fake`.
+- `CUSTOM_KINDS`, `type CustomProviderEntry` (không có `apiKey`, có `hasKey`), `listCustomProviders(kind?, env?)`.
 - `removeCustomProvider(id: string, env?): Promise<void>`
 - `newCustomId(taken: Iterable<string>, rand?: () => number): string`
 
