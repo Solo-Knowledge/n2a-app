@@ -133,6 +133,7 @@ export function makeApi(c: Controller) {
         provider: optStr(form?.provider),
         voice: optStr(form?.voice),
         rate: optRate(form?.rate),
+        description: typeof form?.description === "string" ? form.description : undefined,
       });
     },
     setStory(slug: unknown, p: any) {
@@ -145,6 +146,8 @@ export function makeApi(c: Controller) {
         provider: p?.provider === null ? null : optStr(p?.provider),
         voice: p?.voice === null ? null : optStr(p?.voice),
         rate: p?.rate === null ? null : optRate(p?.rate),
+        // "" must get through: it clears the description.
+        description: typeof p?.description === "string" ? p.description : undefined,
       });
     },
     previewStory(slug: unknown, p: any) {

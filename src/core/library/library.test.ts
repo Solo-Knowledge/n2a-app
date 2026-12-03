@@ -163,6 +163,28 @@ describe("outdated detection", () => {
   });
 });
 
+describe("story description", () => {
+  test("set, show, clear, never outdates videos", async () => {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await c.lib.addStory({ name: "Kiếm Lai", description: "  Thiếu niên ở trấn nhỏ.  " });
+    expect(s.description).toBe("Thiếu niên ở trấn nhỏ.");
+    expect((await c.lib.showStory(s.slug)).description).toBe("Thiếu niên ở trấn nhỏ.");
+    await addChapters(s.slug, 1);
+    await run(c.lib);
+    const r = await c.lib.setStory(s.slug, { description: "Khác" });
+    expect(r.affectedChapters).toBe(0);
+    expect((await stateOf(s.slug))[0]!.state).toBe("co-video");
+    expect((await c.lib.listStories())[0]!.description).toBe("Khác");
+    expect((await c.lib.setStory(s.slug, { description: "   " })).description).toBeNull();
+    expect((await c.lib.addStory({ name: "Không mô tả" })).description).toBeNull();
+  });
+
+  test("a description in NFD is stored as NFC", async () => {
+    const s = await c.lib.addStory({ name: "A", description: "Truyện hay".normalize("NFD") });
+    expect((await c.lib.showStory(s.slug)).description).toBe("Truyện hay".normalize("NFC"));
+  });
+});
+
 async function makeJpeg(): Promise<string> {
   const { execFileSync } = await import("node:child_process");
   const t = await getTools();
@@ -312,7 +334,8 @@ describe("a voice is a provider + voice pair", () => {
     const raw = openDb(join(root, "library.db"), false);
     raw.run("ALTER TABLE settings DROP COLUMN provider");
     raw.run("ALTER TABLE stories DROP COLUMN provider");
-    raw.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+    raw.run("ALTER TABLE stories DROP COLUMN description");
+    raw.run("PRAGMA user_version = 3"); // before the provider migration (4th entry)
     raw.close();
 
     const lib = openLibrary(root);

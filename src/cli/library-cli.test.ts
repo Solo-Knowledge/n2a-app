@@ -196,6 +196,18 @@ describe("library commands", () => {
     expect(r.lines().at(-1)).toMatchObject({ event: "stopped", paused: true, pauseReason: "tay" });
   });
 
+  test("story add/set --description; an empty one clears it", async () => {
+    await call(["library", "init", lib]);
+    const a = await call(["story", "add", "--name", "T", "--description", "Mở đầu", "--json"]);
+    expect(a.json().description).toBe("Mở đầu");
+    const s = await call(["story", "set", "t", "--description", "Mô tả", "--json"]);
+    expect(s.code).toBe(0);
+    expect(s.json().description).toBe("Mô tả");
+    expect((await call(["story", "list", "--json"])).json()[0].description).toBe("Mô tả");
+    expect((await call(["story", "set", "t", "--description", "", "--json"])).json().description).toBeNull();
+    expect((await call(["story", "show", "t", "--json"])).json().description).toBeNull();
+  });
+
   test("--title and --name with diacritics survive; output is UTF-8", async () => {
     await call(["library", "init", lib]);
     const s = await call(["story", "add", "--name", "Truyện Ư Ơ Đ", "--json"]);

@@ -80,6 +80,7 @@ const rateArg = (v: Values) => (typeof v.rate === "string" ? num("--rate", v.rat
 const STORY_OPTS = {
   name: { type: "string" }, slug: { type: "string" }, "source-url": { type: "string" }, thumbnail: { type: "string" },
   background: { type: "string" }, "background-from-thumbnail": { type: "boolean" }, provider: { type: "string" }, voice: { type: "string" }, rate: { type: "string" },
+  description: { type: "string" },
 } as const satisfies Opts;
 
 const COMMANDS: Record<string, Command> = {
@@ -117,6 +118,7 @@ const COMMANDS: Record<string, Command> = {
         provider: v.provider as string | undefined,
         voice: v.voice as string | undefined,
         rate: rateArg(v),
+        description: v.description as string | undefined,
       });
     },
     format: (r) => `${r.slug}${warn(r)}`,
@@ -145,6 +147,7 @@ const COMMANDS: Record<string, Command> = {
         provider: def(v.provider),
         voice: def(v.voice),
         rate: v.rate === "default" ? null : rateArg(v),
+        description: v.description as string | undefined,
       });
     },
     format: (r) => `Đã lưu ${r.slug}. ${r.affectedChapters} chương bị lệch.${warn(r)}`,
@@ -250,9 +253,11 @@ export const LIBRARY_HELP = `Thư viện:
   n2a defaults show | set [--provider P --voice V [--keep <slug>]…] [--rate R]
   n2a settings set --auto-job on|off
   n2a story add --name <tên> [--slug S] [--source-url URL] [--thumbnail FILE] [--background FILE] [--provider P --voice V] [--rate R]
+                       [--description TEXT]
   n2a story list | show <slug> | delete <slug> --yes
   n2a story set <slug> [--name] [--source-url] [--thumbnail FILE] [--background FILE | --background-from-thumbnail]
                        [--provider P --voice V | --voice default] [--rate R|default]
+                       [--description TEXT]   ("" để xoá)
   n2a chapter add <slug> <FILE | -> [--title T] [--source-url URL]
   n2a chapter show <id> [--text] | update <id> <FILE | -> | set <id> --title T | move <id> --to N | delete <id> --yes
   n2a status [<slug>] [--outdated]

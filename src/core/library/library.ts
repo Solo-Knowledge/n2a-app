@@ -58,6 +58,12 @@ export function normalizeStoredText(text: string): string {
   return (text.startsWith("﻿") ? text.slice(1) : text).replace(/\r\n/g, "\n");
 }
 
+/** NFC, trimmed; blank = null (no description). */
+export function normalizeDescription(d: string): string | null {
+  const t = d.normalize("NFC").trim();
+  return t === "" ? null : t;
+}
+
 export function normalizeRate(rate: number): number {
   if (!Number.isFinite(rate) || rate <= 0) throw new InputError("Tốc độ phải là số lớn hơn 0 (1.0 = bình thường).");
   return Math.round(rate * 100) / 100;
@@ -409,8 +415,11 @@ export class Library {
     provider?: string;
     voice?: string;
     rate?: number;
+    /** Blank = no description. */
+    description?: string;
   }) {
     const name = p.name.normalize("NFC").trim();
+    const description = p.description === undefined ? null : normalizeDescription(p.description);
     if (name === "") throw new InputError("Tên truyện không được để trống.");
     const taken = (s: string) => !!this.db.get("SELECT 1 FROM stories WHERE slug = ?", s);
     let slug: string;
@@ -447,12 +456,12 @@ export class Library {
       const id = this.db.tx(() => {
         const order = (this.db.get("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM stories")!.n as number) ?? 1;
         return this.db.run(
-          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, provider, voice, rate, sort_order, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(),
+          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, provider, voice, rate, sort_order, created_at, description)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description,
         ).id;
       });
-      return { id, slug, name, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, background: base(bg.file), backgroundFromThumbnail: !!fromThumb, warnings };
+      return { id, slug, name, description, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, background: base(bg.file), backgroundFromThumbnail: !!fromThumb, warnings };
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw e;
@@ -467,6 +476,7 @@ export class Library {
         id: s.id as number,
         slug: s.slug as string,
         name: s.name as string,
+        description: (s.description ?? null) as string | null,
         sourceUrl: s.source_url as string | null,
         chapters: chapters.length,
         withVideo: chapters.filter((c) => c.video_file !== null).length,
@@ -481,6 +491,7 @@ export class Library {
       id: s.id as number,
       slug: s.slug as string,
       name: s.name as string,
+      description: (s.description ?? null) as string | null,
       sourceUrl: s.source_url as string | null,
       thumbnail: s.thumbnail_file as string,
       thumbnailGenerated: !!s.thumbnail_auto,
@@ -536,6 +547,8 @@ export class Library {
       /** `null` = inherit the library default. */
       voice?: string | null;
       rate?: number | null;
+      /** Blank = clear. Never makes a video out of date. */
+      description?: string;
     },
   ) {
     if (p.background !== undefined && p.backgroundFromThumbnail) throw new InputError("Không dùng cùng lúc --background và --background-from-thumbnail.");
@@ -575,6 +588,7 @@ export class Library {
       thumbChanged = true;
     }
     if (p.sourceUrl !== undefined) set.source_url = p.sourceUrl === "" ? null : p.sourceUrl;
+    if (p.description !== undefined) set.description = normalizeDescription(p.description);
     if (pair) {
       set.provider = pair.provider;
       set.voice = pair.voice;
@@ -598,7 +612,7 @@ export class Library {
     }
     const keys = Object.keys(set);
     if (keys.length > 0) {
-      this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k]!), s.id);
+      this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k] ?? null), s.id);
     }
     return { ...this.storyInfo(this.storyById(s.id)), affectedChapters: Math.max(0, this.outdatedCount(s.id) - before), warnings };
   }

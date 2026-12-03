@@ -32,8 +32,8 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 | `library init` | `{ path, created }` |
 | `defaults show` | `{ provider, voice, rate, autoJob }` |
 | `defaults set` | như `defaults show` + `affectedChapters`, `affectedStories`, `warnings` (cờ: `--provider P --voice V --rate R`, và `--keep <slug>` lặp được, xem dưới) |
-| `story add` | `{ id, slug, name, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, warnings }` |
-| `story list` | `[ { id, slug, name, sourceUrl, chapters, withVideo, outdated } ]` |
+| `story add` | `{ id, slug, name, description, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, warnings }` |
+| `story list` | `[ { id, slug, name, description, sourceUrl, chapters, withVideo, outdated } ]` |
 | `story show` | thông tin truyện (xem dưới) + `chapterList` (mảng trạng thái chương) |
 | `story set` | thông tin truyện (xem dưới) + `affectedChapters`, `warnings` |
 | `story delete` | `{ slug, deletedChapters, deletedVideos, warnings }` |
@@ -51,7 +51,8 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 
 **Giọng = cặp provider + giọng.** Provider là `edge`, `azure`, `google` hoặc `openai` (key của ba provider trả phí do app lưu trong `config.json`, CLI không có lệnh nhập key).
 
-- **Thông tin truyện** (`story show` / `story set`): `{ id, slug, name, sourceUrl, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, provider, voice, rate, effectiveProvider, effectiveVoice, effectiveRate }`. `provider` và `voice` luôn cùng `null` (theo giọng mặc định) hoặc cùng có giá trị.
+- **Mô tả truyện** `description`: chuỗi hoặc `null` (chưa có). `story add` / `story set` nhận `--description TEXT`; chuỗi rỗng (sau khi bỏ khoảng trắng) thì xoá về `null`. Đổi mô tả không làm video lệch.
+- **Thông tin truyện** (`story show` / `story set`): `{ id, slug, name, description, sourceUrl, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, provider, voice, rate, effectiveProvider, effectiveVoice, effectiveRate }`. `provider` và `voice` luôn cùng `null` (theo giọng mặc định) hoặc cùng có giá trị.
 - `--voice V` mà không có `--provider` thì hiểu là provider hiện tại của mục đang sửa (với truyện đang theo mặc định là provider mặc định). `story set --voice default` (hoặc `--provider default`) trả truyện về giọng mặc định. Đổi sang provider khác thì phải kèm `--voice`.
 - Provider chưa có key: lỗi `InputError` (mã 2), thông điệp `Chưa cấu hình provider <Nhãn>. Vào Cài đặt › Provider để nhập key.`
 - `defaults set --provider P --voice V --keep <slug> --keep <slug2>`: khi đổi giọng mặc định, các truyện đang theo mặc định đi theo giọng mới, trừ những truyện nêu trong `--keep`: chúng được ghim vào giọng mặc định cũ (cả provider lẫn giọng). Mỗi slug trong `--keep` phải là truyện đang theo mặc định, nếu không là `InputError` và không đổi gì. `--keep` không có tác dụng khi giọng không đổi.
