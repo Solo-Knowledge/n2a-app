@@ -1,4 +1,4 @@
-import { FolderOpen, Plus, Trash2 } from "lucide-react";
+import { FolderOpen, Plus, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
@@ -6,18 +6,18 @@ import { ImageProviderDialog } from "./ImageProviderDialog";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
 import { fmtBytes, Pill, useUi } from "./ui";
-import { providerStatus, voiceLabel } from "./view";
+import { aiGroupNote, aiUse, providerStatus, voiceLabel } from "./view";
 
 export function SettingsScreen({ state, onLibraryChange }: { state: AppState; onLibraryChange: () => void }) {
   const { notify, confirm } = useUi();
   const { data: d, reload } = useLive(() => api.settings(), []);
-  const { data: providers } = useLive(() => api.providers(), []);
+  const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), []);
   const [rate, setRate] = useState("");
   // The latest connection test of each provider in this session: shown on its row, never saved.
   const [tests, setTests] = useState<Record<string, "ok" | "fail">>({});
   // The open provider box: `id` null = adding a new one of that kind.
-  const [editing, setEditing] = useState<{ kind: "tts" | "image"; id: string | null } | null>(null);
+  const [editing, setEditing] = useState<{ kind: "tts" | "image" | "text"; id: string | null } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   useEffect(() => {
     if (d) setRate(String(d.rate));
@@ -57,35 +57,57 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const removingProvider = providers?.find((p) => p.id === removing);
   const labels = Object.fromEntries((providers ?? []).map((p) => [p.id, p.label]));
   const tested = (id: string, result: "ok" | "fail") => setTests((t) => ({ ...t, [id]: result }));
-  // An image provider is used by nothing yet: a plain confirmation is enough.
-  const removeImage = (p: ProviderInfo) =>
+  // An image or text provider is used by no story: a plain confirmation is enough (it says when a feature uses it).
+  const removeAi = (p: ProviderInfo) =>
     guard(async () => {
-      if (!(await confirm(`Xóa provider tạo ảnh ${p.label}? Key đã lưu sẽ bị xóa khỏi máy này.`, "Xóa"))) return;
+      const what = p.kind === "image" ? "provider tạo ảnh" : "provider văn bản";
+      const using = p.usedFor === "coverImage" ? " Provider này đang dùng để tạo ảnh bìa." : p.usedFor === "summaryText" ? " Provider này đang dùng để tóm tắt truyện." : "";
+      if (!(await confirm(`Xóa ${what} ${p.label}?${using} Key đã lưu sẽ bị xóa khỏi máy này.`, "Xóa"))) return;
       await api.removeProvider(p.id);
       setTests(({ [p.id]: _gone, ...rest }) => rest);
       notify(`Đã xóa ${p.label}.`);
     });
-  const rows = (kind: "tts" | "image") =>
+  // The star of an image/text group: the provider the feature uses now, or a button to choose one.
+  const choose = (slot: "coverImage" | "summaryText", p: ProviderInfo) =>
+    guard(async () => {
+      await api.setAiChoice(slot, p.id);
+      reloadProviders();
+    });
+  const rows = (kind: "tts" | "image" | "text") =>
     providers
       ?.filter((p) => p.kind === kind)
-      .map((p) => (
-        <li key={p.id} className="provider-row" data-provider={p.id}>
+      .map((p) => {
+        const use = aiUse(kind);
+        return (
+        <li key={p.id} className={use ? "provider-row ai" : "provider-row"} data-provider={p.id}>
           <span className="provider-name">
             {p.label}
             {p.builtin && <span className="muted"> (miễn phí)</span>}
           </span>
           <Pill badge={providerStatus(p, tests[p.id])} />
+          {use &&
+            (p.usedFor === use.slot ? (
+              <span className="ai-use"><Star size={14} className="star" />{use.label}</span>
+            ) : (
+              <button className="sm" onClick={() => choose(use.slot, p)}>{use.label}</button>
+            ))}
           <span className="provider-actions">
             <button onClick={() => setEditing({ kind, id: p.id })}>{p.builtin ? "Giọng" : "Sửa"}</button>
             {!p.builtin && (
-              <button className="danger" onClick={() => (kind === "image" ? removeImage(p) : setRemoving(p.id))}>
+              <button className="danger" onClick={() => (kind === "tts" ? setRemoving(p.id) : removeAi(p))}>
                 <Trash2 size={14} />Xóa
               </button>
             )}
           </span>
         </li>
-      ));
+        );
+      });
   const images = rows("image");
+  const texts = rows("text");
+  const note = (kind: "image" | "text") => {
+    const n = aiGroupNote(providers ?? [], kind);
+    return n && <p className="warn-text">{n}</p>;
+  };
 
   return (
     <main>
@@ -113,6 +135,15 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
           <button onClick={() => setEditing({ kind: "image", id: null })}><Plus size={15} />Thêm provider ảnh</button>
         </div>
         {images && images.length > 0 ? <ul className="provider-list">{images}</ul> : <p className="muted">Chưa có provider tạo ảnh nào.</p>}
+        {note("image")}
+      </section>
+      <section className="surface settings-section">
+        <div className="section-head">
+          <h2>Provider văn bản (tóm tắt)</h2>
+          <button onClick={() => setEditing({ kind: "text", id: null })}><Plus size={15} />Thêm provider văn bản</button>
+        </div>
+        {texts && texts.length > 0 ? <ul className="provider-list">{texts}</ul> : <p className="muted">Chưa có provider văn bản nào.</p>}
+        {note("text")}
       </section>
       <section className="surface settings-section">
         <h2>Thư viện</h2>
@@ -127,8 +158,8 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
       {editing?.kind === "tts" && (editing.id === null || editingProvider) && (
         <ProviderDialog key={editing.id ?? "new"} provider={editingProvider} onTested={tested} onClose={() => setEditing(null)} />
       )}
-      {editing?.kind === "image" && (editing.id === null || editingProvider) && (
-        <ImageProviderDialog key={editing.id ?? "new"} provider={editingProvider} onTested={tested} onClose={() => setEditing(null)} />
+      {(editing?.kind === "image" || editing?.kind === "text") && (editing.id === null || editingProvider) && (
+        <ImageProviderDialog key={`${editing.kind}-${editing.id ?? "new"}`} kind={editing.kind} provider={editingProvider} onTested={tested} onClose={() => setEditing(null)} />
       )}
       {removingProvider && (
         <RemoveProviderDialog

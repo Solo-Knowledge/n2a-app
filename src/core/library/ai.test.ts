@@ -1,12 +1,13 @@
 // Story summary and AI covers, with the fake text/image providers of core/ai.
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { AiNotConfigured, FakeImageProvider, FakeTextProvider, solidPng } from "../ai/index";
 import { TransientProviderError } from "../providers/base";
 import { InputError, ProcessingError } from "./errors";
-import { chapterText, type Ctx, makeLibrary, run, textFile } from "./test-helpers";
+import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
 import type { LibraryOptions } from "./library";
 
 let c: Ctx | undefined;
@@ -115,6 +116,23 @@ describe("generateCovers", () => {
     }
     expect(fake.prompts).toEqual(["p"]);
     expect((await ctx.lib.generateCovers({ prompt: "q" })).files).toHaveLength(2); // default count
+  });
+
+  test("a WebP from the gateway becomes a PNG cover; a broken WebP is dropped like any bad image", async () => {
+    const ff = (await getTools()).ffmpeg;
+    const webp = new Uint8Array(
+      execFileSync(ff, ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=32x18", "-frames:v", "1", "-c:v", "libwebp", "-f", "webp", "pipe:1"]),
+    );
+    expect(Buffer.from(webp.subarray(8, 12)).toString("latin1")).toBe("WEBP");
+    const broken = Uint8Array.from([...webp.subarray(0, 16), 0, 0, 0]);
+    const ctx = await setup({ imageProvider: () => new FakeImageProvider({ images: () => [webp, broken] }) });
+    const r = await ctx.lib.generateCovers({ prompt: "p", count: 2 });
+    expect(r.files).toHaveLength(1);
+    expect(r.files[0]!.endsWith(".png")).toBe(true);
+    expect([...readFileSync(r.files[0]!).subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(await tmpFiles(ctx)).toEqual([r.files[0]!.split(/[\\/]/).at(-1)]);
+    const s = await ctx.lib.addStory({ name: "Ảnh WebP", thumbnail: r.files[0]! });
+    expect((await ctx.lib.showStory(s.slug)).thumbnailGenerated).toBe(false);
   });
 
   test("count outside 1..4 or a blank prompt is an InputError, before any call", async () => {

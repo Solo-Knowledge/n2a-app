@@ -113,10 +113,13 @@ export function CustomFields({
           className="code"
           rows={3}
           value={form.extraText}
-          placeholder={kind === "tts" ? '{"response_format":"mp3"}' : '{"size":"auto","output_format":"png"}'}
+          placeholder={kind === "tts" ? '{"response_format":"mp3"}' : kind === "text" ? '{"temperature":0.7}' : '{"size":"auto","output_format":"png"}'}
           spellCheck={false}
           onChange={(e) => onChange({ extraText: e.target.value })}
         />
+        {kind === "image" && (
+          <span className="muted field-note">Ảnh bìa là ảnh ngang 16:9: để size là auto hoặc một kích thước ngang (ví dụ 1536x1024).</span>
+        )}
         {extraError && <span className="error field-note">{extraError}</span>}
       </label>
     </>

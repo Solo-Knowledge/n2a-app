@@ -9,6 +9,7 @@ import { readCustomProvider } from "../core/providers/config";
 import { FakeProvider } from "../core/providers/fake";
 import { FakeImageProvider, FakeTextProvider, solidPng } from "../core/ai/index";
 import { FakeImageGenerator } from "../core/providers/fake-image";
+import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,11 +22,12 @@ let opened: string[];
 let openError: string;
 let ctl: Controller;
 /** What the app asked the provider factory for, and the provider it got back (tests swap `makeProvider`). */
-let created: { kind: "tts" | "image"; id: string; draft: unknown }[];
+let created: { kind: "tts" | "image" | "text"; id: string; draft: unknown }[];
 let fake: FakeProvider;
 let makeProvider: () => TTSProvider;
 let fakeImage: FakeImageGenerator;
 let imageNote: string | null;
+let fakeText: FakeTextGenerator;
 const cfgEnv = () => ({ N2A_CONFIG_DIR: join(dir, "cfg") });
 let imageGate: Promise<void> = Promise.resolve();
 
@@ -56,6 +58,7 @@ beforeEach(async () => {
   imageGate = Promise.resolve();
   fakeImage = new FakeImageGenerator();
   imageNote = null;
+  fakeText = new FakeTextGenerator();
   ctl = new Controller({
     env: cfgEnv(),
     providers: {
@@ -66,6 +69,10 @@ beforeEach(async () => {
       image: (id, draft) => {
         created.push({ kind: "image", id, draft });
         return Object.assign(fakeImage, { testConnection: async () => ({ note: imageNote }) });
+      },
+      text: (id, draft) => {
+        created.push({ kind: "text", id, draft });
+        return fakeText;
       },
     },
     libraryOptions: () => ({
@@ -324,7 +331,7 @@ test("createProvider saves a TTS entry; providers() lists it after Edge without 
   expect(readCustomProvider(id, cfgEnv())).toMatchObject({ kind: "tts", baseUrl: "http://localhost:20128/v1", apiKey: "sk-1", voices: ["alloy", "nova"] });
   const list = await call("providers");
   expect(list).toEqual([
-    { id: "edge", kind: "tts", label: "Edge", builtin: true, configured: true, values: null },
+    { id: "edge", kind: "tts", label: "Edge", builtin: true, configured: true, values: null, usedFor: null },
     {
       id,
       kind: "tts",
@@ -332,6 +339,7 @@ test("createProvider saves a TTS entry; providers() lists it after Edge without 
       builtin: false,
       configured: true,
       values: { label: "Gateway local", baseUrl: "http://localhost:20128/v1", model: "", extra: { response_format: "mp3" }, hasKey: true, voices: ["alloy", "nova"], maxChunkChars: 4000 },
+      usedFor: null,
     },
   ]);
   expect(JSON.stringify(list)).not.toContain("sk-1");
@@ -353,7 +361,7 @@ test("a reserved extra key, a bad URL or a bad kind is an InputError and saves n
   expect(bad.ok ? "" : bad.error.message).toContain("'voice'");
   expect((await ctl.invoke("createProvider", ["image", imageForm({ extra: { n: 4 } })])).ok).toBe(false);
   expect((await ctl.invoke("createProvider", ["tts", ttsForm({ baseUrl: "localhost" })])).ok).toBe(false);
-  expect((await ctl.invoke("createProvider", ["text", imageForm()])).ok).toBe(false);
+  expect((await ctl.invoke("createProvider", ["video", imageForm()])).ok).toBe(false);
   expect(await call("providers")).toHaveLength(1);
 });
 
@@ -526,4 +534,41 @@ test("a config.json that cannot be parsed is never overwritten: saving a key and
   expect((await call("overview")).stories.map((s: any) => s.slug)).toEqual(["a"]);
   await call("addStory", { name: "B" });
   expect((await call("overview")).stories).toHaveLength(2);
+});
+
+// ---- spec 2026-12-03-noi-anh-bia-provider-custom: text providers and the choice of provider per AI feature ----
+
+const textForm = (o: Record<string, unknown> = {}) => ({ label: "Gateway chat", baseUrl: "http://localhost:20128/v1", apiKey: "sk-t", model: "gpt-x", extra: { temperature: 0.2 }, ...o });
+
+test("a text provider: create, test (note), ask a test question; it has no stories to move", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  expect(await call("testProvider", null, "text", textForm())).toEqual({ voices: [], note: null });
+  const { id } = await call("createProvider", "text", textForm());
+  expect(readCustomProvider(id, cfgEnv())).toMatchObject({ kind: "text", model: "gpt-x", apiKey: "sk-t" });
+  const r = await call("askTestText", id, textForm({ apiKey: "" }), "Xin chào?");
+  expect(r).toMatchObject({ text: "Câu trả lời giả." });
+  expect(typeof r.ms).toBe("number");
+  expect(fakeText.prompts).toEqual(["Xin chào?"]);
+  // the blank key box kept the saved key
+  expect(created.at(-1)).toMatchObject({ kind: "text", id, draft: { apiKey: "sk-t" } });
+  expect((await ctl.invoke("askTestText", [id, textForm(), " "])).ok).toBe(false);
+  expect((await ctl.invoke("createProvider", ["text", textForm({ extra: { messages: [] } })])).ok).toBe(false);
+  expect(await call("previewRemoveProvider", id)).toEqual({ blockedByDefault: false, stories: [], inConfig: true });
+  expect(await call("removeProvider", id)).toEqual({ moved: 0 });
+});
+
+test("usedFor: the only provider of a kind is used; with two, the one chosen with setAiChoice", async () => {
+  const a = (await call("createProvider", "image", imageForm())).id;
+  const t = (await call("createProvider", "text", textForm())).id;
+  const used = async () => Object.fromEntries((await call("providers")).map((p: { id: string; usedFor: unknown }) => [p.id, p.usedFor]));
+  expect(await used()).toEqual({ edge: null, [a]: "coverImage", [t]: "summaryText" });
+  const b = (await call("createProvider", "image", imageForm({ label: "Ảnh 2" }))).id;
+  expect(await used()).toEqual({ edge: null, [a]: null, [b]: null, [t]: "summaryText" });
+  await call("setAiChoice", "coverImage", b);
+  expect(await used()).toEqual({ edge: null, [a]: null, [b]: "coverImage", [t]: "summaryText" });
+  expect((await ctl.invoke("setAiChoice", ["coverImage", t])).ok).toBe(false);
+  expect((await ctl.invoke("setAiChoice", ["nope", b])).ok).toBe(false);
+  // removing the chosen one: the choice goes, and the remaining image provider is used again
+  await call("removeProvider", b);
+  expect(await used()).toEqual({ edge: null, [a]: "coverImage", [t]: "summaryText" });
 });

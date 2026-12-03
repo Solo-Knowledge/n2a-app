@@ -16,9 +16,10 @@ import {
   writeConfiguredLibrary,
 } from "../core/library/index";
 import type { TTSProvider } from "../core/providers/base";
-import type { CustomImageConfig, CustomTTSConfig } from "../core/providers/config";
+import type { CustomImageConfig, CustomTextConfig, CustomTTSConfig } from "../core/providers/config";
 import type { ImageGenerator } from "../core/providers/image-base";
-import { getImageGenerator, getProvider, imageGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
+import type { TextGenerator } from "../core/providers/text-base";
+import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import type { AppEvent, AppState, Envelope } from "../shared/ipc";
 import { makeApi } from "./api";
 
@@ -44,6 +45,7 @@ export type ControllerDeps = {
   providers?: {
     tts(id: string, draft?: CustomTTSConfig): TTSProvider;
     image(id: string, draft?: CustomImageConfig): ImageGenerator;
+    text?(id: string, draft?: CustomTextConfig): TextGenerator;
   };
   /** Poll period for changes made by other processes (spec 3.2: 3–5 s). */
   pollMs?: number;
@@ -91,6 +93,11 @@ export class Controller {
   imageGenerator(id: string, draft?: CustomImageConfig): ImageGenerator {
     if (this.deps.providers) return this.deps.providers.image(id, draft);
     return draft ? imageGeneratorFromConfig(draft, this.env) : getImageGenerator(id, this.env);
+  }
+
+  textGenerator(id: string, draft?: CustomTextConfig): TextGenerator {
+    if (this.deps.providers?.text) return this.deps.providers.text(id, draft);
+    return draft ? textGeneratorFromConfig(draft, this.env) : getTextGenerator(id, this.env);
   }
 
   requireLibrary(): Library {
@@ -229,6 +236,6 @@ export class Controller {
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
-  "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
+  "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers",
 ]);

@@ -2,7 +2,7 @@
 // the CLI while the app is open (the app must notice it), and waits until the chapter shows "có video".
 // Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:cli`.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -282,6 +282,59 @@ try {
     if (groups.includes("Gemini ảnh")) throw new Error("provider ảnh xuất hiện trong danh sách giọng");
     if (!groups.includes("Gateway local")) throw new Error(`không thấy provider TTS custom trong danh sách giọng: ${groups.join(", ")}`);
     await story.getByRole("button", { name: "Huỷ" }).click();
+  });
+
+  // Nối ảnh bìa với provider custom (spec 2026-12-03-noi-anh-bia-provider-custom). N2A_PROVIDER=fake: các nút "thử" trả kết
+  // quả giả, và ảnh bìa/tóm tắt dùng provider giả của core/ai (đường gọi HTTP thật nằm ở src/core/library/gateway.test.ts).
+  await check("Cài đặt: chọn provider ảnh cho ảnh bìa, thêm provider văn bản, rồi tạo ảnh bìa", async () => {
+    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    const gemini = page.locator(".provider-row", { hasText: "Gemini ảnh" });
+    // một provider ảnh duy nhất: tự dùng cho ảnh bìa, không cần bấm
+    await gemini.locator(".ai-use", { hasText: "Dùng cho ảnh bìa" }).waitFor();
+    await page.getByRole("button", { name: "Thêm provider ảnh" }).click();
+    let dlg = page.getByRole("dialog", { name: "Thêm provider tạo ảnh" });
+    await dlg.getByLabel("Tên", { exact: true }).fill("Flux local");
+    await dlg.getByLabel("Base URL").fill("http://localhost:20128/v1");
+    await dlg.getByText(/Ảnh bìa là ảnh ngang 16:9/).waitFor();
+    await dlg.getByRole("button", { name: "Kiểm tra kết nối" }).click();
+    await dlg.getByText("Kết nối được").waitFor();
+    await dlg.getByRole("button", { name: "Lưu", exact: true }).click();
+    await dlg.waitFor({ state: "detached" });
+    // hai provider, chưa chọn: không ai có sao, nhóm báo cần chọn
+    await page.getByText(/Chưa chọn provider dùng cho ảnh bìa/).waitFor();
+    const flux = page.locator(".provider-row", { hasText: "Flux local" });
+    await flux.getByRole("button", { name: "Dùng cho ảnh bìa" }).click();
+    await flux.locator(".ai-use").waitFor();
+    if ((await gemini.locator(".ai-use").count()) !== 0) throw new Error("Gemini ảnh vẫn có sao sau khi chọn Flux local");
+    const conf = JSON.parse(readFileSync(join(cfg, "config.json"), "utf8"));
+    const fluxId = Object.entries(conf.providers).find(([, v]) => v.label === "Flux local")?.[0];
+    if (!fluxId || conf.ai?.coverImage !== fluxId) throw new Error(`ai.coverImage chưa trỏ tới Flux local: ${JSON.stringify(conf.ai)}`);
+
+    await page.getByRole("button", { name: "Thêm provider văn bản" }).click();
+    dlg = page.getByRole("dialog", { name: "Thêm provider văn bản" });
+    await dlg.getByLabel("Tên", { exact: true }).fill("Gateway chat");
+    await dlg.getByLabel("Base URL").fill("http://localhost:20128/v1");
+    await dlg.getByLabel("Model").fill("gpt-x");
+    await dlg.getByRole("button", { name: "Hỏi thử" }).click();
+    await dlg.getByLabel("Câu trả lời thử").getByText("Câu trả lời giả.").waitFor();
+    await buttonsInside("Hộp provider văn bản");
+    await dlg.getByRole("button", { name: "Lưu", exact: true }).click();
+    await dlg.waitFor({ state: "detached" });
+    await page.locator(".provider-row", { hasText: "Gateway chat" }).locator(".ai-use", { hasText: "Dùng để tóm tắt" }).waitFor();
+
+    // ảnh bìa và tóm tắt vẫn chạy sau khi đã có provider custom
+    await openStory();
+    await page.getByRole("button", { name: "Sửa truyện" }).click();
+    const edit = page.getByRole("dialog", { name: "Sửa truyện" });
+    await edit.getByRole("button", { name: "Tạo bằng AI" }).click();
+    const cover = page.getByRole("dialog", { name: "Tạo ảnh bìa" });
+    await cover.getByRole("button", { name: "Tạo ảnh" }).click();
+    await cover.getByRole("button", { name: "Ảnh 1" }).click();
+    await cover.getByRole("button", { name: "Dùng ảnh đã chọn" }).click();
+    await cover.waitFor({ state: "detached" });
+    await edit.getByRole("img", { name: "Ảnh bìa đã chọn" }).waitFor();
+    await edit.getByRole("button", { name: "Huỷ" }).click();
+    await edit.waitFor({ state: "detached" });
   });
 
   if (failures.length) throw new Error(`${failures.length} kiểm tra hỏng:\n- ${failures.join("\n- ")}`);

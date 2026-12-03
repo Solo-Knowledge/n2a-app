@@ -79,6 +79,12 @@ describe("findViolations", () => {
     expect(check("cli/main.ts", `import { x } from "../core/library";`)).toHaveLength(0);
   });
 
+  test("core/providers may not import core/ai (core/ai wraps the providers, never the other way)", () => {
+    expect(check("core/providers/index.ts", `import { x } from "../ai/index";`)).toHaveLength(1);
+    expect(check("core/providers/config.ts", `import type { X } from "../ai";`)).toHaveLength(1);
+    expect(check("core/ai/index.ts", `import { x } from "../providers/index";`)).toHaveLength(0);
+  });
+
   test("the SQLite package only inside core/library/store.ts", () => {
     expect(check("core/library/store.ts", `import { DatabaseSync } from "node:sqlite";`)).toHaveLength(0);
     expect(check("core/library/library.ts", `import { DatabaseSync } from "node:sqlite";`)).toHaveLength(1);

@@ -7,16 +7,20 @@ import { coverPrompt } from "../core/ai/index";
 import { InputError, type Library, ProcessingError } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
+  AI_SLOTS,
+  type AiSlot,
   CUSTOM_KINDS,
   type CustomKind,
   type CustomProviderConfig,
   type CustomTTSConfig,
   DEFAULT_MAX_CHUNK_CHARS,
   newProviderId,
+  pickAiProvider,
   readCustomProvider,
   readCustomProviders,
   removeCustomProvider,
   saveCustomProvider,
+  setAiChoice,
   validateCustomProvider,
   withoutKey,
 } from "../core/providers/config";
@@ -127,7 +131,7 @@ export function makeApi(c: Controller) {
     const apiKey = typed !== "" ? typed : d.clearKey === true ? "" : (saved?.apiKey ?? "");
     const extra = d.extra === undefined || d.extra === null ? {} : (d.extra as Record<string, unknown>);
     const common = { id, label: s("label"), baseUrl: s("baseUrl"), apiKey, model: s("model"), extra };
-    if (kind === "image") return validateCustomProvider({ ...common, kind });
+    if (kind === "image" || kind === "text") return validateCustomProvider({ ...common, kind });
     const voices = Array.isArray(d.voices) ? d.voices.filter((v): v is string => typeof v === "string") : [];
     const max = d.maxChunkChars === undefined || d.maxChunkChars === null ? DEFAULT_MAX_CHUNK_CHARS : Number(d.maxChunkChars);
     return validateCustomProvider({ ...common, kind, voices, maxChunkChars: max });
@@ -341,14 +345,29 @@ export function makeApi(c: Controller) {
     // ---- providers (config.json) ----
     /** Edge first, then the custom providers in file order. A key never leaves: `values.hasKey` says one is saved. */
     providers() {
-      const edge = builtinProviders().map((m) => ({ id: m.name, kind: "tts" as CustomKind, label: m.label, builtin: true, configured: true, values: null as ProviderValues | null }));
+      // Which AI feature each provider serves, by the same rule the features use (core/providers/config.ts).
+      const usedBy = new Map<string, AiSlot>();
+      for (const slot of Object.keys(AI_SLOTS) as AiSlot[]) {
+        const { id } = pickAiProvider(slot, c.env);
+        if (id) usedBy.set(id, slot);
+      }
+      const usedFor = (id: string) => usedBy.get(id) ?? null;
+      const edge = builtinProviders().map((m) => ({ id: m.name, kind: "tts" as CustomKind, label: m.label, builtin: true, configured: true, values: null as ProviderValues | null, usedFor: null as AiSlot | null }));
       const custom = readCustomProviders(c.env).map((p) => {
         const { id, kind, label, baseUrl, model, extra, hasKey } = withoutKey(p);
         const values: ProviderValues = { label, baseUrl, model, extra, hasKey, voices: p.kind === "tts" ? p.voices : [], maxChunkChars: p.kind === "tts" ? p.maxChunkChars : null };
-        return { id, kind, label, builtin: false, configured: true, values: values as ProviderValues | null };
+        return { id, kind, label, builtin: false, configured: true, values: values as ProviderValues | null, usedFor: usedFor(id) };
       });
       return [...edge, ...custom];
     },
+    /** Uses provider `id` for an AI feature ("coverImage" or "summaryText"); it must be of the feature's kind. */
+    setAiChoice: (slot: unknown, id: unknown) =>
+      providerCall(async () => {
+        const s = str(slot, "Tính năng");
+        if (!Object.hasOwn(AI_SLOTS, s)) throw new InputError("Tính năng AI không hợp lệ.");
+        await setAiChoice(s as AiSlot, str(id, "Provider"), c.env);
+        return null;
+      }),
     /** Saves a new custom provider from the form; returns its new id. */
     createProvider: (kind: unknown, draft: unknown) =>
       providerCall(async () => {
@@ -370,6 +389,7 @@ export function makeApi(c: Controller) {
       providerCall(async () => {
         const cfg = draftOf(id, kind, draft);
         if (cfg.kind === "image") return { voices: [] as Voice[], note: (await c.imageGenerator(cfg.id, cfg).testConnection()).note };
+        if (cfg.kind === "text") return { voices: [] as Voice[], note: (await c.textGenerator(cfg.id, cfg).testConnection()).note };
         const p = c.ttsProvider(cfg.id, cfg);
         await probeProvider(p);
         return { voices: await p.listVoices("vi"), note: null as string | null };
@@ -385,6 +405,17 @@ export function makeApi(c: Controller) {
         const img = await c.imageGenerator(cfg.id, cfg).generate(text);
         return { dataUrl: `data:${IMAGE_MIME[img.format]};base64,${Buffer.from(img.data).toString("base64")}`, format: img.format, ms: Date.now() - t0 };
       }),
+    /** One answer from the text provider as typed (the "Hỏi thử" button); nothing is saved. */
+    askTestText: (id: unknown, draft: unknown, prompt: unknown) =>
+      providerCall(async () => {
+        const q = str(prompt, "Câu hỏi").trim();
+        if (q === "") throw new InputError("Chưa nhập câu hỏi thử.");
+        const cfg = draftOf(id, "text", draft);
+        if (cfg.kind !== "text") throw new InputError("Provider này không phải provider văn bản.");
+        const t0 = Date.now();
+        const text = await c.textGenerator(cfg.id, cfg).complete(q);
+        return { text, ms: Date.now() - t0 };
+      }),
     providerVoices: (id: unknown) => providerCall(() => c.ttsProvider(str(id, "Provider")).listVoices("vi")),
     /** A sample of one voice as a data URL; `draft` tries the form as typed (`id` null: not saved yet). No chunk cache. */
     previewVoice: (id: unknown, voice: unknown, draft?: unknown) =>
@@ -396,19 +427,20 @@ export function makeApi(c: Controller) {
         const chunk = await p.synthesize(PREVIEW_TEXT, synthesisSettings(str(voice, "Giọng")));
         return { dataUrl: `data:${AUDIO_MIME[chunk.format]};base64,${Buffer.from(chunk.data).toString("base64")}` };
       }),
-    /** An image provider is used by no story: nothing to move. */
+    /** An image or text provider is used by no story: nothing to move. */
     previewRemoveProvider: (id: unknown) =>
       providerCall(() => {
         const n = removable(str(id, "Provider"));
         const saved = readCustomProvider(n, c.env);
-        if (saved?.kind === "image") return { blockedByDefault: false, stories: [] as ReturnType<Library["previewRemoveProvider"]>["stories"], inConfig: true };
+        if (saved?.kind === "image" || saved?.kind === "text") return { blockedByDefault: false, stories: [] as ReturnType<Library["previewRemoveProvider"]>["stories"], inConfig: true };
         return { ...lib().previewRemoveProvider(n), inConfig: saved !== null };
       }),
     /** Stories first (one transaction), then the entry; if the entry cannot be erased the stories stay moved. */
     removeProvider: (id: unknown) =>
       providerCall(async () => {
         const n = removable(str(id, "Provider"));
-        const moved = readCustomProvider(n, c.env)?.kind === "image" ? 0 : lib().moveStoriesToDefault(n).moved;
+        const kind = readCustomProvider(n, c.env)?.kind;
+        const moved = kind === "image" || kind === "text" ? 0 : lib().moveStoriesToDefault(n).moved;
         try {
           await removeCustomProvider(n, c.env);
         } catch (e) {

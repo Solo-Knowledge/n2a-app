@@ -1,13 +1,16 @@
 // Where every provider comes from. Built-in ones (Edge, fake) are registered here; the user's own ones are read from
 // config.json at each call, so a provider saved a moment ago applies at once. Import providers through this module.
 import { createBuiltin, isBuiltinProvider, registeredNames, registerProvider, type TTSProvider, UnknownProviderError } from "./base";
-import { type CustomImageConfig, type CustomTTSConfig, readCustomProvider, readCustomProviders } from "./config";
+import { type CustomImageConfig, type CustomTextConfig, type CustomTTSConfig, readCustomProvider, readCustomProviders } from "./config";
 import { EdgeProvider } from "./edge";
 import { FakeProvider } from "./fake";
 import { FakeImageGenerator } from "./fake-image";
+import { FakeTextGenerator } from "./fake-text";
 import type { ImageGenerator } from "./image-base";
 import { OpenAICompatibleTTS } from "./openai-compatible";
 import { OpenAICompatibleImage } from "./openai-compatible-image";
+import { OpenAICompatibleText } from "./openai-compatible-text";
+import type { TextGenerator } from "./text-base";
 
 type Env = Record<string, string | undefined>;
 
@@ -23,6 +26,7 @@ export function providerNames(): string[] {
 const gone = (id: string) => new UnknownProviderError(`Provider '${id}' không còn tồn tại. Hãy chọn giọng khác cho truyện.`);
 const notTts = (id: string) => new UnknownProviderError(`Provider '${id}' không phải provider đọc (TTS).`);
 const notImage = (id: string) => new UnknownProviderError(`Provider '${id}' không phải provider tạo ảnh.`);
+const notText = (id: string) => new UnknownProviderError(`Provider '${id}' không phải provider văn bản.`);
 
 /** `N2A_PROVIDER` (tests): a built-in provider that stands in for every other one. */
 function standIn(name: string, env: Env): TTSProvider | undefined {
@@ -72,6 +76,19 @@ export function getImageGenerator(id: string, env: Env = process.env): ImageGene
   const cfg = readCustomProvider(id, env);
   if (cfg?.kind === "image") return imageGeneratorFromConfig(cfg, env);
   if (cfg || isBuiltinProvider(id)) throw notImage(id);
+  throw gone(id);
+}
+
+/** The text generator of a custom entry; `N2A_PROVIDER=fake` gives `FakeTextGenerator`. */
+export function textGeneratorFromConfig(cfg: CustomTextConfig, env: Env = process.env): TextGenerator {
+  return env.N2A_PROVIDER === "fake" ? new FakeTextGenerator() : new OpenAICompatibleText(cfg);
+}
+
+/** The text generator `id` (a custom `kind: "text"` entry). Missing, or of another kind: `UnknownProviderError`. */
+export function getTextGenerator(id: string, env: Env = process.env): TextGenerator {
+  const cfg = readCustomProvider(id, env);
+  if (cfg?.kind === "text") return textGeneratorFromConfig(cfg, env);
+  if (cfg || isBuiltinProvider(id)) throw notText(id);
   throw gone(id);
 }
 

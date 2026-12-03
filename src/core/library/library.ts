@@ -15,7 +15,7 @@ import {
   type TextProvider,
   withSafeRetry,
 } from "../ai/index";
-import { type FfmpegTools, probeImage } from "../media/ffmpeg";
+import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
@@ -714,7 +714,8 @@ export class Library {
   coverTmpDir = () => join(this.root, ".cover-tmp");
 
   /**
-   * Checks one image from the provider the way `importImage` does (by content, JPG/PNG/GIF only): writes it to
+   * Checks one image from the provider the way `importImage` does (by content, JPG/PNG/GIF only; a WebP is first
+   * converted to PNG): writes it to
    * `<dir>/<uuid>.bin`, then renames it to its real extension. Not an image: the file is removed and null returned.
    */
   private async storeCoverImage(bytes: Uint8Array, dir: string, written: string[]): Promise<string | null> {
@@ -722,6 +723,19 @@ export class Library {
     const base = join(dir, randomUUID());
     await writeFile(`${base}.bin`, bytes);
     written.push(`${base}.bin`);
+    if (isWebp(bytes)) {
+      // Some gateways answer in WebP: convert it, then check the PNG like any image (spec 2026-12-03-noi-anh-bia-provider-custom).
+      const png = `${base}.webp.png`;
+      written.push(png);
+      try {
+        await webpToPng(await this.opts.tools(), `${base}.bin`, png);
+      } catch (e) {
+        if (e instanceof FfmpegError) return null;
+        throw e;
+      }
+      await rm(`${base}.bin`, { force: true });
+      await rename(png, `${base}.bin`);
+    }
     const info = await probeImage(await this.opts.tools(), `${base}.bin`);
     if (!info) return null;
     const file = `${base}.${IMAGE_EXT[info.codec]}`;

@@ -1,13 +1,14 @@
-// The user's own providers inside config.json, under `providers.<id>`: OpenAI-compatible gateways for speech ("tts")
-// and image generation ("image"). Pure: no library, no UI, so src/core/ai can read the image ones too.
-// Entries without a known `kind` (the old azure/google/openai keys) are ignored when read and dropped on the next write.
+// The user's own providers inside config.json, under `providers.<id>`: OpenAI-compatible gateways for speech ("tts"),
+// image generation ("image") and chat ("text"). Pure: no library, no UI, so src/core/ai can read them too.
+// Entries without a known `kind` are ignored when read; those with no `kind` at all (the old azure/google/openai keys)
+// are dropped on the next write. The top-level `ai` key says which provider each AI feature uses.
 import { InputError } from "../text/loader";
 import { readUserConfig, updateUserConfig, type UserConfig } from "../user-config";
 
 type Env = Record<string, string | undefined>;
 
 /** The only list of kinds: adding one ("text") is a change here. */
-export const CUSTOM_KINDS = ["tts", "image"] as const;
+export const CUSTOM_KINDS = ["tts", "image", "text"] as const;
 export type CustomKind = (typeof CUSTOM_KINDS)[number];
 
 type Common = {
@@ -25,13 +26,16 @@ type Common = {
 };
 export type CustomTTSConfig = Common & { kind: "tts"; voices: string[]; maxChunkChars: number };
 export type CustomImageConfig = Common & { kind: "image" };
-export type CustomProviderConfig = CustomTTSConfig | CustomImageConfig;
+/** A chat gateway (POST {baseUrl}/chat/completions), used to summarise stories. */
+export type CustomTextConfig = Common & { kind: "text" };
+export type CustomProviderConfig = CustomTTSConfig | CustomImageConfig | CustomTextConfig;
 
 /** Body keys the app sets itself; `extra` may not hold them. */
 export const RESERVED_EXTRA: Record<CustomKind, readonly string[]> = {
   tts: ["model", "input", "voice", "speed"],
   // `n` too: the app asks for exactly one image per call, so a stray `n` cannot bill for more.
   image: ["model", "prompt", "n"],
+  text: ["model", "messages", "stream"],
 };
 export const DEFAULT_MAX_CHUNK_CHARS = 4000;
 export const MIN_CHUNK_CHARS = 200;
@@ -61,7 +65,7 @@ export function parseCustomEntry(id: string, raw: unknown): CustomProviderConfig
   const extra = raw.extra === undefined ? {} : raw.extra;
   if (label === null || baseUrl === null || apiKey === null || model === null || !isObject(extra)) return null;
   const common = { id, label, baseUrl, apiKey, model, extra };
-  if (k === "image") return { ...common, kind: k };
+  if (k === "image" || k === "text") return { ...common, kind: k } as CustomImageConfig | CustomTextConfig;
   const voices = raw.voices === undefined ? [] : raw.voices;
   const max = raw.maxChunkChars === undefined ? DEFAULT_MAX_CHUNK_CHARS : raw.maxChunkChars;
   if (!Array.isArray(voices) || !voices.every((v) => typeof v === "string")) return null;
@@ -78,6 +82,7 @@ function entriesOf(cfg: UserConfig): CustomProviderConfig[] {
 /** Every custom provider (of one kind, when given), in file order. */
 export function readCustomProviders(env: Env | undefined, kind: "tts"): CustomTTSConfig[];
 export function readCustomProviders(env: Env | undefined, kind: "image"): CustomImageConfig[];
+export function readCustomProviders(env: Env | undefined, kind: "text"): CustomTextConfig[];
 export function readCustomProviders(env?: Env, kind?: CustomKind): CustomProviderConfig[];
 export function readCustomProviders(env: Env = process.env, kind?: CustomKind): CustomProviderConfig[] {
   const all = entriesOf(readUserConfig(env));
@@ -87,7 +92,8 @@ export function readCustomProviders(env: Env = process.env, kind?: CustomKind): 
 /** What may leave core without the key: every field but `apiKey`, plus `hasKey`. */
 export type CustomProviderEntry =
   | (Omit<CustomTTSConfig, "apiKey"> & { hasKey: boolean })
-  | (Omit<CustomImageConfig, "apiKey"> & { hasKey: boolean });
+  | (Omit<CustomImageConfig, "apiKey"> & { hasKey: boolean })
+  | (Omit<CustomTextConfig, "apiKey"> & { hasKey: boolean });
 
 export function withoutKey({ apiKey, ...rest }: CustomProviderConfig): CustomProviderEntry {
   return { ...rest, hasKey: apiKey !== "" };
@@ -140,7 +146,10 @@ function writeEntry(id: string, entry: Record<string, unknown> | undefined, env:
       } else if (isObject(raw) && raw.kind !== undefined) providers[k] = raw;
     }
     if (!placed && entry) providers[id] = entry;
-    return { ...cur, providers };
+    if (entry || !isObject(cur.ai)) return { ...cur, providers };
+    // A removed provider is no longer chosen for any AI feature (same write, so the file never points at nothing).
+    const ai = Object.fromEntries(Object.entries(cur.ai).filter(([, v]) => v !== id));
+    return { ...cur, providers, ai };
   }, env);
 }
 
@@ -169,4 +178,48 @@ export function newCustomId(taken: Iterable<string>, rand: () => number = Math.r
     for (let i = 0; i < 6; i++) id += ID_CHARS[Math.floor(rand() * ID_CHARS.length)];
     if (!used.has(id)) return id;
   }
+}
+
+// ---- which provider each AI feature uses: the top-level `ai` key ----
+
+/** AI feature → the kind of provider it needs. */
+export const AI_SLOTS = { coverImage: "image", summaryText: "text" } as const;
+export type AiSlot = keyof typeof AI_SLOTS;
+export type AiChoice = Partial<Record<AiSlot, string>>;
+
+const isSlot = (s: string): s is AiSlot => Object.hasOwn(AI_SLOTS, s);
+
+/** The ids saved under `ai` (string values only; whether they still exist is `pickAiProvider`'s business). */
+export function readAiChoice(env: Env = process.env): AiChoice {
+  const ai = readUserConfig(env).ai;
+  if (!isObject(ai)) return {};
+  const out: AiChoice = {};
+  for (const [k, v] of Object.entries(ai)) if (isSlot(k) && typeof v === "string") out[k] = v;
+  return out;
+}
+
+/** Chooses provider `id` for `slot`. It must be a saved provider of the slot's kind (InputError otherwise). */
+export async function setAiChoice(slot: AiSlot, id: string, env: Env = process.env): Promise<void> {
+  if (!isSlot(slot)) throw new InputError("Tính năng AI không hợp lệ.");
+  const kind = AI_SLOTS[slot];
+  await updateUserConfig((cur) => {
+    const p = parseCustomEntry(id, providersOf(cur)[id]);
+    if (!p) throw new InputError(`Provider '${id}' không còn tồn tại.`);
+    if (p.kind !== kind) throw new InputError(kind === "image" ? "Provider này không phải provider tạo ảnh." : "Provider này không phải provider văn bản.");
+    return { ...cur, ai: { ...(isObject(cur.ai) ? cur.ai : {}), [slot]: id } };
+  }, env);
+}
+
+/**
+ * The provider an AI feature uses: the saved choice while it is still a provider of the right kind, else the only
+ * provider of that kind. Otherwise `id` is null and `reason` says why ("none" configured, or "many" and none chosen).
+ * Only reads: a fallback is never written, so adding a second provider shows the user a choice is needed.
+ */
+export function pickAiProvider(slot: AiSlot, env: Env = process.env): { id: string; reason: null } | { id: null; reason: "none" | "many" } {
+  const kind = AI_SLOTS[slot];
+  const all = readCustomProviders(env, kind);
+  const chosen = readAiChoice(env)[slot];
+  if (chosen !== undefined && all.some((p) => p.id === chosen)) return { id: chosen, reason: null };
+  if (all.length === 1) return { id: all[0]!.id, reason: null };
+  return { id: null, reason: all.length === 0 ? "none" : "many" };
 }

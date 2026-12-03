@@ -124,7 +124,8 @@ test("newCustomId matches c-xxxxxx and avoids ids already taken", () => {
 
 test("an entry with a kind this version does not know is ignored when read but kept by writes", async () => {
   const env = cfgEnv();
-  const text = { kind: "text", label: "Chat", baseUrl: "http://g/v1", apiKey: "sk-t", model: "m", extra: {} };
+  // a kind a later version may add
+  const text = { kind: "video", label: "Video", baseUrl: "http://g/v1", apiKey: "sk-t", model: "m", extra: {} };
   writeFileSync(configFile(env), JSON.stringify({ providers: { google: { apiKey: "old" }, "c-tttttt": text } }));
   expect(readCustomProviders(env)).toEqual([]);
   await saveCustomProvider(tts(), env);
@@ -186,8 +187,10 @@ test("listCustomProviders never returns a key, only hasKey", async () => {
 
 test("a write touches only providers: other top-level keys (library, ai, unknown ones) stay", async () => {
   const env = cfgEnv();
-  writeFileSync(configFile(env), JSON.stringify({ library: "/x", ai: { coverImage: "c-bbbbbb" }, other: [1] }));
+  writeFileSync(configFile(env), JSON.stringify({ library: "/x", ai: { coverImage: "c-bbbbbb", summaryText: "c-tttttt" }, other: [1] }));
   await saveCustomProvider(img(), env);
+  expect(readUserConfig(env)).toMatchObject({ library: "/x", ai: { coverImage: "c-bbbbbb", summaryText: "c-tttttt" }, other: [1] });
+  // removing a provider also drops the AI choice that pointed at it (spec 2026-12-03-noi-anh-bia-provider-custom)
   await removeCustomProvider("c-bbbbbb", env);
-  expect(readUserConfig(env)).toEqual({ library: "/x", ai: { coverImage: "c-bbbbbb" }, other: [1], providers: {} });
+  expect(readUserConfig(env)).toEqual({ library: "/x", ai: { summaryText: "c-tttttt" }, other: [1], providers: {} });
 });

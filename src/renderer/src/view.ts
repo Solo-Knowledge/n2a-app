@@ -156,6 +156,22 @@ export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" 
   return { tone: "ok", text: "Đã cấu hình" };
 }
 
+/** The AI feature a group of providers serves in Settings, and the text of its star button; null for TTS. */
+export function aiUse(kind: string): { slot: "coverImage" | "summaryText"; label: string } | null {
+  if (kind === "image") return { slot: "coverImage", label: "Dùng cho ảnh bìa" };
+  if (kind === "text") return { slot: "summaryText", label: "Dùng để tóm tắt" };
+  return null;
+}
+
+/** A line under an AI provider group when several exist and none is chosen (the feature then fails until one is). */
+export function aiGroupNote(providers: { kind: string; usedFor: string | null }[], kind: "image" | "text"): string | null {
+  const group = providers.filter((p) => p.kind === kind);
+  if (group.length < 2 || group.some((p) => p.usedFor !== null)) return null;
+  return kind === "image"
+    ? "Chưa chọn provider dùng cho ảnh bìa: tạo ảnh bìa sẽ báo lỗi cho tới khi chọn."
+    : "Chưa chọn provider dùng để tóm tắt: nút Tóm tắt sẽ báo lỗi cho tới khi chọn.";
+}
+
 /** The bytes of a `data:<type>;base64,<payload>` URL (the voice samples come this way). */
 export function dataUrlBytes(dataUrl: string): Uint8Array {
   const m = /^data:[^;,]+;base64,(.*)$/s.exec(dataUrl);
