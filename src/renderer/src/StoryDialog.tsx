@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { CoverDialog, type CoverImage } from "./CoverDialog";
 import { Modal, useUi } from "./ui";
-import { providerLabel, voiceLabel } from "./view";
+import { providerLabel, voiceLabel, voiceName } from "./view";
 
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
 type Group = { name: string; label: string; voices: Voice[] };
@@ -136,17 +136,17 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
     }
     setThumb(p);
   };
-  // The voices of every provider that has a key (Edge always): a provider that fails to load is left out.
+  // The voices of every TTS provider (Edge, then the custom ones; never an image provider): one that fails to load is left out.
   useEffect(() => {
     let live = true;
     void (async () => {
-      const ready = (await api.providers()).filter((p) => p.configured);
+      const ready = (await api.providers()).filter((p) => p.kind === "tts");
       const loaded = await Promise.all(
         ready.map(async (p): Promise<Group | null> => {
           try {
-            return { name: p.name, label: p.label, voices: await api.providerVoices(p.name) };
+            return { name: p.id, label: p.label, voices: await api.providerVoices(p.id) };
           } catch {
-            return p.name === "edge" ? { name: p.name, label: p.label, voices: EDGE_FALLBACK } : null;
+            return p.id === "edge" ? { name: p.id, label: p.label, voices: EDGE_FALLBACK } : null;
           }
         }),
       );
@@ -160,6 +160,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const pair = pick === "" ? null : pick === CUSTOM ? { provider: customProvider, voice: customVoice.trim() } : splitKey(pick);
   const listed = (groups ?? []).some((g) => g.voices.some((v) => keyOf(g.name, v.id) === pick));
   const customProviders = [...new Set([...(groups ?? []).map((g) => g.name), customProvider])];
+  const labels = Object.fromEntries((groups ?? []).map((g) => [g.name, g.label]));
 
   const rateValue = rate.trim() === "" ? null : Number(rate);
   const submit = async (ev: React.FormEvent) => {
@@ -239,10 +240,10 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
             <select value={pick} onChange={(e) => setPick(e.target.value)}>
               <option value="">Theo mặc định</option>
               {/* the story's own voice while the lists load, or when its provider has no list now */}
-              {current && pick === keyOf(current.provider, current.voice) && !listed && <option value={pick}>{voiceLabel(current.provider, current.voice)}</option>}
+              {current && pick === keyOf(current.provider, current.voice) && !listed && <option value={pick}>{voiceLabel(current.provider, current.voice, labels)}</option>}
               {groups?.map((g) => (
                 <optgroup key={g.name} label={g.label}>
-                  {g.voices.map((v) => <option key={v.id} value={keyOf(g.name, v.id)}>{v.gender ? `${v.id} · ${v.gender}` : v.id}</option>)}
+                  {g.voices.map((v) => <option key={v.id} value={keyOf(g.name, v.id)}>{v.gender ? `${voiceName(v.id)} · ${v.gender}` : voiceName(v.id)}</option>)}
                 </optgroup>
               ))}
               <option value={CUSTOM}>Mã giọng khác…</option>
@@ -255,7 +256,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
             <label className="field">
               <span>Provider</span>
               <select value={customProvider} onChange={(e) => setCustomProvider(e.target.value)}>
-                {customProviders.map((n) => <option key={n} value={n}>{providerLabel(n)}</option>)}
+                {customProviders.map((n) => <option key={n} value={n}>{providerLabel(n, labels)}</option>)}
               </select>
             </label>
             <label className="field"><span>Mã giọng</span><input value={customVoice} onChange={(e) => setCustomVoice(e.target.value)} placeholder="vi-VN-…Neural" /></label>

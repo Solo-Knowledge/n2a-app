@@ -114,6 +114,24 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE stories ADD COLUMN description TEXT;
   `,
+  // Azure, Google and OpenAI were removed (spec 2026-12-03-provider-custom): their stories follow the default again
+  // (own rate kept), a default on them becomes Edge's first voice. settings.notice tells the user once (Library.takeNotice).
+  `
+  ALTER TABLE settings ADD COLUMN notice TEXT;
+  UPDATE settings SET notice = NULLIF(TRIM(
+    CASE WHEN (SELECT COUNT(*) FROM stories WHERE provider IN ('azure', 'google', 'openai')) > 0
+      THEN (SELECT COUNT(*) FROM stories WHERE provider IN ('azure', 'google', 'openai')) || ' truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.'
+      ELSE '' END
+    || ' ' ||
+    CASE WHEN provider IN ('azure', 'google', 'openai')
+      THEN 'Giọng mặc định (Azure/Google/OpenAI) đã đổi về Edge · vi-VN-HoaiMyNeural; '
+        || (SELECT COUNT(*) FROM stories WHERE provider IS NULL OR provider IN ('azure', 'google', 'openai'))
+        || ' truyện theo mặc định sẽ đọc bằng giọng này.'
+      ELSE '' END
+  ), '') WHERE id = 1;
+  UPDATE stories SET provider = NULL, voice = NULL WHERE provider IN ('azure', 'google', 'openai');
+  UPDATE settings SET provider = 'edge', voice = 'vi-VN-HoaiMyNeural' WHERE provider IN ('azure', 'google', 'openai');
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

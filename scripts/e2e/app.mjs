@@ -204,32 +204,37 @@ try {
     if (st.stories[0].chapters.some((c) => c.reasons.includes("nen"))) throw new Error("đổi ảnh bìa làm video lệch nền");
   });
 
-  // Nhiều provider (spec 2026-12-01-nhieu-provider-tts). N2A_PROVIDER=fake đóng vai mọi provider, nên key "test" qua được.
-  // Để cuối: kiểm tra này đổi giọng mặc định của thư viện.
-  await check("Cài đặt: provider, nghe thử và đổi giọng mặc định", async () => {
+  // Provider custom (spec 2026-12-03-provider-custom). N2A_PROVIDER=fake đọc thay gateway, nhưng danh sách giọng vẫn là
+  // giọng đã nhập (alloy, nova). Để cuối: kiểm tra này đổi giọng mặc định của thư viện.
+  await check("Cài đặt: thêm provider TTS custom, kiểm tra, nghe thử và đặt làm giọng mặc định", async () => {
     // Thông báo lỗi của các kiểm tra trước còn treo (9 giây): chờ chúng tắt để chỉ thấy lỗi mới, nếu có.
     await page.waitForFunction(() => document.querySelectorAll(".toast.error").length === 0, null, { timeout: 20_000 });
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
-    await page.getByRole("heading", { name: "Provider" }).waitFor();
+    await page.getByRole("heading", { name: "Provider đọc (TTS)" }).waitFor();
     const edge = page.locator('[data-provider="edge"]');
     await edge.waitFor({ timeout: 10_000 }).catch(() => {}); // the rows load after the heading
     if ((await edge.count()) !== 1) throw new Error("không thấy hàng Edge");
     if ((await edge.getByRole("button", { name: /Xóa/ }).count()) !== 0) throw new Error("hàng Edge có nút Xóa");
     if (!(await edge.getByText("Sẵn sàng").count())) throw new Error("Edge không báo Sẵn sàng");
 
-    await page.locator('[data-provider="google"]').getByRole("button", { name: "Cấu hình" }).click();
-    const dlg = page.getByRole("dialog", { name: "Google Cloud TTS" });
+    await page.getByRole("button", { name: "Thêm provider TTS" }).click();
+    const dlg = page.getByRole("dialog", { name: "Thêm provider TTS" });
     await dlg.waitFor();
-    await dlg.getByLabel("API key").fill("test");
+    await dlg.getByLabel("Tên", { exact: true }).fill("Gateway local");
+    await dlg.getByLabel("Base URL").fill("http://localhost:20128/v1");
+    await dlg.getByLabel("Giọng", { exact: true }).fill("alloy, nova");
+    await dlg.getByLabel("Tham số thêm (JSON)").fill('{"voice":"x"');
+    await dlg.getByText(/^JSON không hợp lệ/).waitFor();
+    await dlg.getByLabel("Tham số thêm (JSON)").fill('{"response_format":"mp3"}');
     await dlg.getByRole("button", { name: "Kiểm tra kết nối" }).click();
-    await dlg.getByText(/Kết nối được/).waitFor();
-    await buttonsInside("Hộp provider");
-    // Nghe thử: không có thông báo lỗi nào.
+    await dlg.getByText("Kết nối được · 2 giọng").waitFor();
+    await buttonsInside("Hộp provider TTS");
+    // Nghe thử trên giá trị đang gõ (chưa lưu): không có thông báo lỗi nào.
     await dlg.getByRole("button", { name: "Nghe thử" }).first().click();
     await page.waitForTimeout(1500);
     if ((await page.locator(".toast.error").count()) !== 0) throw new Error(`nghe thử báo lỗi: ${await page.locator(".toast.error").first().innerText()}`);
 
-    // Đặt làm mặc định: hộp xác nhận liệt kê truyện mẫu; bỏ tích thì truyện giữ giọng cũ.
+    // Đặt làm mặc định: lưu provider rồi hỏi truyện nào đi theo; bỏ tích thì truyện giữ giọng cũ.
     await dlg.getByRole("radio").first().check();
     await dlg.getByRole("button", { name: "Đặt giọng đã chọn làm mặc định" }).click();
     const ask = page.getByRole("dialog", { name: "Đổi giọng mặc định" });
@@ -239,12 +244,44 @@ try {
     await ask.getByRole("checkbox", { name: /Truyện thử/ }).uncheck();
     await ask.getByRole("button", { name: "Đổi giọng" }).click();
     await ask.waitFor({ state: "detached" });
-    await page.getByText("Google Cloud TTS · fake-vi").first().waitFor();
+    await page.getByText("Gateway local · alloy").first().waitFor();
+    const row = page.locator(".provider-row", { hasText: "Gateway local" });
+    await row.getByText("Đã cấu hình").waitFor();
 
     await openStory();
     const chip = page.locator(".chip", { hasText: "Edge · vi-VN-HoaiMyNeural" });
     await chip.waitFor();
     if ((await chip.innerText()).includes("(mặc định)")) throw new Error("truyện bỏ tích vẫn ở chế độ mặc định");
+  });
+
+  await check("Cài đặt: thêm provider ảnh, tạo ảnh thử rồi lưu", async () => {
+    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await page.getByRole("heading", { name: "Provider tạo ảnh" }).waitFor();
+    await page.getByText("Chưa có provider tạo ảnh nào.").waitFor();
+    await page.getByRole("button", { name: "Thêm provider ảnh" }).click();
+    const dlg = page.getByRole("dialog", { name: "Thêm provider tạo ảnh" });
+    await dlg.waitFor();
+    await dlg.getByLabel("Tên", { exact: true }).fill("Gemini ảnh");
+    await dlg.getByLabel("Base URL").fill("http://localhost:20128/v1");
+    await dlg.getByLabel("Model").fill("ag/gemini-3.1-flash-image");
+    if ((await dlg.getByLabel("Giọng", { exact: true }).count()) !== 0) throw new Error("hộp provider ảnh có ô Giọng");
+    await dlg.getByRole("button", { name: "Tạo ảnh thử" }).click();
+    await dlg.getByRole("img", { name: "Ảnh thử" }).waitFor();
+    await dlg.getByText(/1×1 · png · /).waitFor();
+    await buttonsInside("Hộp provider ảnh");
+    await dlg.getByRole("button", { name: "Lưu", exact: true }).click();
+    await dlg.waitFor({ state: "detached" });
+    await page.locator(".provider-row", { hasText: "Gemini ảnh" }).waitFor();
+    // Provider ảnh không bao giờ là giọng đọc.
+    await openStory();
+    await page.getByRole("button", { name: "Sửa truyện" }).click();
+    const story = page.getByRole("dialog", { name: /Sửa truyện/ });
+    await story.waitFor();
+    await story.locator("optgroup").first().waitFor({ state: "attached" });
+    const groups = await story.locator("optgroup").evaluateAll((els) => els.map((e) => e.getAttribute("label")));
+    if (groups.includes("Gemini ảnh")) throw new Error("provider ảnh xuất hiện trong danh sách giọng");
+    if (!groups.includes("Gateway local")) throw new Error(`không thấy provider TTS custom trong danh sách giọng: ${groups.join(", ")}`);
+    await story.getByRole("button", { name: "Huỷ" }).click();
   });
 
   if (failures.length) throw new Error(`${failures.length} kiểm tra hỏng:\n- ${failures.join("\n- ")}`);

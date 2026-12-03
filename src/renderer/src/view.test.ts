@@ -7,7 +7,10 @@ import {
   jobCounts,
   jobsHeadline,
   nameLookup,
+  parseExtra,
+  parseVoices,
   providerLabel,
+  removedVoicesWarning,
   providerStatus,
   queueView,
   selectAllState,
@@ -51,8 +54,9 @@ const names = nameLookup([{ slug: "kiem-lai", name: "Kiếm Lai" }]);
 const clock = () => "14:02";
 test("queueView", () => {
   expect(queueView({ ...base, paused: true, pauseReason: "edge" } as any, names, clock)).toMatchObject({ tone: "warn", title: "Hàng chờ đã dừng", detail: "Không gửi được tới Edge. Kiểm tra mạng rồi bấm Tiếp tục." });
-  expect(queueView({ ...base, paused: true, pauseReason: "google" } as any, names, clock).detail).toMatch(/Google Cloud TTS/);
-  expect(queueView({ ...base, paused: true, pauseReason: "openai" } as any, names, clock).detail).toBe("Không gửi được tới OpenAI TTS. Kiểm tra mạng rồi bấm Tiếp tục.");
+  expect(queueView({ ...base, paused: true, pauseReason: "c-aaaaaa" } as any, names, clock, { "c-aaaaaa": "Gateway local" }).detail).toBe(
+    "Không gửi được tới Gateway local. Kiểm tra mạng rồi bấm Tiếp tục.",
+  );
   expect(queueView({ ...base, paused: true, pauseReason: "lạ" } as any, names, clock)).toMatchObject({ tone: "warn", detail: "Không gửi được tới lạ. Kiểm tra mạng rồi bấm Tiếp tục." });
   expect(queueView({ ...base, paused: true, pauseReason: "tay" } as any, names, clock)).toMatchObject({ tone: "paused", detail: null });
   expect(queueView({ ...base, paused: true } as any, names, clock)).toMatchObject({ tone: "paused", title: "Hàng chờ đang tạm dừng", detail: null });
@@ -73,23 +77,45 @@ test("selectAllState drives the three-state checkbox", () => {
   expect(selectAllState(0, 0)).toBe("none");
 });
 
-test("providerStatus: Edge is always ready; then not configured; then a failed test; else configured", () => {
-  expect(providerStatus({ name: "edge", configured: true }, undefined)).toEqual({ tone: "ok", text: "Sẵn sàng" });
-  expect(providerStatus({ name: "edge", configured: true }, "fail")).toEqual({ tone: "ok", text: "Sẵn sàng" });
-  expect(providerStatus({ name: "google", configured: false }, undefined)).toEqual({ tone: "none", text: "Chưa cấu hình" });
-  expect(providerStatus({ name: "google", configured: false }, "fail")).toEqual({ tone: "none", text: "Chưa cấu hình" });
-  expect(providerStatus({ name: "google", configured: true }, "fail")).toEqual({ tone: "err", text: "Lỗi kết nối" });
-  expect(providerStatus({ name: "google", configured: true }, "ok")).toEqual({ tone: "ok", text: "Đã cấu hình" });
-  expect(providerStatus({ name: "google", configured: true }, undefined)).toEqual({ tone: "ok", text: "Đã cấu hình" });
+test("providerStatus: Edge is always ready; a custom one is configured unless its last test failed", () => {
+  expect(providerStatus({ builtin: true }, undefined)).toEqual({ tone: "ok", text: "Sẵn sàng" });
+  expect(providerStatus({ builtin: true }, "fail")).toEqual({ tone: "ok", text: "Sẵn sàng" });
+  expect(providerStatus({ builtin: false }, "fail")).toEqual({ tone: "err", text: "Lỗi kết nối" });
+  expect(providerStatus({ builtin: false }, "ok")).toEqual({ tone: "ok", text: "Đã cấu hình" });
+  expect(providerStatus({ builtin: false }, undefined)).toEqual({ tone: "ok", text: "Đã cấu hình" });
 });
 
-test("voiceLabel names the provider the way the screen does", () => {
-  expect(voiceLabel("google", "vi-VN-Neural2-A")).toBe("Google Cloud TTS · vi-VN-Neural2-A");
+test("voiceLabel names the provider by the name the user gave it", () => {
+  const labels = { "c-aaaaaa": "Gateway local" };
+  expect(voiceLabel("c-aaaaaa", "alloy", labels)).toBe("Gateway local · alloy");
+  expect(voiceLabel("c-aaaaaa", "*", labels)).toBe("Gateway local · Giọng mặc định của model");
   expect(voiceLabel("edge", "vi-VN-HoaiMyNeural")).toBe("Edge · vi-VN-HoaiMyNeural");
-  expect(voiceLabel("azure", "x")).toBe("Azure AI Speech · x");
-  expect(voiceLabel("openai", "gpt-4o-mini-tts/nova")).toBe("OpenAI TTS · gpt-4o-mini-tts/nova");
-  expect(voiceLabel("lạ", "x")).toBe("lạ · x");
-  expect(providerLabel("openai")).toBe("OpenAI TTS");
+  expect(voiceLabel("c-gone00", "x", labels)).toBe("c-gone00 · x");
+  expect(providerLabel("c-aaaaaa", labels)).toBe("Gateway local");
+});
+
+test("parseExtra: blank is {}, only a JSON object passes", () => {
+  expect(parseExtra("  ")).toEqual({ ok: true, value: {} });
+  expect(parseExtra('{"response_format":"mp3"}')).toEqual({ ok: true, value: { response_format: "mp3" } });
+  expect(parseExtra("[1]")).toEqual({ ok: false, error: "Tham số thêm phải là một JSON object." });
+  expect(parseExtra("null")).toMatchObject({ ok: false });
+  expect(parseExtra("{x:1}")).toMatchObject({ ok: false, error: expect.stringMatching(/^JSON không hợp lệ: /) });
+});
+
+test("parseVoices splits on commas and lines, drops blanks and repeats", () => {
+  expect(parseVoices("alloy, nova\nalloy,")).toEqual(["alloy", "nova"]);
+  expect(parseVoices("  ")).toEqual([]);
+});
+
+test("removedVoicesWarning names the dropped voices still in use", () => {
+  const usage = { stories: [{ voice: "nova" }, { voice: "nova" }, { voice: "alloy" }], defaultVoice: null };
+  expect(removedVoicesWarning(["alloy", "nova"], ["alloy"], usage)).toBe(
+    "Giọng nova bị bỏ khỏi danh sách nhưng 2 truyện đang dùng. Các chương đọc bằng giọng đó sẽ lỗi nếu gateway không nhận nó. Vẫn lưu?",
+  );
+  expect(removedVoicesWarning(["alloy", "nova"], ["alloy", "nova", "x"], usage)).toBeNull();
+  expect(removedVoicesWarning(["alloy", "echo"], ["alloy"], usage)).toBeNull();
+  expect(removedVoicesWarning([], ["alloy"], { stories: [], defaultVoice: "*" })).toMatch(/^Giọng Giọng mặc định của model bị bỏ .* là giọng mặc định\./);
+  expect(removedVoicesWarning(["alloy", "nova"], [], { stories: [{ voice: "alloy" }], defaultVoice: "nova" })).toMatch(/1 truyện đang dùng và là giọng mặc định/);
 });
 
 test("dataUrlBytes reads the audio a sample call returns", () => {

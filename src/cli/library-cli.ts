@@ -350,7 +350,17 @@ export async function runLibraryCommand(argv: string[], io: Io, o: LibraryRunOpt
       imageProvider: () => getImageProvider(env),
       ...o.libraryOptions,
     });
-    const open = (flag: string | undefined) => openLibrary(resolveLibraryPath(flag, cwd, env), libOptions());
+    // A one-time notice left by a migration goes to stderr (never into --json), and only the first opener sees it.
+    const open = (flag: string | undefined) => {
+      const lib = openLibrary(resolveLibraryPath(flag, cwd, env), libOptions());
+      try {
+        const notice = lib.takeNotice();
+        if (notice) io.err(`${notice}\n`);
+      } catch {
+        // a busy database: the notice waits for the next opener
+      }
+      return lib;
+    };
     const emit = (result: unknown, text: string) => io.out(json ? `${JSON.stringify(result)}\n` : text === "" ? "" : `${text}\n`);
 
     const [group, ...tail] = argv;
@@ -397,7 +407,7 @@ async function runCommand(args: string[], io: Io, o: LibraryRunOptions, open: (f
   const named = (values as Values).provider;
   const which =
     typeof named === "string"
-      ? { provider: (o.providerFactory ?? getProvider)(named) }
+      ? { provider: o.providerFactory ? o.providerFactory(named) : getProvider(named, o.env ?? process.env) }
       : { providerFor: o.providerFactory ?? ((name: string) => getProvider(name, o.env ?? process.env)) };
   const tools = await (o.tools ?? resolveFfmpeg)();
   const lib = open(values.library as string | undefined);

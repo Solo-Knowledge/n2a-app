@@ -15,8 +15,10 @@ import {
   readConfiguredLibrary,
   writeConfiguredLibrary,
 } from "../core/library/index";
-import type { ProviderSettings, TTSProvider } from "../core/providers/base";
-import { getProvider, providerFromSettings } from "../core/providers/index";
+import type { TTSProvider } from "../core/providers/base";
+import type { CustomImageConfig, CustomTTSConfig } from "../core/providers/config";
+import type { ImageGenerator } from "../core/providers/image-base";
+import { getImageGenerator, getProvider, imageGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import type { AppEvent, AppState, Envelope } from "../shared/ipc";
 import { makeApi } from "./api";
 
@@ -35,10 +37,14 @@ export type ControllerDeps = {
   emit: (e: AppEvent) => void;
   dialogs: Dialogs;
   /**
-   * Builds providers for the Settings screen (test connection, voice list, sample). `draft` = settings typed but not
-   * saved yet. Default: from `draft`, else from the key saved in config.json; both honor N2A_PROVIDER. Tests pass a fake.
+   * Builds providers for the Settings screen (test connection, voice list, sample, test image). `draft` = the form as
+   * typed (key already merged), not saved yet. Default: from `draft`, else from config.json; both honor N2A_PROVIDER.
+   * Tests pass fakes.
    */
-  providers?: { create(name: string, draft?: ProviderSettings): TTSProvider };
+  providers?: {
+    tts(id: string, draft?: CustomTTSConfig): TTSProvider;
+    image(id: string, draft?: CustomImageConfig): ImageGenerator;
+  };
   /** Poll period for changes made by other processes (spec 3.2: 3–5 s). */
   pollMs?: number;
 };
@@ -77,9 +83,14 @@ export class Controller {
     this.library = null;
   }
 
-  createProvider(name: string, draft?: ProviderSettings): TTSProvider {
-    if (this.deps.providers) return this.deps.providers.create(name, draft);
-    return draft ? providerFromSettings(name, draft, this.env) : getProvider(name, this.env);
+  ttsProvider(id: string, draft?: CustomTTSConfig): TTSProvider {
+    if (this.deps.providers) return this.deps.providers.tts(id, draft);
+    return draft ? ttsFromConfig(draft, this.env) : getProvider(id, this.env);
+  }
+
+  imageGenerator(id: string, draft?: CustomImageConfig): ImageGenerator {
+    if (this.deps.providers) return this.deps.providers.image(id, draft);
+    return draft ? imageGeneratorFromConfig(draft, this.env) : getImageGenerator(id, this.env);
   }
 
   requireLibrary(): Library {
@@ -217,7 +228,7 @@ export class Controller {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice",
+  "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers",
 ]);

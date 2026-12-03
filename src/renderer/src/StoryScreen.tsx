@@ -1,6 +1,6 @@
 import { ArrowLeft, FolderOpen, GripVertical, Gauge, Link, Mic, Pencil, Plus, RotateCw, Trash2, Upload, Wand2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { api, errorText, useLive } from "./api";
+import { api, errorText, useLive, useProviderLabels } from "./api";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Modal, Pill, skippedText, Thumb, useUi } from "./ui";
 import { jobBadge, storyStats, videoBadge, voiceLabel } from "./view";
@@ -51,6 +51,7 @@ function ChapterEditor({ chapter, onClose }: { chapter: Chapter; onClose: () => 
 export function StoryScreen({ slug, back, openJob }: { slug: string; back: () => void; openJob: (id: number) => void }) {
   const { notify, confirm } = useUi();
   const { data: s, error, reload } = useLive(() => api.story(slug), [slug]);
+  const labels = useProviderLabels();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState<Chapter | null>(null);
   const [editStory, setEditStory] = useState(false);
@@ -123,7 +124,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
             <h1>{s.name}</h1>
           </div>
           <div className="chips">
-            <span className="chip"><Mic size={13} />Giọng: {voiceLabel(s.effectiveProvider, s.effectiveVoice)}{s.voice === null ? " (mặc định)" : ""}</span>
+            <span className="chip"><Mic size={13} />Giọng: {voiceLabel(s.effectiveProvider, s.effectiveVoice, labels)}{s.voice === null ? " (mặc định)" : ""}</span>
             <span className="chip"><Gauge size={13} />Tốc độ {s.effectiveRate}{s.rate === null ? " (mặc định)" : ""}</span>
             {s.sourceUrl && <span className="chip chip-url" title={s.sourceUrl}><Link size={13} /><span>{s.sourceUrl}</span></span>}
           </div>

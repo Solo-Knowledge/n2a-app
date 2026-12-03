@@ -112,6 +112,18 @@ test("changing settings invalidates the cache", async () => {
   expect(result.chunksFromCache).toBe(0);
 });
 
+test("a provider cacheTag is part of the chunk cache key; without one the old key stays", async () => {
+  const tagged = (tag: string) => Object.assign(fake(), { cacheTag: tag });
+  await run(tagged("a"), undefined, { keepWork: true });
+  expect((await run(tagged("b"), undefined, { keepWork: true })).chunksFromCache).toBe(0);
+  const again = await run(tagged("b"), undefined, { keepWork: true });
+  expect(again.chunksFromCache).toBe(again.chunksTotal);
+  // A provider with no tag (Edge) keeps the key it always had: a run without a tag does not reuse tagged audio.
+  expect((await run(fake(), undefined, { keepWork: true })).chunksFromCache).toBe(0);
+  const plain = await run(fake());
+  expect(plain.chunksFromCache).toBe(plain.chunksTotal);
+});
+
 test("progress is reported once per chunk", async () => {
   const seen: [number, number][] = [];
   const result = await run(fake(), undefined, { onProgress: (d, t) => seen.push([d, t]) });

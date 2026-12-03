@@ -1,3 +1,5 @@
+> **Đã thay một phần (2026-12-03):** ba provider làm sẵn Azure, Google và OpenAI đã bị bỏ và thay bằng provider custom tương thích OpenAI, xem [provider custom](2026-12-03-provider-custom-design.md). Phần còn lại (giọng là cặp provider + giọng, giọng mặc định, hộp xác nhận, xóa provider, `config.json`) vẫn giữ.
+
 # Nhiều provider TTS: cấu hình, chọn giọng, đổi giọng mặc định
 
 Ngày: 2026-12-01 · Mở rộng mục "Provider TTS dự phòng" ở [roadmap](2026-11-30-n2a-roadmap-design.md) (bảng giai đoạn, dòng "Sau").

@@ -1,6 +1,6 @@
 # n2a — chuyển tiểu thuyết thành audio
 
-Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video đọc truyện: file `.mp4` (audio kèm ảnh) và file phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge (hoặc Azure AI Speech, Google Cloud TTS, OpenAI TTS nếu bạn nhập key trong app). Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
+Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video đọc truyện: file `.mp4` (audio kèm ảnh) và file phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge (hoặc một gateway tương thích OpenAI bạn tự khai báo trong app, ví dụ `http://localhost:20128/v1`). Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
 
 **Trạng thái:** giai đoạn 3c đã được viết theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): bộ cài Windows, ứng dụng chạy ở khay hệ thống, lệnh `n2a` trong `PATH`. Chưa kiểm trên máy Windows thật (điều kiện 2–7 của spec cần người dùng thử). Bản Python cũ nằm ở nhánh `backup`.
 
@@ -73,8 +73,8 @@ n2a voices --lang vi
 |---|---|
 | `-o, --output` | File `.mp4` kết quả (mặc định: cùng tên file vào, đuôi `.mp4`); file `.srt` cùng tên gốc nằm cạnh |
 | `--image` | Ảnh JPG, PNG hoặc GIF làm hình video, 1280×720 (mặc định: nền tối). GIF được lặp suốt video |
-| `--provider` | Dịch vụ đọc: `edge` (mặc định), `azure`, `google`, `openai`. Key của ba dịch vụ sau nhập trong app (Cài đặt › Provider); dòng lệnh dùng chung |
-| `--voice` | Giọng đọc (mặc định `vi-VN-HoaiMyNeural`; với OpenAI là `<model>/<giọng>`, ví dụ `gpt-4o-mini-tts/nova`) |
+| `--provider` | Dịch vụ đọc: `edge` (mặc định) hoặc id provider custom (`c-…`, khai báo trong app ở Cài đặt › Provider đọc; `n2a voices` liệt kê id và giọng) |
+| `--voice` | Giọng đọc (mặc định `vi-VN-HoaiMyNeural`; với provider custom là giọng đã khai báo, hoặc `*` = giọng mặc định của model) |
 | `--rate` | Hệ số tốc độ (1.0 = bình thường) |
 | `--concurrency` | Số lượt gửi cùng lúc (mặc định 2) |
 | `--keep-work` | Giữ thư mục `.n2a` sau khi xong |
@@ -106,7 +106,7 @@ Cần Node 24 (xem `.nvmrc`).
 ```bash
 npm ci                         # cần mạng: tải ffmpeg
 npm run check                  # kiểm tra kiểu, test, build, smoke
-npm run test:network           # test gọi dịch vụ thật (edge; Azure/Google/OpenAI khi có N2A_AZURE_KEY + N2A_AZURE_REGION, N2A_GOOGLE_KEY, N2A_OPENAI_KEY)
+npm run test:network           # test gọi dịch vụ thật (edge; gateway tương thích OpenAI khi có N2A_OAI_BASE_URL, tùy chọn N2A_OAI_KEY, N2A_OAI_MODEL, N2A_OAI_VOICE)
 npm run build:cli && node dist/cli/n2a.js --help
 npm link                       # có lệnh `n2a` trong PATH
 npm run build:app && npx electron .     # mở cửa sổ ứng dụng

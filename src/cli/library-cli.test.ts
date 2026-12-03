@@ -40,6 +40,17 @@ async function call(argv: string[], o: RunOptions = {}) {
 
 
 describe("library commands", () => {
+  test("a library notice is printed once to stderr, never into --json", async () => {
+    await call(["library", "init", lib]);
+    const db = openDb(join(lib, "library.db"), false);
+    db.run("UPDATE settings SET notice = '2 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.'");
+    db.close();
+    const first = await call(["story", "list", "--json"]);
+    expect(first.json()).toEqual([]);
+    expect(first.err).toBe("2 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.\n");
+    expect((await call(["story", "list", "--json"])).err).toBe("");
+  });
+
   test("init, story add, three chapters (one from stdin), run, status --json", async () => {
     const init = await call(["library", "init", lib, "--json"]);
     expect(init.code).toBe(0);
@@ -113,7 +124,7 @@ describe("library commands", () => {
     // no injected factory: the real registry answers
     const bad = await call(["run", "--provider", "nope"], { providerFactory: undefined });
     expect(bad.code).toBe(2);
-    expect(bad.err).toContain("Không có provider 'nope'");
+    expect(bad.err).toContain("Provider 'nope' không còn tồn tại");
     const ok = await call(["run", "--provider", "fake", "--json"]);
     expect(ok.code).toBe(0);
     expect(ok.lines().at(-1)).toMatchObject({ event: "stopped", done: 1, failed: 0, pauseReason: null });
@@ -129,7 +140,7 @@ describe("library commands", () => {
     expect(lone.code).toBe(2);
     const unknown = await call(["defaults", "set", "--provider", "nope", "--voice", "x"]);
     expect(unknown.code).toBe(2);
-    expect(unknown.err).toContain("Không có provider 'nope'");
+    expect(unknown.err).toContain("Provider 'nope' không còn tồn tại");
   });
 
   test("human output and --library / N2A_LIBRARY precedence", async () => {

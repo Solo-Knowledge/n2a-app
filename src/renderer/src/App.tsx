@@ -7,7 +7,7 @@ import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
 import { Sidebar } from "./Sidebar";
 import { StoryScreen } from "./StoryScreen";
-import { UiProvider } from "./ui";
+import { UiProvider, useUi } from "./ui";
 import "./styles.css";
 
 type Screen = { name: "library" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "settings" };
@@ -23,11 +23,17 @@ export function App() {
 function Shell() {
   const [state, setState] = useState<AppState>();
   const [screen, setScreen] = useState<Screen>({ name: "library" });
+  const { notify } = useUi();
   const refresh = useCallback(() => void api.appState().then(setState), []);
   useEffect(() => {
     refresh();
     return window.n2a.onEvent((e) => e.type === "state" && refresh());
   }, [refresh]);
+  // A one-time message a migration left in the library (e.g. stories moved off Azure/Google/OpenAI): shown once.
+  const readyPath = state?.kind === "ready" ? state.path : null;
+  useEffect(() => {
+    if (readyPath) api.takeNotice().then((n) => n && notify(n, "warn"), () => {});
+  }, [readyPath, notify]);
   if (!state) return null;
   if (state.kind !== "ready") return <Setup state={state} onChange={refresh} />;
   const tab = screen.name === "story" ? "library" : screen.name;

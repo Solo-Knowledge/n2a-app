@@ -24,13 +24,15 @@ Mặc định, n2a dùng giọng đọc miễn phí của Microsoft Edge:
 
 Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị giới hạn bất cứ lúc nào. Phần lớn các quy tắc an toàn trong tài liệu này có là vì lý do đó.
 
-**Dịch vụ đọc khác.** Trong app (Cài đặt › Provider) có thể nhập key để dùng thêm **Azure AI Speech**, **Google Cloud TTS** và **OpenAI TTS**. Edge luôn có, không cần key và không xoá được. Key lưu trong file cấu hình của người dùng (không nằm trong thư mục thư viện) và dòng lệnh dùng chung các key đó; dòng lệnh không có lệnh nhập key.
+**Dịch vụ đọc khác (provider custom).** Trong app (Cài đặt › Provider đọc (TTS)) người dùng tự khai báo bao nhiêu provider cũng được, mỗi cái là một gateway tương thích OpenAI (ví dụ `http://localhost:20128/v1`): tên, base URL, API key (để trống được), model, danh sách giọng (để trống = giọng mặc định của model) và tham số thêm dạng JSON gộp vào yêu cầu. Edge luôn có, không cần key và không xoá được. Cấu hình lưu trong file cấu hình của người dùng (không nằm trong thư mục thư viện) và dòng lệnh dùng chung; dòng lệnh không có lệnh khai báo provider. Có thêm nhóm **Provider tạo ảnh** (cùng cách khai báo, có nút Tạo ảnh thử), đợt này chưa dùng ở đâu khác. Azure, Google và OpenAI làm sẵn đã bị bỏ: truyện đang dùng chúng chuyển về giọng mặc định, giọng mặc định dùng chúng đổi về Edge · vi-VN-HoaiMyNeural, và lần mở thư viện đầu tiên báo một lần chuyện này.
+
+**Sửa provider custom.** Đổi model hoặc tham số chỉ áp dụng cho chương làm sau: kết quả đã đọc (cache) không được dùng lại với cấu hình mới, nhưng video đã có **không** bị đánh dấu lệch (lệch chỉ theo cặp provider + giọng và tốc độ). Muốn làm lại cả truyện bằng cấu hình mới thì tạo provider mới rồi đổi giọng truyện. Bỏ một giọng đang được dùng khỏi danh sách vẫn lưu được, sau một cảnh báo.
 
 **Giọng là một cặp: provider + giọng.** Có một giọng mặc định cho cả thư viện, và mỗi truyện có thể chọn giọng riêng thuộc bất kỳ provider nào đã cấu hình, hoặc theo mặc định. Đổi provider hay đổi giọng đều làm video đã có của truyện bị coi là **lệch**.
 
 - **Đổi giọng mặc định.** App hỏi trước: liệt kê các truyện đang theo mặc định, kèm số chương sẽ phải làm lại. Truyện được tích đi theo giọng mới; truyện bỏ tích được **ghim** vào giọng cũ (cả provider lẫn giọng) và không còn theo mặc định. Trên dòng lệnh không có hộp hỏi: mọi truyện theo mặc định đi theo giọng mới, trừ những truyện nêu bằng `--keep <slug>`.
 - **Xoá một provider.** Không xoá được khi giọng mặc định đang thuộc provider đó (hãy chọn giọng mặc định khác trước). Truyện đang ghim giọng của provider bị xoá được chuyển về giọng mặc định (tốc độ riêng giữ nguyên) và video của chúng bị coi là lệch; app báo số chương trước khi xoá.
-- **Provider chưa có key.** Chương của truyện dùng provider đó báo lỗi "Chưa cấu hình provider …"; hàng chờ không dừng và các truyện dùng provider khác vẫn chạy.
+- **Provider không còn.** Chương của truyện dùng provider đã bị xoá báo lỗi "Provider '<id>' không còn tồn tại. Hãy chọn giọng khác cho truyện."; hàng chờ không dừng và các truyện dùng provider khác vẫn chạy.
 - **Dịch vụ không trả lời.** Hai lượt gửi liên tiếp thất bại hẳn (sau khi thử lại) với cùng một provider thì hàng chờ tạm dừng và nói rõ provider nào; đổi sang provider khác giữa hai chương thì tính lại từ đầu.
 
 ## 4. Chức năng
@@ -39,7 +41,7 @@ Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị 
 |---|---|
 | Chuyển truyện thành audio | `n2a convert truyen.txt` |
 | Chọn file đầu ra | `-o out/chuong1.mp4` |
-| Chọn giọng | `--voice vi-VN-NamMinhNeural` (kèm `--provider azure|google|openai` để dùng dịch vụ khác; key lấy từ cấu hình của app) |
+| Chọn giọng | `--voice vi-VN-NamMinhNeural` (kèm `--provider <id>` để dùng provider custom; cấu hình lấy từ app, `n2a voices` liệt kê id và giọng) |
 | Đổi tốc độ đọc | `--rate 1.2` (nhanh hơn 20%) |
 | Đọc nhanh hơn bằng cách gửi nhiều lượt cùng lúc | `--concurrency 3` (dễ bị dịch vụ chặn hơn) |
 | Giữ lại audio của từng lượt | `--keep-work` |
@@ -138,8 +140,8 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 | BR-03 | Mỗi lượt gửi được thử tối đa 4 lần với lỗi tạm thời; lỗi cố định thì không thử lại |
 | BR-04 | Audio ngắn hơn 40% mức ước tính thì coi là hỏng (chỉ áp dụng với lượt có từ 20 chữ trở lên) |
 | BR-05 | Ngừng 0,6 giây sau đoạn văn; ngừng 1,5 giây sau tiêu đề và ngắt cảnh |
-| BR-06 | Kết quả đã đọc chỉ được dùng lại khi trùng cả nội dung, dịch vụ, giọng và tốc độ |
-| BR-07 | Mỗi lượt gửi tối đa 1000 ký tự với Edge (Azure 3000, Google 1500, OpenAI 4000) |
+| BR-06 | Kết quả đã đọc chỉ được dùng lại khi trùng cả nội dung, dịch vụ, giọng và tốc độ (với provider custom: cả base URL, model và tham số thêm) |
+| BR-07 | Mỗi lượt gửi tối đa 1000 ký tự với Edge; provider custom theo cấu hình (mặc định 4000, cho phép 200–10000) |
 
 ## 8. Hiệu năng tham khảo
 

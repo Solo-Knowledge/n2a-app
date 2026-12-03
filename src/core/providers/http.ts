@@ -2,6 +2,17 @@
 // transient (worth retrying) and permanent, so each provider only builds its own request.
 import { PermanentProviderError, TransientProviderError } from "./base";
 
+/** A permanent failure that came with an HTTP status, so a caller can treat one status apart (404 of /models). */
+export class HttpStatusError extends PermanentProviderError {
+  override name = "HttpStatusError";
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 export type Fetch = typeof fetch;
 
 const MAX_DETAIL = 200;
@@ -11,7 +22,7 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 /** Connection errors raised before the request left the machine: nothing was sent, so nothing was billed. */
 const NEVER_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 
-const isAbort =(e: unknown) => e instanceof Error && e.name === "AbortError";
+const isAbort = (e: unknown) => e instanceof Error && e.name === "AbortError";
 
 async function detail(res: Response): Promise<string> {
   try {
@@ -42,10 +53,10 @@ async function send(
   }
   if (res.ok) return res;
   const s = res.status;
-  if (s === 401 || s === 403) throw new PermanentProviderError(`${label}: key không hợp lệ hoặc không có quyền (HTTP ${s})`);
+  if (s === 401 || s === 403) throw new HttpStatusError(`${label}: key không hợp lệ hoặc không có quyền (HTTP ${s})`, s);
   if (s === 408 || s === 429 || s >= 500) throw new TransientProviderError(`${label}: dịch vụ báo lỗi tạm thời (HTTP ${s})`, { retrySafe: s === 429 });
   const d = await detail(res);
-  throw new PermanentProviderError(`${label}: yêu cầu bị từ chối (HTTP ${s})${d ? `: ${d}` : ""}`);
+  throw new HttpStatusError(`${label}: yêu cầu bị từ chối (HTTP ${s})${d ? `: ${d}` : ""}`, s);
 }
 
 export async function requestBytes(

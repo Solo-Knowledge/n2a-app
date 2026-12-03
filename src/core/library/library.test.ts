@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { probeImage } from "../media/ffmpeg";
 import { InputError, NotFound } from "./errors";
 import { FakeProvider } from "../providers/fake";
+import { saveCustomProvider } from "../providers/config";
 import { initLibrary, openLibrary } from "./library";
 import { openDb, SCHEMA_VERSION } from "./store";
 import { chapterText, type Ctx, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
@@ -334,8 +335,10 @@ describe("a voice is a provider + voice pair", () => {
     const raw = openDb(join(root, "library.db"), false);
     raw.run("ALTER TABLE settings DROP COLUMN provider");
     raw.run("ALTER TABLE stories DROP COLUMN provider");
+    // schema version 3: before the provider columns (migration 4); every later migration's column goes too
     raw.run("ALTER TABLE stories DROP COLUMN description");
-    raw.run("PRAGMA user_version = 3"); // before the provider migration (4th entry)
+    raw.run("ALTER TABLE settings DROP COLUMN notice");
+    raw.run("PRAGMA user_version = 3");
     raw.close();
 
     const lib = openLibrary(root);
@@ -386,7 +389,7 @@ describe("a voice is a provider + voice pair", () => {
     expect((await stateOf(s.slug))[0]!.state).toBe("lech");
   });
 
-  test("unconfigured provider is InputError", async () => {
+  test("a provider that does not exist, or is not a TTS provider, is InputError", async () => {
     await c.cleanup();
     c = await makeLibrary({ voiceProvider: undefined });
     const before = process.env.N2A_CONFIG_DIR;
@@ -395,11 +398,11 @@ describe("a voice is a provider + voice pair", () => {
       const s = await addStory();
       const err = await c.lib.setStory(s.slug, { provider: "google", voice: "x" }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(InputError);
-      expect((err as Error).message).toMatch(/Chưa cấu hình provider Google Cloud TTS\. Vào Cài đặt › Provider để nhập key\./);
-      const unknown = await c.lib.setStory(s.slug, { provider: "nope", voice: "x" }).catch((e: unknown) => e);
-      expect(unknown).toBeInstanceOf(InputError);
-      expect((unknown as Error).message).toMatch(/Không có provider 'nope'/);
-      await expect(c.lib.setDefaults({ provider: "azure", voice: "x" })).rejects.toThrow(/Chưa cấu hình provider Azure AI Speech/);
+      expect((err as Error).message).toBe("Provider 'google' không còn tồn tại. Hãy chọn giọng khác cho truyện.");
+      await saveCustomProvider({ id: "c-img000", kind: "image", label: "Ảnh", baseUrl: "http://localhost:1/v1", apiKey: "", model: "", extra: {} });
+      const image = await c.lib.setStory(s.slug, { provider: "c-img000", voice: "x" }).catch((e: unknown) => e);
+      expect(image).toBeInstanceOf(InputError);
+      await expect(c.lib.setDefaults({ provider: "azure", voice: "x" })).rejects.toThrow(/không còn tồn tại/);
       expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null });
       expect(c.lib.getDefaults().provider).toBe("edge");
     } finally {
