@@ -23,6 +23,8 @@ export type RunOptions = {
   readStdin?: () => Promise<Uint8Array>;
   fontPath?: string;
   providerFactory?: (name: string) => import("../core/providers/base").TTSProvider;
+  /** Library commands: options merged over the CLI's own (tests inject the fake AI providers). */
+  libraryOptions?: import("../core/library/index").LibraryOptions;
 };
 
 export const DEFAULT_VOICE = "vi-VN-HoaiMyNeural";

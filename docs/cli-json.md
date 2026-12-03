@@ -36,6 +36,8 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 | `story list` | `[ { id, slug, name, description, sourceUrl, chapters, withVideo, outdated } ]` |
 | `story show` | thông tin truyện (xem dưới) + `chapterList` (mảng trạng thái chương) |
 | `story set` | thông tin truyện (xem dưới) + `affectedChapters`, `warnings` |
+| `story summarize` | `{ slug, description, chaptersUsed, truncated, saved }` (cờ `--save`: lưu luôn mô tả; xem dưới) |
+| `story cover` | `{ slug, prompt, files: [đường dẫn], used: đường dẫn \| null }` (cờ `--style S --prompt P --count N --out DIR --use N`; xem dưới) |
 | `story delete` | `{ slug, deletedChapters, deletedVideos, warnings }` |
 | `chapter add` | `{ id, slug, action: "added" \| "updated" \| "unchanged", jobId, warnings }` |
 | `chapter update` | `{ id, action: "updated" \| "unchanged", state }` |
@@ -52,6 +54,9 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 **Giọng = cặp provider + giọng.** Provider là `edge`, `azure`, `google` hoặc `openai` (key của ba provider trả phí do app lưu trong `config.json`, CLI không có lệnh nhập key).
 
 - **Mô tả truyện** `description`: chuỗi hoặc `null` (chưa có). `story add` / `story set` nhận `--description TEXT`; chuỗi rỗng (sau khi bỏ khoảng trắng) thì xoá về `null`. Đổi mô tả không làm video lệch.
+- **`story summarize`**: AI viết mô tả 3–5 câu từ phần đầu truyện (tối đa 40.000 ký tự, từ chương 1). `chaptersUsed` là số chương đã đưa vào, `truncated` là `true` khi phải bỏ bớt nội dung. Không có `--save` thì không lưu gì. Truyện chưa có chương: `InputError`.
+- **`story cover`**: AI tạo `--count` ảnh (1–4, mặc định 2) và chép vào `--out` (mặc định thư mục hiện hành) với tên `cover-<slug>-<i>.<đuôi>`, `i` từ 1. Không có `--prompt` thì yêu cầu được dựng từ tên truyện, mô tả đã lưu và `--style`; `prompt` trong kết quả là yêu cầu đã gửi. `--use N` đặt ảnh thứ N làm thumbnail (như `story set --thumbnail`); N ngoài khoảng 1..`--count` là `UsageError` trước khi gọi AI. Tạo ảnh không tự thử lại.
+- Chưa cấu hình provider văn bản hoặc ảnh: `InputError` (mã 2), thông điệp `Chưa cấu hình provider văn bản (tóm tắt) trong Cài đặt.` hoặc `Chưa cấu hình provider tạo ảnh trong Cài đặt.` Lỗi của dịch vụ AI: `ProcessingError` (mã 1).
 - **Thông tin truyện** (`story show` / `story set`): `{ id, slug, name, description, sourceUrl, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, provider, voice, rate, effectiveProvider, effectiveVoice, effectiveRate }`. `provider` và `voice` luôn cùng `null` (theo giọng mặc định) hoặc cùng có giá trị.
 - `--voice V` mà không có `--provider` thì hiểu là provider hiện tại của mục đang sửa (với truyện đang theo mặc định là provider mặc định). `story set --voice default` (hoặc `--provider default`) trả truyện về giọng mặc định. Đổi sang provider khác thì phải kèm `--voice`.
 - Provider chưa có key: lỗi `InputError` (mã 2), thông điệp `Chưa cấu hình provider <Nhãn>. Vào Cài đặt › Provider để nhập key.`
