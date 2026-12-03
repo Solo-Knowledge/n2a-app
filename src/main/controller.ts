@@ -98,6 +98,7 @@ export class Controller {
       else {
         this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app" });
         await this.library.retryPending();
+        await this.library.cleanCoverTmp();
         this.state = { kind: "ready", path };
       }
     } catch (e) {
@@ -125,6 +126,7 @@ export class Controller {
     this.library = library;
     this.dataVersion = -1;
     await library.retryPending();
+    await library.cleanCoverTmp();
     this.state = { kind: "ready", path: root };
     this.deps.emit({ type: "state" });
     void this.tick();
@@ -217,4 +219,5 @@ const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice",
   "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
+  "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers",
 ]);

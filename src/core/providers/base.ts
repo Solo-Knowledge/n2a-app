@@ -35,6 +35,13 @@ export class ProviderError extends Error {
 /** Temporary failure (network, rate limit, timeout): worth retrying. */
 export class TransientProviderError extends ProviderError {
   override name = "TransientProviderError";
+  /** Surely not billed (HTTP 429, or the connection never opened): safe to resend even for a paid AI call. */
+  readonly retrySafe: boolean;
+  constructor(message: string, opts: ErrorOptions & { retrySafe?: boolean } = {}) {
+    const { retrySafe, ...errorOptions } = opts;
+    super(message, errorOptions);
+    this.retrySafe = retrySafe ?? false;
+  }
 }
 
 /** Permanent failure (unknown voice, rejected text): never retried. */

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell, Tray, utilityProcess } from "electron";
 import { findFont } from "../cli/font";
+import { getImageProvider, getTextProvider } from "../core/ai/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
@@ -89,7 +90,13 @@ function launchWorker(libraryPath: string, onEvent: Parameters<Controller["deps"
 
 const activity = new Activity();
 const controller = new Controller({
-  libraryOptions: () => ({ tools: resolveFfmpeg, fontPath: findFont() ?? join(import.meta.dirname, "../../../assets/fonts/DejaVuSans.ttf"), voiceProvider: (name) => getProvider(name) }),
+  libraryOptions: () => ({
+    tools: resolveFfmpeg,
+    fontPath: findFont() ?? join(import.meta.dirname, "../../../assets/fonts/DejaVuSans.ttf"),
+    voiceProvider: (name) => getProvider(name),
+    textProvider: () => getTextProvider(process.env),
+    imageProvider: () => getImageProvider(process.env),
+  }),
   launchWorker,
   emit: (e: AppEvent) => {
     if (e.type === "queue") activity.apply(e.event);

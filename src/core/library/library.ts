@@ -1,11 +1,22 @@
 // The one operation layer shared by the CLI and the app (spec 3.0). Each method is a complete call:
 // dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import {
+  AiNotConfigured,
+  getImageProvider,
+  getTextProvider,
+  type ImageProvider,
+  SUMMARY_MAX_CHARS,
+  summaryPrompt,
+  summarySource,
+  type TextProvider,
+  withSafeRetry,
+} from "../ai/index";
 import { type FfmpegTools, probeImage } from "../media/ffmpeg";
-import { ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
+import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
@@ -33,6 +44,12 @@ export type LibraryOptions = {
   fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void> };
   /** Lock owner name shown to other processes. */
   processName?: "cli" | "app";
+  /** Text provider for summaries. Default: `getTextProvider()` (the CLI and app pass their env). */
+  textProvider?: () => TextProvider;
+  /** Image provider for covers. Default: `getImageProvider()`. */
+  imageProvider?: () => ImageProvider;
+  /** First wait before a retry-safe summary retry (tests: 0). */
+  aiBackoffMs?: number;
 };
 
 export type ChapterState = "chua-co-video" | "co-video" | "lech" | "mat-file";
@@ -56,6 +73,12 @@ const sha256 = (b: string | Uint8Array) => createHash("sha256").update(b).digest
 /** Drops a BOM and turns `\r\n` into `\n`; nothing else is touched (spec 3.5). */
 export function normalizeStoredText(text: string): string {
   return (text.startsWith("﻿") ? text.slice(1) : text).replace(/\r\n/g, "\n");
+}
+
+/** NFC, trimmed; blank = null (no description). */
+export function normalizeDescription(d: string): string | null {
+  const t = d.normalize("NFC").trim();
+  return t === "" ? null : t;
 }
 
 export function normalizeRate(rate: number): number {
@@ -409,8 +432,11 @@ export class Library {
     provider?: string;
     voice?: string;
     rate?: number;
+    /** Blank = no description. */
+    description?: string;
   }) {
     const name = p.name.normalize("NFC").trim();
+    const description = p.description === undefined ? null : normalizeDescription(p.description);
     if (name === "") throw new InputError("Tên truyện không được để trống.");
     const taken = (s: string) => !!this.db.get("SELECT 1 FROM stories WHERE slug = ?", s);
     let slug: string;
@@ -447,12 +473,12 @@ export class Library {
       const id = this.db.tx(() => {
         const order = (this.db.get("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM stories")!.n as number) ?? 1;
         return this.db.run(
-          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, provider, voice, rate, sort_order, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(),
+          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, provider, voice, rate, sort_order, created_at, description)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description,
         ).id;
       });
-      return { id, slug, name, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, background: base(bg.file), backgroundFromThumbnail: !!fromThumb, warnings };
+      return { id, slug, name, description, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, background: base(bg.file), backgroundFromThumbnail: !!fromThumb, warnings };
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw e;
@@ -467,6 +493,7 @@ export class Library {
         id: s.id as number,
         slug: s.slug as string,
         name: s.name as string,
+        description: (s.description ?? null) as string | null,
         sourceUrl: s.source_url as string | null,
         chapters: chapters.length,
         withVideo: chapters.filter((c) => c.video_file !== null).length,
@@ -481,6 +508,7 @@ export class Library {
       id: s.id as number,
       slug: s.slug as string,
       name: s.name as string,
+      description: (s.description ?? null) as string | null,
       sourceUrl: s.source_url as string | null,
       thumbnail: s.thumbnail_file as string,
       thumbnailGenerated: !!s.thumbnail_auto,
@@ -536,6 +564,8 @@ export class Library {
       /** `null` = inherit the library default. */
       voice?: string | null;
       rate?: number | null;
+      /** Blank = clear. Never makes a video out of date. */
+      description?: string;
     },
   ) {
     if (p.background !== undefined && p.backgroundFromThumbnail) throw new InputError("Không dùng cùng lúc --background và --background-from-thumbnail.");
@@ -575,6 +605,7 @@ export class Library {
       thumbChanged = true;
     }
     if (p.sourceUrl !== undefined) set.source_url = p.sourceUrl === "" ? null : p.sourceUrl;
+    if (p.description !== undefined) set.description = normalizeDescription(p.description);
     if (pair) {
       set.provider = pair.provider;
       set.voice = pair.voice;
@@ -598,7 +629,7 @@ export class Library {
     }
     const keys = Object.keys(set);
     if (keys.length > 0) {
-      this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k]!), s.id);
+      this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k] ?? null), s.id);
     }
     return { ...this.storyInfo(this.storyById(s.id)), affectedChapters: Math.max(0, this.outdatedCount(s.id) - before), warnings };
   }
@@ -623,6 +654,141 @@ export class Library {
       this.db.run("INSERT OR IGNORE INTO pending_deletes (path) VALUES (?)", slug);
     }
     return { slug, deletedChapters: ids.length, deletedVideos, warnings };
+  }
+
+  // ---- AI: summary and covers (spec 2026-12-03-anh-bia-ai). Nothing here writes to the database. ----
+  /**
+   * Runs one AI call: a cancelled call is "Đã huỷ.", a provider failure a ProcessingError with its message.
+   * AiNotConfigured (an InputError) passes through.
+   */
+  private async aiCall<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const cancelled = () => new ProcessingError("Đã huỷ.");
+    if (signal?.aborted) throw cancelled();
+    try {
+      const r = await fn();
+      if (signal?.aborted) throw cancelled();
+      return r;
+    } catch (e) {
+      if (signal?.aborted) throw cancelled();
+      if (e instanceof AiNotConfigured) throw e;
+      if (e instanceof ProviderError) throw new ProcessingError(e.message);
+      throw e;
+    }
+  }
+
+  /** A description written by AI from the story's opening chapters. Returned only: saving is `setStory`'s job. */
+  async summarizeStory(slug: string, o: { signal?: AbortSignal } = {}): Promise<{ description: string; chaptersUsed: number; truncated: boolean }> {
+    const s = this.storyRow(slug);
+    const rows = this.db.all("SELECT id, title FROM chapters WHERE story_id = ? ORDER BY position", s.id);
+    if (rows.length === 0) throw new InputError("Truyện chưa có chương nào để tóm tắt.");
+    // Read only as many chapters as can fit: a long story need not be read in full.
+    const chapters: { title: string; text: string }[] = [];
+    let size = 0;
+    for (const r of rows) {
+      if (size > SUMMARY_MAX_CHARS) break;
+      const text = await readFile(this.textPath(s.slug, r.id), "utf8");
+      chapters.push({ title: r.title as string, text });
+      size += Array.from(cleanText(text)).length;
+    }
+    const { source, chaptersUsed, truncated } = summarySource(chapters);
+    const prompt = summaryPrompt(s.name as string, source);
+    const description = await this.aiCall(async () => {
+      const provider = (this.opts.textProvider ?? (() => getTextProvider()))();
+      return withSafeRetry(() => provider.complete(prompt, { signal: o.signal }), { signal: o.signal, backoffMs: this.opts.aiBackoffMs });
+    }, o.signal);
+    const text = description.normalize("NFC").trim();
+    if (text === "") throw new ProcessingError("AI không trả về mô tả.");
+    return { description: text, chaptersUsed, truncated };
+  }
+
+  /** Where generated covers wait for the user's choice: in the library, never in a story folder. */
+  coverTmpDir = () => join(this.root, ".cover-tmp");
+
+  /**
+   * Checks one image from the provider the way `importImage` does (by content, JPG/PNG/GIF only): writes it to
+   * `<dir>/<uuid>.bin`, then renames it to its real extension. Not an image: the file is removed and null returned.
+   */
+  private async storeCoverImage(bytes: Uint8Array, dir: string, written: string[]): Promise<string | null> {
+    if (!this.opts.tools) throw new ProcessingError("Chưa cấu hình ffmpeg.");
+    const base = join(dir, randomUUID());
+    await writeFile(`${base}.bin`, bytes);
+    written.push(`${base}.bin`);
+    const info = await probeImage(await this.opts.tools(), `${base}.bin`);
+    if (!info) return null;
+    const file = `${base}.${IMAGE_EXT[info.codec]}`;
+    await rename(`${base}.bin`, file);
+    written.push(file);
+    return file;
+  }
+
+  /**
+   * Asks the image provider for `count` covers (1..4, default 2) and keeps the readable ones in `.cover-tmp/`.
+   * Never retried (an image call may be billed even when its answer is lost). Fewer images than asked is fine;
+   * none at all is a ProcessingError. On any failure or cancel, this call's files are removed.
+   */
+  async generateCovers(p: { prompt: string; count?: number; signal?: AbortSignal }): Promise<{ files: string[] }> {
+    const count = p.count ?? 2;
+    if (!Number.isInteger(count) || count < 1 || count > 4) throw new InputError("Số ảnh phải từ 1 đến 4.");
+    const prompt = p.prompt.normalize("NFC").trim();
+    if (prompt === "") throw new InputError("Yêu cầu gửi cho AI không được để trống.");
+    const images = await this.aiCall(async () => {
+      const provider = (this.opts.imageProvider ?? (() => getImageProvider()))();
+      return provider.generate(prompt, { count, signal: p.signal });
+    }, p.signal);
+    const dir = this.coverTmpDir();
+    const written: string[] = [];
+    try {
+      await mkdir(dir, { recursive: true });
+      const files: string[] = [];
+      for (const bytes of images.slice(0, count)) {
+        const f = await this.storeCoverImage(bytes, dir, written);
+        if (f) files.push(f);
+      }
+      if (p.signal?.aborted) throw new ProcessingError("Đã huỷ.");
+      if (files.length === 0) throw new ProcessingError("AI không trả về ảnh dùng được.");
+      for (const f of written) if (!files.includes(f)) await rm(f, { force: true });
+      return { files };
+    } catch (e) {
+      for (const f of written) await rm(f, { force: true }).catch(() => {});
+      throw e;
+    }
+  }
+
+  /** Removes generated covers. Only files directly inside `.cover-tmp/` are touched, whatever the caller sends. */
+  async discardCovers(files: string[]): Promise<{ removed: number }> {
+    const dir = resolve(this.coverTmpDir());
+    let removed = 0;
+    for (const f of files) {
+      const abs = resolve(f);
+      if (dirname(abs) !== dir || !existsSync(abs)) continue;
+      try {
+        await rm(abs, { force: true });
+        removed++;
+      } catch {
+        // in use: the next cleanCoverTmp gets it
+      }
+    }
+    return { removed };
+  }
+
+  /** Removes covers left behind (older than `maxAgeMs`, default one day). Run when the library is opened. */
+  async cleanCoverTmp(maxAgeMs = 86_400_000): Promise<void> {
+    const dir = this.coverTmpDir();
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return;
+    }
+    const limit = this.now() - maxAgeMs;
+    for (const n of names) {
+      const f = join(dir, n);
+      try {
+        if ((await stat(f)).mtimeMs < limit) await rm(f, { force: true, recursive: true });
+      } catch {
+        // vanished or in use
+      }
+    }
   }
 
   // ---- chapters ----

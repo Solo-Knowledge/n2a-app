@@ -166,6 +166,15 @@ main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .image-pick { display: flex; gap: 10px; align-items: center; padding: 7px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
 .image-pick-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+/* ảnh bìa AI */
+.cover-preview { width: 200px; }
+.cover-prompt-toggle { justify-self: start; padding-left: 0; }
+.cover-bar { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.cover-count { width: 90px; }
+.cover-running { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; align-self: center; }
+.cover-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cover-option { display: block; width: 100%; padding: 4px; border-radius: 10px; border: 2px solid var(--line); background: var(--bg); }
+.cover-option[aria-pressed="true"] { border-color: var(--accent); }
 .modal textarea { background: var(--bg); font-size: 14px; line-height: 1.6; resize: vertical; }
 
 /* ---- cài đặt, setup ---- */

@@ -6,6 +6,7 @@ import { readConfiguredLibrary, resolveLibraryPath, writeConfiguredLibrary } fro
 import { InputError, LibraryTooNew } from "./errors";
 import { initLibrary, openLibrary } from "./library";
 import { openDb, SCHEMA_VERSION } from "./store";
+import { FONT } from "./test-helpers";
 
 let dir: string;
 beforeEach(async () => {
@@ -64,12 +65,30 @@ test("a library from before the player was removed loses listen_positions and ke
   // schema version 2: before the provider columns (migration 4) existed
   db.run("ALTER TABLE settings DROP COLUMN provider");
   db.run("ALTER TABLE stories DROP COLUMN provider");
+  db.run("ALTER TABLE stories DROP COLUMN description");
   db.run("PRAGMA user_version = 2");
   db.close();
   const lib = openLibrary(join(dir, "l"));
   expect(lib.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
   expect(lib.getDefaults().autoJob).toBe(false);
   lib.close();
+});
+
+test("a library from before story descriptions opens with every description null", async () => {
+  const { library } = await initLibrary(join(dir, "l"), { fontPath: FONT });
+  const s = await library.addStory({ name: "Truyện cũ" });
+  library.close();
+  const db = openDb(join(dir, "l", "library.db"), false);
+  db.run("ALTER TABLE stories DROP COLUMN description");
+  db.run("PRAGMA user_version = 4");
+  db.close();
+  const lib = openLibrary(join(dir, "l"));
+  try {
+    expect(await lib.showStory(s.slug)).toMatchObject({ name: "Truyện cũ", description: null });
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
+  } finally {
+    lib.close();
+  }
 });
 
 test("a new library has no listen_positions table", async () => {

@@ -110,6 +110,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE stories ADD COLUMN provider TEXT;
   UPDATE stories SET provider = 'edge' WHERE voice IS NOT NULL;
   `,
+  // A story's description (spec 2026-12-03-anh-bia-ai): written by the user or summarised by AI. Null = none.
+  `
+  ALTER TABLE stories ADD COLUMN description TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

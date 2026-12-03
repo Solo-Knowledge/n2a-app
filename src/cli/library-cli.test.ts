@@ -7,6 +7,7 @@ import { openDb, SCHEMA_VERSION } from "../core/library/store";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { PermanentProviderError } from "../core/providers/base";
 import { FakeProvider } from "../core/providers/fake";
+import { FakeImageProvider, FakeTextProvider } from "../core/ai/index";
 import { run, type RunOptions } from "./main";
 
 let dir: string;
@@ -194,6 +195,82 @@ describe("library commands", () => {
     const r = await call(["run", "--json"]);
     expect(r.code).toBe(0);
     expect(r.lines().at(-1)).toMatchObject({ event: "stopped", paused: true, pauseReason: "tay" });
+  });
+
+  test("story add/set --description; an empty one clears it", async () => {
+    await call(["library", "init", lib]);
+    const a = await call(["story", "add", "--name", "T", "--description", "Mở đầu", "--json"]);
+    expect(a.json().description).toBe("Mở đầu");
+    const s = await call(["story", "set", "t", "--description", "Mô tả", "--json"]);
+    expect(s.code).toBe(0);
+    expect(s.json().description).toBe("Mô tả");
+    expect((await call(["story", "list", "--json"])).json()[0].description).toBe("Mô tả");
+    expect((await call(["story", "set", "t", "--description", "", "--json"])).json().description).toBeNull();
+    expect((await call(["story", "show", "t", "--json"])).json().description).toBeNull();
+  });
+
+  test("story summarize prints the AI description; --save stores it", async () => {
+    const text = new FakeTextProvider();
+    const ai = { libraryOptions: { textProvider: () => text } };
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "Kiếm Lai"]);
+    writeFileSync(join(dir, "c1.txt"), chapter(1));
+    await call(["chapter", "add", "kiem-lai", "c1.txt"]);
+    const plain = await call(["story", "summarize", "kiem-lai"], ai);
+    expect(plain.code).toBe(0);
+    expect(plain.out).toBe("Mô tả giả của truyện.\n");
+    expect((await call(["story", "show", "kiem-lai", "--json"])).json().description).toBeNull();
+    const saved = await call(["story", "summarize", "kiem-lai", "--save", "--json"], ai);
+    expect(saved.json()).toEqual({ slug: "kiem-lai", description: "Mô tả giả của truyện.", chaptersUsed: 1, truncated: false, saved: true });
+    expect((await call(["story", "show", "kiem-lai", "--json"])).json().description).toBe("Mô tả giả của truyện.");
+    expect(text.prompts[0]).toContain("Kiếm Lai");
+    expect((await call(["story", "summarize", "kiem-lai", "--save"], ai)).out).toContain("Đã lưu mô tả.");
+  });
+
+  test("story cover copies the images out, --use sets one as thumbnail, temp files are gone", async () => {
+    const img = new FakeImageProvider();
+    const ai = { libraryOptions: { imageProvider: () => img } };
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "Kiếm Lai", "--description", "Thiếu niên ở trấn nhỏ."]);
+    const outDir = join(dir, "anh");
+    const r = await call(["story", "cover", "kiem-lai", "--count", "2", "--out", "anh", "--use", "2", "--style", "thuỷ mặc", "--json"], ai);
+    expect(r.code).toBe(0);
+    const j = r.json();
+    expect(j.files).toEqual([join(outDir, "cover-kiem-lai-1.png"), join(outDir, "cover-kiem-lai-2.png")]);
+    expect(j.used).toBe(j.files[1]);
+    expect(j.prompt).toContain("“Kiếm Lai”");
+    expect(j.prompt).toContain("Thiếu niên ở trấn nhỏ.");
+    expect(j.prompt).toContain("thuỷ mặc");
+    expect(img.prompts).toEqual([j.prompt]);
+    expect(readdirSync(outDir).sort()).toEqual(["cover-kiem-lai-1.png", "cover-kiem-lai-2.png"]);
+    expect((await call(["story", "show", "kiem-lai", "--json"])).json().thumbnailGenerated).toBe(false);
+    expect(readdirSync(join(lib, ".cover-tmp"))).toEqual([]);
+
+    const own = await call(["story", "cover", "kiem-lai", "--prompt", "tự viết", "--count", "1", "--out", "anh2"], ai);
+    expect(own.out.trim()).toBe(join(dir, "anh2", "cover-kiem-lai-1.png"));
+    expect(img.prompts.at(-1)).toBe("tự viết");
+  });
+
+  test("story cover --use out of range is a usage error before any AI call", async () => {
+    const img = new FakeImageProvider();
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "T"]);
+    const r = await call(["story", "cover", "t", "--count", "2", "--use", "3", "--json"], { libraryOptions: { imageProvider: () => img } });
+    expect(r.code).toBe(2);
+    expect(r.json().error.code).toBe("UsageError");
+    expect(img.prompts).toHaveLength(0);
+  });
+
+  test("no AI provider configured: exit 2, InputError", async () => {
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "T"]);
+    const r = await call(["story", "cover", "t", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json().error).toEqual({ code: "InputError", message: "Chưa cấu hình provider tạo ảnh trong Cài đặt." });
+    // N2A_PROVIDER=fake in the CLI's env reaches the AI getters
+    const fake = await call(["story", "cover", "t", "--count", "1", "--json"], { env: { N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake" } });
+    expect(fake.code).toBe(0);
+    expect(fake.json().files).toHaveLength(1);
   });
 
   test("--title and --name with diacritics survive; output is UTF-8", async () => {
