@@ -349,6 +349,8 @@ test("providerVoices and previewVoice use the saved provider, or the form as typ
   expect(created.at(-1)).toEqual({ kind: "tts", id, draft: expect.objectContaining({ apiKey: "sk-1" }) });
   await call("previewVoice", "edge", "fake-vi");
   expect(created.at(-1)).toEqual({ kind: "tts", id: "edge", draft: undefined });
+  await call("previewVoice", null, "alloy", ttsForm({ apiKey: "typed" }));
+  expect(created.at(-1)).toEqual({ kind: "tts", id: "c-nhap00", draft: expect.objectContaining({ apiKey: "typed" }) });
 });
 
 test("choosing a library keeps the providers, and saving one keeps the library", async () => {

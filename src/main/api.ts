@@ -342,11 +342,13 @@ export function makeApi(c: Controller) {
         return { dataUrl: `data:${IMAGE_MIME[img.format]};base64,${Buffer.from(img.data).toString("base64")}`, format: img.format, ms: Date.now() - t0 };
       }),
     providerVoices: (id: unknown) => providerCall(() => c.ttsProvider(str(id, "Provider")).listVoices("vi")),
-    /** A sample of one voice as a data URL; `draft` tries the form as typed. No chunk cache. */
+    /** A sample of one voice as a data URL; `draft` tries the form as typed (`id` null: not saved yet). No chunk cache. */
     previewVoice: (id: unknown, voice: unknown, draft?: unknown) =>
       providerCall(async () => {
-        const n = str(id, "Provider");
-        const p = draft === undefined || draft === null || isBuiltinProvider(n) ? c.ttsProvider(n) : c.ttsProvider(n, ttsDraft(draftOf(n, "tts", draft)));
+        const n = id === null ? null : str(id, "Provider");
+        const typed = draft !== undefined && draft !== null && (n === null || !isBuiltinProvider(n));
+        const cfg = typed ? ttsDraft(draftOf(n, "tts", draft)) : null;
+        const p = cfg ? c.ttsProvider(cfg.id, cfg) : c.ttsProvider(str(n, "Provider"));
         const chunk = await p.synthesize(PREVIEW_TEXT, synthesisSettings(str(voice, "Giọng")));
         return { dataUrl: `data:${AUDIO_MIME[chunk.format]};base64,${Buffer.from(chunk.data).toString("base64")}` };
       }),

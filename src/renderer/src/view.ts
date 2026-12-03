@@ -2,12 +2,52 @@
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
 export type Badge = { tone: Tone; text: string };
 
-/** What the user sees for each provider; a name not in the list (a provider added later) shows as itself. */
-const PROVIDER_LABEL: Record<string, string> = { edge: "Edge", azure: "Azure AI Speech", google: "Google Cloud TTS", openai: "OpenAI TTS" };
-export const providerLabel = (name: string): string => PROVIDER_LABEL[name] ?? name;
+/** Provider id → the name the user gave it (from `api.providers()`, see `useProviderLabels`). */
+export type Labels = Record<string, string>;
 
-/** "Google Cloud TTS · vi-VN-Neural2-A": how a (provider, voice) pair reads on screen. */
-export const voiceLabel = (provider: string, voice: string): string => `${providerLabel(provider)} · ${voice}`;
+/** What the user sees for a provider: its name, "Edge", or the id itself when it is gone. */
+export const providerLabel = (id: string, labels: Labels = {}): string => labels[id] ?? (id === "edge" ? "Edge" : id);
+
+/** The voice a custom provider has when its voice list is empty (sends no `voice`). */
+export const DEFAULT_VOICE_ID = "*";
+export const voiceName = (voice: string): string => (voice === DEFAULT_VOICE_ID ? "Giọng mặc định của model" : voice);
+
+/** "Gateway local · alloy": how a (provider, voice) pair reads on screen. */
+export const voiceLabel = (provider: string, voice: string, labels: Labels = {}): string => `${providerLabel(provider, labels)} · ${voiceName(voice)}`;
+
+/** The "Tham số thêm" box: blank = {}; anything but a JSON object is refused with a reason shown under the box. */
+export function parseExtra(text: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+  if (text.trim() === "") return { ok: true, value: {} };
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    return { ok: false, error: `JSON không hợp lệ: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: "Tham số thêm phải là một JSON object." };
+  return { ok: true, value: v as Record<string, unknown> };
+}
+
+/** The "Giọng" box: split on commas and new lines, trimmed, without blanks or repeats. */
+export function parseVoices(text: string): string[] {
+  return [...new Set(text.split(/[,\n]/).map((v) => v.trim()).filter((v) => v !== ""))];
+}
+
+/**
+ * The warning shown before saving a voice list that drops voices still in use (the stories that pin them, the
+ * default voice), or null when none is. An empty list means the one voice "*".
+ */
+export function removedVoicesWarning(saved: string[], next: string[], usage: { stories: { voice: string }[]; defaultVoice: string | null }): string | null {
+  const ids = (l: string[]) => (l.length === 0 ? [DEFAULT_VOICE_ID] : l);
+  const keep = new Set(ids(next));
+  const gone = ids(saved).filter((v) => !keep.has(v));
+  const stories = usage.stories.filter((s) => gone.includes(s.voice)).length;
+  const isDefault = usage.defaultVoice !== null && gone.includes(usage.defaultVoice);
+  if (stories === 0 && !isDefault) return null;
+  const used = gone.filter((v) => v === usage.defaultVoice || usage.stories.some((s) => s.voice === v)).map(voiceName);
+  const who = [stories > 0 ? `${stories} truyện đang dùng` : null, isDefault ? "là giọng mặc định" : null].filter(Boolean).join(" và ");
+  return `Giọng ${used.join(", ")} bị bỏ khỏi danh sách nhưng ${who}. Các chương đọc bằng giọng đó sẽ lỗi nếu gateway không nhận nó. Vẫn lưu?`;
+}
 
 export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ", nen: "nền" };
 export const JOB_STATUS: Record<string, string> = {
@@ -85,11 +125,11 @@ export function nameLookup(stories: { slug: string; name: string }[] | undefined
   return (slug) => m.get(slug) ?? slug;
 }
 
-export function queueView(q: QueueStatus, nameOf: (slug: string) => string, clock: (ms: number) => string): QueueView {
+export function queueView(q: QueueStatus, nameOf: (slug: string) => string, clock: (ms: number) => string, labels: Labels = {}): QueueView {
   const none = { progress: null, ratio: null, jobId: null };
   // "tay" = paused by hand; any other reason is the provider whose service stopped answering.
   if (q.paused && q.pauseReason && q.pauseReason !== "tay")
-    return { tone: "warn", title: "Hàng chờ đã dừng", detail: `Không gửi được tới ${providerLabel(q.pauseReason)}. Kiểm tra mạng rồi bấm Tiếp tục.`, ...none };
+    return { tone: "warn", title: "Hàng chờ đã dừng", detail: `Không gửi được tới ${providerLabel(q.pauseReason, labels)}. Kiểm tra mạng rồi bấm Tiếp tục.`, ...none };
   if (q.paused) return { tone: "paused", title: "Hàng chờ đang tạm dừng", detail: null, ...none };
   const cur = q.current;
   const curText = cur ? `${nameOf(cur.story)} · ${cur.chapter}` : null;
@@ -110,9 +150,8 @@ export function selectAllState(checked: number, total: number): "all" | "none" |
 }
 
 /** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
-export function providerStatus(p: { name: string; configured: boolean }, lastTest: "ok" | "fail" | undefined): Badge {
-  if (p.name === "edge") return { tone: "ok", text: "Sẵn sàng" };
-  if (!p.configured) return { tone: "none", text: "Chưa cấu hình" };
+export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" | undefined): Badge {
+  if (p.builtin) return { tone: "ok", text: "Sẵn sàng" };
   if (lastTest === "fail") return { tone: "err", text: "Lỗi kết nối" };
   return { tone: "ok", text: "Đã cấu hình" };
 }

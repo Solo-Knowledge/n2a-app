@@ -197,6 +197,13 @@ input[type="radio"] { accent-color: var(--accent); padding: 0; width: 15px; heig
 .pick-name { min-width: 0; overflow-wrap: anywhere; }
 .remove-row { display: flex; gap: 10px; align-items: center; padding: 6px 10px; }
 .form .voice-change { margin: 0; font-size: 13.5px; }
+.section-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; width: 100%; }
+.key-row { display: flex; gap: 8px; align-items: center; }
+.key-row input { flex: 1; min-width: 0; }
+.field-note { font-size: 12px; }
+textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; resize: vertical; }
+.test-image { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.test-image img { max-width: 200px; max-height: 200px; border-radius: 8px; border: 1px solid var(--line); background: var(--line); }
 .actions.wrap { flex-wrap: wrap; }
 .setup { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 100vh; text-align: center; }
 .setup > * { margin: 0; max-width: 560px; overflow-wrap: anywhere; }

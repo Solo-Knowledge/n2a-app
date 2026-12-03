@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, useProviderLabels } from "./api";
 import { Modal, useUi } from "./ui";
 import { selectAllState, voiceLabel } from "./view";
 
@@ -11,6 +11,7 @@ type Preview = Awaited<ReturnType<typeof api.previewDefaultVoice>>;
  */
 export function DefaultVoiceDialog({ provider, voice, onClose }: { provider: string; voice: string; onClose: (changed: boolean) => void }) {
   const { notify } = useUi();
+  const labels = useProviderLabels();
   const [pre, setPre] = useState<Preview | null>(null);
   const [off, setOff] = useState<Set<string>>(new Set()); // stories the user unticked: they keep the old voice
   const [busy, setBusy] = useState(false);
@@ -43,7 +44,7 @@ export function DefaultVoiceDialog({ provider, voice, onClose }: { provider: str
 
   if (!pre) return null;
   const toggle = (slug: string) => setOff((o) => (o.has(slug) ? new Set([...o].filter((s) => s !== slug)) : new Set(o).add(slug)));
-  const oldLabel = voiceLabel(pre.old.provider, pre.old.voice);
+  const oldLabel = voiceLabel(pre.old.provider, pre.old.voice, labels);
 
   const apply = async () => {
     setBusy(true);
@@ -62,7 +63,7 @@ export function DefaultVoiceDialog({ provider, voice, onClose }: { provider: str
     <Modal title="Đổi giọng mặc định" onClose={() => onClose(false)} wide>
       <div className="form">
         <p className="voice-change"><span className="muted">Cũ:</span> {oldLabel}</p>
-        <p className="voice-change"><span className="muted">Mới:</span> {voiceLabel(provider, voice)}</p>
+        <p className="voice-change"><span className="muted">Mới:</span> {voiceLabel(provider, voice, labels)}</p>
         <p className="muted">Truyện đang dùng giọng mặc định:</p>
         <label className="check pick-all">
           <input

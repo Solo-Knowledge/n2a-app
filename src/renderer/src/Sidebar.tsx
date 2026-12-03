@@ -1,6 +1,6 @@
 import { Library, ListChecks, Pause, Play, Settings } from "lucide-react";
 import type { ReactNode } from "react";
-import { api, errorText, useLive } from "./api";
+import { api, errorText, useLive, useProviderLabels } from "./api";
 import { fmtClock, Progress, useUi } from "./ui";
 import { nameLookup, queueView } from "./view";
 
@@ -10,6 +10,7 @@ export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; 
   const { notify } = useUi();
   const { data: q } = useLive(() => api.queueStatus(), []);
   const { data: overview } = useLive(() => api.overview(), []);
+  const labels = useProviderLabels();
   const act = (fn: () => Promise<unknown>) => fn().catch((e) => notify(errorText(e), "error"));
   const item = (t: Tab, icon: ReactNode, label: string, badge?: number) => (
     <button className="nav-item" aria-current={tab === t} onClick={() => go(t)}>
@@ -18,7 +19,7 @@ export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; 
       {badge ? <span className="nav-badge">{badge}</span> : null}
     </button>
   );
-  const v = q ? queueView(q, nameLookup(overview?.stories), fmtClock) : null;
+  const v = q ? queueView(q, nameLookup(overview?.stories), fmtClock, labels) : null;
   const text = v && (
     <>
       <strong>{v.title}</strong>
