@@ -49,11 +49,12 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 | `queue pause` / `resume` | `{ paused, reason }` |
 | `cache clean` | `{ removed, freedBytes }` |
 
-**Giọng = cặp provider + giọng.** Provider là `edge`, `azure`, `google` hoặc `openai` (key của ba provider trả phí do app lưu trong `config.json`, CLI không có lệnh nhập key).
+**Giọng = cặp provider + giọng.** Provider là `edge` hoặc id của một provider TTS custom (`c-xxxxxx`, khai báo trong app, lưu trong `config.json`; CLI không có lệnh khai báo). `n2a voices --json` (không có `--provider`) liệt kê giọng của mọi provider TTS: mảng `{ provider, id, name, language, gender }`; giọng `*` là giọng mặc định của model. Id provider ảnh không dùng làm giọng được (`InputError`).
+- Lần đầu mở một thư viện cũ có truyện hoặc giọng mặc định dùng Azure/Google/OpenAI (đã bỏ), lệnh thư viện in **một lần** ra stderr câu báo chúng đã được chuyển về giọng mặc định/Edge; câu này không bao giờ vào stdout `--json`.
 
 - **Thông tin truyện** (`story show` / `story set`): `{ id, slug, name, sourceUrl, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, provider, voice, rate, effectiveProvider, effectiveVoice, effectiveRate }`. `provider` và `voice` luôn cùng `null` (theo giọng mặc định) hoặc cùng có giá trị.
 - `--voice V` mà không có `--provider` thì hiểu là provider hiện tại của mục đang sửa (với truyện đang theo mặc định là provider mặc định). `story set --voice default` (hoặc `--provider default`) trả truyện về giọng mặc định. Đổi sang provider khác thì phải kèm `--voice`.
-- Provider chưa có key: lỗi `InputError` (mã 2), thông điệp `Chưa cấu hình provider <Nhãn>. Vào Cài đặt › Provider để nhập key.`
+- Provider không còn (hoặc là provider ảnh): lỗi `InputError` (mã 2), thông điệp `Provider '<id>' không còn tồn tại. Hãy chọn giọng khác cho truyện.`
 - `defaults set --provider P --voice V --keep <slug> --keep <slug2>`: khi đổi giọng mặc định, các truyện đang theo mặc định đi theo giọng mới, trừ những truyện nêu trong `--keep`: chúng được ghim vào giọng mặc định cũ (cả provider lẫn giọng). Mỗi slug trong `--keep` phải là truyện đang theo mặc định, nếu không là `InputError` và không đổi gì. `--keep` không có tác dụng khi giọng không đổi.
 
 **Trạng thái chương:** `{ id, position, title, sourceUrl, state, reasons, notes, videoFile, durationS, renamePending }`
@@ -78,7 +79,7 @@ Mỗi dòng là một sự kiện, trường `event`:
 | `chapter-done` | `jobId`, `chapterId`, `file`, `durationS` |
 | `chapter-failed` | `jobId`, `chapterId`, `error` |
 | `job-done` | `jobId`, `status` (`xong` \| `xong-co-loi`) |
-| `queue-paused` | `reason`: `tay` (tạm dừng bằng tay) hoặc tên provider (`edge`, `azure`, …) vừa lỗi tạm thời liên tiếp |
+| `queue-paused` | `reason`: `tay` (tạm dừng bằng tay) hoặc id provider (`edge`, `c-…`) vừa lỗi tạm thời liên tiếp |
 | `stopped` | `done`, `failed`, `jobs`, `paused`, `pauseReason`, `edgeBlocked`, `interrupted`, `lostLock` (`edgeBlocked` giữ tên cũ: nghĩa là một dịch vụ đọc có vẻ bị chặn, không riêng Edge) |
 
 `stopped` luôn là sự kiện cuối khi chạy xong (kể cả hàng chờ đang tạm dừng từ trước: `paused: true`). Nếu không lấy được khoá (mã 3) thì dòng cuối là `{"error":{"code":"Busy",…}}`.

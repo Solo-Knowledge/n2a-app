@@ -97,7 +97,7 @@ export function CustomFields({
         <>
           <label className="field">
             <span>Giọng</span>
-            <input value={form.voicesText} placeholder="alloy, nova" onChange={(e) => onChange({ voicesText: e.target.value })} spellCheck={false} />
+            <input aria-label="Giọng" value={form.voicesText} placeholder="alloy, nova" onChange={(e) => onChange({ voicesText: e.target.value })} spellCheck={false} />
             <span className="muted field-note">Cách nhau bằng dấu phẩy. Để trống = giọng mặc định của model.</span>
           </label>
           <label className="field">
@@ -109,6 +109,7 @@ export function CustomFields({
       <label className="field">
         <span>Tham số thêm (JSON)</span>
         <textarea
+          aria-label="Tham số thêm (JSON)"
           className="code"
           rows={3}
           value={form.extraText}
