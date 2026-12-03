@@ -2,6 +2,8 @@
 
 Ngày: 2026-12-03 · Thay phần "ba provider làm sẵn" của [nhiều provider TTS](2026-12-01-nhieu-provider-tts-design.md). Phần còn lại của spec đó vẫn giữ nguyên: giọng là cặp (provider, giọng), giọng mặc định, hộp xác nhận, xóa provider, `config.json`.
 
+> Nối với provider custom (provider ảnh/văn bản dùng cho ảnh bìa và tóm tắt, khoá `ai` của `config.json`): xem [spec nối](2026-12-03-noi-anh-bia-provider-custom-design.md).
+
 ## Mục đích
 
 Người dùng gọi TTS và tạo ảnh qua một gateway tương thích OpenAI chạy ở máy mình, ví dụ `http://localhost:20128/v1`. Gateway đó có hai endpoint:

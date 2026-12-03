@@ -2,6 +2,8 @@
 
 Ngày: 2026-12-03 · Mở rộng phần thumbnail và nền video của [giai đoạn 2](2026-11-30-n2a-phase-2-design.md), mục 3.3.
 
+> Nối với provider custom (provider ảnh/văn bản dùng cho ảnh bìa và tóm tắt, khoá `ai` của `config.json`): xem [spec nối](2026-12-03-noi-anh-bia-provider-custom-design.md).
+
 ## Mục đích
 
 Thumbnail của truyện chính là ảnh bìa: nó hiện trong app, được chép sang làm nền video, và người dùng muốn dùng luôn nó làm ảnh bìa khi đăng truyện. Hiện tại người dùng phải tự tìm ảnh, hoặc nhận thumbnail tự tạo (nền trắng, tên truyện chữ đen). Người dùng muốn n2a **tự tạo ảnh bìa bằng AI** từ tên truyện và nội dung truyện. Nội dung lấy từ **mô tả truyện**, do người dùng tự viết hoặc do AI tóm tắt từ các chương đã có.

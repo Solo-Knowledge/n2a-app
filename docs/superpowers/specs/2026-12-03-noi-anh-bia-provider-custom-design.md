@@ -148,7 +148,7 @@ Lựa chọn không bao giờ được ghi tự động: bước 2 chỉ là cá
 }
 ```
 
-- Lựa chọn nằm ở khóa cấp cao **`ai`**, không nằm trong `providers` (H10). Đọc/ghi qua `user-config.ts` (ghi gộp như mọi khóa khác), một cặp hàm `readAiChoice(env)` / `writeAiChoice(patch, env)` đặt ở `src/core/providers/config.ts` *(quyết định của Claude: cùng chỗ với mọi thứ đọc `providers`, để `removeProvider` xóa được lựa chọn trong cùng một lần ghi)*.
+- Lựa chọn nằm ở khóa cấp cao **`ai`**, không nằm trong `providers` (H10). Đọc/ghi qua `user-config.ts` (ghi gộp như mọi khóa khác), các hàm `readAiChoice(env)`, `setAiChoice(slot, id, env)` và `pickAiProvider(slot, env)` (quy tắc chọn ở mục 2.3, dùng chung cho `core/ai` và `api.providers()`) đặt ở `src/core/providers/config.ts` *(quyết định của Claude: cùng chỗ với mọi thứ đọc `providers`, để `removeProvider` xóa được lựa chọn trong cùng một lần ghi)*.
 - Xóa provider đang là `coverImage` / `summaryText`: cùng lần ghi xóa luôn lựa chọn. Hộp xác nhận xóa ghi thêm "Provider này đang dùng để tạo ảnh bìa." / "… để tóm tắt truyện."
 
 ## 3. Chọn provider cho ảnh bìa và cho tóm tắt (đã quyết: S1)
