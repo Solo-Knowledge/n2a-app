@@ -123,7 +123,7 @@ test("a malformed voice is permanent and never reaches the service", async () =>
 test("registered as 'edge'", () => {
   expect(getProvider("edge").name).toBe("edge");
   expect(new EdgeProvider().maxChunkChars).toBe(1000);
-  expect(() => getProvider("nope")).toThrow(/edge.*fake/);
+  expect(() => getProvider("nope", { N2A_CONFIG_DIR: "/nonexistent-n2a" })).toThrow(/không còn tồn tại/);
 });
 
 test("the deadline turns a silent connection into a transient error and aborts it", async () => {

@@ -340,7 +340,7 @@ async function runCommand(args: string[], io: Io, o: LibraryRunOptions, open: (f
   const named = (values as Values).provider;
   const which =
     typeof named === "string"
-      ? { provider: (o.providerFactory ?? getProvider)(named) }
+      ? { provider: o.providerFactory ? o.providerFactory(named) : getProvider(named, o.env ?? process.env) }
       : { providerFor: o.providerFactory ?? ((name: string) => getProvider(name, o.env ?? process.env)) };
   const tools = await (o.tools ?? resolveFfmpeg)();
   const lib = open(values.library as string | undefined);

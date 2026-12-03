@@ -13,7 +13,7 @@ function fakeFetch(body: Uint8Array | string = MP3, status = 200): { fetch: Fetc
   const calls: Call[] = [];
   const f: Fetch = async (url, init) => {
     calls.push({ url: String(url), init: init ?? {} });
-    return new Response(body, { status });
+    return new Response(body as BodyInit, { status });
   };
   return { fetch: f, calls };
 }

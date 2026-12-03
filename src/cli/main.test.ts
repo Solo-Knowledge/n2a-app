@@ -4,20 +4,12 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FFmpegMissing, resolveFfmpeg } from "../core/media/ffmpeg";
-import { PermanentProviderError, type ProviderMeta, registerProvider as register, TransientProviderError } from "../core/providers/base";
+import { PermanentProviderError, registerProvider as register, TransientProviderError } from "../core/providers/base";
+import { saveCustomProvider } from "../core/providers/config";
 import { FakeProvider } from "../core/providers/fake";
 import { abortedSoon, normalizeDisplayPath, run, type RunOptions } from "./main";
 
-const meta = (name: string, fields: ProviderMeta["fields"] = []): ProviderMeta => ({
-  name,
-  label: name,
-  free: true,
-  removable: false,
-  hidden: true,
-  fields,
-});
-const registerProvider = (name: string, factory: Parameters<typeof register>[1], fields?: ProviderMeta["fields"]) =>
-  register(meta(name, fields), factory);
+const registerProvider = (name: string, factory: Parameters<typeof register>[1]) => register({ name, label: name, hidden: true }, factory);
 
 const pkgVersion: string = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
 const FIRST_LINE = "n2a — chuyển tiểu thuyết tiếng Việt thành sách nói";
@@ -95,11 +87,10 @@ test("missing input exits 2", async () => {
   expect((await call(["convert", "khong-co.txt", "--provider", "fake"])).code).toBe(2);
 });
 
-test("unknown provider exits 2 and lists providers", async () => {
-  const r = await call(["convert", "c1.txt", "--provider", "nope"]);
+test("unknown provider exits 2 and says it does not exist", async () => {
+  const r = await call(["convert", "c1.txt", "--provider", "nope"], { env: { N2A_CONFIG_DIR: join(dir, "cfg") } });
   expect(r.code).toBe(2);
-  expect(r.err).toContain("edge");
-  expect(r.err).toContain("fake");
+  expect(r.err).toBe("Provider 'nope' không còn tồn tại. Hãy chọn giọng khác cho truyện.\n");
 });
 
 test.each([["0"], ["-1"], ["abc"]])("--rate %s exits 2", async (rate) => {
@@ -183,13 +174,35 @@ test("an abort wins over an error that follows it", async () => {
   expect(r.code).toBe(130);
 });
 
-test("an unconfigured provider exits 2 with the standard message", async () => {
-  registerProvider("test-keyed-cli", () => new FakeProvider(), [{ id: "apiKey", label: "API key", secret: true }]);
-  const r = await call(["voices", "--provider", "test-keyed-cli"], { env: { N2A_CONFIG_DIR: join(dir, "cfg") } });
-  expect(r.code).toBe(2);
-  expect(r.err).toBe("Chưa cấu hình provider test-keyed-cli. Vào Cài đặt › Provider để nhập key.\n");
-  const c = await call(["convert", "c1.txt", "--provider", "test-keyed-cli"], { env: { N2A_CONFIG_DIR: join(dir, "cfg") } });
-  expect(c.code).toBe(2);
+async function withCustom(): Promise<Record<string, string>> {
+  const env = { N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake" };
+  const common = { baseUrl: "http://localhost:1/v1", apiKey: "", model: "", extra: {} };
+  await saveCustomProvider({ id: "c-aaaaaa", kind: "tts", label: "Gateway", ...common, voices: ["alloy"], maxChunkChars: 4000 }, env);
+  await saveCustomProvider({ id: "c-bbbbbb", kind: "image", label: "Ảnh", ...common }, env);
+  return env;
+}
+
+test("voices without --provider lists Edge and every custom TTS provider, with the provider first", async () => {
+  const r = await call(["voices"], { env: await withCustom() });
+  expect(r.code).toBe(0);
+  expect(r.out).toBe("edge\tfake-vi\t-\tFake Vietnamese\nc-aaaaaa\talloy\t-\talloy\n");
+});
+
+test("voices --json gives the provider of each voice", async () => {
+  const env = await withCustom();
+  const all = JSON.parse((await call(["voices", "--json"], { env })).out);
+  expect(all).toEqual([
+    { provider: "edge", id: "fake-vi", name: "Fake Vietnamese", language: "vi-VN", gender: null },
+    { provider: "c-aaaaaa", id: "alloy", name: "alloy", language: "vi", gender: null },
+  ]);
+  const one = await call(["voices", "--provider", "c-aaaaaa"], { env });
+  expect(one.out).toBe("alloy\t-\talloy\n");
+});
+
+test("an image provider is not a voice provider: exit 2", async () => {
+  const env = await withCustom();
+  expect((await call(["voices", "--provider", "c-bbbbbb"], { env })).code).toBe(2);
+  expect((await call(["convert", "c1.txt", "--provider", "c-bbbbbb"], { env })).code).toBe(2);
 });
 
 test("voices: a provider failure exits 1 without a stack trace", async () => {

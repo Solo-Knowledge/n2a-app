@@ -21,7 +21,7 @@ function fakeFetch(...responses: (() => Response)[]): { fetch: Fetch; calls: Cal
   return { fetch: f, calls };
 }
 const json = (v: unknown, status = 200) => () => new Response(JSON.stringify(v), { status });
-const bytes = (b: Uint8Array, status = 200) => () => new Response(b, { status });
+const bytes = (b: Uint8Array, status = 200) => () => new Response(b as BodyInit, { status });
 
 const cfg = (o: Partial<CustomImageConfig> = {}): CustomImageConfig => ({
   id: "c-bbbbbb",

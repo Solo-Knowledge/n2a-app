@@ -112,7 +112,7 @@ describe("library commands", () => {
     // no injected factory: the real registry answers
     const bad = await call(["run", "--provider", "nope"], { providerFactory: undefined });
     expect(bad.code).toBe(2);
-    expect(bad.err).toContain("Không có provider 'nope'");
+    expect(bad.err).toContain("Provider 'nope' không còn tồn tại");
     const ok = await call(["run", "--provider", "fake", "--json"]);
     expect(ok.code).toBe(0);
     expect(ok.lines().at(-1)).toMatchObject({ event: "stopped", done: 1, failed: 0, pauseReason: null });
@@ -128,7 +128,7 @@ describe("library commands", () => {
     expect(lone.code).toBe(2);
     const unknown = await call(["defaults", "set", "--provider", "nope", "--voice", "x"]);
     expect(unknown.code).toBe(2);
-    expect(unknown.err).toContain("Không có provider 'nope'");
+    expect(unknown.err).toContain("Provider 'nope' không còn tồn tại");
   });
 
   test("human output and --library / N2A_LIBRARY precedence", async () => {
