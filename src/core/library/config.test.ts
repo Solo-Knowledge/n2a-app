@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { readProviderSettings, writeProviderSettings } from "../providers/config";
+import { readCustomProvider, saveCustomProvider } from "../providers/config";
 import { configFile, readUserConfig, updateUserConfig } from "../user-config";
 import { readConfiguredLibrary, writeConfiguredLibrary } from "./config";
 import { ProcessingError } from "./errors";
@@ -28,10 +28,11 @@ test("updateUserConfig keeps library", async () => {
 test("saving a provider keeps the library, and choosing a library keeps the provider", async () => {
   const env = tmpEnv();
   await writeConfiguredLibrary("/one", env);
-  await writeProviderSettings("openai", { apiKey: "k" }, env);
+  const gw = { id: "c-aaaaaa", kind: "image" as const, label: "G", baseUrl: "http://g/v1", apiKey: "k", model: "m", extra: {} };
+  await saveCustomProvider(gw, env);
   expect(readConfiguredLibrary(env)).toBe("/one");
   await writeConfiguredLibrary("/two", env);
-  expect(readProviderSettings("openai", env)).toEqual({ apiKey: "k" });
+  expect(readCustomProvider("c-aaaaaa", env)).toEqual(gw);
   expect(readConfiguredLibrary(env)).toBe("/two");
 });
 

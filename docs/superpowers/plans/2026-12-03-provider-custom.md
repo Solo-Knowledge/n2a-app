@@ -6,7 +6,7 @@
 
 **Architecture:**
 - `config.json` giữ mục custom dưới `providers.<id>` có `kind`. `src/core/providers/config.ts` đọc có kiểu, kiểm tra và ghi (ghi luôn dọn mục cũ không hợp lệ).
-- Registry `base.ts` chỉ còn provider có code riêng (`edge`, `fake`). `getProvider(id)` / `getImageProvider(id)` trong `index.ts` đọc mục custom từ file mỗi lần gọi và dựng `OpenAICompatibleTTS` / `OpenAICompatibleImage`.
+- Registry `base.ts` chỉ còn provider có code riêng (`edge`, `fake`). `getProvider(id)` / `getImageGenerator(id)` trong `index.ts` đọc mục custom từ file mỗi lần gọi và dựng `OpenAICompatibleTTS` / `OpenAICompatibleImage`.
 - Khóa cache chunk thêm `cacheTag` (băm cấu hình provider); Edge không có nên khóa cũ giữ nguyên.
 - Migration thư viện đưa truyện/mặc định dùng ba provider cũ về mặc định/Edge, để lại `settings.notice` hiện một lần.
 - App: API mới (`createProvider`, `testProvider(id|null, kind, draft)`, `generateTestImage`, `takeNotice`), màn Cài đặt hai nhóm provider.
@@ -17,11 +17,13 @@
 
 ## Global Constraints
 
+- Hợp đồng với teammate nối (`docs/superpowers/specs/2026-12-03-noi-anh-bia-provider-custom-design.md` mục 2.1): tên `ImageGenerator`/`getImageGenerator`/`FakeImageGenerator` (không dùng `ImageProvider`, vốn là tên của `core/ai`); body ảnh `{...extra, model, prompt, n: 1}` và `n` là khóa cấm; `CUSTOM_KINDS` + `listCustomProviders(kind?, env)` không trả key; ghi `config.json` chỉ đụng khóa `providers`; không lớp nào tự thử lại `POST /images/generations` (tải `url` được thử lại 1 lần khi lỗi tạm thời, tối đa 20 MB, cùng `signal`); `core/providers` không import `core/ai`; migration của nhánh này sẽ là số 6 sau khi rebase, test hạ cấp ghi cứng số phiên bản, không dùng `SCHEMA_VERSION - 1`.
+
 - Mọi chữ người dùng thấy bằng tiếng Việt.
 - `core/providers` và `core/user-config.ts` không import `core/library` (được import `core/text/loader` để dùng `InputError`). Không thêm dependency, chỉ `fetch` qua `http.ts`.
 - Không tạo hay sửa `src/core/ai/` (vùng của teammate khác). API ảnh custom phải gọi được từ đó: thuần, không import UI hay library.
 - Id provider custom: `c-` + 6 ký tự `[a-z0-9]`, sinh khi tạo, không đổi, không trùng id đã có.
-- Khóa `extra` cấm — TTS: `model`, `input`, `voice`, `speed`; ảnh: `model`, `prompt`.
+- Khóa `extra` cấm — TTS: `model`, `input`, `voice`, `speed`; ảnh: `model`, `prompt`, `n`.
 - `maxChunkChars`: mặc định 4000, nguyên trong 200–10000.
 - Giọng đặc biệt `*`, tên `Giọng mặc định của model`, khi danh sách `voices` rỗng; khi đó không gửi `voice`.
 - `speed` chỉ gửi khi `rate ≠ 1`, kẹp 0.25–4. `response_format` mặc định `"mp3"` khi `extra` không đặt.
@@ -33,7 +35,7 @@
   - `Giọng mặc định (Azure/Google/OpenAI) đã đổi về Edge · vi-VN-HoaiMyNeural; M truyện theo mặc định sẽ đọc bằng giọng này.`
   - `Đổi model hoặc tham số chỉ áp dụng cho chương làm sau; video đã có không bị đánh dấu làm lại.`
 - Timeout tạo ảnh 120 giây. `testConnection` TTS = synthesize `Xin chào.` với giọng đầu tiên; ảnh = `GET {baseUrl}/models`.
-- `N2A_PROVIDER=fake`: thay mọi provider TTS; với custom TTS chỉ thay `synthesize`/`testConnection`, `listVoices` vẫn trả giọng đã cấu hình. Provider ảnh dùng `FakeImageProvider` (PNG cố định).
+- `N2A_PROVIDER=fake`: thay mọi provider TTS; với custom TTS chỉ thay `synthesize`/`testConnection`, `listVoices` vẫn trả giọng đã cấu hình. Provider ảnh dùng `FakeImageGenerator` (PNG cố định).
 - Kiểm tra cuối: `N2A_OUT_DIR=<tmpdir> npm run check`.
 
 ## Review Focus
@@ -120,13 +122,13 @@
 - Create: `src/core/providers/image-base.ts`, `src/core/providers/openai-compatible-image.ts`, `src/core/providers/fake-image.ts`, test `openai-compatible-image.test.ts`
 
 **Interfaces — Produces:**
-- `image-base.ts`: `type ImageFormat = "png" | "jpeg" | "webp"`; `type GeneratedImage = { data: Uint8Array; format: ImageFormat }`; `interface ImageProvider { readonly name: string; generate(prompt: string, signal?: AbortSignal): Promise<GeneratedImage>; testConnection(signal?: AbortSignal): Promise<{ note: string | null }> }`; `detectImageFormat(b: Uint8Array): ImageFormat | null`.
-- `openai-compatible-image.ts`: `const IMAGE_TIMEOUT_MS = 120_000`; `class OpenAICompatibleImage implements ImageProvider` — `constructor(cfg: CustomImageConfig, o?: { fetch?: Fetch; timeoutMs?: number })`.
+- `image-base.ts`: `type ImageFormat = "png" | "jpeg" | "webp"`; `type GeneratedImage = { data: Uint8Array; format: ImageFormat }`; `interface ImageGenerator { readonly name: string; generate(prompt: string, signal?: AbortSignal): Promise<GeneratedImage>; testConnection(signal?: AbortSignal): Promise<{ note: string | null }> }`; `detectImageFormat(b: Uint8Array): ImageFormat | null`.
+- `openai-compatible-image.ts`: `const IMAGE_TIMEOUT_MS = 120_000`; `class OpenAICompatibleImage implements ImageGenerator` — `constructor(cfg: CustomImageConfig, o?: { fetch?: Fetch; timeoutMs?: number })`.
   - `generate`: `POST {baseUrl}/images/generations` body `{...extra, model, prompt}`; `data[0].b64_json` → giải mã; `data[0].url` → GET url **không** gửi key; không có ảnh → `PermanentProviderError` `Gateway không trả về ảnh.`; định dạng lạ → `PermanentProviderError` `Gateway trả về định dạng ảnh không hỗ trợ (chỉ nhận png/jpeg/webp)`.
   - `testConnection`: `GET {baseUrl}/models` có key; 2xx → `{note:null}`; `HttpStatusError` 404/405 → `{note: <thông điệp cố định>}`; còn lại ném.
-- `fake-image.ts`: `class FakeImageProvider implements ImageProvider` (name `fake`, trả PNG 1×1 cố định, `testConnection` → `{note:null}`); `export const FAKE_PNG: Uint8Array`.
+- `fake-image.ts`: `class FakeImageGenerator implements ImageGenerator` (name `fake`, trả PNG 1×1 cố định, `testConnection` → `{note:null}`); `export const FAKE_PNG: Uint8Array`.
 
-- [ ] **Step 1: Write failing tests:** b64 PNG → `{format:"png"}` đúng byte; url → lần gọi thứ hai GET url đó, không có Authorization; JPEG (`FF D8 FF`) và WebP (`RIFF....WEBP`) nhận đúng; byte lạ → lỗi cố định; `data: []` → lỗi; timeout: `timeoutMs: 20` + fetch treo tới khi abort → `TransientProviderError`; testConnection 404 → note, 401 → `PermanentProviderError`; `FakeImageProvider` trả PNG.
+- [ ] **Step 1: Write failing tests:** b64 PNG → `{format:"png"}` đúng byte; url → lần gọi thứ hai GET url đó, không có Authorization; JPEG (`FF D8 FF`) và WebP (`RIFF....WEBP`) nhận đúng; byte lạ → lỗi cố định; `data: []` → lỗi; timeout: `timeoutMs: 20` + fetch treo tới khi abort → `TransientProviderError`; testConnection 404 → note, 401 → `PermanentProviderError`; `FakeImageGenerator` trả PNG.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** PASS.
 - [ ] **Step 5:** Commit `feat(core): provider tạo ảnh tương thích OpenAI`.
 
@@ -141,8 +143,8 @@
 - `registerProvider(meta: { name: string; label: string; hidden?: boolean }, factory: () => TTSProvider)` (base.ts) ; `builtinProviders(): { name: string; label: string }[]` (không hidden) — Edge.
 - `getProvider(id: string, env?): TTSProvider` — builtin → registry (tôn trọng `N2A_PROVIDER`); custom `kind:"tts"` → `ttsFromConfig`; custom khác kind → `UnknownProviderError`; không có → `UnknownProviderError("Provider '<id>' không còn tồn tại. Hãy chọn giọng khác cho truyện.")`, trừ khi `N2A_PROVIDER` đặt (khi đó trả provider đóng vai, như cũ).
 - `ttsFromConfig(cfg: CustomTTSConfig, env?): TTSProvider` — có `N2A_PROVIDER`: object `{ name: <tên đóng vai>, maxChunkChars, listVoices: thật, synthesize/testConnection: của provider đóng vai }`.
-- `getImageProvider(id: string, env?): ImageProvider`; `imageFromConfig(cfg: CustomImageConfig, env?): ImageProvider` (`N2A_PROVIDER=fake` → `FakeImageProvider`).
-- `listCustomImageProviders(env?): CustomImageConfig[]` (tái xuất `readCustomProviders(env,"image")`) — cho `src/core/ai`.
+- `getImageGenerator(id: string, env?): ImageGenerator`; `imageGeneratorFromConfig(cfg: CustomImageConfig, env?): ImageGenerator` (`N2A_PROVIDER=fake` → `FakeImageGenerator`).
+- `listCustomImageGenerators(env?): CustomImageConfig[]` (tái xuất `readCustomProviders(env,"image")`) — cho `src/core/ai`.
 - `testProvider(p: TTSProvider, signal?)` giữ.
 - CLI `voices`: `--provider` không mặc định; không có thì liệt kê Edge rồi mọi custom TTS, mỗi dòng `provider\tid\tgender\tname`; có `--provider` thì giữ định dạng cũ. `--json` (mới) in mảng `{provider,id,name,language,gender}`.
 
@@ -151,7 +153,7 @@
   - `an image provider id is not a TTS provider` → `UnknownProviderError`, kể cả với `N2A_PROVIDER: "fake"`.
   - `a saved tts entry builds OpenAICompatibleTTS named by its id`, đọc lại file mỗi lần (lưu → đổi model → `cacheTag` khác).
   - `N2A_PROVIDER=fake keeps the configured voices of a custom provider` → `listVoices()` là `alloy, nova`; `synthesize` trả wav giả; `edge` → `fake`.
-  - `getImageProvider` ngược lại: tts id → Unknown; image id + fake → `FakeImageProvider`.
+  - `getImageGenerator` ngược lại: tts id → Unknown; image id + fake → `FakeImageGenerator`.
   - `main.test.ts`: `voices without --provider lists Edge and every custom tts provider` (`N2A_PROVIDER=fake`, cfg có một tts `c-aaaaaa` voices `alloy`) → chứa `edge\tfake-vi` và `c-aaaaaa\talloy`; `--json` → mảng có `provider`.
   - `library.test.ts`: chỗ cũ mong `Chưa cấu hình provider …` đổi sang `không còn tồn tại`.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement; network test dùng `N2A_OAI_BASE_URL`, `N2A_OAI_KEY`, `N2A_OAI_MODEL`, `N2A_OAI_VOICE` (tùy, mặc định `*`) và `describe.skipIf`.
@@ -168,7 +170,7 @@
 
 Migration (một chuỗi SQL): `ALTER TABLE settings ADD COLUMN notice TEXT;` → tính notice bằng `CASE`/subquery trước khi đổi dữ liệu (M = số truyện `provider IS NULL OR provider IN (...)`, hai câu nối bằng một dấu cách, không có gì → NULL) → `UPDATE stories SET provider=NULL, voice=NULL WHERE provider IN ('azure','google','openai')` → `UPDATE settings SET provider='edge', voice='vi-VN-HoaiMyNeural' WHERE provider IN (...)`.
 
-- [ ] **Step 1: Write failing tests** (`open.test.ts`; dựng thư viện "cũ" bằng cách tạo thư viện mới, `ALTER TABLE settings DROP COLUMN notice`, `PRAGMA user_version = SCHEMA_VERSION - 1`, ghi dữ liệu azure/google/openai bằng SQL, rồi mở lại):
+- [ ] **Step 1: Write failing tests** (`open.test.ts`; dựng thư viện "cũ" bằng cách tạo thư viện mới, `ALTER TABLE settings DROP COLUMN notice`, `PRAGMA user_version = 4` (số ghi cứng), ghi dữ liệu azure/google/openai bằng SQL, rồi mở lại):
   - `stories on azure/google/openai go back to the default, their rate stays` + notice `2 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.`
   - `a default on openai becomes edge HoaiMy and the notice counts stories on the default` → cả hai câu.
   - `nothing to move leaves no notice`; `takeNotice returns it once`.
@@ -182,7 +184,7 @@ Migration (một chuỗi SQL): `ALTER TABLE settings ADD COLUMN notice TEXT;` �
 - Modify: `src/main/api.ts`, `src/main/controller.ts`, `src/main/controller.test.ts`
 
 **Interfaces — Produces (renderer gọi qua `api.*`):**
-- Controller deps: `providers?: { tts(id: string, draft?: CustomTTSConfig): TTSProvider; image(id: string, draft?: CustomImageConfig): ImageProvider }`; method `ttsProvider(id, draft?)`, `imageProvider(id, draft?)` (mặc định `getProvider`/`ttsFromConfig`, `getImageProvider`/`imageFromConfig`).
+- Controller deps: `providers?: { tts(id: string, draft?: CustomTTSConfig): TTSProvider; image(id: string, draft?: CustomImageConfig): ImageGenerator }`; method `ttsProvider(id, draft?)`, `imageProvider(id, draft?)` (mặc định `getProvider`/`ttsFromConfig`, `getImageGenerator`/`imageGeneratorFromConfig`).
 - `type ProviderDraftIn = { label: string; baseUrl: string; apiKey: string; clearKey?: boolean; model: string; extra: Record<string, unknown>; voices?: string[]; maxChunkChars?: number }`
 - `providers(): { id: string; kind: CustomKind; label: string; builtin: boolean; configured: boolean; values: null | { label; baseUrl; model; extra; voices: string[]; maxChunkChars: number | null; hasKey: boolean } }[]` — Edge đầu, `values: null`.
 - `createProvider(kind, draft) → { id }`; `saveProvider(id, draft) → null`; `testProvider(id | null, kind, draft) → { voices: Voice[]; note: string | null }`; `generateTestImage(id | null, draft, prompt) → { dataUrl: string; format: ImageFormat; ms: number }`; `providerVoices(id)`; `previewVoice(id, voice, draft?)`; `previewRemoveProvider(id)` (ảnh → `{ blockedByDefault:false, stories:[], inConfig }`); `removeProvider(id)`; `takeNotice() → string | null`.
@@ -204,7 +206,7 @@ Migration (một chuỗi SQL): `ALTER TABLE settings ADD COLUMN notice TEXT;` �
 
 **Files:**
 - Modify: `src/renderer/src/SettingsScreen.tsx`, `ProviderDialog.tsx` (Edge + TTS custom), `RemoveProviderDialog.tsx`, `DefaultVoiceDialog.tsx`, `StoryDialog.tsx`, `StoryScreen.tsx`, `JobsScreen.tsx`/`Sidebar.tsx` (nơi dùng `queueView`), `App.tsx` (toast notice), `view.ts`, `view.test.ts`, `api.ts` (`useProviderLabels`), `styles.css` (nếu cần)
-- Create: `src/renderer/src/ImageProviderDialog.tsx`, `src/renderer/src/CustomFields.tsx`
+- Create: `src/renderer/src/ImageGeneratorDialog.tsx`, `src/renderer/src/CustomFields.tsx`
 
 **Interfaces — Produces (`view.ts`, thuần, có test):**
 - `providerLabel(id: string, labels?: Record<string, string>): string` (Edge mặc định "Edge"); `voiceLabel(provider, voice, labels?)` — giọng `*` hiện `Giọng mặc định của model`.
