@@ -81,3 +81,17 @@ test("a request that outlives its deadline is transient, and a caller's abort st
   setTimeout(() => c.abort(), 5);
   await expect(requestBytes(hang, "X", "https://x/y", {}, c.signal, 5000)).rejects.toMatchObject({ name: "AbortError" });
 });
+
+test("retrySafe: only 429 and a connection that never opened are safe to resend", async () => {
+  const flag = (p: Promise<unknown>) => p.catch((e: unknown) => (e as TransientProviderError).retrySafe);
+  expect(await flag(requestBytes(respond(429), "X", "https://x/y", {}))).toBe(true);
+  expect(await flag(requestBytes(respond(503), "X", "https://x/y", {}))).toBe(false);
+  const failWith = (code: string): Fetch => async () => {
+    throw new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+  };
+  for (const code of ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]) {
+    expect(await flag(requestBytes(failWith(code), "X", "https://x/y", {}))).toBe(true);
+  }
+  expect(await flag(requestBytes(failWith("ECONNRESET"), "X", "https://x/y", {}))).toBe(false);
+  expect(new TransientProviderError("x").retrySafe).toBe(false);
+});

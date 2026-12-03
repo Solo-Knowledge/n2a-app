@@ -9,7 +9,6 @@ import {
   getImageProvider,
   getTextProvider,
   isRetrySafe,
-  retrySafe,
   solidPng,
   SUMMARY_MAX_CHARS,
   summaryPrompt,
@@ -96,7 +95,7 @@ describe("withSafeRetry", () => {
     await expect(
       withSafeRetry(async () => {
         n++;
-        throw retrySafe(new TransientProviderError("x"));
+        throw new TransientProviderError("x", { retrySafe: true });
       }, { sleep }),
     ).rejects.toThrow("x");
     expect(n).toBe(3);
@@ -123,7 +122,7 @@ describe("withSafeRetry", () => {
     let n = 0;
     const r = await withSafeRetry(
       async () => {
-        if (++n < 3) throw retrySafe(new TransientProviderError("429"));
+        if (++n < 3) throw new TransientProviderError("429", { retrySafe: true });
         return "ok";
       },
       { backoffMs: 100, sleep: async (ms) => void waits.push(ms) },
@@ -138,7 +137,7 @@ describe("withSafeRetry", () => {
     const p = withSafeRetry(
       async () => {
         n++;
-        throw retrySafe(new TransientProviderError("429"));
+        throw new TransientProviderError("429", { retrySafe: true });
       },
       { backoffMs: 10_000, signal: ac.signal },
     );
@@ -147,8 +146,8 @@ describe("withSafeRetry", () => {
     expect(n).toBe(1);
   });
 
-  test("isRetrySafe reads a retrySafe flag on a transient error only", () => {
-    expect(isRetrySafe(retrySafe(new TransientProviderError("a")))).toBe(true);
+  test("isRetrySafe reads the retrySafe flag of a transient error only", () => {
+    expect(isRetrySafe(new TransientProviderError("a", { retrySafe: true }))).toBe(true);
     expect(isRetrySafe(new TransientProviderError("a"))).toBe(false);
     expect(isRetrySafe(Object.assign(new PermanentProviderError("a"), { retrySafe: true }))).toBe(false);
   });
