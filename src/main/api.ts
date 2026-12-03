@@ -3,6 +3,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
+import { coverPrompt } from "../core/ai/index";
 import { InputError, ProcessingError } from "../core/library/index";
 import {
   ProviderError,
@@ -64,6 +65,20 @@ async function withTempText<T>(text: string, fn: (path: string) => Promise<T>): 
 
 export function makeApi(c: Controller) {
   const lib = () => c.requireLibrary();
+
+  /** Long AI calls, by the id the renderer chose, so `cancelAi(id)` can stop them. */
+  const aborts = new Map<string, AbortController>();
+  const withAbort = async <T>(requestId: unknown, fn: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    const id = str(requestId, "Yêu cầu");
+    const ac = new AbortController();
+    aborts.get(id)?.abort();
+    aborts.set(id, ac);
+    try {
+      return await fn(ac.signal);
+    } finally {
+      if (aborts.get(id) === ac) aborts.delete(id);
+    }
+  };
 
   /**
    * What the form holds, completed with what is saved: a secret box left blank keeps the saved value
@@ -159,6 +174,32 @@ export function makeApi(c: Controller) {
       });
     },
     deleteStory: (slug: unknown) => lib().deleteStory(str(slug, "Truyện")),
+
+    // ---- AI: description and cover (nothing saved here; picking a cover goes through setStory) ----
+    summarizeStory: (slug: unknown, requestId: unknown) =>
+      withAbort(requestId, (signal) => lib().summarizeStory(str(slug, "Truyện"), { signal })),
+    coverPrompt: (p: any) =>
+      coverPrompt({ name: str(p?.name, "Tên truyện"), description: optStr(p?.description), style: optStr(p?.style) }),
+    /** Each image as its temp path (for setStory) and a data URL (the renderer's CSP only allows data: images). */
+    generateCovers: (p: any, requestId: unknown) =>
+      withAbort(requestId, async (signal) => {
+        const count = p?.count === undefined ? undefined : int(p.count, "Số ảnh");
+        const { files } = await lib().generateCovers({ prompt: str(p?.prompt, "Yêu cầu gửi cho AI"), count, signal });
+        const images = [];
+        for (const path of files) {
+          images.push({ path, dataUrl: `data:${MIME[extname(path).toLowerCase()] ?? "image/png"};base64,${(await readFile(path)).toString("base64")}` });
+        }
+        return { images };
+      }),
+    /** Aborts a running summarizeStory / generateCovers. An unknown id (already finished) is ignored. */
+    cancelAi: (requestId: unknown) => {
+      aborts.get(str(requestId, "Yêu cầu"))?.abort();
+      return null;
+    },
+    discardCovers: (paths: unknown) => {
+      if (!Array.isArray(paths)) throw new InputError("Danh sách ảnh không hợp lệ.");
+      return lib().discardCovers(paths.map((x) => str(x, "Ảnh")));
+    },
 
     // ---- chapters ----
     /** Files are added in natural filename order; one that cannot be read is reported and the rest still go in. */

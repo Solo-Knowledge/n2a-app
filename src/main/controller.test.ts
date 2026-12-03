@@ -7,6 +7,7 @@ import { FONT, getTools, chapterText } from "../core/library/test-helpers";
 import { PermanentProviderError, type ProviderSettings, type TTSProvider } from "../core/providers/base";
 import { readProviderSettings } from "../core/providers/config";
 import { FakeProvider } from "../core/providers/fake";
+import { FakeImageProvider, FakeTextProvider, solidPng } from "../core/ai/index";
 import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,6 +24,7 @@ let created: { name: string; draft: ProviderSettings | undefined }[];
 let fake: FakeProvider;
 let makeProvider: () => TTSProvider;
 const cfgEnv = () => ({ N2A_CONFIG_DIR: join(dir, "cfg") });
+let imageGate: Promise<void> = Promise.resolve();
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string): WorkerHandle {
@@ -48,6 +50,7 @@ beforeEach(async () => {
   created = [];
   fake = new FakeProvider();
   makeProvider = () => fake;
+  imageGate = Promise.resolve();
   ctl = new Controller({
     env: cfgEnv(),
     providers: {
@@ -56,7 +59,14 @@ beforeEach(async () => {
         return makeProvider();
       },
     },
-    libraryOptions: () => ({ tools: getTools, fontPath: FONT, voiceProvider: () => new FakeProvider() }),
+    libraryOptions: () => ({
+      tools: getTools,
+      fontPath: FONT,
+      voiceProvider: () => new FakeProvider(),
+      textProvider: () => new FakeTextProvider(),
+      // a test may hold the image call open with `imageGate`
+      imageProvider: () => new FakeImageProvider({ images: async (n) => (await imageGate, Array.from({ length: n }, () => solidPng(16, 9))) }),
+    }),
     launchWorker: (p) => inProcessWorker(p),
     emit: (e) => events.push(e),
     dialogs: {
@@ -91,6 +101,58 @@ async function files(...names: string[]) {
   }
   return out;
 }
+
+test("AI calls: summary, prompt, covers as data URLs, discard; none of them emits 'changed'", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Kiếm Lai", description: "Mở đầu." });
+  await call("addChapters", "kiem-lai", await files("1.txt"));
+  expect((await call("story", "kiem-lai")).description).toBe("Mở đầu.");
+  events.length = 0;
+  expect(await call("summarizeStory", "kiem-lai", "r0")).toEqual({ description: "Mô tả giả của truyện.", chaptersUsed: 1, truncated: false });
+  expect(await call("coverPrompt", { name: "Kiếm Lai" })).toContain("“Kiếm Lai”");
+  expect(await call("coverPrompt", { name: "Kiếm Lai", description: "Mô tả.", style: "tranh" })).toContain("Phong cách: tranh");
+  const r = await call("generateCovers", { prompt: "p", count: 2 }, "r1");
+  expect(r.images).toHaveLength(2);
+  for (const img of r.images) {
+    expect(img.dataUrl.startsWith("data:image/png;base64,")).toBe(true);
+    expect(existsSync(img.path)).toBe(true);
+  }
+  expect(await call("discardCovers", r.images.map((i: any) => i.path))).toEqual({ removed: 2 });
+  expect(r.images.some((i: any) => existsSync(i.path))).toBe(false);
+  await call("cancelAi", "khong-co");
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("cancelAi stops a cover call that is still running", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  let open!: () => void;
+  imageGate = new Promise((r) => (open = r));
+  const p = ctl.invoke("generateCovers", [{ prompt: "p", count: 1 }, "r2"]);
+  await new Promise((r) => setTimeout(r, 20));
+  await call("cancelAi", "r2");
+  open();
+  expect(await p).toEqual({ ok: false, error: { code: "ProcessingError", message: "Đã huỷ." } });
+  const tmp = join(dir, "lib", ".cover-tmp");
+  expect(existsSync(tmp) ? await readdir(tmp) : []).toEqual([]);
+});
+
+test("generateCovers checks its input", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const bad = await ctl.invoke("generateCovers", [{ prompt: "p", count: "2" }, "r3"]);
+  expect(bad).toMatchObject({ ok: false, error: { code: "InputError" } });
+});
+
+test("opening a library clears covers left over for more than a day", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const { images } = await call("generateCovers", { prompt: "p", count: 1 }, "r4");
+  const { utimes } = await import("node:fs/promises");
+  const old = new Date(Date.now() - 2 * 86_400_000);
+  await utimes(images[0].path, old, old);
+  await ctl.shutdown();
+  await ctl.start();
+  expect(existsSync(images[0].path)).toBe(false);
+});
 
 test("no library yet, then choose one", async () => {
   await ctl.start();
