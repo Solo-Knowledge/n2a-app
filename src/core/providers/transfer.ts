@@ -94,16 +94,23 @@ function redactUrl(baseUrl: string, who: string, notes: string[]): string {
   return changed ? u.toString() : baseUrl;
 }
 
-/** Copy of `v` where a string under a key that looks like a secret becomes "" (numbers and the like stay: `max_tokens: 100`). */
+/** Names that look secret but only size a request (`max_tokens`): their numbers are not credentials. */
+const HARMLESS_KEY = /(^|_)(max|min|total|prompt|completion|output|input)_?tokens$/i;
+
+/**
+ * Copy of `v` where whatever sits under a key that looks like a secret (a string, a number, a whole nested object or array)
+ * becomes "". `path` names the place for the note: `headers.nested[0].password`.
+ */
 function redactExtra(v: unknown, path: string, who: string, notes: string[]): unknown {
   if (Array.isArray(v)) return v.map((x, i) => redactExtra(x, `${path}[${i}]`, who, notes));
   if (!isObject(v)) return v;
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) {
-    if (SENSITIVE_KEY.test(k) && typeof x === "string") {
-      if (x !== "") notes.push(`${who}: đã xóa giá trị của '${path}${k}' trong Tham số thêm (có thể là key)`);
+    const here = path === "" ? k : `${path}.${k}`;
+    if (SENSITIVE_KEY.test(k) && !HARMLESS_KEY.test(k)) {
+      if (x !== "" && x !== null && x !== undefined) notes.push(`${who}: đã xóa giá trị của '${here}' trong Tham số thêm (có thể là key)`);
       out[k] = "";
-    } else out[k] = redactExtra(x, `${path}${k}.`, who, notes);
+    } else out[k] = redactExtra(x, here, who, notes);
   }
   return out;
 }

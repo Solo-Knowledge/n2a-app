@@ -111,9 +111,9 @@ test("an error body that echoes the key does not leak it", async () => {
 });
 
 test("an echoed key cut by the 200-character limit is still hidden", async () => {
-  const f = respond(400, `${"p".repeat(198)}sk-SECRET123`);
+  const f = respond(400, `${"p".repeat(195)}sk-SECRET123`); // the cut at 200 would leave "sk-SE" if it came before the hiding
   const err = await requestBytes(f, "X", "https://x/y", { headers: { Authorization: "Bearer sk-SECRET123" } }).catch((e) => e);
-  expect(err.message).not.toContain("sk-S");
+  expect(err.message).not.toContain("sk-");
 });
 
 test("a connection error that names the URL does not leak its password", async () => {
@@ -128,4 +128,12 @@ test("a connection error that names the URL does not leak its password", async (
 test("an x-api-key header value is redacted too", async () => {
   const err = await requestBytes(respond(400, "echo: KEY-ABCDEF"), "X", "https://x/y", { headers: { "x-api-key": "KEY-ABCDEF" } }).catch((e) => e);
   expect(err.message).not.toContain("KEY-ABCDEF");
+});
+
+test("redactSecrets also hides key-like URL parameters and Basic or Bearer credentials", () => {
+  expect(redactSecrets("GET https://h/v1?api_key=ABC123&x=1", [])).toBe("GET https://h/v1?api_key=***&x=1");
+  expect(redactSecrets("https://h/v1?region=eu&apikey=ABC123", [])).toBe("https://h/v1?region=eu&apikey=***");
+  expect(redactSecrets("https://h/v1?key=ABC123", [])).toBe("https://h/v1?key=***");
+  expect(redactSecrets("Authorization: Basic dXNlcjpwYXNz", [])).toBe("Authorization: Basic ***");
+  expect(redactSecrets("Authorization: Bearer abc.def", [])).toBe("Authorization: Bearer ***");
 });

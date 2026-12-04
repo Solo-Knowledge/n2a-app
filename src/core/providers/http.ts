@@ -34,7 +34,10 @@ const MIN_SECRET = 4;
 export function redactSecrets(text: string, secrets: readonly string[]): string {
   let out = text;
   for (const s of secrets) if (s.length >= MIN_SECRET) out = out.split(s).join("***");
-  return out.replace(/:\/\/[^/\s@]+@/g, "://***@").replace(/Bearer\s+\S+/gi, "Bearer ***");
+  return out
+    .replace(/:\/\/[^/\s@]+@/g, "://***@")
+    .replace(/([?&](?:api[_-]?key|key|token|access[_-]?token|secret)=)[^&\s"']+/gi, "$1***")
+    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 ***");
 }
 
 /** What a request carries that must never be shown: the tokens in its headers and the login in its URL. */

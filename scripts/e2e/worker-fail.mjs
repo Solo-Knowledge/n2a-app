@@ -40,6 +40,9 @@ try {
 
   // The worker polls every 4 s: three failures take about 12 s.
   await page.getByText(/Hàng chờ đã tự dừng sau 3 lần lỗi/).waitFor({ timeout: 60_000 });
+  // The error text the worker sent (it names the unknown provider) reached the toast: the message was not lost on exit.
+  const toast = (await page.locator(".toast.error").allTextContents()).join(" | ");
+  if (!toast.includes("khong-co-provider-nay")) throw new Error(`thông báo lỗi không mang nội dung lỗi của worker: ${toast}`);
   const reason = JSON.parse(cli("status")).queue.pauseReason;
   if (reason !== "loi-worker") throw new Error(`pauseReason = ${reason}, mong đợi loi-worker`);
   await page.getByText("Hàng chờ đã dừng").first().waitFor({ timeout: 10_000 });

@@ -13,7 +13,7 @@ import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { MAX_PREVIEW_BYTES, sniffImage } from "./api";
+import { sniffImage } from "./api";
 import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 
 let dir: string;
@@ -197,10 +197,13 @@ test("imageData refuses a WebP renamed .jpg and a file over the size cap without
   expect((await call("imageData", join(dir, "ok.png"))).startsWith("data:image/png;base64,")).toBe(true);
   const big = join(dir, "big.png");
   await writeFile(big, solidPng(16, 9));
-  await truncate(big, MAX_PREVIEW_BYTES + 1); // sparse: reading it would be slow and heavy
+  const CAP = 25 * 1024 * 1024; // written out on purpose: changing the cap in api.ts must fail this test
+  await truncate(big, CAP + 1); // sparse: reading it would be slow and heavy
   const t0 = Date.now();
   await expect(call("imageData", big)).rejects.toThrow("quá lớn");
   expect(Date.now() - t0).toBeLessThan(500);
+  await truncate(big, CAP); // exactly the cap is still accepted
+  expect((await call("imageData", big)).startsWith("data:image/png;base64,")).toBe(true);
 });
 
 test("cancelAi stops a cover call that is still running", async () => {

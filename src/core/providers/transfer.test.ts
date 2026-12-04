@@ -448,3 +448,14 @@ test("parseSettingsFile refuses a provider whose baseUrl carries a login, withou
   expect(err).toBeInstanceOf(InputError);
   expect(err!.message).not.toContain("SECRETPASS");
 });
+
+test("redactExport blanks everything under a secret-looking key: nested objects, arrays and numbers", () => {
+  const f = goodFile();
+  f.providers["c-aaaaaa"]!.extra = { Secret: { deep: "s" }, apikey: 123, tokens_list: ["a", "b"], headers: { nested: [{ password: "p" }] }, max_tokens: 100 };
+  const r = redactExport(f);
+  expect(r.file.providers["c-aaaaaa"]!.extra).toEqual({ Secret: "", apikey: "", tokens_list: "", headers: { nested: [{ password: "" }] }, max_tokens: 100 });
+  expect(JSON.stringify(r)).not.toMatch(/"s"|123|"a"|"p"/);
+  expect(r.notes.some((n) => n.includes("'headers.nested[0].password'"))).toBe(true);
+  expect(r.notes.some((n) => n.includes("'Secret'"))).toBe(true);
+  expect(r.notes.some((n) => n.includes("'apikey'"))).toBe(true);
+});
