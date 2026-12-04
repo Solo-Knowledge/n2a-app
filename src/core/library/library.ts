@@ -1051,6 +1051,27 @@ export class Library {
   }
 
   // ---- cache ----
+  /**
+   * A chapter starts rendering: record what the cache will hold (text and voice) and when it was last used.
+   * `work_complete` survives only when the snapshot is unchanged (the old chunks still fit).
+   */
+  noteWorkStart(chapterId: number, snap: { textHash: string; provider: string; voice: string; rate: number }): void {
+    this.db.tx(() => {
+      const old = this.db.get("SELECT work_text_hash, work_provider, work_voice, work_rate FROM chapters WHERE id = ?", chapterId);
+      if (!old) return;
+      const same = old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate;
+      this.db.run(
+        "UPDATE chapters SET work_text_hash = ?, work_provider = ?, work_voice = ?, work_rate = ?, work_complete = ?, work_used_at = ? WHERE id = ?",
+        snap.textHash, snap.provider, snap.voice, snap.rate, same ? (this.db.get("SELECT work_complete FROM chapters WHERE id = ?", chapterId)!.work_complete as number) : 0, this.now(), chapterId,
+      );
+    });
+  }
+
+  /** Every chunk of the chapter now has audio. */
+  noteAudioReady(chapterId: number): void {
+    this.db.run("UPDATE chapters SET work_complete = 1 WHERE id = ?", chapterId);
+  }
+
   /** What `cleanCache` would free, without deleting. */
   async cacheInfo() {
     const keep = this.cacheInUse();

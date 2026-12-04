@@ -66,7 +66,7 @@ describe("story, chapters, auto job, run", () => {
       "00003 - Chương 3 Khởi đầu.srt",
     ]);
     expect((await stateOf()).map((x) => x.state)).toEqual(["co-video", "co-video", "co-video"]);
-    expect(existsSync(c.lib.workDir(r1.id))).toBe(false);
+    expect(existsSync(c.lib.workDir(r1.id))).toBe(true);
     expect((await c.lib.getJob(r1.jobId!)).status).toBe("xong");
   });
 
@@ -173,6 +173,68 @@ describe("outdated detection", () => {
     const after = await stateOf(s.slug);
     expect(after[0]!.state).toBe("mat-file");
     expect(after[1]).toMatchObject({ state: "co-video", notes: ["thiếu phụ đề"] });
+  });
+});
+
+describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", () => {
+  const H = 3_600_000;
+  async function one() {
+    const s = await addStory();
+    const [id] = await addChapters(s.slug, 1);
+    return { s, id: id! };
+  }
+  const workRow = (id: number) => c.lib.chapterRow(id);
+
+  test("a finished chapter keeps its work dir and the next render reuses the chunks", async () => {
+    const { s, id } = await one();
+    const fake = new FakeProvider();
+    await run(c.lib, fake);
+    expect(existsSync(c.lib.workDir(id))).toBe(true);
+    expect(workRow(id).work_complete).toBe(1);
+    expect(typeof workRow(id).work_used_at).toBe("number");
+    const calls = fake.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    c.lib.createJob({ story: s.slug });
+    const second = await run(c.lib, fake);
+    expect(second.summary.done).toBe(1);
+    expect(fake.calls.length).toBe(calls);
+  });
+
+  test("with keep hours 0 the work dir is removed after publish", async () => {
+    c.lib.setSettings({ workKeepHours: 0 });
+    const { id } = await one();
+    await run(c.lib);
+    expect(existsSync(c.lib.workDir(id))).toBe(false);
+  });
+
+  test("render again moves work_used_at forward", async () => {
+    await c.cleanup();
+    let t = 1_000_000;
+    c = await makeLibrary({ now: () => t });
+    const { s, id } = await one();
+    await run(c.lib);
+    const first = workRow(id).work_used_at as number;
+    t += 5 * H;
+    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    c.lib.createJob({ story: s.slug });
+    await run(c.lib);
+    expect(workRow(id).work_used_at).toBe(t);
+    expect(first).toBeLessThan(t);
+  });
+
+  test("noteWorkStart keeps work_complete for the same snapshot and resets it when the voice changes", async () => {
+    const { id } = await one();
+    const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1 };
+    c.lib.noteWorkStart(id, snap);
+    c.lib.noteAudioReady(id);
+    expect(workRow(id).work_complete).toBe(1);
+    c.lib.noteWorkStart(id, snap);
+    expect(workRow(id)).toMatchObject({ work_complete: 1, work_text_hash: "h", work_voice: "v1" });
+    c.lib.noteWorkStart(id, { ...snap, voice: "v2" });
+    expect(workRow(id)).toMatchObject({ work_complete: 0, work_voice: "v2" });
+    c.lib.noteWorkStart(id, { ...snap, voice: "v2", rate: 1.2 });
+    expect(workRow(id)).toMatchObject({ work_complete: 0, work_rate: 1.2 });
   });
 });
 
