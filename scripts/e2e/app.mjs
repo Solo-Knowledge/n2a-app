@@ -20,7 +20,11 @@ let app;
 try {
   cli("library", "init", lib);
   app = await electron.launch({
-    args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), resolve(outRoot, "app", "main", "index.js")],
+    args: [
+      ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+      `--user-data-dir=${join(dir, "userdata")}`, // không dùng chung userData và khoá single-instance giữa các lần chạy
+      resolve(outRoot, "app", "main", "index.js"),
+    ],
     env,
   });
   const page = await app.firstWindow();
@@ -189,8 +193,10 @@ try {
     await cover.getByRole("button", { name: "Ảnh 1" }).click();
     await cover.getByRole("button", { name: "Dùng ảnh đã chọn" }).click();
     await cover.waitFor({ state: "detached" });
-    await edit.getByRole("img", { name: "Ảnh bìa đã chọn" }).waitFor();
+    await edit.getByRole("img", { name: "Thumbnail", exact: true }).waitFor(); // ảnh xem trước của ô Thumbnail (StoryDialog.tsx)
     await edit.getByRole("button", { name: "Lưu", exact: true }).click();
+    // Truyện đã có video và ô nền theo thumbnail đang bật: popup hỏi xác nhận trước khi đánh dấu các video là cũ.
+    await page.getByRole("dialog", { name: "Xác nhận" }).getByRole("button", { name: "Lưu", exact: true }).click();
     await edit.waitFor({ state: "detached" });
     await page.waitForFunction((b) => document.querySelector(".story-head-thumb img")?.getAttribute("src") !== b, before, { timeout: 15_000 });
     // ảnh tạm được dọn (việc xoá chạy sau khi đóng hộp thoại)
@@ -199,9 +205,12 @@ try {
     if (existsSync(tmp) && readdirSync(tmp).length > 0) throw new Error(`.cover-tmp còn file: ${readdirSync(tmp).join(", ")}`);
     const desc = JSON.parse(cli("story", "show", "truyen-thu")).description;
     if (desc !== "Mô tả giả của truyện.") throw new Error(`mô tả chưa được lưu: ${desc}`);
-    // đổi ảnh bìa ở truyện đã có video thì video không lệch
+    // Ô "dùng thumbnail làm nền" mặc định bật (spec 2026-12-04-sua-truyen-preview-va-nen): đổi ảnh bìa ở truyện đã có
+    // video làm các video đó lệch đúng một lý do, "nen", và không lý do nào khác.
     const st = JSON.parse(cli("status", "truyen-thu"));
-    if (st.stories[0].chapters.some((c) => c.reasons.includes("nen"))) throw new Error("đổi ảnh bìa làm video lệch nền");
+    const withVideo = st.stories[0].chapters.filter((c) => c.reasons.length > 0);
+    if (withVideo.length === 0) throw new Error("đổi ảnh bìa mà không video nào lệch nền (ô nền theo thumbnail đang bật)");
+    if (withVideo.some((c) => c.reasons.join() !== "nen")) throw new Error(`lệch lý do khác ngoài nền: ${JSON.stringify(withVideo.map((c) => c.reasons))}`);
   });
 
   // Provider custom (spec 2026-12-03-provider-custom). N2A_PROVIDER=fake đọc thay gateway, nhưng danh sách giọng vẫn là
@@ -332,7 +341,7 @@ try {
     await cover.getByRole("button", { name: "Ảnh 1" }).click();
     await cover.getByRole("button", { name: "Dùng ảnh đã chọn" }).click();
     await cover.waitFor({ state: "detached" });
-    await edit.getByRole("img", { name: "Ảnh bìa đã chọn" }).waitFor();
+    await edit.getByRole("img", { name: "Thumbnail", exact: true }).waitFor(); // ảnh xem trước của ô Thumbnail (StoryDialog.tsx)
     await edit.getByRole("button", { name: "Huỷ" }).click();
     await edit.waitFor({ state: "detached" });
   });

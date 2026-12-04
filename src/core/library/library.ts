@@ -73,6 +73,7 @@ export type ChapterStatus = {
 };
 
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
+type ImageInfo = NonNullable<Awaited<ReturnType<typeof probeImage>>>;
 const sha256 = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 /** Drops a BOM and turns `\r\n` into `\n`; nothing else is touched (spec 3.5). */
@@ -282,10 +283,16 @@ export class Library {
     throw new InputError(`Đổi sang provider '${provider}' thì phải chọn luôn giọng (--voice).`);
   }
 
-  private async importImage(src: string, destBase: string, what: string): Promise<{ file: string; hash: string }> {
+  /** Checks that a file is an image ffmpeg can read, without writing anything. */
+  private async checkImage(src: string, what: string): Promise<ImageInfo> {
     if (!this.opts.tools) throw new ProcessingError("Chưa cấu hình ffmpeg.");
     const info = await probeImage(await this.opts.tools(), src);
     if (!info) throw new InputError(`${what} phải là ảnh JPG, PNG hoặc GIF đọc được: ${src}`);
+    return info;
+  }
+
+  private async importImage(src: string, destBase: string, what: string, checked?: ImageInfo): Promise<{ file: string; hash: string }> {
+    const info = checked ?? (await this.checkImage(src, what));
     const file = `${destBase}.${IMAGE_EXT[info.codec]}`;
     return { file, hash: await this.copyImage(src, file) };
   }
@@ -474,11 +481,16 @@ export class Library {
     const name = p.name.normalize("NFC").trim();
     const description = p.description === undefined ? null : normalizeDescription(p.description);
     if (name === "") throw new InputError("Tên truyện không được để trống.");
-    const taken = (s: string) => !!this.db.get("SELECT 1 FROM stories WHERE slug = ?", s);
+    const inDb = (s: string) => !!this.db.get("SELECT 1 FROM stories WHERE slug = ?", s);
+    // A slug is also busy while its folder waits to be deleted or is still on disk (a locked delete, a folder put there by hand):
+    // reusing it would let the old delete, or the failure path below, wipe the new story (review 2026-12-04, CB-01/CB-02).
+    const leftover = (s: string) => !!this.db.get("SELECT 1 FROM pending_deletes WHERE path = ?", s) || existsSync(this.storyDir(s));
+    const taken = (s: string) => inDb(s) || leftover(s);
     let slug: string;
     if (p.slug !== undefined) {
       validateCustomSlug(p.slug);
-      if (taken(p.slug)) throw new InputError(`Slug đã có: ${p.slug}`);
+      if (inDb(p.slug)) throw new InputError(`Slug đã có: ${p.slug}`);
+      if (leftover(p.slug)) throw new InputError(`Slug ${p.slug} đang chờ xoá hoặc thư mục còn trên đĩa, chọn slug khác.`);
       slug = p.slug;
     } else slug = uniqueSlug(slugify(name), taken);
     const warnings: string[] = [];
@@ -486,9 +498,16 @@ export class Library {
     if (pair?.voice) await this.checkVoice(pair.provider!, pair.voice, warnings);
     const rate = p.rate === undefined ? null : normalizeRate(p.rate);
     const dir = this.storyDir(slug);
-    await mkdir(join(dir, "text"), { recursive: true });
-    await mkdir(join(dir, "out"), { recursive: true });
+    await mkdir(this.root, { recursive: true });
     try {
+      await mkdir(dir); // not recursive: a folder that exists is somebody else's, and the failure path below must not remove it
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new InputError(`Thư mục ${slug} đã có trên đĩa, không dùng lại.`);
+      throw e;
+    }
+    try {
+      await mkdir(join(dir, "text"));
+      await mkdir(join(dir, "out"));
       let thumb: { file: string; hash: string };
       let auto = 0;
       if (p.thumbnail !== undefined) thumb = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail");
@@ -614,6 +633,11 @@ export class Library {
     const before = this.outdatedCount(s.id);
     const dir = this.storyDir(slug);
     const hasVideo = !!this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id);
+    // Check every image before anything is written: a bad one must leave files and database as they were.
+    const thumbInfo = p.thumbnail !== undefined ? await this.checkImage(p.thumbnail, "--thumbnail") : undefined;
+    const bgInfo = p.background !== undefined ? await this.checkImage(p.background, "--background") : undefined;
+    // Old files to delete, but only once the row points at the new ones.
+    const stale: string[] = [];
     const set: Record<string, string | number | null> = {};
     const base = (f: string) => f.slice(dir.length + 1);
     const ext = (f: string) => f.slice(f.lastIndexOf("."));
@@ -633,8 +657,8 @@ export class Library {
       }
     }
     if (p.thumbnail !== undefined) {
-      const t = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail");
-      if (t.file !== thumbFile) await this.doRm(thumbFile).catch(() => {});
+      const t = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail", thumbInfo);
+      if (t.file !== thumbFile) stale.push(thumbFile);
       thumbFile = t.file;
       set.thumbnail_file = base(thumbFile);
       set.thumbnail_auto = 0;
@@ -652,14 +676,14 @@ export class Library {
     // The background follows the thumbnail when asked, or when it is a copy of it and no video would go out of date.
     const follow = p.backgroundFromThumbnail || (thumbChanged && s.bg_from_thumbnail && !hasVideo && p.background === undefined);
     if (p.background !== undefined) {
-      const b = await this.importImage(p.background, join(dir, "background"), "--background");
-      if (join(dir, s.bg_file) !== b.file) await this.doRm(join(dir, s.bg_file)).catch(() => {});
+      const b = await this.importImage(p.background, join(dir, "background"), "--background", bgInfo);
+      if (join(dir, s.bg_file) !== b.file) stale.push(join(dir, s.bg_file));
       set.bg_file = base(b.file);
       set.bg_hash = b.hash;
       set.bg_from_thumbnail = 0;
     } else if (follow) {
       const dest = join(dir, `background${ext(thumbFile)}`);
-      if (join(dir, s.bg_file) !== dest) await this.doRm(join(dir, s.bg_file)).catch(() => {});
+      if (join(dir, s.bg_file) !== dest) stale.push(join(dir, s.bg_file));
       set.bg_file = base(dest);
       set.bg_hash = await this.copyImage(thumbFile, dest);
       set.bg_from_thumbnail = 1;
@@ -668,6 +692,7 @@ export class Library {
     if (keys.length > 0) {
       this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k] ?? null), s.id);
     }
+    for (const f of stale) await this.doRm(f).catch(() => {}); // the row is saved: a file that cannot be removed is only a leftover
     return { ...this.storyInfo(this.storyById(s.id)), affectedChapters: Math.max(0, this.outdatedCount(s.id) - before), warnings };
   }
 
@@ -848,6 +873,15 @@ export class Library {
     await writeFile(this.textPath(slug, id), text, "utf8");
   }
 
+  /** Writes the text to a temporary file next to its final place; the caller renames it. A crash leaves only a `.new-*` file. */
+  private async stageText(slug: string, text: string): Promise<string> {
+    const dir = join(this.storyDir(slug), "text");
+    await mkdir(dir, { recursive: true });
+    const tmp = join(dir, `.new-${randomUUID()}.txt`);
+    await writeFile(tmp, text, "utf8");
+    return tmp;
+  }
+
   async addChapter(slug: string, p: { input: string; title?: string; sourceUrl?: string }) {
     const story = this.storyRow(slug);
     const text = await this.readInput(p.input);
@@ -871,18 +905,34 @@ export class Library {
       }
     }
     const finalTitle = title ?? deriveTitle(text);
-    const { id, jobId } = this.db.tx(() => {
-      const position = (this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", story.id)!.n as number) + 1;
-      const id = this.db.run(
-        "INSERT INTO chapters (story_id, position, title, source_url, text_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        story.id, position, finalTitle, p.sourceUrl || null, hash, this.now(), this.now(),
-      ).id;
-      return { id, jobId: this.settingsRow().auto_job ? this.addToAutoJob(id) : null };
-    });
+    // The text goes to disk first (under a temporary name), then the rows, then the rename to text/<id>.txt: a failure in
+    // between is undone here, and a crash leaves at worst a `.new-*` file or (in the tiny window after the transaction) a chapter
+    // without its text file (spec 2026-12-04-dot1, CB-05).
+    const tmp = await this.stageText(slug, text);
+    let id: number;
+    let jobId: number | null;
     try {
-      await this.writeText(slug, id, text);
+      ({ id, jobId } = this.db.tx(() => {
+        const position = (this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", story.id)!.n as number) + 1;
+        const id = this.db.run(
+          "INSERT INTO chapters (story_id, position, title, source_url, text_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          story.id, position, finalTitle, p.sourceUrl || null, hash, this.now(), this.now(),
+        ).id;
+        return { id, jobId: this.settingsRow().auto_job ? this.addToAutoJob(id) : null };
+      }));
     } catch (e) {
-      this.db.run("DELETE FROM chapters WHERE id = ?", id);
+      await this.doRm(tmp).catch(() => {});
+      throw e;
+    }
+    try {
+      await this.doRename(tmp, this.textPath(slug, id));
+    } catch (e) {
+      this.db.tx(() => {
+        this.db.run("DELETE FROM job_items WHERE chapter_id = ?", id);
+        this.db.run("DELETE FROM chapters WHERE id = ?", id);
+        this.db.run("DELETE FROM jobs WHERE id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
+      });
+      await this.doRm(tmp).catch(() => {});
       throw e;
     }
     return { id, slug, action: "added" as const, jobId, warnings };
@@ -1003,10 +1053,38 @@ export class Library {
     return [...(await this.retryPending(storyId))];
   }
 
+  /**
+   * Is the folder or file a pending delete points at still in use? Only the three shapes this class writes are accepted:
+   * `<slug>`, `<slug>/out/<name>.mp4|srt` and `.work/.trash/<name>`. Anything else (`..`, an absolute path) is dropped, never deleted.
+   * "alive" means a story with that slug exists, or a chapter of the story has (or would get) that file name: the slug and
+   * the name are rebuilt from the same inputs when a story or chapter is created again, so they can collide with an old pending row.
+   */
+  private pendingState(rel: string): "delete" | "alive" | "unknown" {
+    const parts = rel.split(/[\\/]+/).filter((x) => x !== "");
+    const slugLike = (x: string | undefined) => x !== undefined && /^[a-z0-9-]{1,40}$/.test(x);
+    if (parts.length === 1 && slugLike(parts[0])) return this.db.get("SELECT 1 FROM stories WHERE slug = ?", parts[0]) ? "alive" : "delete";
+    if (parts.length === 3 && slugLike(parts[0]) && parts[1] === "out" && /^[^\\/]+\.(mp4|srt)$/.test(parts[2]!)) {
+      const s = this.db.get("SELECT id FROM stories WHERE slug = ?", parts[0]);
+      if (!s) return "delete";
+      const name = parts[2]!.replace(/\.(mp4|srt)$/, "");
+      const mine = this.db
+        .all("SELECT position, title, video_file, wanted_file FROM chapters WHERE story_id = ?", s.id)
+        .some((ch) => ch.video_file === name || ch.wanted_file === name || chapterFileName(ch.position, ch.title) === name);
+      return mine ? "alive" : "delete";
+    }
+    if (parts.length === 3 && parts[0] === ".work" && parts[1] === ".trash" && parts[2] !== ".." && parts[2] !== ".") return "delete";
+    return "unknown";
+  }
+
   /** Retries unfinished renames (of one story, or all) and deletes. Returns warnings for what is still stuck. */
   async retryPending(storyId?: number): Promise<string[]> {
     const warnings: string[] = [];
     for (const d of this.db.all("SELECT * FROM pending_deletes")) {
+      // Never delete what is alive or what this class did not write: drop the row (nothing is lost, the leftover is harmless).
+      if (this.pendingState(d.path) !== "delete") {
+        this.db.run("DELETE FROM pending_deletes WHERE id = ?", d.id);
+        continue;
+      }
       try {
         await this.doRm(join(this.root, d.path));
         this.db.run("DELETE FROM pending_deletes WHERE id = ?", d.id);
