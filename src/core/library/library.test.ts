@@ -8,7 +8,7 @@ import { FakeProvider } from "../providers/fake";
 import { saveCustomProvider } from "../providers/config";
 import { initLibrary, openLibrary } from "./library";
 import { openDb, SCHEMA_VERSION } from "./store";
-import { chapterText, type Ctx, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
+import { chapterText, type Ctx, dropWorkColumns, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
 
 let c: Ctx;
 beforeEach(async () => {
@@ -68,6 +68,18 @@ describe("story, chapters, auto job, run", () => {
     expect((await stateOf()).map((x) => x.state)).toEqual(["co-video", "co-video", "co-video"]);
     expect(existsSync(c.lib.workDir(r1.id))).toBe(false);
     expect((await c.lib.getJob(r1.jobId!)).status).toBe("xong");
+  });
+
+  test("a new library keeps temp files for 48 hours", () => {
+    expect(c.lib.getDefaults().workKeepHours).toBe(48);
+  });
+
+  test("setSettings validates and saves workKeepHours", () => {
+    expect(c.lib.setSettings({ workKeepHours: 0 }).workKeepHours).toBe(0);
+    expect(c.lib.setSettings({ workKeepHours: 720 }).workKeepHours).toBe(720);
+    for (const bad of [-1, 721, 1.5, Number.NaN]) expect(() => c.lib.setSettings({ workKeepHours: bad })).toThrow(InputError);
+    c.lib.setSettings({ autoJob: false });
+    expect(c.lib.getDefaults()).toMatchObject({ workKeepHours: 720, autoJob: false });
   });
 
   test("text without anything to read is rejected", async () => {
@@ -338,6 +350,7 @@ describe("a voice is a provider + voice pair", () => {
     // schema version 3: before the provider columns (migration 4); every later migration's column goes too
     raw.run("ALTER TABLE stories DROP COLUMN description");
     raw.run("ALTER TABLE settings DROP COLUMN notice");
+    dropWorkColumns(raw);
     raw.run("PRAGMA user_version = 3");
     raw.close();
 

@@ -292,7 +292,7 @@ export class Library {
 
   getDefaults() {
     const s = this.settingsRow();
-    return { provider: s.provider as string, voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job };
+    return { provider: s.provider as string, voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job, workKeepHours: s.work_keep_hours as number };
   }
 
   /** Every slug must be a story that follows the default; anything else is the caller's mistake. */
@@ -425,7 +425,11 @@ export class Library {
     return { affectedChapters: n };
   }
 
-  setSettings(p: { autoJob?: boolean }) {
+  setSettings(p: { autoJob?: boolean; workKeepHours?: number }) {
+    if (p.workKeepHours !== undefined && !(Number.isInteger(p.workKeepHours) && p.workKeepHours >= 0 && p.workKeepHours <= 720)) {
+      throw new InputError("Số giờ giữ file tạm phải là số nguyên từ 0 đến 720.");
+    }
+    if (p.workKeepHours !== undefined) this.db.run("UPDATE settings SET work_keep_hours = ? WHERE id = 1", p.workKeepHours);
     if (p.autoJob !== undefined) this.db.run("UPDATE settings SET auto_job = ? WHERE id = 1", p.autoJob ? 1 : 0);
     return this.getDefaults();
   }

@@ -6,7 +6,7 @@ import { readConfiguredLibrary, resolveLibraryPath, writeConfiguredLibrary } fro
 import { InputError, LibraryTooNew } from "./errors";
 import { initLibrary, openLibrary } from "./library";
 import { openDb, SCHEMA_VERSION } from "./store";
-import { FONT } from "./test-helpers";
+import { dropWorkColumns, FONT } from "./test-helpers";
 
 let dir: string;
 beforeEach(async () => {
@@ -67,6 +67,7 @@ test("a library from before the player was removed loses listen_positions and ke
   db.run("ALTER TABLE stories DROP COLUMN provider");
   db.run("ALTER TABLE stories DROP COLUMN description");
   db.run("ALTER TABLE settings DROP COLUMN notice");
+  dropWorkColumns(db);
   db.run("PRAGMA user_version = 2");
   db.close();
   const lib = openLibrary(join(dir, "l"));
@@ -82,6 +83,7 @@ test("a library from before story descriptions opens with every description null
   const db = openDb(join(dir, "l", "library.db"), false);
   db.run("ALTER TABLE stories DROP COLUMN description");
   db.run("ALTER TABLE settings DROP COLUMN notice");
+  dropWorkColumns(db);
   db.run("PRAGMA user_version = 4");
   db.close();
   const lib = openLibrary(join(dir, "l"));
@@ -100,6 +102,7 @@ async function legacyLibrary(sql: string[]): Promise<string> {
   library.close();
   const db = openDb(join(root, "library.db"), false);
   db.run("ALTER TABLE settings DROP COLUMN notice");
+  dropWorkColumns(db);
   db.run("PRAGMA user_version = 5");
   const at = Date.now();
   for (const [i, s] of ["a", "b", "c", "d"].entries()) {
@@ -176,4 +179,22 @@ test("a new library has no listen_positions table", async () => {
   const { library } = await initLibrary(join(dir, "l"));
   expect(library.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
   library.close();
+});
+
+test("opening a library from the previous schema adds the work columns and keeps the data", async () => {
+  const { library } = await initLibrary(join(dir, "w"), { fontPath: FONT });
+  const s = await library.addStory({ name: "Truyện cũ" });
+  library.close();
+  const db = openDb(join(dir, "w", "library.db"), false);
+  dropWorkColumns(db);
+  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+  db.close();
+  const lib = openLibrary(join(dir, "w"));
+  try {
+    expect(lib.getDefaults().workKeepHours).toBe(48);
+    expect(await lib.showStory(s.slug)).toMatchObject({ name: "Truyện cũ" });
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
+  } finally {
+    lib.close();
+  }
 });

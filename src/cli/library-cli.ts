@@ -85,7 +85,7 @@ const STORY_OPTS = {
 } as const satisfies Opts;
 
 const COMMANDS: Record<string, Command> = {
-  "defaults show": { handler: (lib) => lib.getDefaults(), format: (r) => `giọng: ${r.provider} · ${r.voice}\ntốc độ: ${r.rate}\njob tự động: ${r.autoJob ? "bật" : "tắt"}` },
+  "defaults show": { handler: (lib) => lib.getDefaults(), format: (r) => `giọng: ${r.provider} · ${r.voice}\ntốc độ: ${r.rate}\njob tự động: ${r.autoJob ? "bật" : "tắt"}\ngiữ file tạm: ${r.workKeepHours} giờ` },
   "defaults set": {
     options: { provider: { type: "string" }, voice: { type: "string" }, rate: { type: "string" }, keep: { type: "string", multiple: true } },
     handler: (lib, v) =>
@@ -98,12 +98,15 @@ const COMMANDS: Record<string, Command> = {
     format: (r) => `Đã lưu: giọng ${r.provider} · ${r.voice}, tốc độ ${r.rate}. Ảnh hưởng ${r.affectedChapters} chương của ${r.affectedStories} truyện (video lệch).${warn(r)}`,
   },
   "settings set": {
-    options: { "auto-job": { type: "string" } },
+    options: { "auto-job": { type: "string" }, "keep-hours": { type: "string" } },
     handler: (lib, v) => {
-      if (typeof v["auto-job"] !== "string") throw new UsageError("settings set cần --auto-job on|off");
-      return lib.setSettings({ autoJob: onOff("--auto-job", v["auto-job"]) });
+      if (typeof v["auto-job"] !== "string" && typeof v["keep-hours"] !== "string") throw new UsageError("settings set cần --auto-job on|off và/hoặc --keep-hours <số giờ>");
+      return lib.setSettings({
+        autoJob: typeof v["auto-job"] === "string" ? onOff("--auto-job", v["auto-job"]) : undefined,
+        workKeepHours: typeof v["keep-hours"] === "string" ? num("--keep-hours", v["keep-hours"]) : undefined,
+      });
     },
-    format: (r) => `job tự động: ${r.autoJob ? "bật" : "tắt"}`,
+    format: (r) => `job tự động: ${r.autoJob ? "bật" : "tắt"}\ngiữ file tạm: ${r.workKeepHours} giờ`,
   },
   "story add": {
     options: { ...STORY_OPTS },
@@ -298,7 +301,7 @@ export const LIBRARY_COMMANDS = new Set([...GROUPS, "status", "run"]);
 export const LIBRARY_HELP = `Thư viện:
   n2a library init <thư mục>
   n2a defaults show | set [--provider P --voice V [--keep <slug>]…] [--rate R]
-  n2a settings set --auto-job on|off
+  n2a settings set [--auto-job on|off] [--keep-hours N]
   n2a story add --name <tên> [--slug S] [--source-url URL] [--thumbnail FILE] [--background FILE] [--provider P --voice V] [--rate R]
                        [--description TEXT]
   n2a story list | show <slug> | delete <slug> --yes

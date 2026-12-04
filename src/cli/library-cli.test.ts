@@ -170,6 +170,21 @@ describe("library commands", () => {
     expect(bad.code).toBe(2);
   });
 
+  test("settings set --keep-hours saves; no option or a non-number is a usage error", async () => {
+    await call(["library", "init", lib]);
+    const ok = await call(["settings", "set", "--keep-hours", "12"]);
+    expect(ok.code).toBe(0);
+    expect(ok.out).toContain("giữ file tạm: 12 giờ");
+    expect((await call(["defaults", "show"])).out).toContain("giữ file tạm: 12 giờ");
+    const none = await call(["settings", "set", "--json"]);
+    expect(none.code).toBe(2);
+    expect(none.json().error.code).toBe("UsageError");
+    const bad = await call(["settings", "set", "--keep-hours", "abc", "--json"]);
+    expect(bad.code).toBe(2);
+    expect(bad.json().error.code).toBe("UsageError");
+    expect((await call(["settings", "set", "--keep-hours", "999"])).code).toBe(2);
+  });
+
   test("a library from a newer n2a is refused with exit 2", async () => {
     await call(["library", "init", lib]);
     const db = openDb(join(lib, "library.db"), false);
