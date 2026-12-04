@@ -1095,3 +1095,48 @@ test("switching libraries never starts a worker on the old path while the new on
     spy.mockRestore();
   }
 });
+
+test("imageData: MIME by content and the bytes survive the round trip", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const cases: [string, Buffer, string][] = [
+    ["a.jpg", Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("jpeg body")]), "image/jpeg"],
+    ["a.gif", Buffer.concat([Buffer.from("GIF89a"), Buffer.from("gif body")]), "image/gif"],
+    ["a.png", Buffer.from(solidPng(16, 9)), "image/png"],
+  ];
+  for (const [name, bytes, mime] of cases) {
+    await writeFile(join(dir, name), bytes);
+    const url: string = await call("imageData", join(dir, name));
+    expect(url.startsWith(`data:${mime};base64,`)).toBe(true);
+    expect(Buffer.from(url.slice(url.indexOf(",") + 1), "base64").equals(bytes)).toBe(true);
+  }
+});
+
+test("cleanCache through the api removes unused caches, keeps the one in a job, never touches out/", async () => {
+  const { ids } = await libraryWithCaches();
+  const lib = ctl.requireLibrary();
+  lib.db.run("UPDATE chapters SET work_used_at = ?", Date.now()); // fresh: only "clean all" would remove it
+  const outFile = join(lib.outDir("truyen-a"), "keep.mp4");
+  await mkdir(lib.outDir("truyen-a"), { recursive: true });
+  await writeFile(outFile, "v");
+  expect(await call("cleanCache")).toMatchObject({ removed: 1, active: 1 });
+  expect(existsSync(lib.workDir(ids[0]!))).toBe(false);
+  expect(existsSync(lib.workDir(ids[1]!))).toBe(true);
+  expect(existsSync(outFile)).toBe(true);
+  expect(await call("cacheInfo")).toMatchObject({ removable: 0, active: 1 });
+});
+
+test("setStory passes backgroundFromThumbnail through; absent leaves the flag alone", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await writeFile(join(dir, "bg.png"), solidPng(16, 9));
+  await call("addStory", { name: "Truyện N", background: join(dir, "bg.png") });
+  const flag = () => ctl.requireLibrary().db.get("SELECT bg_from_thumbnail FROM stories WHERE slug = 'truyen-n'")!.bg_from_thumbnail;
+  expect(flag()).toBe(0);
+  await call("setStory", "truyen-n", { description: "x" });
+  expect(flag()).toBe(0);
+  await call("setStory", "truyen-n", { backgroundFromThumbnail: true });
+  expect(flag()).toBe(1);
+  await call("setStory", "truyen-n", { description: "y" });
+  expect(flag()).toBe(1);
+  await call("setStory", "truyen-n", { backgroundFromThumbnail: false });
+  expect(flag()).toBe(0);
+});
