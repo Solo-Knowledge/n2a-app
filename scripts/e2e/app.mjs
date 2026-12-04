@@ -1,7 +1,7 @@
 // End-to-end: opens the built Electron app (fake TTS provider), adds a story in the UI, adds a chapter from
 // the CLI while the app is open (the app must notice it), and waits until the chapter shows "có video".
 // Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:cli`.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -138,6 +138,39 @@ try {
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached" });
     if (!(await page.evaluate(() => document.activeElement?.classList.contains("title")))) throw new Error("đóng hộp thoại nhưng tiêu điểm không về nút đã mở nó");
+  });
+
+  await check("Menu tiếng Việt và cửa sổ không điều hướng ra ngoài (UX-17)", async () => {
+    const labels = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map((i) => i.label));
+    if (JSON.stringify(labels) !== JSON.stringify(["Tệp", "Chỉnh sửa", "Xem", "Cửa sổ", "Trợ giúp"])) throw new Error(`menu: ${labels.join(", ")}`);
+    const url = page.url();
+    // will-navigate: a real `location.href` leaves Playwright waiting for a navigation that never happens, so ask the handler.
+    const blocked = await app.evaluate(({ BrowserWindow }, target) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents;
+      const ev = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+      wc.emit("will-navigate", ev, target);
+      return ev.defaultPrevented;
+    }, "file:///etc/hosts");
+    if (!blocked) throw new Error("will-navigate tới file:///etc/hosts không bị chặn");
+    if (page.url() !== url || (await page.locator(".app").count()) === 0) throw new Error(`cửa sổ đã điều hướng tới ${page.url()}`);
+    await page.evaluate(() => { window.open("https://example.com"); });
+    await page.waitForTimeout(500);
+    if (app.windows().length !== 1) throw new Error(`window.open tạo thêm ${app.windows().length - 1} cửa sổ`);
+    // thả một file lên chỗ ngoài ô nhận file: không điều hướng
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "x.txt", { type: "text/plain" }));
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await page.waitForTimeout(300);
+    if (page.url() !== url) throw new Error("thả file ra ngoài ô nhận làm cửa sổ điều hướng");
+  });
+
+  await check("Mở app lần hai: tiến trình mới thoát ngay, vẫn một cửa sổ", async () => {
+    const exe = await app.evaluate(({ app: a }) => a.getPath("exe"));
+    const r = spawnSync(exe, [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(dir, "userdata")}`, resolve(outRoot, "app", "main", "index.js")], { env, timeout: 30_000 });
+    if (r.error || r.status === null) throw new Error(`lần mở hai không thoát: ${r.error?.message ?? r.signal}`);
+    if (app.windows().length !== 1) throw new Error(`có ${app.windows().length} cửa sổ`);
   });
 
   await check("Toast có tên file rất dài không tràn khỏi cửa sổ", async () => {
