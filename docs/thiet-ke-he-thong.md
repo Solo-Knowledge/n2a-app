@@ -48,6 +48,10 @@ Hướng phụ thuộc: `cli` → `core/pipeline` → (`core/text`, `core/provid
 | `src/core/providers/fake.ts` | Provider giả cho test |
 | `src/core/providers/contract.ts` | Bộ test chung cho mọi provider |
 | `src/core/media/ffmpeg.ts` | Tìm ffmpeg/ffprobe, đo thời lượng, ghép audio |
+| `src/main/window-policy.ts` | Cửa sổ chính chỉ được ở trang của chính nó (`isAllowedNavigation`), không mở cửa sổ mới |
+| `src/main/app-menu.ts` | Menu tiếng Việt dạng dữ liệu (`appMenu({ packaged })`; bản đóng gói không có Tải lại và DevTools) |
+| `src/main/queue-notify.ts` | Khi nào hiện thông báo hệ thống (chỉ khi cửa sổ ẩn hoặc thu nhỏ): hàng chờ dừng vì dịch vụ chặn, hàng chờ xong, tiến trình nền lỗi lặp |
+| `src/main/worker-exit.ts` | Phân loại lỗi của tiến trình nền: khoá bị CLI giữ là "busy", không tính vào `loi-worker` |
 | `src/core/limiter.ts` | Giới hạn số tác vụ chạy cùng lúc (chuyển slot trực tiếp cho tác vụ đang chờ) |
 | `src/core/num.ts` | `roundHalfEven` (làm tròn như `round()` của Python) |
 | `src/core/text/fixtures/golden/` | Văn bản mẫu và JSON golden sinh từ bản Python |
