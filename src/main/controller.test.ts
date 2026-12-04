@@ -783,7 +783,7 @@ test("opening a library sweeps expired work dirs before the worker starts", asyn
   const { path, ids } = await libraryWithCaches();
   await ctl.tryOpen(path);
   const lib = ctl.requireLibrary();
-  expect(existsSync(lib.workDir(ids[0]!))).toBe(false);
+  await vi.waitFor(() => expect(existsSync(lib.workDir(ids[0]!))).toBe(false));
   expect(existsSync(lib.workDir(ids[1]!))).toBe(true);
   expect(launches).toBe(0);
 });
@@ -791,8 +791,85 @@ test("opening a library sweeps expired work dirs before the worker starts", asyn
 test("choosing a library sweeps it too", async () => {
   const { path, ids } = await libraryWithCaches();
   await call("chooseLibrary", path);
-  expect(existsSync(ctl.requireLibrary().workDir(ids[0]!))).toBe(false);
+  await vi.waitFor(() => expect(existsSync(ctl.requireLibrary().workDir(ids[0]!))).toBe(false));
   expect(existsSync(ctl.requireLibrary().workDir(ids[1]!))).toBe(true);
+});
+
+/** A sweepWork that waits for `release()`; `signals` collects the AbortSignals it was given. */
+function hangingSweep() {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const signals: (AbortSignal | undefined)[] = [];
+  const spy = vi.spyOn(Library.prototype, "sweepWork").mockImplementation(async (o) => {
+    signals.push(o?.signal);
+    await gate;
+    return { removed: 0, freedBytes: 0, skipped: 0 };
+  });
+  return { release, signals, spy };
+}
+
+test("opening returns (ready) while the sweep is still hanging; it finishes in the background", async () => {
+  const { path, ids } = await libraryWithCaches();
+  const h = hangingSweep();
+  try {
+    await ctl.tryOpen(path);
+    expect(ctl.state.kind).toBe("ready");
+    await vi.waitFor(() => expect(h.spy).toHaveBeenCalled());
+    expect(existsSync(ctl.requireLibrary().workDir(ids[0]!))).toBe(true);
+  } finally {
+    h.release();
+    h.spy.mockRestore();
+  }
+});
+
+test("shutdown aborts a hanging sweep and closes the library only after it ended, with no unhandled rejection", async () => {
+  const { path } = await libraryWithCaches();
+  const h = hangingSweep();
+  const order: string[] = [];
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    await ctl.tryOpen(path);
+    await vi.waitFor(() => expect(h.signals).toHaveLength(1));
+    const lib = ctl.requireLibrary();
+    const realClose = lib.close.bind(lib);
+    lib.close = () => {
+      order.push("close");
+      realClose();
+    };
+    const down = ctl.shutdown();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(h.signals[0]!.aborted).toBe(true);
+    expect(order).toEqual([]);
+    order.push("sweep-end");
+    h.release();
+    await down;
+    expect(order).toEqual(["sweep-end", "close"]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    h.spy.mockRestore();
+  }
+});
+
+test("choosing another library aborts the sweep of the old one", async () => {
+  const { path } = await libraryWithCaches();
+  const h = hangingSweep();
+  try {
+    await ctl.tryOpen(path);
+    await vi.waitFor(() => expect(h.signals).toHaveLength(1));
+    const other = join(dir, "other");
+    const p = ctl.chooseLibrary(other);
+    await vi.waitFor(() => expect(h.signals[0]!.aborted).toBe(true));
+    h.release();
+    await p;
+    expect(ctl.state).toMatchObject({ kind: "ready" });
+  } finally {
+    h.release();
+    h.spy.mockRestore();
+  }
 });
 
 test("a failing sweep does not stop the library from opening", async () => {
@@ -802,8 +879,8 @@ test("a failing sweep does not stop the library from opening", async () => {
   try {
     await ctl.tryOpen(path);
     expect(ctl.state.kind).toBe("ready");
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
     expect(spy).toHaveBeenCalled();
-    expect(warn).toHaveBeenCalled();
   } finally {
     spy.mockRestore();
     warn.mockRestore();

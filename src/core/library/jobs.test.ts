@@ -207,6 +207,24 @@ describe("cache sweep and clean (spec 2026-12-04-file-tam-giu-lai)", () => {
     expect(existsSync(over)).toBe(false);
   });
 
+  test("sweepWork with an aborted signal removes nothing; aborting midway stops without throwing", async () => {
+    await clocked();
+    const { ids } = await story(3, false);
+    const dirs = [await mkWork(ids[0]!, 500), await mkWork(ids[1]!, 500), await mkWork(ids[2]!, 500)];
+    const done = new AbortController();
+    done.abort();
+    expect((await c.lib.sweepWork({ signal: done.signal })).removed).toBe(0);
+    expect(dirs.every((d) => existsSync(d))).toBe(true);
+    const mid = new AbortController();
+    const { rm } = await import("node:fs/promises");
+    await clocked({ rm: async (p) => { mid.abort(); await rm(p, { recursive: true, force: true }); } });
+    const again = await story(3, false);
+    for (const id of again.ids) await mkWork(id, 500);
+    const r = await c.lib.sweepWork({ signal: mid.signal });
+    expect(r.removed).toBeGreaterThan(0);
+    expect(r.removed).toBeLessThan(3);
+  });
+
   test("a job added between mkdir(.trash) and the rename stops the removal (sweep and clean)", async () => {
     for (const mode of ["sweep", "clean"] as const) {
       let hook: (() => void) | undefined;

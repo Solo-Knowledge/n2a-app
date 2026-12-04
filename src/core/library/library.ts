@@ -1328,10 +1328,11 @@ export class Library {
     return { outcome: "removed", bytes };
   }
 
-  private async removeWorkEntries(mode: "all" | "expired") {
+  private async removeWorkEntries(mode: "all" | "expired", signal?: AbortSignal) {
     await this.purgeTrash();
     const r = { removed: 0, freedBytes: 0, skipped: 0, active: 0 };
     for (const name of await this.workEntries()) {
+      if (signal?.aborted) break;
       const { outcome, bytes } = await this.removeWorkEntry(name, mode);
       if (outcome === "removed") {
         r.removed++;
@@ -1343,8 +1344,8 @@ export class Library {
   }
 
   /** Removes the cache of chapters whose last use is older than the keep hours (never one in an unfinished job). */
-  async sweepWork(): Promise<{ removed: number; freedBytes: number; skipped: number }> {
-    const { removed, freedBytes, skipped } = await this.removeWorkEntries("expired");
+  async sweepWork(o: { signal?: AbortSignal } = {}): Promise<{ removed: number; freedBytes: number; skipped: number }> {
+    const { removed, freedBytes, skipped } = await this.removeWorkEntries("expired", o.signal);
     return { removed, freedBytes, skipped };
   }
 
