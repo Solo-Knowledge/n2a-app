@@ -26,7 +26,7 @@ import {
   withoutKey,
 } from "../core/providers/config";
 import { testProvider as probeProvider } from "../core/providers/index";
-import { parseSettingsFile, readSettingsFile, writeSettingsFile } from "../core/providers/transfer";
+import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
@@ -427,9 +427,9 @@ export function makeApi(c: Controller) {
       providerCall(async () => {
         const path = await c.deps.dialogs.saveSettingsFile(`n2a-settings-${new Date().toISOString().slice(0, 10)}.json`);
         if (path === null) return null;
-        const file = exportSettings(c.library, c.env);
+        const { file, notes } = redactExport(exportSettings(c.library, c.env));
         await writeSettingsFile(path, file);
-        return { file: path, providers: Object.keys(file.providers).length, includesKeys: false as const };
+        return { file: path, providers: Object.keys(file.providers).length, includesKeys: false as const, redacted: notes };
       }),
     /** Step 1 of an import: the user picks a file, it is checked and planned, nothing is written. null = cancelled. */
     previewImportSettings: () =>

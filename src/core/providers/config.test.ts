@@ -203,3 +203,20 @@ test("parseCustomEntry: maxChunkChars must be an integer from 1 to the cap, else
   expect(entry(4000)).toMatchObject({ maxChunkChars: 4000 });
   expect(entry()).toMatchObject({ maxChunkChars: 4000 });
 });
+
+test("validateCustomProvider refuses a Base URL with a user name or password, and never prints it", () => {
+  const cfg = (baseUrl: string): CustomTTSConfig => ({ id: "c-aaaaaa", kind: "tts", label: "a", baseUrl, apiKey: "", model: "", extra: {}, voices: [], maxChunkChars: 4000 });
+  for (const url of ["http://user:SECRETPASS@host/v1", "http://user@host/v1"]) {
+    const err = (() => {
+      try {
+        validateCustomProvider(cfg(url));
+      } catch (e) {
+        return e as Error;
+      }
+    })();
+    expect(err).toBeInstanceOf(InputError);
+    expect(err!.message).toMatch(/ô Key/);
+    expect(err!.message).not.toContain("SECRETPASS");
+  }
+  expect(() => validateCustomProvider(cfg("http://host:8080/v1?x=1"))).not.toThrow();
+});

@@ -664,7 +664,7 @@ test("exportSettings: a cancelled dialog does nothing; otherwise a file with no 
   expect(savedName).toMatch(/^n2a-settings-\d{4}-\d{2}-\d{2}\.json$/);
   expect(existsSync(target)).toBe(false);
   settingsSave = target;
-  expect(await call("exportSettings")).toEqual({ file: target, providers: 1, includesKeys: false });
+  expect(await call("exportSettings")).toEqual({ file: target, providers: 1, includesKeys: false, redacted: [] });
   const text = await readFile(target, "utf8");
   expect(text).not.toContain("SECRET-XYZ");
   const j = JSON.parse(text);
@@ -948,4 +948,31 @@ test("a write that fails still tells the renderer to reload; a read that fails d
   events.length = 0;
   expect(await ctl.invoke("story", ["khong-co"])).toMatchObject({ ok: false });
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("exportSettings hides a login in baseUrl and a secret in extra, and reports it", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const { id } = await call("createProvider", "tts", ttsForm());
+  const cfgFile = join(cfgEnv().N2A_CONFIG_DIR, "config.json");
+  const cfg = JSON.parse(await readFile(cfgFile, "utf8"));
+  cfg.providers[id].baseUrl = "http://user:SECRETPASS@localhost:20128/v1";
+  cfg.providers[id].extra = { api_key: "SECRETEXTRA" };
+  await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
+  settingsSave = join(dir, "out2.json");
+  const r = await call("exportSettings");
+  expect(r.redacted.length).toBe(2);
+  const text = await readFile(settingsSave, "utf8");
+  expect(text).not.toContain("SECRETPASS");
+  expect(text).not.toContain("SECRETEXTRA");
+});
+
+test("a Base URL with a login is refused when saving a provider, and an older entry that has one still lists", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  expect((await ctl.invoke("createProvider", ["tts", ttsForm({ baseUrl: "http://u:SECRETPASS@h/v1" })])).ok).toBe(false);
+  const { id } = await call("createProvider", "tts", ttsForm());
+  const cfgFile = join(cfgEnv().N2A_CONFIG_DIR, "config.json");
+  const cfg = JSON.parse(await readFile(cfgFile, "utf8"));
+  cfg.providers[id].baseUrl = "http://u:pw@localhost:20128/v1";
+  await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
+  expect((await call("providers")).some((p: any) => p.id === id)).toBe(true);
 });

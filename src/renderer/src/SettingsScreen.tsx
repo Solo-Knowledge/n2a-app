@@ -72,7 +72,9 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const exportFile = () =>
     guard(async () => {
       const r = await api.exportSettings();
-      if (r) notify(`Đã xuất ${r.providers} provider ra ${r.file} (không kèm key).`);
+      if (!r) return;
+      notify(`Đã xuất ${r.providers} provider ra ${r.file} (không kèm key).`);
+      if (r.redacted.length > 0) notify(`Đã che thông tin nhạy cảm trong file xuất: ${r.redacted.join("; ")}`, "warn");
     });
   const importFile = () =>
     guard(async () => {

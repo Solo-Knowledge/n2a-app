@@ -21,6 +21,7 @@ import {
   parseSettingsFile,
   planProviderImport,
   readSettingsFile,
+  redactExport,
   type SettingsFile,
   writeSettingsFile,
 } from "./transfer";
@@ -407,4 +408,43 @@ test("ai with __proto__ or constructor as a slot is dropped with a warning and n
   expect(Object.getPrototypeOf(r.file.ai)).toBe(Object.prototype);
   expect(r.warnings.join("\n")).toContain("__proto__");
   expect(r.warnings.join("\n")).toContain("constructor");
+});
+
+test("redactExport takes a login and secret-looking query parameters out of baseUrl and says so", () => {
+  const f = goodFile();
+  f.providers["c-aaaaaa"]!.baseUrl = "http://user:pw@h/v1?key=K1&region=eu";
+  const r = redactExport(f);
+  expect(r.file.providers["c-aaaaaa"]!.baseUrl).toBe("http://h/v1?region=eu");
+  expect(r.notes.some((n) => n.includes("Nhà") && n.includes("mật khẩu"))).toBe(true);
+  expect(r.notes.some((n) => n.includes("key"))).toBe(true);
+  expect(f.providers["c-aaaaaa"]!.baseUrl).toContain("user:pw@"); // the input is not changed
+});
+
+test("redactExport empties secret-looking string values of extra, at any depth, and keeps the rest", () => {
+  const f = goodFile();
+  f.providers["c-aaaaaa"]!.extra = { api_key: "K2", temperature: 0.2, max_tokens: 100, nested: { Authorization: "Bearer K3", n: 1 } };
+  const r = redactExport(f);
+  expect(r.file.providers["c-aaaaaa"]!.extra).toEqual({ api_key: "", temperature: 0.2, max_tokens: 100, nested: { Authorization: "", n: 1 } });
+  expect(r.notes.length).toBe(2);
+  expect(JSON.stringify(r)).not.toMatch(/K2|K3/);
+});
+
+test("redactExport leaves a file with nothing sensitive exactly as it was", () => {
+  const f = goodFile();
+  const r = redactExport(f);
+  expect(r.notes).toEqual([]);
+  expect(r.file).toEqual(f);
+});
+
+test("parseSettingsFile refuses a provider whose baseUrl carries a login, without printing it", () => {
+  const f = goodFile();
+  f.providers["c-aaaaaa"]!.baseUrl = "http://u:SECRETPASS@h/v1";
+  let err: Error | undefined;
+  try {
+    parseSettingsFile(JSON.stringify(f));
+  } catch (e) {
+    err = e as Error;
+  }
+  expect(err).toBeInstanceOf(InputError);
+  expect(err!.message).not.toContain("SECRETPASS");
 });
