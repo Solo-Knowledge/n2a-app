@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
 import { FONT, getTools, chapterText } from "../core/library/test-helpers";
@@ -19,6 +19,7 @@ import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 let dir: string;
 let events: AppEvent[];
 let launches: number;
+let launchedPaths: string[];
 let opened: string[];
 let openError: string;
 let ctl: Controller;
@@ -39,6 +40,7 @@ let savedName: string | null;
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string): WorkerHandle {
   launches++;
+  launchedPaths.push(libPath);
   const ac = new AbortController();
   const lib: Library = openLibrary(libPath, { processName: "app" });
   const exited = (async () => {
@@ -55,6 +57,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "n2a-app-"));
   events = [];
   launches = 0;
+  launchedPaths = [];
   opened = [];
   openError = "";
   created = [];
@@ -1055,4 +1058,40 @@ test("a Base URL with a login is refused when saving a provider, and an older en
   cfg.providers[id].baseUrl = "http://u:pw@localhost:20128/v1";
   await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
   expect((await call("providers")).some((p: any) => p.id === id)).toBe(true);
+});
+
+test("switching libraries never starts a worker on the old path while the new one is still being prepared", async () => {
+  const a = join(dir, "A");
+  const b = join(dir, "B");
+  await call("chooseLibrary", a);
+  const { initLibrary } = await import("../core/library/library");
+  const made = await initLibrary(b, { tools: getTools, fontPath: FONT });
+  const s = await made.library.addStory({ name: "Truyện B" });
+  await made.library.addChapter(s.slug, { input: (await files("1.txt"))[0]! });
+  made.library.close();
+  launches = 0;
+  launchedPaths = [];
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let hit = false;
+  const real = Library.prototype.retryPending;
+  const spy = vi.spyOn(Library.prototype, "retryPending").mockImplementation(async function (this: Library, ...args) {
+    if (this.root === resolve(b) && !hit) {
+      hit = true;
+      await gate;
+    }
+    return real.apply(this, args);
+  });
+  try {
+    const p = ctl.chooseLibrary(b);
+    await vi.waitFor(() => expect(hit).toBe(true));
+    await ctl.tick();
+    release();
+    await p;
+    await ctl.stopWorker();
+    expect(launchedPaths.filter((x) => x !== resolve(b))).toEqual([]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
 });

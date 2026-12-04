@@ -155,11 +155,12 @@ export class Controller {
     await this.stopSweep();
     this.library?.close();
     this.library = library;
+    // Same moment as the library: a tick during the awaits below must open the worker on this path, never the old one.
+    this.state = { kind: "ready", path: root };
     this.dataVersion = -1;
     this.workerFailures = 0;
     await library.retryPending();
     await library.cleanCoverTmp();
-    this.state = { kind: "ready", path: root };
     this.scheduleSweep(library);
     this.deps.emit({ type: "state" });
     void this.tick();
