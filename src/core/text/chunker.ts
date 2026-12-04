@@ -69,6 +69,8 @@ function splitLong(text: string, maxChars: number): string[] {
 }
 
 export function chunkParagraphs(paragraphs: Paragraph[], maxChars: number): Chunk[] {
+  // A size under 1 (or not a whole number) would make the splitter cut nothing and never finish.
+  if (!Number.isInteger(maxChars) || maxChars < 1) throw new InputError(`Số ký tự tối đa mỗi đoạn không hợp lệ: ${maxChars}.`);
   const out: Omit<Chunk, "index">[] = [];
   let buffer = "";
   const flush = () => {

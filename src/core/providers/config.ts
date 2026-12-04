@@ -69,7 +69,7 @@ export function parseCustomEntry(id: string, raw: unknown): CustomProviderConfig
   const voices = raw.voices === undefined ? [] : raw.voices;
   const max = raw.maxChunkChars === undefined ? DEFAULT_MAX_CHUNK_CHARS : raw.maxChunkChars;
   if (!Array.isArray(voices) || !voices.every((v) => typeof v === "string")) return null;
-  if (typeof max !== "number" || !Number.isFinite(max)) return null;
+  if (typeof max !== "number" || !Number.isInteger(max) || max < 1 || max > MAX_CHUNK_CHARS) return null;
   return { ...common, kind: "tts", voices: [...voices], maxChunkChars: max };
 }
 
