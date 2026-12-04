@@ -979,3 +979,10 @@ test("a Base URL with a login is refused when saving a provider, and an older en
   await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
   expect((await call("providers")).some((p: any) => p.id === id)).toBe(true);
 });
+
+test("invoke only accepts the api's own commands, not what Object.prototype hands down (UX-05)", async () => {
+  for (const [name, args] of [["constructor", []], ["toString", []], ["hasOwnProperty", ["x"]], ["__proto__", []]] as const) {
+    expect(await ctl.invoke(name, [...args])).toEqual({ ok: false, error: { code: "InputError", message: `Lệnh không hợp lệ: ${name}` } });
+  }
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});

@@ -268,7 +268,8 @@ export class Controller {
 
   // ---- renderer calls ----
   async invoke(name: string, args: unknown[]): Promise<Envelope> {
-    const fn = (this.api as Record<string, (...a: any[]) => unknown>)[name];
+    // Own properties only: `constructor`, `toString`... come down from Object.prototype and are not commands.
+    const fn = Object.hasOwn(this.api, name) ? (this.api as Record<string, (...a: any[]) => unknown>)[name] : undefined;
     if (typeof fn !== "function") return { ok: false, error: { code: "InputError", message: `Lệnh không hợp lệ: ${name}` } };
     try {
       const value = await fn(...args);
