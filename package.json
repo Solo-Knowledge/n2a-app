@@ -21,6 +21,7 @@
     "package:win": "node scripts/package-win.mjs",
     "test:e2e": "node scripts/e2e/interrupt.mjs node dist/cli/n2a.js",
     "test:e2e:app": "node scripts/e2e/app.mjs && node scripts/e2e/worker-fail.mjs",
+    "test:e2e:flows": "node scripts/e2e/flows/run-all.mjs",
     "package:installer": "node scripts/package-installer.mjs",
     "test:launcher": "cd tools/launcher && go test ./..."
   },

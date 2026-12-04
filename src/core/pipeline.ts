@@ -15,7 +15,7 @@ import {
   TransientProviderError,
   type TTSProvider,
 } from "./providers/base";
-import { type Chunk, chunkParagraphs, contentSignature } from "./text/chunker";
+import { type Chunk, CHUNKER_VERSION, chunkParagraphs, contentSignature } from "./text/chunker";
 import { limiter } from "./limiter";
 import { loadText } from "./text/loader";
 import { cleanText, splitParagraphs } from "./text/paragraphs";
@@ -38,6 +38,8 @@ export class ChunkFailed extends Error {
 class CoverageError extends Error {}
 
 export type ConvertResult = {
+  /** The hash folder under the work root that held this render's chunks (what `keepWork` leaves behind). */
+  workDir: string;
   output: string;
   subtitles: string;
   durationS: number;
@@ -92,6 +94,11 @@ export type ConvertOptions = {
 };
 
 const sha16 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
+
+/** What decides whether a chapter's cached chunks are still reused: chunk size, the provider's cache tag and the chunker version. */
+export function cacheIdentity(p: { maxChunkChars: number; cacheTag?: string }): string {
+  return sha16(JSON.stringify({ m: p.maxChunkChars, t: p.cacheTag ?? "", c: CHUNKER_VERSION }));
+}
 
 const defaultSleep = (ms: number, signal?: AbortSignal) => delay(ms, undefined, { signal });
 
@@ -265,6 +272,7 @@ export async function convert(
 
   if (!o.keepWork) await rm(work, { recursive: true, force: true }).catch(() => {});
   return {
+    workDir: work,
     output: outputPath,
     subtitles: srtPath(outputPath),
     durationS: durationMs / 1000,

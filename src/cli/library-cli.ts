@@ -442,6 +442,15 @@ async function runCommand(args: string[], io: Io, o: LibraryRunOptions, open: (f
       else io.out(`Đã làm ${s.done} chương, ${s.failed} lỗi.\n`);
     }
     if (s.interrupted) return 130;
+    // Nothing left to do: expired kept-voice caches go now (the app does this too). A failure only warns; --json prints nothing extra.
+    if (lib.queueInfo().pendingJobs === 0) {
+      try {
+        const r = await lib.sweepWork();
+        if (r.removed > 0 && !json) io.err(`Đã dọn cache quá hạn của ${r.removed} chương (${(r.freedBytes / 1048576).toFixed(1)} MB).\n`);
+      } catch (e) {
+        io.err(`Không dọn được cache quá hạn: ${(e as Error).message}\n`);
+      }
+    }
     return s.failed > 0 || s.edgeBlocked || s.lostLock ? 1 : 0;
   } finally {
     lib.close();

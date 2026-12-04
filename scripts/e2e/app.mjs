@@ -370,24 +370,17 @@ try {
     await dlg.getByText("Kết nối được · 2 giọng").waitFor();
     await buttonsInside("Hộp provider TTS");
     // Nghe thử trên giá trị đang gõ (chưa lưu): không có thông báo lỗi nào.
+    // Tín hiệu dương thay cho chờ 1,5 giây: mẫu thật sự bắt đầu phát (Web Audio, src/renderer/src/sample.ts).
+    await page.evaluate(() => {
+      window.__sampleStarted = false;
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...a) {
+        window.__sampleStarted = true;
+        return start.apply(this, a);
+      };
+    });
     await dlg.getByRole("button", { name: "Nghe thử" }).first().click();
-    // Chờ theo điều kiện, không chờ cố định: nút đã vào trạng thái bận (xoay hoặc "Dừng") rồi trở lại "Nghe thử", hoặc có lỗi.
-    {
-      const state = () => page.evaluate(() => {
-        const b = document.querySelector('[role="dialog"] .voice-row button');
-        return { err: document.querySelectorAll(".toast.error").length > 0, busy: !!b && (b.textContent.includes("Dừng") || !!b.querySelector(".spin")) };
-      });
-      const t0 = Date.now();
-      let sawBusy = false;
-      for (;;) {
-        const st = await state();
-        if (st.err) break;
-        if (st.busy) sawBusy = true;
-        else if (sawBusy) break;
-        if (Date.now() - t0 > (sawBusy ? 10_000 : 3000)) break; // chưa thấy bận sau 3 giây: đã xong từ trước khi ta kịp thấy
-        await page.waitForTimeout(50);
-      }
-    }
+    await page.waitForFunction(() => window.__sampleStarted === true || document.querySelector(".toast.error") !== null, null, { timeout: 10_000 });
     if ((await page.locator(".toast.error").count()) !== 0) throw new Error(`nghe thử báo lỗi: ${await page.locator(".toast.error").first().innerText()}`);
 
     // Đặt làm mặc định: lưu provider rồi hỏi truyện nào đi theo; bỏ tích thì truyện giữ giọng cũ.

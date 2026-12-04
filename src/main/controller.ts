@@ -63,6 +63,7 @@ export const WORKER_FAIL_LIMIT = 3;
 export class Controller {
   state: AppState = { kind: "none" };
   library: Library | null = null;
+  private sweeping: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
   private worker: WorkerHandle | null = null;
   private timer: NodeJS.Timeout | null = null;
   private dataVersion = -1;
@@ -88,6 +89,7 @@ export class Controller {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     await this.stopWorker();
+    await this.stopSweep();
     this.library?.close();
     this.library = null;
   }
@@ -115,6 +117,7 @@ export class Controller {
   /** Opens the folder as the current library, or records why it cannot be opened. Never throws. */
   async tryOpen(path: string): Promise<void> {
     await this.stopWorker();
+    await this.stopSweep();
     this.library?.close();
     this.library = null;
     this.dataVersion = -1;
@@ -125,8 +128,8 @@ export class Controller {
         this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app" });
         await this.library.retryPending();
         await this.library.cleanCoverTmp();
-        await this.sweepSafely(this.library);
         this.state = { kind: "ready", path };
+        this.scheduleSweep(this.library);
       }
     } catch (e) {
       // A half-opened library (retryPending failed after open) must not keep working under a "failed" screen.
@@ -156,14 +159,16 @@ export class Controller {
       throw e;
     }
     await this.stopWorker();
+    await this.stopSweep();
     this.library?.close();
     this.library = library;
+    // Same moment as the library: a tick during the awaits below must open the worker on this path, never the old one.
+    this.state = { kind: "ready", path: root };
     this.dataVersion = -1;
     this.workerFailures = 0;
     await library.retryPending();
     await library.cleanCoverTmp();
-    await this.sweepSafely(library);
-    this.state = { kind: "ready", path: root };
+    this.scheduleSweep(library);
     this.deps.emit({ type: "state" });
     void this.tick();
     return this.state;
@@ -180,13 +185,33 @@ export class Controller {
   }
 
   /** Removes expired temp files (spec 2026-12-04-file-tam-giu-lai). A failure is only a warning: it never blocks opening or the queue. */
-  private async sweepSafely(lib: Library): Promise<void> {
+  private async sweepSafely(lib: Library, signal?: AbortSignal): Promise<void> {
     try {
-      const r = await lib.sweepWork();
+      const r = await lib.sweepWork({ signal });
       if (r.removed > 0) this.deps.emit({ type: "changed" });
     } catch (e) {
       console.warn(`Không dọn được file tạm quá hạn: ${(e as Error)?.message ?? e}`);
     }
+  }
+
+  /** Sweeps in the background (never blocks the window); closing or replacing the library aborts it first. */
+  private scheduleSweep(lib: Library): void {
+    if (this.sweeping?.lib === lib) return;
+    const ac = new AbortController();
+    const done = new Promise<void>((r) => setImmediate(r)).then(() => (ac.signal.aborted ? undefined : this.sweepSafely(lib, ac.signal)));
+    const rec = { lib, ctl: ac, done };
+    this.sweeping = rec;
+    void done.finally(() => {
+      if (this.sweeping === rec) this.sweeping = null;
+    });
+  }
+
+  /** Aborts the background sweep and waits until it has really stopped (before the library is closed). */
+  async stopSweep(): Promise<void> {
+    const s = this.sweeping;
+    if (!s) return;
+    s.ctl.abort();
+    await s.done.catch(() => {});
   }
 
   private startWorker(path: string): void {
@@ -207,7 +232,7 @@ export class Controller {
       this.deps.emit({ type: "changed" });
       // The queue is done: sweep, unless the library was closed or replaced meanwhile.
       try {
-        if (lib && this.library === lib && lib.queueInfo().pendingJobs === 0) void this.sweepSafely(lib);
+        if (lib && this.library === lib && lib.queueInfo().pendingJobs === 0) this.scheduleSweep(lib);
       } catch {
         // the library has just been closed
       }

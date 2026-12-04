@@ -13,7 +13,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const { notify, confirm } = useUi();
   const { data: d, reload } = useLive(() => api.settings(), []);
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
-  const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), []);
+  const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), [], { queue: false });
   const [rate, setRate] = useState("");
   const [keepHours, setKeepHours] = useState("");
   // The latest connection test of each provider in this session: shown on its row, never saved.

@@ -25,6 +25,8 @@ Thêm vào `jobs:` của `ci.yml`, cùng cấp với `check`:
       - run: npm run build:app
       # N2A_PROVIDER=fake is set by the script itself; --no-sandbox is added on Linux by app.mjs.
       - run: xvfb-run -a npm run test:e2e:app
+      # Ba kịch bản cache, xuất/nhập cài đặt, popup sửa truyện (đợt 3, scripts/e2e/flows). Khoảng một phút.
+      - run: xvfb-run -a npm run test:e2e:flows
 ```
 
 ## Khối 2: giới hạn thời gian cho job `check`

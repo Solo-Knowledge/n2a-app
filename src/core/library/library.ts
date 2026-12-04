@@ -17,6 +17,7 @@ import {
 } from "../ai/index";
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
+import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
@@ -41,7 +42,7 @@ export type LibraryOptions = {
   readStdin?: () => Promise<Uint8Array>;
   now?: () => number;
   /** Replaceable file operations (tests simulate a file that cannot be renamed or deleted). */
-  fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void> };
+  fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void>; mkdir?: (path: string) => Promise<void> };
   /** Lock owner name shown to other processes. */
   processName?: "cli" | "app";
   /** Text provider for summaries. Default: `getTextProvider()` (the CLI and app pass their env). */
@@ -123,6 +124,9 @@ export class Library {
   doRename(from: string, to: string): Promise<void> {
     return (this.opts.fsOps?.rename ?? rename)(from, to);
   }
+  doMkdir(path: string): Promise<void> {
+    return this.opts.fsOps?.mkdir ? this.opts.fsOps.mkdir(path) : mkdir(path, { recursive: true }).then(() => {});
+  }
   doRm(path: string): Promise<void> {
     return (this.opts.fsOps?.rm ?? ((p: string) => rm(p, { force: true, recursive: true, maxRetries: 3, retryDelay: 100 })))(path);
   }
@@ -168,7 +172,7 @@ export class Library {
   }
 
   /** `active` = ids (as strings) of chapters in an unfinished job; computed here when the caller has no list of its own. */
-  chapterStatus(ch: Row, story: Row, defaults: Row, active: Set<string> = this.cacheInUse()): ChapterStatus {
+  chapterStatus(ch: Row, story: Row, defaults: Row, active: Set<string> = this.cacheInUse(), keys: Map<string, string | null> = new Map()): ChapterStatus {
     const reasons = this.reasonsFor(ch, story, defaults);
     const notes: string[] = [];
     let state: ChapterState;
@@ -179,7 +183,7 @@ export class Library {
       if (!existsSync(join(this.outDir(story.slug), `${ch.video_file}.srt`))) notes.push("thiếu phụ đề");
     }
     if (ch.rename_pending) notes.push("chờ đổi tên file");
-    const { audio, audioExpiresAt } = this.audioOf(ch, story, defaults, active);
+    const { audio, audioExpiresAt } = this.audioOf(ch, story, defaults, active, keys);
     return {
       id: ch.id,
       position: ch.position,
@@ -197,12 +201,25 @@ export class Library {
   }
 
   /** Spec 5.8: one existsSync per chapter; the snapshot says whether what the cache holds still fits the chapter. */
-  private audioOf(ch: Row, story: Row, defaults: Row, active: Set<string>): { audio: AudioState; audioExpiresAt: number | null } {
+  private audioOf(ch: Row, story: Row, defaults: Row, active: Set<string>, keys: Map<string, string | null>): { audio: AudioState; audioExpiresAt: number | null } {
     if (active.has(String(ch.id))) return { audio: "dang-xu-ly", audioExpiresAt: null };
     const none = { audio: "can-tao" as const, audioExpiresAt: null };
     if (ch.work_text_hash === null || !existsSync(this.workDir(ch.id))) return none;
     const eff = this.effective(story, defaults);
     if (ch.work_text_hash !== ch.text_hash || ch.work_provider !== eff.provider || ch.work_voice !== eff.voice || ch.work_rate !== eff.rate) return none;
+    // NULL = cached before the key existed: not lowered. A provider that cannot be built gives no key either (the chapter cannot render anyway).
+    if (ch.work_cache_key !== null) {
+      let cur = keys.get(eff.provider);
+      if (cur === undefined) {
+        try {
+          cur = cacheIdentity((this.opts.voiceProvider ?? ((name: string) => getProvider(name)))(eff.provider));
+        } catch {
+          cur = null;
+        }
+        keys.set(eff.provider, cur);
+      }
+      if (cur !== null && cur !== ch.work_cache_key) return none;
+    }
     const used = ch.work_used_at as number | null;
     return {
       audio: ch.work_complete ? "san-sang" : "mot-phan",
@@ -582,7 +599,8 @@ export class Library {
     const s = this.storyRow(slug);
     const defaults = this.settingsRow();
     const active = this.cacheInUse();
-    const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active));
+    const keys = new Map<string, string | null>();
+    const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active, keys));
     return { ...this.storyInfo(s), chapterList: chapters };
   }
 
@@ -1039,11 +1057,12 @@ export class Library {
     const defaults = this.settingsRow();
     const stories = slug ? [this.storyRow(slug)] : this.db.all("SELECT * FROM stories ORDER BY sort_order, id");
     const active = this.cacheInUse();
+    const keys = new Map<string, string | null>();
     return {
       defaults: this.getDefaults(),
       queue: this.queueInfo(),
       stories: stories.map((s) => {
-        let chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active));
+        let chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active, keys));
         if (o.outdated) chapters = chapters.filter((c) => c.state === "lech" || c.state === "mat-file");
         return { slug: s.slug as string, name: s.name as string, chapters };
       }),
@@ -1189,17 +1208,17 @@ export class Library {
    * A chapter starts rendering: record what the cache will hold (text and voice) and when it was last used.
    * `work_complete` survives only when the snapshot is unchanged (the old chunks still fit).
    */
-  noteWorkStart(chapterId: number, snap: { textHash: string; provider: string; voice: string; rate: number }): void {
+  noteWorkStart(chapterId: number, snap: { textHash: string; provider: string; voice: string; rate: number; cacheKey: string }): void {
     this.db.tx(() => {
-      const old = this.db.get("SELECT work_text_hash, work_provider, work_voice, work_rate FROM chapters WHERE id = ?", chapterId);
+      const old = this.db.get("SELECT work_text_hash, work_provider, work_voice, work_rate, work_cache_key FROM chapters WHERE id = ?", chapterId);
       if (!old) return;
       // work_complete is trusted only while chunk audio is really on disk (the folder may have been deleted by hand or
       // emptied by a render with keep hours 0, and the caller has just created it empty).
       const same =
-        old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate && this.hasCachedAudio(chapterId);
+        old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate && (old.work_cache_key === null || old.work_cache_key === snap.cacheKey) && this.hasCachedAudio(chapterId);
       this.db.run(
-        "UPDATE chapters SET work_text_hash = ?, work_provider = ?, work_voice = ?, work_rate = ?, work_complete = ?, work_used_at = ? WHERE id = ?",
-        snap.textHash, snap.provider, snap.voice, snap.rate, same ? (this.db.get("SELECT work_complete FROM chapters WHERE id = ?", chapterId)!.work_complete as number) : 0, this.now(), chapterId,
+        "UPDATE chapters SET work_text_hash = ?, work_provider = ?, work_voice = ?, work_rate = ?, work_cache_key = ?, work_complete = ?, work_used_at = ? WHERE id = ?",
+        snap.textHash, snap.provider, snap.voice, snap.rate, snap.cacheKey, same ? (this.db.get("SELECT work_complete FROM chapters WHERE id = ?", chapterId)!.work_complete as number) : 0, this.now(), chapterId,
       );
     });
   }
@@ -1245,6 +1264,31 @@ export class Library {
       freedBytes += await dirSize(join(this.root, ".work", name));
     }
     return { removable, freedBytes, active };
+  }
+
+  /**
+   * After a successful render: drops the older hash folders of `.work/<chapterId>` (left by earlier texts), keeping `keepDir`.
+   * Only folders named like a hash are touched; a removal that fails is a leftover that expires with the chapter's cache.
+   */
+  async pruneStaleHashDirs(chapterId: number, keepDir: string): Promise<number> {
+    let entries;
+    try {
+      entries = await readdir(this.workDir(chapterId), { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    const keepName = basename(keepDir);
+    let removed = 0;
+    for (const e of entries) {
+      if (!e.isDirectory() || !/^[0-9a-f]{16}$/.test(e.name) || e.name === keepName) continue;
+      try {
+        await this.doRm(join(this.workDir(chapterId), e.name));
+        removed++;
+      } catch {
+        // best effort
+      }
+    }
+    return removed;
   }
 
   private cacheInUse(): Set<string> {
@@ -1293,12 +1337,12 @@ export class Library {
       }
       // No such chapter (deleted, or not a chapter folder), or keeping is off: expired at once.
     }
-    // Re-check right before the rename: the awaits above leave a window in which a job may have been added.
-    if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
     const rel = join(".work", ".trash", `${name}-${Date.now().toString(36)}${randomUUID().slice(0, 6)}`);
     const dest = join(this.root, rel);
     try {
-      await mkdir(join(this.root, ".work", ".trash"), { recursive: true });
+      await this.doMkdir(join(this.root, ".work", ".trash"));
+      // Re-check right before the rename: the awaits above leave a window in which a job may have been added.
+      if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
       await this.doRename(dir, dest);
     } catch (e) {
       return { outcome: (e as NodeJS.ErrnoException).code === "ENOENT" ? "gone" : "skipped", bytes: 0 };
@@ -1313,10 +1357,11 @@ export class Library {
     return { outcome: "removed", bytes };
   }
 
-  private async removeWorkEntries(mode: "all" | "expired") {
+  private async removeWorkEntries(mode: "all" | "expired", signal?: AbortSignal) {
     await this.purgeTrash();
     const r = { removed: 0, freedBytes: 0, skipped: 0, active: 0 };
     for (const name of await this.workEntries()) {
+      if (signal?.aborted) break;
       const { outcome, bytes } = await this.removeWorkEntry(name, mode);
       if (outcome === "removed") {
         r.removed++;
@@ -1328,8 +1373,8 @@ export class Library {
   }
 
   /** Removes the cache of chapters whose last use is older than the keep hours (never one in an unfinished job). */
-  async sweepWork(): Promise<{ removed: number; freedBytes: number; skipped: number }> {
-    const { removed, freedBytes, skipped } = await this.removeWorkEntries("expired");
+  async sweepWork(o: { signal?: AbortSignal } = {}): Promise<{ removed: number; freedBytes: number; skipped: number }> {
+    const { removed, freedBytes, skipped } = await this.removeWorkEntries("expired", o.signal);
     return { removed, freedBytes, skipped };
   }
 

@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Library } from "../core/library/library";
 import { FONT } from "../core/library/test-helpers";
 import { openDb, SCHEMA_VERSION } from "../core/library/store";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
@@ -273,6 +274,26 @@ describe("library commands", () => {
     expect((await call(["story", "summarize", "kiem-lai", "--save"], ai)).out).toContain("Đã lưu mô tả.");
   });
 
+  test("the CLI env reaches the text and image providers (not process.env)", async () => {
+    vi.stubEnv("N2A_PROVIDER", "");
+    vi.stubEnv("N2A_CONFIG_DIR", join(dir, "empty-cfg"));
+    try {
+      const env = { N2A_PROVIDER: "fake", N2A_CONFIG_DIR: join(dir, "cfg") };
+      await call(["library", "init", lib], { env });
+      await call(["story", "add", "--name", "Kiếm Lai"], { env });
+      writeFileSync(join(dir, "c1.txt"), chapter(1));
+      await call(["chapter", "add", "kiem-lai", "c1.txt"], { env });
+      const sum = await call(["story", "summarize", "kiem-lai", "--json"], { env });
+      expect(sum.code).toBe(0);
+      expect(sum.json().description).toBeTruthy();
+      const cover = await call(["story", "cover", "kiem-lai", "--count", "1", "--out", "anh", "--json"], { env });
+      expect(cover.code).toBe(0);
+      expect(cover.json().files).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("story cover copies the images out, --use sets one as thumbnail, temp files are gone", async () => {
     const img = new FakeImageProvider();
     const ai = { libraryOptions: { imageProvider: () => img } };
@@ -334,5 +355,109 @@ describe("library commands", () => {
     const s = await call(["story", "add", "--name", "Truyện Ư Ơ Đ", "--json"]);
     expect(s.json().name).toBe("Truyện Ư Ơ Đ");
     expect(Buffer.from(s.out, "utf8").toString("utf8")).toBe(s.out);
+  });
+});
+
+describe("n2a run: text output and the expired-cache sweep", () => {
+  async function setup(chapters: number) {
+    await call(["library", "init", lib, "--json"]);
+    await call(["story", "add", "--name", "Truyện", "--json"]);
+    for (let n = 1; n <= chapters; n++) {
+      writeFileSync(join(dir, `t${n}.txt`), chapter(n));
+      await call(["chapter", "add", "truyen", join(dir, `t${n}.txt`), "--json"]);
+    }
+  }
+  const addChapter = async (n: number) => {
+    writeFileSync(join(dir, `t${n}.txt`), chapter(n));
+    await call(["chapter", "add", "truyen", join(dir, `t${n}.txt`), "--json"]);
+  };
+  const age = () => {
+    const db = openDb(join(lib, "library.db"), false);
+    db.run("UPDATE chapters SET work_used_at = work_used_at - 3*86400000 WHERE id = 1");
+    db.close();
+  };
+  const work = (id: number) => join(lib, ".work", String(id));
+
+  test("success: summary on stdout, progress on stderr", async () => {
+    await setup(1);
+    const r = await call(["run"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("Đã làm 1 chương, 0 lỗi.\n");
+    expect(r.err).toContain("Job #1: 1 chương");
+    expect(r.err).toContain("Chương #1:");
+    expect(r.err).toContain("Xong:");
+  });
+
+  test("a failed chapter: exit 1 and the error on stderr", async () => {
+    await setup(1);
+    const r = await call(["run"], { providerFactory: () => new FakeProvider({ failures: { "Nội dung": [new PermanentProviderError("giọng sai")] } }) });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("Lỗi chương #1:");
+    expect(r.out).toBe("Đã làm 0 chương, 1 lỗi.\n");
+  });
+
+  test("a paused queue says so", async () => {
+    await setup(1);
+    await call(["queue", "pause"]);
+    const r = await call(["run"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/Hàng chờ đang tạm dừng \(.+\)\. Chạy "n2a queue resume"\./);
+  });
+
+  test("interrupted: exit 130 with the resume hint", async () => {
+    await setup(1);
+    const ctl = new AbortController();
+    ctl.abort();
+    const r = await call(["run"], { signal: ctl.signal });
+    expect(r.code).toBe(130);
+    expect(r.err).toContain('Đã dừng. Chạy lại "n2a run" để tiếp tục từ đoạn đã xong.');
+  });
+
+  test("an empty queue sweeps expired caches, and says so on stderr", async () => {
+    await setup(2);
+    await call(["run", "--json"]);
+    age();
+    await addChapter(3);
+    const r = await call(["run"]);
+    expect(r.code).toBe(0);
+    expect(existsSync(work(1))).toBe(false);
+    expect(existsSync(work(2))).toBe(true);
+    expect(r.err).toContain("Đã dọn cache quá hạn của 1 chương");
+  });
+
+  test("--json prints nothing extra about the sweep", async () => {
+    await setup(2);
+    await call(["run", "--json"]);
+    age();
+    await addChapter(3);
+    const r = await call(["run", "--json"]);
+    expect(existsSync(work(1))).toBe(false);
+    expect(r.err).not.toContain("Đã dọn cache");
+    expect(r.lines().every((e) => e.event !== "swept")).toBe(true);
+  });
+
+  test("an interrupted run does not sweep", async () => {
+    await setup(2);
+    await call(["run", "--json"]);
+    age();
+    await addChapter(3);
+    const ctl = new AbortController();
+    ctl.abort();
+    await call(["run"], { signal: ctl.signal });
+    expect(existsSync(work(1))).toBe(true);
+  });
+
+  test("a sweep that throws only warns", async () => {
+    await setup(2);
+    await call(["run", "--json"]);
+    await addChapter(3);
+    const spy = vi.spyOn(Library.prototype, "sweepWork").mockRejectedValue(new Error("hỏng"));
+    try {
+      const r = await call(["run"]);
+      expect(r.code).toBe(0);
+      expect(r.err).toContain("Không dọn được cache quá hạn");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

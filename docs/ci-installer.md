@@ -15,9 +15,13 @@ concurrency:
   group: installer-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   installer:
     runs-on: windows-latest
+    timeout-minutes: 45
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
       N2A_BUILD_NUMBER: ${{ github.run_number }}
@@ -57,3 +61,7 @@ jobs:
 ```
 
 Merge vào `main` thì thêm job này vào các check bắt buộc (roadmap 5.8).
+
+## Bảo mật `claude-code.yml`
+
+Repo hiện là private nên rủi ro thấp: chỉ người có quyền vào repo mới gọi được `@claude`. Ba việc rẻ nên làm (nội dung đầy đủ trong `docs/ci-workflow-changes.md`, mục C): chỉ chạy khi tác giả là `OWNER`/`MEMBER`/`COLLABORATOR`, đặt `timeout-minutes`, và ghim plugin `obra/superpowers` vào một commit đã duyệt nếu `plugin_marketplaces` cho phép. Hiện plugin chưa ghim; vì repo private nên rủi ro đó tạm chấp nhận. Nếu repo chuyển public, đây thành rủi ro Cao (PAT ghi và OAuth cùng job với plugin chưa ghim) và phải làm hết.

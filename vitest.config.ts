@@ -9,6 +9,8 @@ export default defineConfig({
     environment: "node",
     // Point HOME/config dirs at a temp folder so no test touches the developer's real config.
     setupFiles: ["./vitest.setup.ts"],
+    // One temp folder per run (TMPDIR/TEMP/TMP), removed when the run ends.
+    globalSetup: ["./vitest.global-setup.ts"],
     // Pipeline/ffmpeg tests run real ffmpeg/ffprobe, which can take longer than 5 s on a busy Windows runner.
     testTimeout: 30_000,
   },

@@ -258,6 +258,69 @@ export function backgroundPreview(o: { picked: string | null; fromThumb: boolean
 }
 
 /**
+ * The background preview of the story dialog, from its raw state. The background follows the thumbnail when the box is
+ * ticked, or when a new story has no background of its own. A thumbnail that is picked but cannot be read shows nothing
+ * (never the old image); a picked background shows its own preview whatever the box says.
+ */
+export function backgroundShown(o: {
+  story: boolean;
+  bg: string | undefined;
+  thumb: string | undefined;
+  bgFromThumb: boolean;
+  pickedBg: string | null;
+  thumbShown: string | null;
+  savedBg: string | null;
+}): string | null {
+  const follows = o.bgFromThumb || (!o.story && !o.bg);
+  if (o.bg) return o.pickedBg;
+  if (follows && o.thumb && !o.thumbShown) return null;
+  return backgroundPreview({ picked: o.pickedBg, fromThumb: follows, thumb: o.thumbShown, saved: o.savedBg });
+}
+
+/** The fields the story dialog sends when saving an existing story (the voice pair goes whole: null = follow the default). */
+export function storyPatch(f: {
+  name: string;
+  url: string;
+  desc: string;
+  thumb: string | undefined;
+  bg: string | undefined;
+  bgFromThumb: boolean;
+  savedBgFromThumb: boolean;
+  thumbChanged: boolean;
+  pair: { provider: string; voice: string } | null;
+  rate: number | null;
+}) {
+  return {
+    name: f.name,
+    sourceUrl: f.url,
+    description: f.desc,
+    thumbnail: f.thumb,
+    background: f.bg,
+    backgroundFromThumbnail: bgFromThumbSend({ saved: f.savedBgFromThumb, checked: f.bgFromThumb, thumbChanged: f.thumbChanged }),
+    provider: f.pair?.provider ?? null,
+    voice: f.pair?.voice ?? null,
+    rate: f.rate,
+  };
+}
+
+/** The arguments of `previewStory`: the voice triple only when it differs from the saved one; `background` when a file is picked or the story starts following its thumbnail. */
+export function previewArgs(
+  patch: { provider: string | null; voice: string | null; rate: number | null; backgroundFromThumbnail: boolean | undefined },
+  saved: { provider: string | null; voice: string | null; rate: number | null },
+  bg: string | undefined,
+): { provider?: string | null; voice?: string | null; rate?: number | null; background: boolean } {
+  const same = patch.provider === saved.provider && patch.voice === saved.voice && patch.rate === saved.rate;
+  const background = !!bg || patch.backgroundFromThumbnail === true;
+  return same ? { background } : { provider: patch.provider, voice: patch.voice, rate: patch.rate, background };
+}
+
+/** How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be skipped by a screen that does not show them. */
+export function liveDelay(e: { type: string }, o: { queue?: boolean } = {}): number | null {
+  if (e.type !== "queue") return 100;
+  return o.queue === false ? null : 500;
+}
+
+/**
  * What to send as `backgroundFromThumbnail`. Opening and saving a story that already follows its thumbnail sends nothing
  * (it would mark chapters out of date for no reason). A changed thumbnail under a checked box is sent explicitly: the background
  * only follows a new thumbnail by itself while the story has no video, so this keeps the result equal to the preview.

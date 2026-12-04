@@ -8,7 +8,7 @@ Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video 
 
 ## Cài đặt (Windows)
 
-1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`).
+1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`; workflow này chưa bật cho tới khi `.github/workflows/installer.yml` được thêm, xem `docs/ci-installer.md`).
 2. Chạy file đó. Không cần quyền admin; n2a cài vào `%LOCALAPPDATA%\Programs\n2a`, có lối tắt ở Start menu (và desktop). Windows SmartScreen có thể cảnh báo vì bộ cài chưa được ký: "More info → Run anyway".
 3. Mở n2a từ Start menu, chọn thư mục thư viện (hoặc dùng thư viện cũ). Không cần cài Node hay ffmpeg.
 
@@ -79,7 +79,7 @@ n2a voices --lang vi                        # mọi provider, mỗi dòng: provi
 | `--concurrency` | Số lượt gửi cùng lúc (mặc định 2) |
 | `--keep-work` | Giữ thư mục `.n2a` sau khi xong |
 
-Bị lỗi mạng hoặc bấm Ctrl+C giữa chừng: chạy lại đúng lệnh cũ, các đoạn đã đọc được lấy từ cache. Giọng đã đọc được giữ lại sau khi render (mặc định 48 giờ kể từ lần cuối dùng đến) để render lại, ví dụ khi đổi ảnh bìa, mà không phải đọc lại: chỉnh bằng `n2a settings set --keep-hours N` (0 = không giữ) hoặc trong Cài đặt của app, dọn tay bằng `n2a cache clean`. ffmpeg đã đi kèm; muốn dùng bản khác thì đặt `N2A_FFMPEG`/`N2A_FFPROBE`.
+Bị lỗi mạng hoặc bấm Ctrl+C giữa chừng: chạy lại đúng lệnh cũ, các đoạn đã đọc được lấy từ cache. Giọng đã đọc được giữ lại sau khi render (mặc định 48 giờ kể từ lần cuối dùng đến; `n2a run` tự dọn phần quá hạn khi hàng chờ trống) để render lại, ví dụ khi đổi ảnh bìa, mà không phải đọc lại: chỉnh bằng `n2a settings set --keep-hours N` (0 = không giữ) hoặc trong Cài đặt của app, dọn tay bằng `n2a cache clean`. ffmpeg đã đi kèm; muốn dùng bản khác thì đặt `N2A_FFMPEG`/`N2A_FFPROBE`.
 
 Mã thoát: 0 thành công · 1 lỗi khi đọc hoặc ghép · 2 lỗi đầu vào hoặc tham số · 130 bị ngắt.
 

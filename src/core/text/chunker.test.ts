@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
-import { chunkParagraphs, contentSignature, NothingToSpeak } from "./chunker";
+import { CHUNKER_VERSION, chunkParagraphs, contentSignature, NothingToSpeak } from "./chunker";
 import { InputError } from "./loader";
 import { cleanText, type Paragraph, splitParagraphs } from "./paragraphs";
 
@@ -122,4 +123,18 @@ test("a bad maxChars is refused, never loops", { timeout: 2000 }, () => {
   for (const v of [0, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     expect(() => chunkParagraphs(paras, v)).toThrow(InputError);
   }
+});
+
+test("chunker fingerprint: change the output and you must raise CHUNKER_VERSION", () => {
+  const sample = [
+    "Hắn nhìn ra ngoài cửa sổ, bầu trời Lam Tinh đã chìm vào Vĩnh Dạ. Thật sự kỳ quái! Ai đó đang gõ cửa?",
+    "***",
+    "Thần Minh không đáp; chỉ lặng im, rồi bước đi thật chậm, thật xa, qua những con phố vắng người và những ngôi nhà đã tắt đèn từ lâu.",
+    "Một đoạn ngắn.",
+  ].join("\n\n");
+  const chunks = chunkParagraphs(splitParagraphs(cleanText(sample)), 80);
+  const got = createHash("sha256").update(JSON.stringify(chunks.map((c) => [c.text, c.speak, c.pauseAfterMs]))).digest("hex");
+  const EXPECTED = "407cf0f9a46ceaf579db029798c7414ec0d765aafb22eb1278d990af0a1ae8d5";
+  expect(got, "chunkParagraphs đổi đầu ra: hãy tăng CHUNKER_VERSION rồi cập nhật EXPECTED").toBe(EXPECTED);
+  expect(CHUNKER_VERSION).toBe(1);
 });

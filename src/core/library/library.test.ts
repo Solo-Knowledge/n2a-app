@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { probeImage } from "../media/ffmpeg";
 import { InputError, NotFound } from "./errors";
+import { UnknownProviderError } from "../providers/base";
 import { FakeProvider } from "../providers/fake";
 import { saveCustomProvider } from "../providers/config";
 import { initLibrary, openLibrary } from "./library";
@@ -267,7 +268,7 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     const { mkdir } = await import("node:fs/promises");
     await mkdir(c.lib.workDir(id), { recursive: true });
     const row = workRow(id);
-    c.lib.noteWorkStart(id, { textHash: row.text_hash as string, provider: c.lib.effective(c.lib.storyRow(s.slug)).provider, voice: c.lib.effective(c.lib.storyRow(s.slug)).voice, rate: c.lib.effective(c.lib.storyRow(s.slug)).rate });
+    c.lib.noteWorkStart(id, { textHash: row.text_hash as string, provider: c.lib.effective(c.lib.storyRow(s.slug)).provider, voice: c.lib.effective(c.lib.storyRow(s.slug)).voice, rate: c.lib.effective(c.lib.storyRow(s.slug)).rate, cacheKey: "k" });
     expect((await stateOf(s.slug))[0]!.audio).not.toBe("san-sang");
   });
 
@@ -279,13 +280,13 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     const { rm, mkdir } = await import("node:fs/promises");
     await rm(c.lib.workDir(id), { recursive: true });
     await mkdir(c.lib.workDir(id), { recursive: true });
-    c.lib.noteWorkStart(id, { textHash: row.work_text_hash as string, provider: row.work_provider as string, voice: row.work_voice as string, rate: row.work_rate as number });
+    c.lib.noteWorkStart(id, { textHash: row.work_text_hash as string, provider: row.work_provider as string, voice: row.work_voice as string, rate: row.work_rate as number, cacheKey: row.work_cache_key as string });
     expect(workRow(id).work_complete).toBe(0);
   });
 
   test("noteWorkStart keeps work_complete for the same snapshot and resets it when the voice changes", async () => {
     const { id } = await one();
-    const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1 };
+    const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1, cacheKey: "k1" };
     const { mkdir, writeFile } = await import("node:fs/promises");
     await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
     await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
@@ -298,6 +299,98 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     expect(workRow(id)).toMatchObject({ work_complete: 0, work_voice: "v2" });
     c.lib.noteWorkStart(id, { ...snap, voice: "v2", rate: 1.2 });
     expect(workRow(id)).toMatchObject({ work_complete: 0, work_rate: 1.2 });
+  });
+
+  describe("work_cache_key in the snapshot", () => {
+    async function ready(key: string | null) {
+      const { id } = await one();
+      const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1, cacheKey: "k1" };
+      const { mkdir, writeFile } = await import("node:fs/promises");
+      await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
+      await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
+      c.lib.noteWorkStart(id, snap);
+      c.lib.noteAudioReady(id);
+      c.lib.db.run("UPDATE chapters SET work_cache_key = ? WHERE id = ?", key, id);
+      return { id, snap };
+    }
+    test("a NULL key (old data) is not lowered and gets the new key", async () => {
+      const { id, snap } = await ready(null);
+      c.lib.noteWorkStart(id, snap);
+      expect(workRow(id)).toMatchObject({ work_complete: 1, work_cache_key: "k1" });
+    });
+    test("the same key keeps work_complete", async () => {
+      const { id, snap } = await ready("k1");
+      c.lib.noteWorkStart(id, snap);
+      expect(workRow(id)).toMatchObject({ work_complete: 1, work_cache_key: "k1" });
+    });
+    test("a different key resets work_complete and records the new key", async () => {
+      const { id, snap } = await ready("k1");
+      c.lib.noteWorkStart(id, { ...snap, cacheKey: "k2" });
+      expect(workRow(id)).toMatchObject({ work_complete: 0, work_cache_key: "k2" });
+    });
+    test("a different key and a different voice also reset", async () => {
+      const { id, snap } = await ready("k1");
+      c.lib.noteWorkStart(id, { ...snap, cacheKey: "k2", voice: "v2" });
+      expect(workRow(id)).toMatchObject({ work_complete: 0, work_cache_key: "k2", work_voice: "v2" });
+    });
+  });
+});
+
+describe("audio label follows the cache identity", () => {
+  let current: FakeProvider;
+  let calls: number;
+  let broken: boolean;
+  beforeEach(async () => {
+    await c.cleanup();
+    calls = 0;
+    broken = false;
+    current = Object.assign(new FakeProvider({ maxChunkChars: 1000 }), { cacheTag: "" });
+    c = await makeLibrary({
+      voiceProvider: () => {
+        calls++;
+        if (broken) throw new UnknownProviderError("gone");
+        return current;
+      },
+    });
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+  });
+  const withChapters = async (n: number) => {
+    const s = await addStory();
+    const ids = await addChapters(s.slug, n);
+    await run(c.lib, current);
+    return { s, ids };
+  };
+  const labels = async (slug: string) => (await stateOf(slug)).map((x) => x.audio);
+
+  test("same provider config: san-sang; a new maxChunkChars or cacheTag: can-tao", async () => {
+    const { s } = await withChapters(1);
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+    current = Object.assign(new FakeProvider({ maxChunkChars: 200 }), { cacheTag: "" });
+    expect(await labels(s.slug)).toEqual(["can-tao"]);
+    current = Object.assign(new FakeProvider({ maxChunkChars: 1000 }), { cacheTag: "other" });
+    expect(await labels(s.slug)).toEqual(["can-tao"]);
+    current = Object.assign(new FakeProvider({ maxChunkChars: 1000 }), { cacheTag: "" });
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+  });
+
+  test("a NULL key (old data) is never lowered", async () => {
+    const { s } = await withChapters(1);
+    c.lib.db.run("UPDATE chapters SET work_cache_key = NULL");
+    current = Object.assign(new FakeProvider({ maxChunkChars: 200 }), { cacheTag: "" });
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+  });
+
+  test("a provider that cannot be built keeps the label and does not throw", async () => {
+    const { s } = await withChapters(1);
+    broken = true;
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+  });
+
+  test("the provider is built once per listing, however many chapters", async () => {
+    const { s } = await withChapters(3);
+    calls = 0;
+    expect(await labels(s.slug)).toEqual(["san-sang", "san-sang", "san-sang"]);
+    expect(calls).toBe(1);
   });
 });
 
@@ -341,12 +434,15 @@ describe("audio state of a chapter", () => {
   });
 
   test("audio is mot-phan after a cancelled run and san-sang after it resumes", async () => {
+    await c.cleanup();
+    let fake!: FakeProvider;
+    c = await makeLibrary({ voiceProvider: () => fake });
     c.lib.setSettings({ autoJob: false });
     c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
     const s = await addStory();
     const { id } = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "l.txt", chapterText(1, "Một câu khá dài để chia thành nhiều đoạn nhỏ. ".repeat(40))) });
     const j = c.lib.createJob({ story: s.slug });
-    const fake = new FakeProvider({ maxChunkChars: 60, delayMs: 40, onCall: () => { if (fake.calls.length === 3) c.lib.cancelJob(j.jobId); } });
+    fake = new FakeProvider({ maxChunkChars: 60, delayMs: 40, onCall: () => { if (fake.calls.length === 3) c.lib.cancelJob(j.jobId); } });
     await run(c.lib, fake);
     expect(c.lib.getJob(j.jobId).status).toBe("da-huy");
     expect(await audio(s.slug)).toMatchObject({ audio: "mot-phan" });
