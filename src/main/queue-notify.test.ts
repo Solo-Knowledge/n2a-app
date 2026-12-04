@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import type { QueueEvent } from "../core/library/index";
+import { queueNotification, workerNotification } from "./queue-notify";
+
+const labelOf = (p: string) => (p === "c-abc123" ? "Gateway nhà" : p);
+const stopped = (o: Partial<Extract<QueueEvent, { event: "stopped" }>> = {}): QueueEvent => ({
+  event: "stopped", done: 3, failed: 1, jobs: 1, paused: false, pauseReason: null, edgeBlocked: false, interrupted: false, lostLock: false, ...o,
+});
+const hidden = { windowHidden: true, labelOf };
+
+describe("queueNotification", () => {
+  it("cửa sổ đang hiện thì không bao giờ báo", () => {
+    for (const e of [stopped(), { event: "queue-paused", reason: "c-abc123" } as QueueEvent])
+      expect(queueNotification(e, { windowHidden: false, labelOf })).toBeNull();
+  });
+  it("queue-paused vì dịch vụ bị chặn", () => {
+    const n = queueNotification({ event: "queue-paused", reason: "c-abc123" }, hidden)!;
+    expect(n.title).toBe("n2a: hàng chờ đã dừng");
+    expect(n.body).toContain("Gateway nhà");
+    expect(queueNotification({ event: "queue-paused", reason: "tay" }, hidden)).toBeNull();
+  });
+  it("stopped: kể số chương xong và lỗi", () => {
+    const n = queueNotification(stopped(), hidden)!;
+    expect(n.title).toBe("n2a: hàng chờ đã xong");
+    expect(n.body).toContain("3 chương");
+    expect(n.body).toContain("1 chương lỗi");
+    expect(queueNotification(stopped({ failed: 0 }), hidden)!.body).not.toContain("lỗi");
+  });
+  it("stopped không báo khi không làm gì, tạm dừng, bị ngắt hay mất khoá", () => {
+    expect(queueNotification(stopped({ done: 0, failed: 0 }), hidden)).toBeNull();
+    for (const o of [{ paused: true }, { interrupted: true }, { lostLock: true }]) expect(queueNotification(stopped(o), hidden)).toBeNull();
+  });
+  it("sự kiện khác không báo", () => {
+    expect(queueNotification({ event: "progress", jobId: 1, chapterId: 1, done: 1, total: 2 }, hidden)).toBeNull();
+    expect(queueNotification({ event: "chapter-done", jobId: 1, chapterId: 1, file: "a", durationS: 1 }, hidden)).toBeNull();
+  });
+});
+
+describe("workerNotification", () => {
+  it("chỉ báo khi cửa sổ ẩn và hàng chờ đã tự dừng vì lỗi lặp", () => {
+    const e = { message: "boom", failures: 3, paused: true };
+    expect(workerNotification(e, { windowHidden: false })).toBeNull();
+    expect(workerNotification({ ...e, paused: false }, { windowHidden: true })).toBeNull();
+    const n = workerNotification(e, { windowHidden: true })!;
+    expect(n.title).toBe("n2a: hàng chờ đã dừng");
+    expect(n.body).toContain("boom");
+  });
+});
