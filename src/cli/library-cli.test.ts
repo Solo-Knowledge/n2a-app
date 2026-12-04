@@ -274,6 +274,26 @@ describe("library commands", () => {
     expect((await call(["story", "summarize", "kiem-lai", "--save"], ai)).out).toContain("Đã lưu mô tả.");
   });
 
+  test("the CLI env reaches the text and image providers (not process.env)", async () => {
+    vi.stubEnv("N2A_PROVIDER", "");
+    vi.stubEnv("N2A_CONFIG_DIR", join(dir, "empty-cfg"));
+    try {
+      const env = { N2A_PROVIDER: "fake", N2A_CONFIG_DIR: join(dir, "cfg") };
+      await call(["library", "init", lib], { env });
+      await call(["story", "add", "--name", "Kiếm Lai"], { env });
+      writeFileSync(join(dir, "c1.txt"), chapter(1));
+      await call(["chapter", "add", "kiem-lai", "c1.txt"], { env });
+      const sum = await call(["story", "summarize", "kiem-lai", "--json"], { env });
+      expect(sum.code).toBe(0);
+      expect(sum.json().description).toBeTruthy();
+      const cover = await call(["story", "cover", "kiem-lai", "--count", "1", "--out", "anh", "--json"], { env });
+      expect(cover.code).toBe(0);
+      expect(cover.json().files).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("story cover copies the images out, --use sets one as thumbnail, temp files are gone", async () => {
     const img = new FakeImageProvider();
     const ai = { libraryOptions: { imageProvider: () => img } };
