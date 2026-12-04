@@ -109,7 +109,8 @@ test("parse refuses what is not a usable settings file", () => {
     ["id edge", withProviders({ edge: goodFile().providers["c-aaaaaa"] })],
     ["id fake", withProviders({ fake: goodFile().providers["c-aaaaaa"] })],
     ["id c-XYZ", withProviders({ "c-XYZ": goodFile().providers["c-aaaaaa"] })],
-    ["id __proto__", `{"format":"n2a-settings","version":1,"providers":{"__proto__":{"kind":"tts","label":"x","baseUrl":"http://x"}}}`],
+    ["id __proto__", `{"format":"n2a-settings","version":1,"providers":{"__proto__":{"kind":"image","label":"x","baseUrl":"http://x","model":"m","extra":{},"hadKey":false}}}`],
+    ["id constructor", `{"format":"n2a-settings","version":1,"providers":{"constructor":{"kind":"image","label":"x","baseUrl":"http://x","model":"m","extra":{},"hadKey":false}}}`],
     ["missing label", withProviders({ "c-aaaaaa": { kind: "tts", baseUrl: "http://x", model: "m" } })],
     ["baseUrl ftp", withProviders({ "c-aaaaaa": { kind: "image", label: "x", baseUrl: "ftp://x", model: "m" } })],
     ["reserved extra", withProviders({ "c-aaaaaa": { kind: "tts", label: "x", baseUrl: "http://x", model: "m", extra: { model: "x" } } })],
@@ -159,6 +160,8 @@ test("parse drops unknown top-level keys, unknown entry fields and any apiKey, w
   expect(r.warnings.join("\n")).toMatch(/library/);
   expect(r.warnings.join("\n")).toMatch(/secret/);
   expect(r.warnings.join("\n")).toMatch(/weird/);
+  expect(r.warnings.filter((w) => w.includes("Không đọc key từ file; nhập key trong Cài đặt"))).toHaveLength(1);
+  expect(r.warnings.find((w) => w.includes("Không đọc key"))).toContain("c-aaaaaa");
 });
 
 test("parse drops a malformed ai or defaults part with a warning instead of refusing the file", () => {
@@ -379,4 +382,29 @@ test("two imports at once run one after the other through the config queue", asy
     applyProviderImport(fileWith({ "c-bbbbbb": imgEntry() }), none, env),
   ]);
   expect(listCustomProviders(undefined, env).map((p) => p.id).sort()).toEqual(["c-aaaaaa", "c-bbbbbb"]);
+});
+
+test("extra with __proto__, constructor or prototype at its top level is refused, naming the entry; Object.prototype is untouched", () => {
+  for (const k of ["__proto__", "constructor", "prototype"]) {
+    const t = `{"format":"n2a-settings","version":1,"providers":{"c-evil01":{"kind":"image","label":"x","baseUrl":"http://x","model":"m","extra":{"${k}":{"polluted":true}},"hadKey":false}}}`;
+    try {
+      parseSettingsFile(t);
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(InputError);
+      expect((e as Error).message).toContain("c-evil01");
+    }
+  }
+  expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  expect(Object.keys(Object.prototype)).toEqual([]);
+});
+
+test("ai with __proto__ or constructor as a slot is dropped with a warning and never assigned", () => {
+  const t = `{"format":"n2a-settings","version":1,"providers":{},"ai":{"__proto__":"c-aaaaaa","constructor":"c-aaaaaa","coverImage":"c-bbbbbb"}}`;
+  const r = parseSettingsFile(t);
+  expect(r.file.ai).toEqual({ coverImage: "c-bbbbbb" });
+  expect(Object.getPrototypeOf(r.file.ai)).toBe(Object.prototype);
+  expect(r.warnings.join("\n")).toContain("__proto__");
+  expect(r.warnings.join("\n")).toContain("constructor");
 });

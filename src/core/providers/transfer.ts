@@ -44,6 +44,7 @@ export type SettingsFile = {
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const DANGEROUS = ["__proto__", "constructor", "prototype"];
 const ID_RE = /^c-[a-z0-9]{6}$/;
 
 /** The provider as the file carries it. Field order is fixed, so exports are stable. */
@@ -113,6 +114,11 @@ export function parseSettingsFile(text: string): { file: SettingsFile; warnings:
     const entry = raw as Record<string, unknown>;
     for (const k of Object.keys(entry)) {
       if (!ENTRY_KEYS[kind as CustomKind].has(k)) warnings.push(`Provider '${id}': bỏ qua trường '${k}' không biết.`);
+    }
+    if (Object.hasOwn(entry, "apiKey")) warnings.push(`Provider '${id}': Không đọc key từ file; nhập key trong Cài đặt.`);
+    if (isObject(entry.extra) && DANGEROUS.some((k) => Object.hasOwn(entry.extra as object, k))) {
+      errors.push(`'${id}': tham số thêm không được chứa khóa __proto__, constructor hay prototype`);
+      continue;
     }
     // Never read a key from a file: parse without `apiKey`.
     const { apiKey: _k, hadKey, ...rest } = entry;
