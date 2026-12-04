@@ -44,7 +44,7 @@ Lỗi 3 trong cùng ghi nhận (cỡ chữ, sidebar khi toàn màn hình) **khô
 - Dưới ô Nền video: ảnh nền theo thứ tự ưu tiên: file nền vừa chọn; nếu ô "dùng thumbnail làm nền" đang chọn thì chính ảnh thumbnail hiện hành (kể cả vừa đổi); nền đang lưu. Khi thêm truyện mà không chọn nền thì giống thumbnail, như dòng ghi chú hiện có.
 - Dùng cùng một kiểu hiển thị cho cả hai (khung 16:9, `.thumb`), thay cho `cover-preview` rộng cố định 200px của ảnh AI.
 - Thêm `backgroundFromThumbnail: boolean` vào `StoryForEdit`; khởi tạo `bgFromThumb` từ đó.
-- Chỉ gửi `backgroundFromThumbnail: true` khi ô khác với trạng thái đã lưu (chọn mới). Giữ nguyên ô thì không gửi. Cũng chỉ truyền `background: true` cho bước xem trước chương bị lệch trong trường hợp đó, kể cả khi đã chọn file nền mới.
+- Chỉ gửi `backgroundFromThumbnail: true` khi ô vừa được chọn mới so với trạng thái đã lưu, **hoặc** khi ô đang chọn và người dùng đổi thumbnail trong lần sửa này. Trường hợp sau cần vì `library.ts` chỉ cho nền đi theo thumbnail mới khi truyện chưa có video; gửi rõ `true` làm kết quả khớp với preview (nền = thumbnail mới) và hộp xác nhận báo các chương bị lệch. Giữ nguyên ô và thumbnail thì không gửi. Cũng chỉ truyền `background: true` cho bước xem trước chương bị lệch trong trường hợp đó, kể cả khi đã chọn file nền mới.
 - Chọn file nền mới vẫn tự bỏ chọn ô, như hiện nay. Bỏ chọn ô khi đã lưu "theo thumbnail" và không chọn file nền: giữ nguyên ảnh nền hiện có (không gửi gì), vì back end không có thao tác "tách nền khỏi thumbnail".
 
 **Kiểm thử**
