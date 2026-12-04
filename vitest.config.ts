@@ -7,6 +7,8 @@ export default defineConfig({
     // Network tests run only via `npm run test:network` (vitest.network.config.ts).
     exclude: [...configDefaults.exclude, "**/*.network.test.ts"],
     environment: "node",
+    // Point HOME/config dirs at a temp folder so no test touches the developer's real config.
+    setupFiles: ["./vitest.setup.ts"],
     // Pipeline/ffmpeg tests run real ffmpeg/ffprobe, which can take longer than 5 s on a busy Windows runner.
     testTimeout: 30_000,
   },
