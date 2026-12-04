@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Api } from "../../main/api";
 import type { AppEvent, Bridge } from "../../shared/ipc";
+import { liveDelay } from "./view";
 
 declare global {
   interface Window {
@@ -28,7 +29,7 @@ export function useProviderLabels(): Record<string, string> {
 }
 
 /** Loads data and reloads it when the library changes (by this app, its worker or the CLI). */
-export function useLive<T>(load: () => Promise<T>, deps: unknown[]): { data: T | undefined; error: string | null; reload: () => void } {
+export function useLive<T>(load: () => Promise<T>, deps: unknown[], o?: { queue?: boolean }): { data: T | undefined; error: string | null; reload: () => void } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
   const loadRef = useRef(load);
@@ -46,12 +47,13 @@ export function useLive<T>(load: () => Promise<T>, deps: unknown[]): { data: T |
     reload();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = window.n2a.onEvent((e: AppEvent) => {
-      // Progress events come every second or so: reload at most twice a second.
-      if (timer) return;
+      // Progress events come every second or so: reload at most twice a second (or not at all for a screen that opted out).
+      const wait = liveDelay(e, o);
+      if (wait === null || timer) return;
       timer = setTimeout(() => {
         timer = undefined;
         reload();
-      }, e.type === "queue" ? 500 : 100);
+      }, wait);
     });
     return () => {
       off();

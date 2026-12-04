@@ -1,7 +1,11 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   audioBadge,
   backgroundPreview,
+  backgroundShown,
+  liveDelay,
+  previewArgs,
+  storyPatch,
   bgFromThumbSend,
   bgHint,
   lagReasons,
@@ -256,4 +260,60 @@ test("lagReasons names why chapters go out of date", () => {
 test("isImagePath: only jpg, jpeg, png, gif by the last extension of the file name", () => {
   for (const ok of ["a.PNG", "C:\\x\\ảnh bìa.JPEG", "/t/a.gif", "/t/a.jpg"]) expect(isImagePath(ok)).toBe(true);
   for (const bad of ["a.txt", "a.docx", "a.png.txt", "png", "", "/t.png/a", "C:\\x.png\\a"]) expect(isImagePath(bad)).toBe(false);
+});
+
+test("liveDelay: queue events wait 500 ms or are skipped, others 100 ms", () => {
+  expect(liveDelay({ type: "queue" })).toBe(500);
+  expect(liveDelay({ type: "queue" }, { queue: false })).toBeNull();
+  expect(liveDelay({ type: "changed" }, { queue: false })).toBe(100);
+  expect(liveDelay({ type: "state" })).toBe(100);
+});
+
+describe("backgroundShown", () => {
+  const base = { story: true, bg: undefined as string | undefined, thumb: undefined as string | undefined, bgFromThumb: false, pickedBg: null as string | null, thumbShown: null as string | null, savedBg: "SAVED" as string | null };
+  test("main rows", () => {
+    // new story, nothing picked, thumbnail ready: follows the thumbnail
+    expect(backgroundShown({ ...base, story: false, thumb: "t.png", thumbShown: "THUMB", savedBg: null })).toBe("THUMB");
+    // edit, ticked, thumbnail still loading: nothing, not the saved background
+    expect(backgroundShown({ ...base, bgFromThumb: true, thumb: "t.png", thumbShown: null })).toBeNull();
+    // a picked background wins whatever the box says
+    expect(backgroundShown({ ...base, bg: "b.png", pickedBg: "PICKED", bgFromThumb: true, thumb: "t.png", thumbShown: "THUMB" })).toBe("PICKED");
+    // edit, not ticked, nothing picked: the saved background
+    expect(backgroundShown(base)).toBe("SAVED");
+    // ticked, no new thumbnail: the saved thumbnail
+    expect(backgroundShown({ ...base, bgFromThumb: true, thumbShown: "SAVEDTHUMB" })).toBe("SAVEDTHUMB");
+  });
+  test("a picked background that cannot be read shows nothing, never the saved one", () => {
+    expect(backgroundShown({ ...base, bg: "bad.png", pickedBg: null })).toBeNull();
+  });
+  test("never the saved background while a file is picked (full table)", () => {
+    for (const story of [true, false])
+      for (const bgFromThumb of [true, false])
+        for (const thumb of [undefined, "t.png"])
+          for (const thumbShown of [null, "THUMB"])
+            expect(backgroundShown({ story, bg: "b.png", pickedBg: "PICKED", thumb, bgFromThumb, thumbShown, savedBg: "SAVED" })).not.toBe("SAVED");
+  });
+});
+
+describe("storyPatch and previewArgs", () => {
+  const f = { name: "A", url: "", desc: "", thumb: undefined, bg: undefined, bgFromThumb: false, savedBgFromThumb: false, thumbChanged: false, pair: null, rate: null };
+  test("backgroundFromThumbnail is sent only when it changes", () => {
+    expect(storyPatch({ ...f, bgFromThumb: true, savedBgFromThumb: true }).backgroundFromThumbnail).toBeUndefined();
+    expect(storyPatch({ ...f, bgFromThumb: true, savedBgFromThumb: true, thumbChanged: true }).backgroundFromThumbnail).toBe(true);
+    expect(storyPatch({ ...f, bgFromThumb: true }).backgroundFromThumbnail).toBe(true);
+    expect(storyPatch({ ...f, savedBgFromThumb: true }).backgroundFromThumbnail).toBe(false);
+  });
+  test("the voice pair goes whole; no pair means both null", () => {
+    expect(storyPatch(f)).toMatchObject({ provider: null, voice: null, rate: null });
+    expect(storyPatch({ ...f, pair: { provider: "edge", voice: "v" }, rate: 1.2 })).toMatchObject({ provider: "edge", voice: "v", rate: 1.2 });
+  });
+  test("previewArgs: voice only when different, background when picked or following", () => {
+    const saved = { provider: "edge", voice: "v", rate: 1 };
+    const same = { ...saved, backgroundFromThumbnail: undefined };
+    expect(previewArgs(same, saved, undefined)).toEqual({ background: false });
+    expect(previewArgs({ ...same, voice: "w" }, saved, undefined)).toEqual({ provider: "edge", voice: "w", rate: 1, background: false });
+    expect(previewArgs(same, saved, "b.png")).toEqual({ background: true });
+    expect(previewArgs({ ...same, backgroundFromThumbnail: true }, saved, undefined)).toEqual({ background: true });
+    expect(previewArgs({ ...same, backgroundFromThumbnail: false }, saved, undefined)).toEqual({ background: false });
+  });
 });
