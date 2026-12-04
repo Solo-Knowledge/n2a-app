@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { probeImage } from "../media/ffmpeg";
 import { InputError, NotFound } from "./errors";
+import { UnknownProviderError } from "../providers/base";
 import { FakeProvider } from "../providers/fake";
 import { saveCustomProvider } from "../providers/config";
 import { initLibrary, openLibrary } from "./library";
@@ -335,6 +336,64 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
   });
 });
 
+describe("audio label follows the cache identity", () => {
+  let current: FakeProvider;
+  let calls: number;
+  let broken: boolean;
+  beforeEach(async () => {
+    await c.cleanup();
+    calls = 0;
+    broken = false;
+    current = Object.assign(new FakeProvider({ maxChunkChars: 1000 }), { cacheTag: "" });
+    c = await makeLibrary({
+      voiceProvider: () => {
+        calls++;
+        if (broken) throw new UnknownProviderError("gone");
+        return current;
+      },
+    });
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+  });
+  const withChapters = async (n: number) => {
+    const s = await addStory();
+    const ids = await addChapters(s.slug, n);
+    await run(c.lib, current);
+    return { s, ids };
+  };
+  const labels = async (slug: string) => (await stateOf(slug)).map((x) => x.audio);
+
+  test("same provider config: san-sang; a new maxChunkChars or cacheTag: can-tao", async () => {
+    const { s } = await withChapters(1);
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+    current = Object.assign(new FakeProvider({ maxChunkChars: 200 }), { cacheTag: "" });
+    expect(await labels(s.slug)).toEqual(["can-tao"]);
+    current = Object.assign(new FakeProvider({ maxChunkChars: 1000 }), { cacheTag: "other" });
+    expect(await labels(s.slug)).toEqual(["can-tao"]);
+    current = Object.assign(new FakeProvider({ maxChunkChars: 1000 }), { cacheTag: "" });
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+  });
+
+  test("a NULL key (old data) is never lowered", async () => {
+    const { s } = await withChapters(1);
+    c.lib.db.run("UPDATE chapters SET work_cache_key = NULL");
+    current = Object.assign(new FakeProvider({ maxChunkChars: 200 }), { cacheTag: "" });
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+  });
+
+  test("a provider that cannot be built keeps the label and does not throw", async () => {
+    const { s } = await withChapters(1);
+    broken = true;
+    expect(await labels(s.slug)).toEqual(["san-sang"]);
+  });
+
+  test("the provider is built once per listing, however many chapters", async () => {
+    const { s } = await withChapters(3);
+    calls = 0;
+    expect(await labels(s.slug)).toEqual(["san-sang", "san-sang", "san-sang"]);
+    expect(calls).toBe(1);
+  });
+});
+
 describe("audio state of a chapter", () => {
   const H = 3_600_000;
   async function rendered() {
@@ -375,12 +434,15 @@ describe("audio state of a chapter", () => {
   });
 
   test("audio is mot-phan after a cancelled run and san-sang after it resumes", async () => {
+    await c.cleanup();
+    let fake!: FakeProvider;
+    c = await makeLibrary({ voiceProvider: () => fake });
     c.lib.setSettings({ autoJob: false });
     c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
     const s = await addStory();
     const { id } = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "l.txt", chapterText(1, "Một câu khá dài để chia thành nhiều đoạn nhỏ. ".repeat(40))) });
     const j = c.lib.createJob({ story: s.slug });
-    const fake = new FakeProvider({ maxChunkChars: 60, delayMs: 40, onCall: () => { if (fake.calls.length === 3) c.lib.cancelJob(j.jobId); } });
+    fake = new FakeProvider({ maxChunkChars: 60, delayMs: 40, onCall: () => { if (fake.calls.length === 3) c.lib.cancelJob(j.jobId); } });
     await run(c.lib, fake);
     expect(c.lib.getJob(j.jobId).status).toBe("da-huy");
     expect(await audio(s.slug)).toMatchObject({ audio: "mot-phan" });
