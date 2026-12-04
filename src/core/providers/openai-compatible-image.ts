@@ -10,6 +10,8 @@ import { endpoint, gatewayHeaders } from "./openai-compatible";
 export const IMAGE_TIMEOUT_MS = 120_000;
 /** Largest image downloaded from a `url` answer. */
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+/** The biggest JSON answer read: a base64 image of `MAX_IMAGE_BYTES` is 4/3 of that, plus room for the rest. */
+export const MAX_JSON_BYTES = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 1024;
 export const NO_MODELS_NOTE = "Gateway không có /models nên chưa kiểm tra được key và model. Hãy bấm Tạo ảnh thử.";
 
 type Answer = { data?: { b64_json?: unknown; url?: unknown }[] };
@@ -38,6 +40,7 @@ export class OpenAICompatibleImage implements ImageGenerator {
       { method: "POST", headers: gatewayHeaders(this.cfg.apiKey, true), body: JSON.stringify(body) },
       signal,
       this.timeoutMs,
+      MAX_JSON_BYTES,
     );
     const first = Array.isArray(answer?.data) ? answer.data[0] : undefined;
     let data: Uint8Array;
@@ -51,7 +54,7 @@ export class OpenAICompatibleImage implements ImageGenerator {
 
   /** The image behind a `url` answer, without the key (it may live on another host). One retry: it costs nothing. */
   private async download(url: string, signal?: AbortSignal): Promise<Uint8Array> {
-    const once = () => requestBytes(this.fetchFn, this.cfg.label, url, { method: "GET" }, signal, this.timeoutMs);
+    const once = () => requestBytes(this.fetchFn, this.cfg.label, url, { method: "GET" }, signal, this.timeoutMs, MAX_IMAGE_BYTES);
     let data: Uint8Array;
     try {
       data = await once();
