@@ -474,11 +474,16 @@ export class Library {
     const name = p.name.normalize("NFC").trim();
     const description = p.description === undefined ? null : normalizeDescription(p.description);
     if (name === "") throw new InputError("Tên truyện không được để trống.");
-    const taken = (s: string) => !!this.db.get("SELECT 1 FROM stories WHERE slug = ?", s);
+    const inDb = (s: string) => !!this.db.get("SELECT 1 FROM stories WHERE slug = ?", s);
+    // A slug is also busy while its folder waits to be deleted or is still on disk (a locked delete, a folder put there by hand):
+    // reusing it would let the old delete, or the failure path below, wipe the new story (review 2026-12-04, CB-01/CB-02).
+    const leftover = (s: string) => !!this.db.get("SELECT 1 FROM pending_deletes WHERE path = ?", s) || existsSync(this.storyDir(s));
+    const taken = (s: string) => inDb(s) || leftover(s);
     let slug: string;
     if (p.slug !== undefined) {
       validateCustomSlug(p.slug);
-      if (taken(p.slug)) throw new InputError(`Slug đã có: ${p.slug}`);
+      if (inDb(p.slug)) throw new InputError(`Slug đã có: ${p.slug}`);
+      if (leftover(p.slug)) throw new InputError(`Slug ${p.slug} đang chờ xoá hoặc thư mục còn trên đĩa, chọn slug khác.`);
       slug = p.slug;
     } else slug = uniqueSlug(slugify(name), taken);
     const warnings: string[] = [];
@@ -1003,10 +1008,38 @@ export class Library {
     return [...(await this.retryPending(storyId))];
   }
 
+  /**
+   * Is the folder or file a pending delete points at still in use? Only the three shapes this class writes are accepted:
+   * `<slug>`, `<slug>/out/<name>.mp4|srt` and `.work/.trash/<name>`. Anything else (`..`, an absolute path) is dropped, never deleted.
+   * "alive" means a story with that slug exists, or a chapter of the story has (or would get) that file name: the slug and
+   * the name are rebuilt from the same inputs when a story or chapter is created again, so they can collide with an old pending row.
+   */
+  private pendingState(rel: string): "delete" | "alive" | "unknown" {
+    const parts = rel.split(/[\\/]+/).filter((x) => x !== "");
+    const slugLike = (x: string | undefined) => x !== undefined && /^[a-z0-9-]{1,40}$/.test(x);
+    if (parts.length === 1 && slugLike(parts[0])) return this.db.get("SELECT 1 FROM stories WHERE slug = ?", parts[0]) ? "alive" : "delete";
+    if (parts.length === 3 && slugLike(parts[0]) && parts[1] === "out" && /^[^\\/]+\.(mp4|srt)$/.test(parts[2]!)) {
+      const s = this.db.get("SELECT id FROM stories WHERE slug = ?", parts[0]);
+      if (!s) return "delete";
+      const name = parts[2]!.replace(/\.(mp4|srt)$/, "");
+      const mine = this.db
+        .all("SELECT position, title, video_file, wanted_file FROM chapters WHERE story_id = ?", s.id)
+        .some((ch) => ch.video_file === name || ch.wanted_file === name || chapterFileName(ch.position, ch.title) === name);
+      return mine ? "alive" : "delete";
+    }
+    if (parts.length === 3 && parts[0] === ".work" && parts[1] === ".trash" && parts[2] !== ".." && parts[2] !== ".") return "delete";
+    return "unknown";
+  }
+
   /** Retries unfinished renames (of one story, or all) and deletes. Returns warnings for what is still stuck. */
   async retryPending(storyId?: number): Promise<string[]> {
     const warnings: string[] = [];
     for (const d of this.db.all("SELECT * FROM pending_deletes")) {
+      // Never delete what is alive or what this class did not write: drop the row (nothing is lost, the leftover is harmless).
+      if (this.pendingState(d.path) !== "delete") {
+        this.db.run("DELETE FROM pending_deletes WHERE id = ?", d.id);
+        continue;
+      }
       try {
         await this.doRm(join(this.root, d.path));
         this.db.run("DELETE FROM pending_deletes WHERE id = ?", d.id);
