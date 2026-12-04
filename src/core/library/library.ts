@@ -1,7 +1,7 @@
 // The one operation layer shared by the CLI and the app (spec 3.0). Each method is a complete call:
 // dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -1084,12 +1084,27 @@ export class Library {
     this.db.tx(() => {
       const old = this.db.get("SELECT work_text_hash, work_provider, work_voice, work_rate FROM chapters WHERE id = ?", chapterId);
       if (!old) return;
-      const same = old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate;
+      // work_complete is trusted only while chunk audio is really on disk (the folder may have been deleted by hand or
+      // emptied by a render with keep hours 0, and the caller has just created it empty).
+      const same =
+        old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate && this.hasCachedAudio(chapterId);
       this.db.run(
         "UPDATE chapters SET work_text_hash = ?, work_provider = ?, work_voice = ?, work_rate = ?, work_complete = ?, work_used_at = ? WHERE id = ?",
         snap.textHash, snap.provider, snap.voice, snap.rate, same ? (this.db.get("SELECT work_complete FROM chapters WHERE id = ?", chapterId)!.work_complete as number) : 0, this.now(), chapterId,
       );
     });
+  }
+
+  /** True when `.work/<id>` has a hash folder holding at least one audio file (not just `.json` or `.part`). */
+  private hasCachedAudio(chapterId: number): boolean {
+    try {
+      const base = this.workDir(chapterId);
+      return readdirSync(base, { withFileTypes: true }).some(
+        (d) => d.isDirectory() && readdirSync(join(base, d.name)).some((f) => !f.endsWith(".json") && !f.endsWith(".part")),
+      );
+    } catch {
+      return false;
+    }
   }
 
   /** Every chunk of the chapter now has audio. */
@@ -1169,6 +1184,8 @@ export class Library {
       }
       // No such chapter (deleted, or not a chapter folder), or keeping is off: expired at once.
     }
+    // Re-check right before the rename: the awaits above leave a window in which a job may have been added.
+    if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
     const rel = join(".work", ".trash", `${name}-${Date.now().toString(36)}${randomUUID().slice(0, 6)}`);
     const dest = join(this.root, rel);
     try {

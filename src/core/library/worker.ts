@@ -359,6 +359,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     if (old !== null && old !== name) await lib.removeOutFiles(story.slug, old, warnings);
     // The voice stays for re-rendering unless the user turned that off (spec 2026-12-04-file-tam-giu-lai).
     if (lib.getDefaults().workKeepHours === 0) {
+      db.run("UPDATE chapters SET work_complete = 0, work_used_at = NULL WHERE id = ?", chapterId);
       await rm(lib.workDir(chapterId), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
     }
     emit({ event: "chapter-done", jobId, chapterId, file: `${name}.mp4`, durationS });

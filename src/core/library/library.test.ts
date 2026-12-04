@@ -223,9 +223,38 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     expect(first).toBeLessThan(t);
   });
 
+  test("keep hours 0 then 48: a cancelled second render is not san-sang (stale work_complete)", async () => {
+    c.lib.setSettings({ workKeepHours: 0 });
+    const { s, id } = await one();
+    await run(c.lib);
+    expect(existsSync(c.lib.workDir(id))).toBe(false);
+    expect(workRow(id)).toMatchObject({ work_complete: 0, work_used_at: null });
+    c.lib.setSettings({ workKeepHours: 48 });
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(c.lib.workDir(id), { recursive: true });
+    const row = workRow(id);
+    c.lib.noteWorkStart(id, { textHash: row.text_hash as string, provider: c.lib.effective(c.lib.storyRow(s.slug)).provider, voice: c.lib.effective(c.lib.storyRow(s.slug)).voice, rate: c.lib.effective(c.lib.storyRow(s.slug)).rate });
+    expect((await stateOf(s.slug))[0]!.audio).not.toBe("san-sang");
+  });
+
+  test("a work dir deleted by hand: noteWorkStart with the same snapshot resets work_complete", async () => {
+    const { id } = await one();
+    await run(c.lib);
+    const row = workRow(id);
+    expect(row.work_complete).toBe(1);
+    const { rm, mkdir } = await import("node:fs/promises");
+    await rm(c.lib.workDir(id), { recursive: true });
+    await mkdir(c.lib.workDir(id), { recursive: true });
+    c.lib.noteWorkStart(id, { textHash: row.work_text_hash as string, provider: row.work_provider as string, voice: row.work_voice as string, rate: row.work_rate as number });
+    expect(workRow(id).work_complete).toBe(0);
+  });
+
   test("noteWorkStart keeps work_complete for the same snapshot and resets it when the voice changes", async () => {
     const { id } = await one();
     const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1 };
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
+    await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
     c.lib.noteWorkStart(id, snap);
     c.lib.noteAudioReady(id);
     expect(workRow(id).work_complete).toBe(1);
