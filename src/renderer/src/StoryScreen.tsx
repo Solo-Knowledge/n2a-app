@@ -2,8 +2,8 @@ import { ArrowLeft, FolderOpen, GripVertical, Gauge, Link, Mic, Pencil, Plus, Ro
 import { useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, Modal, Pill, skippedText, Thumb, useUi } from "./ui";
-import { audioBadge, jobBadge, storyStats, videoBadge, voiceLabel } from "./view";
+import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
+import { audioBadge, closeMessage, jobBadge, storyStats, videoBadge, voiceLabel } from "./view";
 
 type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
 
@@ -13,6 +13,7 @@ function ChapterEditor({ chapter, onClose }: { chapter: Chapter; onClose: () => 
   const [text, setText] = useState<string>();
   const { data } = useLive(() => api.chapterText(chapter.id), [chapter.id]);
   const body = text ?? data?.text ?? "";
+  const guard = useCloseGuard(title !== chapter.title || (text !== undefined && text !== data?.text), closeMessage("chapter"));
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
@@ -27,13 +28,13 @@ function ChapterEditor({ chapter, onClose }: { chapter: Chapter; onClose: () => 
     if (p) await run(() => api.updateChapterFile(chapter.id, p), "Đã cập nhật nội dung từ file.");
   };
   return (
-    <Modal title={`Sửa chương ${chapter.position}`} onClose={onClose} wide>
+    <Modal title={`Sửa chương ${chapter.position}`} onClose={() => guard(onClose)} wide>
       <label className="field"><span>Tiêu đề</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
       <label className="field col"><span>Nội dung</span><textarea rows={14} value={body} onChange={(e) => setText(e.target.value)} /></label>
       <div className="actions">
         <button onClick={upload}><Upload size={14} />Upload lại file…</button>
         <span className="grow" />
-        <button className="ghost" onClick={onClose}>Huỷ</button>
+        <button className="ghost" onClick={() => guard(onClose)}>Huỷ</button>
         <button
           className="primary"
           onClick={() =>

@@ -3,7 +3,8 @@
 import { ChevronDown, ChevronRight, LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
-import { Modal, useUi } from "./ui";
+import { Modal, useCloseGuard, useUi } from "./ui";
+import { closeMessage } from "./view";
 
 export type CoverImage = { path: string; dataUrl: string };
 
@@ -29,6 +30,14 @@ export function CoverDialog({
   const [images, setImages] = useState<CoverImage[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
+  // The cancel button takes the place of "Tạo ảnh": for a moment it ignores clicks, so a double click on "Tạo ảnh"
+  // does not land on it and throw away a request that is already sent (and may be billed).
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!running) return setArmed(false);
+    const t = setTimeout(() => setArmed(true), 700);
+    return () => clearTimeout(t);
+  }, [running]);
   // The id of the call in flight; null once it finished or was cancelled, so a late answer is dropped.
   const live = useRef<string | null>(null);
   const imagesRef = useRef<CoverImage[]>([]);
@@ -57,6 +66,7 @@ export function CoverDialog({
   };
 
   const generate = async () => {
+    if (live.current !== null) return;
     const id = newId();
     discard(imagesRef.current);
     setImages([]);
@@ -90,6 +100,7 @@ export function CoverDialog({
     discard(imagesRef.current);
     onClose();
   };
+  const guard = useCloseGuard(images.length > 0 || running, closeMessage("cover", { images: images.length, running }));
 
   const use = () => {
     if (selected === null) return;
@@ -99,7 +110,7 @@ export function CoverDialog({
   };
 
   return (
-    <Modal title="Tạo ảnh bìa" onClose={close} wide>
+    <Modal title="Tạo ảnh bìa" onClose={() => guard(close)} wide>
       <div className="form">
         <label className="field">
           <span>Phong cách</span>
@@ -135,7 +146,7 @@ export function CoverDialog({
           {running ? (
             <>
               <span className="muted cover-running"><LoaderCircle size={14} className="spin" aria-hidden="true" /> Đang tạo ảnh…</span>
-              <button type="button" onClick={cancelRun}>Huỷ tạo ảnh</button>
+              <button type="button" disabled={!armed} onClick={cancelRun}>Huỷ tạo ảnh</button>
             </>
           ) : (
             <button type="button" className={images.length ? "" : "primary"} disabled={prompt.trim() === ""} onClick={() => void generate()}>
@@ -156,7 +167,7 @@ export function CoverDialog({
           </ul>
         )}
         <div className="actions">
-          <button type="button" className="ghost" onClick={close}>Huỷ</button>
+          <button type="button" className="ghost" onClick={() => guard(close)}>Huỷ</button>
           <button type="button" className="primary" disabled={selected === null || running} onClick={use}>Dùng ảnh đã chọn</button>
         </div>
       </div>

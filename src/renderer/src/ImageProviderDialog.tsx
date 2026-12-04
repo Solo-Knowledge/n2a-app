@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { api, errorText } from "./api";
 import { CustomFields, type CustomForm, formDraft, initialForm } from "./CustomFields";
 import type { ProviderInfo } from "./ProviderDialog";
-import { Modal, useUi } from "./ui";
+import { Modal, useCloseGuard, useUi } from "./ui";
+import { closeMessage } from "./view";
 
 type Test = { state: "idle" } | { state: "busy" } | { state: "ok"; note: string | null } | { state: "fail"; message: string };
 type Sample = { dataUrl: string; format: string; ms: number; size: string | null };
@@ -43,6 +44,7 @@ export function ImageProviderDialog({
 
   const { draft, error: formError } = formDraft(form, kind);
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
+  const guard = useCloseGuard(dirty && !busy, closeMessage("provider"));
 
   const edit = (patch: Partial<CustomForm>) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -101,7 +103,7 @@ export function ImageProviderDialog({
   const seconds = (ms: number) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
 
   return (
-    <Modal title={provider ? provider.label : kind === "image" ? "Thêm provider tạo ảnh" : "Thêm provider văn bản"} onClose={onClose} wide>
+    <Modal title={provider ? provider.label : kind === "image" ? "Thêm provider tạo ảnh" : "Thêm provider văn bản"} onClose={() => guard(onClose)} wide>
       <div className="form">
         <CustomFields kind={kind} form={form} hasKey={provider?.values?.hasKey ?? false} extraError={formError} onChange={edit} />
         <div className="test-row">
@@ -145,7 +147,7 @@ export function ImageProviderDialog({
         )}
       </div>
       <div className="actions wrap">
-        <button type="button" className="ghost" onClick={onClose}>Huỷ</button>
+        <button type="button" className="ghost" onClick={() => guard(onClose)}>Huỷ</button>
         <button type="button" className="ghost" disabled={busy || !draft || (!dirty && id !== null)} onClick={save}>
           Lưu dù chưa kiểm tra được
         </button>

@@ -74,6 +74,27 @@ export function UiProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Closing a dialog that holds changes: `guard(close)` runs `close` at once when there is nothing to lose, else asks first
+ * (Esc, a click on the backdrop and the Huỷ button all go through it). Never two questions at once.
+ */
+export function useCloseGuard(dirty: boolean, message: string): (close: () => void) => void {
+  const { confirm } = useUi();
+  const asking = useRef(false);
+  return useCallback(
+    (close: () => void) => {
+      if (!dirty) return close();
+      if (asking.current) return;
+      asking.current = true;
+      void confirm(message, "Bỏ thay đổi").then((ok) => {
+        asking.current = false;
+        if (ok) close();
+      });
+    },
+    [dirty, message, confirm],
+  );
+}
+
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 /** Open dialogs, topmost last: only the topmost one reacts to the keyboard (Esc in a confirm must not close the form behind it). */
 const modalStack: symbol[] = [];

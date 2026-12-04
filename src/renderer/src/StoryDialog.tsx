@@ -2,8 +2,25 @@ import { Image as ImageIcon, LoaderCircle, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { CoverDialog, type CoverImage } from "./CoverDialog";
-import { Modal, useUi } from "./ui";
-import { backgroundPreview, bgFromThumbSend, bgHint, isImagePath, lagReasons, providerLabel, thumbWillChange, voiceLabel, voiceName } from "./view";
+import { Modal, useCloseGuard, useUi } from "./ui";
+import {
+  backgroundPreview,
+  bgFromThumbSend,
+  bgHint,
+  closeMessage,
+  imageDataError,
+  isImagePath,
+  lagReasons,
+  providerLabel,
+  showClearImage,
+  type StoryFormState,
+  storyFormControls,
+  storyFormDirty,
+  summaryAction,
+  thumbWillChange,
+  voiceLabel,
+  voiceName,
+} from "./view";
 
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
 type Group = { name: string; label: string; voices: Voice[] };
@@ -73,7 +90,7 @@ function ImagePick({
         <ImageIcon size={18} aria-hidden="true" />
         <span className="muted image-pick-name">{shown ?? (value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)")}</span>
         <button type="button" className="sm" onClick={async () => accept(await api.pickImage())}>Chọn ảnh…</button>
-        {value && onClear && <button type="button" className="sm" onClick={onClear}>Bỏ ảnh đã chọn</button>}
+        {showClearImage(value, !!onClear) && <button type="button" className="sm" onClick={onClear}>Bỏ ảnh đã chọn</button>}
         {extra}
       </span>
     </div>
@@ -81,22 +98,24 @@ function ImagePick({
 }
 
 /** The picked file as a data URL for the preview (null while loading, or when it cannot be read: the form stays usable). A late answer for an older pick is dropped. */
-function useImageData(path: string | undefined, ai: CoverImage | null): string | null {
-  const [url, setUrl] = useState<{ path: string; data: string | null } | null>(null);
+function useImageData(path: string | undefined, ai: CoverImage | null): { url: string | null; error: string | null } {
+  const [url, setUrl] = useState<{ path: string; data: string | null; error: string | null } | null>(null);
   const aiUrl = ai && path === ai.path ? ai.dataUrl : null;
   useEffect(() => {
     if (!path || aiUrl) return;
     let live = true;
     api
       .imageData(path)
-      .then((data) => live && setUrl({ path, data }))
-      .catch(() => live && setUrl({ path, data: null }));
+      .then((data) => live && setUrl({ path, data, error: null }))
+      // main says why in Vietnamese (WebP, too big, not an image); the form shows it under the box
+      .catch((e) => live && setUrl({ path, data: null, error: imageDataError(errorText(e)) ?? "Không đọc được ảnh." }));
     return () => {
       live = false;
     };
   }, [path, aiUrl]);
-  if (!path) return null;
-  return aiUrl ?? (url?.path === path ? url.data : null);
+  if (!path) return { url: null, error: null };
+  if (aiUrl) return { url: aiUrl, error: null };
+  return url?.path === path ? { url: url.data, error: url.error } : { url: null, error: null };
 }
 
 /** A preview that disappears when the bytes are not an image the browser can decode (a text file renamed to .png). */
@@ -109,6 +128,8 @@ function Preview({ src, alt }: { src: string; alt: string }) {
 export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose: (slug?: string) => void }) {
   const { notify, confirm } = useUi();
   const [name, setName] = useState(story?.name ?? "");
+  const initialPick = story?.provider && story.voice ? keyOf(story.provider, story.voice) : "";
+  const initialRate = story?.rate === null || story?.rate === undefined ? "" : String(story.rate);
   const [slug, setSlug] = useState("");
   const [url, setUrl] = useState(story?.sourceUrl ?? "");
   const [thumb, setThumb] = useState<string>();
@@ -116,13 +137,16 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const [bgFromThumb, setBgFromThumb] = useState(story?.backgroundFromThumbnail ?? false);
   // "" = follow the default, CUSTOM = typed by hand, else "<provider>/<voice>" from a list.
   const current = story?.provider && story.voice ? { provider: story.provider, voice: story.voice } : null;
-  const [pick, setPick] = useState<string>(current ? keyOf(current.provider, current.voice) : "");
+  const [pick, setPick] = useState<string>(initialPick);
   const [customProvider, setCustomProvider] = useState(current?.provider ?? "edge");
   const [customVoice, setCustomVoice] = useState("");
   const [groups, setGroups] = useState<Group[] | null>(null);
-  const [rate, setRate] = useState(story?.rate === null || story?.rate === undefined ? "" : String(story.rate));
+  const [rate, setRate] = useState(initialRate);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false); // set at once, before React shows `busy`: a double click cannot send twice
   const [desc, setDesc] = useState(story?.description ?? "");
+  const descRef = useRef(desc);
+  descRef.current = desc;
   // The summary call in flight (its id), or null; a late answer after a cancel is dropped.
   const [summarizing, setSummarizing] = useState<string | null>(null);
   const summaryId = useRef<string | null>(null);
@@ -134,6 +158,21 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const dropAiThumb = (img: CoverImage | null) => {
     if (img) void api.discardCovers([img.path]).catch(() => {});
   };
+  const initial: StoryFormState = {
+    name: story?.name ?? "",
+    description: story?.description ?? "",
+    sourceUrl: story?.sourceUrl ?? "",
+    pick: initialPick,
+    customVoice: "",
+    rate: initialRate,
+    thumb: undefined,
+    bg: undefined,
+    bgFromThumb: story?.backgroundFromThumbnail ?? false,
+    aiThumb: false,
+  };
+  const dirty = storyFormDirty(initial, { name, description: desc, sourceUrl: url, pick, customVoice, rate, thumb, bg, bgFromThumb, aiThumb: aiThumb !== null });
+  const guardClose = useCloseGuard(dirty && !busy, closeMessage("story", { aiThumb: aiThumb !== null }));
+  const controls = storyFormControls({ busy, name });
   const close = (slug?: string, saved = false) => {
     // While a save is running the form stays: closing would delete a temp image that setStory may still be reading.
     if (busy && !saved) return;
@@ -151,6 +190,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
       return;
     }
     const id = newId();
+    const descAtStart = descRef.current;
     summaryId.current = id;
     setSummarizing(id);
     try {
@@ -158,7 +198,9 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
       if (summaryId.current !== id) return;
       summaryId.current = null;
       setSummarizing(null);
-      if (desc.trim() !== "" && !(await confirm("Thay mô tả hiện tại bằng bản tóm tắt?", "Thay"))) return;
+      // Read after the wait: whatever was typed in the meantime must not be overwritten silently.
+      const action = summaryAction({ descAtStart, descNow: descRef.current });
+      if (action === "ask" && !(await confirm("Thay mô tả hiện tại bằng bản tóm tắt?", "Thay"))) return;
       setDesc(r.description);
     } catch (e) {
       if (summaryId.current === id) notify(errorText(e), "error");
@@ -183,8 +225,8 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
       live = false;
     };
   }, [slugOfStory]);
-  const pickedThumbUrl = useImageData(thumb, aiThumb);
-  const pickedBgUrl = useImageData(bg, null);
+  const { url: pickedThumbUrl, error: thumbError } = useImageData(thumb, aiThumb);
+  const { url: pickedBgUrl, error: bgError } = useImageData(bg, null);
   // A path is chosen: show its image, or nothing while it loads or when it is not a readable image; never the saved one.
   const thumbShown = thumb ? pickedThumbUrl : savedThumb;
   const bgFollows = bgFromThumb || (!story && !bg);
@@ -226,30 +268,35 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const bgHintText = story
     ? bgHint({ checked: bgFromThumb, thumbChanged: thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name }), videos: story.videoCount })
     : null;
+  // A picked file that cannot be shown (not an image, too big) counts as not picked: it is never sent to be saved.
+  const thumbOk = thumbError ? undefined : thumb;
+  const bgOk = bgError ? undefined : bg;
   const rateValue = rate.trim() === "" ? null : Number(rate);
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
+    if (busy || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       if (rateValue !== null && !Number.isFinite(rateValue)) throw new Error("Tốc độ phải là số.");
       if (pair && pair.voice === "") throw new Error("Hãy nhập mã giọng.");
       if (!story) {
         if (!thumb && !(await confirm("Chưa chọn thumbnail: app sẽ tự tạo ảnh có tên truyện. Tiếp tục?", "Tiếp tục"))) return;
-        const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, description: desc, thumbnail: thumb, background: bg, provider: pair?.provider, voice: pair?.voice, rate: rateValue ?? undefined });
+        const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, description: desc, thumbnail: thumbOk, background: bgOk, provider: pair?.provider, voice: pair?.voice, rate: rateValue ?? undefined });
         r.warnings.forEach((w) => notify(w, "warn"));
         notify(`Đã thêm truyện “${r.name}”.`);
         close(r.slug, true);
       } else {
         const thumbChanged = thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name });
         const patch = {
-          name, sourceUrl: url, description: desc, thumbnail: thumb, background: bg,
+          name, sourceUrl: url, description: desc, thumbnail: thumbOk, background: bgOk,
           backgroundFromThumbnail: bgFromThumbSend({ saved: story.backgroundFromThumbnail, checked: bgFromThumb, thumbChanged }),
           // the pair goes whole: both null = follow the default
           provider: pair?.provider ?? null, voice: pair?.voice ?? null, rate: rateValue,
         };
         const same = (pair?.provider ?? null) === story.provider && (pair?.voice ?? null) === story.voice && rateValue === story.rate;
-        const { affectedChapters } = await api.previewStory(story.slug, { ...(same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate }), background: !!bg || patch.backgroundFromThumbnail === true });
-        const why = lagReasons({ voice: !same, background: !!bg || patch.backgroundFromThumbnail === true });
+        const { affectedChapters } = await api.previewStory(story.slug, { ...(same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate }), background: !!bgOk || patch.backgroundFromThumbnail === true });
+        const why = lagReasons({ voice: !same, background: !!bgOk || patch.backgroundFromThumbnail === true });
         if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch)${why ? ` ${why}` : ""}. Tiếp tục?`, "Lưu"))) return;
         const r = await api.setStory(story.slug, patch);
         r.warnings.forEach((w) => notify(w, "warn"));
@@ -259,12 +306,13 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
     } catch (e) {
       notify(errorText(e), "error");
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
 
   return (
-    <Modal title={story ? "Sửa truyện" : "Thêm truyện"} onClose={() => close()} wide>
+    <Modal title={story ? "Sửa truyện" : "Thêm truyện"} onClose={() => guardClose(() => close())} wide>
       <form onSubmit={submit} className="form">
         <label className="field"><span>Tên truyện</span><input value={name} onChange={(e) => setName(e.target.value)} required autoFocus /></label>
         <label className="field">
@@ -293,9 +341,11 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
             </button>
           }
         />
+        {thumb && thumbError && <p className="error">{thumbError}</p>}
         {thumbShown && <Preview key={`t:${thumb ?? "saved"}`} src={thumbShown} alt="Thumbnail" />}
         {!story && !thumb && <p className="muted">Không chọn thumbnail thì app tự tạo ảnh tên truyện.</p>}
         <ImagePick label="Nền video" value={bg} onChange={(p) => (setBg(p), p && setBgFromThumb(false))} onClear={() => setBg(undefined)} />
+        {bg && bgError && <p className="error">{bgError}</p>}
         {bgShown && <Preview key={`b:${bg ?? (bgFollows ? `thumb:${thumb ?? "saved"}` : "saved")}`} src={bgShown} alt="Nền video" />}
         {!story && !bg && <p className="muted">Không chọn nền thì nền là bản sao của thumbnail.</p>}
         {story && (
@@ -333,8 +383,8 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
           </div>
         )}
         <div className="actions">
-          <button type="button" className="ghost" disabled={busy} onClick={() => close()}>Huỷ</button>
-          <button className="primary" disabled={busy || name.trim() === ""}>{story ? "Lưu" : "Thêm truyện"}</button>
+          <button type="button" className="ghost" disabled={controls.cancelDisabled} onClick={() => guardClose(() => close())}>Huỷ</button>
+          <button className="primary" disabled={controls.submitDisabled}>{story ? "Lưu" : "Thêm truyện"}</button>
         </div>
       </form>
       {coverOpen && (
