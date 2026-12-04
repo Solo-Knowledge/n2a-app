@@ -449,6 +449,28 @@ test("parseSettingsFile refuses a provider whose baseUrl carries a login, withou
   expect(err!.message).not.toContain("SECRETPASS");
 });
 
+test("redactExport: a count key keeps its number, but secret_max_tokens, api_max_tokens and a string value do not slip through", () => {
+  const f = goodFile();
+  f.providers["c-aaaaaa"]!.extra = {
+    max_tokens: 100,
+    max_completion_tokens: 50,
+    secret_max_tokens: 9999,
+    api_max_tokens: "sk-LEAKED123",
+    max_output_tokens: "sk-LEAKED456",
+    input_tokens: "300",
+  };
+  const r = redactExport(f);
+  expect(r.file.providers["c-aaaaaa"]!.extra).toEqual({
+    max_tokens: 100,
+    max_completion_tokens: 50,
+    secret_max_tokens: "",
+    api_max_tokens: "",
+    max_output_tokens: "",
+    input_tokens: "300",
+  });
+  expect(JSON.stringify(r)).not.toContain("LEAKED");
+});
+
 test("redactExport blanks everything under a secret-looking key: nested objects, arrays and numbers", () => {
   const f = goodFile();
   f.providers["c-aaaaaa"]!.extra = { Secret: { deep: "s" }, apikey: 123, tokens_list: ["a", "b"], headers: { nested: [{ password: "p" }] }, max_tokens: 100 };

@@ -137,3 +137,12 @@ test("redactSecrets also hides key-like URL parameters and Basic or Bearer crede
   expect(redactSecrets("Authorization: Basic dXNlcjpwYXNz", [])).toBe("Authorization: Basic ***");
   expect(redactSecrets("Authorization: Bearer abc.def", [])).toBe("Authorization: Bearer ***");
 });
+
+test("redactSecrets leaves English words after Basic/Bearer alone but hides anything that looks like a credential", () => {
+  expect(redactSecrets("Basic idea of the plan", [])).toBe("Basic idea of the plan");
+  expect(redactSecrets("Bearer token missing", [])).toBe("Bearer token missing");
+  expect(redactSecrets("Authorization: Basic dXNlcjpwYXNz", [])).toBe("Authorization: Basic ***");
+  expect(redactSecrets("Authorization: Basic dXNlcjpwYXNzd29yZA==", [])).toBe("Authorization: Basic ***");
+  expect(redactSecrets("Bearer sk-live_abc123XYZ rejected", [])).toBe("Bearer *** rejected");
+  expect(redactSecrets("bearer abcdefghijklmnopqrstuvwxyz", [])).toBe("bearer ***");
+});

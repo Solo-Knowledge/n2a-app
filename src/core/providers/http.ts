@@ -37,7 +37,20 @@ export function redactSecrets(text: string, secrets: readonly string[]): string 
   return out
     .replace(/:\/\/[^/\s@]+@/g, "://***@")
     .replace(/([?&](?:api[_-]?key|key|token|access[_-]?token|secret)=)[^&\s"']+/gi, "$1***")
-    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 ***");
+    .replace(/\b(Bearer|Basic)(\s+)(\S+)/gi, (m, scheme: string, space: string, token: string) =>
+      looksLikeCredential(token) ? `${scheme}${space}***` : m,
+    );
+}
+
+/**
+ * A word after "Bearer"/"Basic" is a credential when it has a digit or symbol (`sk-x1`, base64's `=` and `+`), mixed case
+ * (`dXNlcjpwYXNz`) or is very long. A plain lower-case word ("Basic idea", "Bearer token missing") is just English.
+ */
+function looksLikeCredential(token: string): boolean {
+  const t = token.replace(/[.,;:!?)\]"']+$/, "");
+  if (/[^A-Za-z]/.test(t)) return true;
+  if (/[a-z]/.test(t) && /[A-Z]/.test(t)) return true;
+  return t.length >= 20;
 }
 
 /** What a request carries that must never be shown: the tokens in its headers and the login in its URL. */

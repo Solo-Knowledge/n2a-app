@@ -94,8 +94,14 @@ function redactUrl(baseUrl: string, who: string, notes: string[]): string {
   return changed ? u.toString() : baseUrl;
 }
 
-/** Names that look secret but only size a request (`max_tokens`): their numbers are not credentials. */
-const HARMLESS_KEY = /(^|_)(max|min|total|prompt|completion|output|input)_?tokens$/i;
+/**
+ * Names that look secret but only size a request (`max_tokens`, `max_completion_tokens`): the WHOLE key is made of these words,
+ * so `secret_max_tokens` and `api_max_tokens` are not harmless.
+ */
+const HARMLESS_KEY = /^(?:(?:max|min|total|prompt|completion|output|input)_?)+tokens$/i;
+
+/** A harmless-named key keeps its value only when the value is a count; a string such as `sk-...` is hidden anyway. */
+const harmless = (k: string, x: unknown): boolean => HARMLESS_KEY.test(k) && (typeof x === "number" || typeof x === "boolean" || x === null || (typeof x === "string" && /^\d{1,9}$/.test(x)));
 
 /**
  * Copy of `v` where whatever sits under a key that looks like a secret (a string, a number, a whole nested object or array)
@@ -107,7 +113,7 @@ function redactExtra(v: unknown, path: string, who: string, notes: string[]): un
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) {
     const here = path === "" ? k : `${path}.${k}`;
-    if (SENSITIVE_KEY.test(k) && !HARMLESS_KEY.test(k)) {
+    if (SENSITIVE_KEY.test(k) && !harmless(k, x)) {
       if (x !== "" && x !== null && x !== undefined) notes.push(`${who}: đã xóa giá trị của '${here}' trong Tham số thêm (có thể là key)`);
       out[k] = "";
     } else out[k] = redactExtra(x, here, who, notes);
