@@ -62,6 +62,6 @@ export async function run(
 
 /** Undoes the work-cache migration (spec 2026-12-04-file-tam-giu-lai) on a raw db, for tests that rebuild an older schema. */
 export function dropWorkColumns(db: { run(sql: string): unknown }): void {
-  for (const c of ["work_text_hash", "work_provider", "work_voice", "work_rate", "work_complete", "work_used_at"]) db.run(`ALTER TABLE chapters DROP COLUMN ${c}`);
+  for (const c of ["work_text_hash", "work_provider", "work_voice", "work_rate", "work_complete", "work_used_at", "work_cache_key"]) db.run(`ALTER TABLE chapters DROP COLUMN ${c}`);
   db.run("ALTER TABLE settings DROP COLUMN work_keep_hours");
 }

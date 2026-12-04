@@ -267,7 +267,7 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     const { mkdir } = await import("node:fs/promises");
     await mkdir(c.lib.workDir(id), { recursive: true });
     const row = workRow(id);
-    c.lib.noteWorkStart(id, { textHash: row.text_hash as string, provider: c.lib.effective(c.lib.storyRow(s.slug)).provider, voice: c.lib.effective(c.lib.storyRow(s.slug)).voice, rate: c.lib.effective(c.lib.storyRow(s.slug)).rate });
+    c.lib.noteWorkStart(id, { textHash: row.text_hash as string, provider: c.lib.effective(c.lib.storyRow(s.slug)).provider, voice: c.lib.effective(c.lib.storyRow(s.slug)).voice, rate: c.lib.effective(c.lib.storyRow(s.slug)).rate, cacheKey: "k" });
     expect((await stateOf(s.slug))[0]!.audio).not.toBe("san-sang");
   });
 
@@ -279,13 +279,13 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     const { rm, mkdir } = await import("node:fs/promises");
     await rm(c.lib.workDir(id), { recursive: true });
     await mkdir(c.lib.workDir(id), { recursive: true });
-    c.lib.noteWorkStart(id, { textHash: row.work_text_hash as string, provider: row.work_provider as string, voice: row.work_voice as string, rate: row.work_rate as number });
+    c.lib.noteWorkStart(id, { textHash: row.work_text_hash as string, provider: row.work_provider as string, voice: row.work_voice as string, rate: row.work_rate as number, cacheKey: row.work_cache_key as string });
     expect(workRow(id).work_complete).toBe(0);
   });
 
   test("noteWorkStart keeps work_complete for the same snapshot and resets it when the voice changes", async () => {
     const { id } = await one();
-    const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1 };
+    const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1, cacheKey: "k1" };
     const { mkdir, writeFile } = await import("node:fs/promises");
     await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
     await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
@@ -298,6 +298,40 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     expect(workRow(id)).toMatchObject({ work_complete: 0, work_voice: "v2" });
     c.lib.noteWorkStart(id, { ...snap, voice: "v2", rate: 1.2 });
     expect(workRow(id)).toMatchObject({ work_complete: 0, work_rate: 1.2 });
+  });
+
+  describe("work_cache_key in the snapshot", () => {
+    async function ready(key: string | null) {
+      const { id } = await one();
+      const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1, cacheKey: "k1" };
+      const { mkdir, writeFile } = await import("node:fs/promises");
+      await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
+      await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
+      c.lib.noteWorkStart(id, snap);
+      c.lib.noteAudioReady(id);
+      c.lib.db.run("UPDATE chapters SET work_cache_key = ? WHERE id = ?", key, id);
+      return { id, snap };
+    }
+    test("a NULL key (old data) is not lowered and gets the new key", async () => {
+      const { id, snap } = await ready(null);
+      c.lib.noteWorkStart(id, snap);
+      expect(workRow(id)).toMatchObject({ work_complete: 1, work_cache_key: "k1" });
+    });
+    test("the same key keeps work_complete", async () => {
+      const { id, snap } = await ready("k1");
+      c.lib.noteWorkStart(id, snap);
+      expect(workRow(id)).toMatchObject({ work_complete: 1, work_cache_key: "k1" });
+    });
+    test("a different key resets work_complete and records the new key", async () => {
+      const { id, snap } = await ready("k1");
+      c.lib.noteWorkStart(id, { ...snap, cacheKey: "k2" });
+      expect(workRow(id)).toMatchObject({ work_complete: 0, work_cache_key: "k2" });
+    });
+    test("a different key and a different voice also reset", async () => {
+      const { id, snap } = await ready("k1");
+      c.lib.noteWorkStart(id, { ...snap, cacheKey: "k2", voice: "v2" });
+      expect(workRow(id)).toMatchObject({ work_complete: 0, work_cache_key: "k2", work_voice: "v2" });
+    });
   });
 });
 

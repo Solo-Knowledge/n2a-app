@@ -1160,17 +1160,17 @@ export class Library {
    * A chapter starts rendering: record what the cache will hold (text and voice) and when it was last used.
    * `work_complete` survives only when the snapshot is unchanged (the old chunks still fit).
    */
-  noteWorkStart(chapterId: number, snap: { textHash: string; provider: string; voice: string; rate: number }): void {
+  noteWorkStart(chapterId: number, snap: { textHash: string; provider: string; voice: string; rate: number; cacheKey: string }): void {
     this.db.tx(() => {
-      const old = this.db.get("SELECT work_text_hash, work_provider, work_voice, work_rate FROM chapters WHERE id = ?", chapterId);
+      const old = this.db.get("SELECT work_text_hash, work_provider, work_voice, work_rate, work_cache_key FROM chapters WHERE id = ?", chapterId);
       if (!old) return;
       // work_complete is trusted only while chunk audio is really on disk (the folder may have been deleted by hand or
       // emptied by a render with keep hours 0, and the caller has just created it empty).
       const same =
-        old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate && this.hasCachedAudio(chapterId);
+        old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate && (old.work_cache_key === null || old.work_cache_key === snap.cacheKey) && this.hasCachedAudio(chapterId);
       this.db.run(
-        "UPDATE chapters SET work_text_hash = ?, work_provider = ?, work_voice = ?, work_rate = ?, work_complete = ?, work_used_at = ? WHERE id = ?",
-        snap.textHash, snap.provider, snap.voice, snap.rate, same ? (this.db.get("SELECT work_complete FROM chapters WHERE id = ?", chapterId)!.work_complete as number) : 0, this.now(), chapterId,
+        "UPDATE chapters SET work_text_hash = ?, work_provider = ?, work_voice = ?, work_rate = ?, work_cache_key = ?, work_complete = ?, work_used_at = ? WHERE id = ?",
+        snap.textHash, snap.provider, snap.voice, snap.rate, snap.cacheKey, same ? (this.db.get("SELECT work_complete FROM chapters WHERE id = ?", chapterId)!.work_complete as number) : 0, this.now(), chapterId,
       );
     });
   }

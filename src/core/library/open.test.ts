@@ -181,13 +181,31 @@ test("a new library has no listen_positions table", async () => {
   library.close();
 });
 
+test("opening a library one schema back adds work_cache_key and keeps the data", async () => {
+  const { library } = await initLibrary(join(dir, "k"), { fontPath: FONT });
+  const s = await library.addStory({ name: "Truyện cũ" });
+  library.close();
+  const db = openDb(join(dir, "k", "library.db"), false);
+  db.run("ALTER TABLE chapters DROP COLUMN work_cache_key");
+  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+  db.close();
+  const lib = openLibrary(join(dir, "k"));
+  try {
+    expect(lib.db.all("PRAGMA table_info(chapters)").map((c) => c.name)).toContain("work_cache_key");
+    expect(await lib.showStory(s.slug)).toMatchObject({ name: "Truyện cũ" });
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
+  } finally {
+    lib.close();
+  }
+});
+
 test("opening a library from the previous schema adds the work columns and keeps the data", async () => {
   const { library } = await initLibrary(join(dir, "w"), { fontPath: FONT });
   const s = await library.addStory({ name: "Truyện cũ" });
   library.close();
   const db = openDb(join(dir, "w", "library.db"), false);
   dropWorkColumns(db);
-  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 2}`);
   db.close();
   const lib = openLibrary(join(dir, "w"));
   try {

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type FfmpegTools, probeImage } from "../media/ffmpeg";
-import { convert, type ConvertOptions } from "../pipeline";
+import { cacheIdentity, convert, type ConvertOptions } from "../pipeline";
 import { synthesisSettings, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { Busy } from "./errors";
@@ -251,7 +251,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       const image = await probeImage(o.tools, bgPath, ctl.signal);
       if (!image) throw new Error(`Nền video không đọc được: ${story.bg_file}`);
       await mkdir(work, { recursive: true });
-      lib.noteWorkStart(chapterId, { textHash: ch.text_hash as string, ...eff });
+      lib.noteWorkStart(chapterId, { textHash: ch.text_hash as string, ...eff, cacheKey: cacheIdentity(provider) });
       const result = await convert(
         lib.textPath(story.slug, chapterId),
         join(work, "video.mp4"),
