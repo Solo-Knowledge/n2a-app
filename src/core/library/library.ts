@@ -491,9 +491,16 @@ export class Library {
     if (pair?.voice) await this.checkVoice(pair.provider!, pair.voice, warnings);
     const rate = p.rate === undefined ? null : normalizeRate(p.rate);
     const dir = this.storyDir(slug);
-    await mkdir(join(dir, "text"), { recursive: true });
-    await mkdir(join(dir, "out"), { recursive: true });
+    await mkdir(this.root, { recursive: true });
     try {
+      await mkdir(dir); // not recursive: a folder that exists is somebody else's, and the failure path below must not remove it
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new InputError(`Thư mục ${slug} đã có trên đĩa, không dùng lại.`);
+      throw e;
+    }
+    try {
+      await mkdir(join(dir, "text"));
+      await mkdir(join(dir, "out"));
       let thumb: { file: string; hash: string };
       let auto = 0;
       if (p.thumbnail !== undefined) thumb = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail");

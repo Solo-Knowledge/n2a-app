@@ -112,3 +112,24 @@ describe("pending_deletes never removes something alive (FT-08/CB-01)", () => {
     expect(existsSync(join(c.lib.root, ".work", ".trash", "12-abc"))).toBe(false);
   });
 });
+
+describe("addStory failure path removes only what it created (CB-02)", () => {
+  test("a bad --thumbnail leaves no folder behind", async () => {
+    await expect(c.lib.addStory({ name: "Truyện D", thumbnail: join(c.dir, "khong-co.png") })).rejects.toThrow();
+    expect(existsSync(c.lib.storyDir("truyen-d"))).toBe(false);
+    expect(c.lib.db.all("SELECT 1 FROM stories")).toHaveLength(0);
+  });
+
+  test("a folder that is already there (not in the database) is never emptied by a failed add", async () => {
+    const dir = c.lib.storyDir("truyen-d");
+    mkdirSync(join(dir, "text"), { recursive: true });
+    writeFileSync(join(dir, "text", "giu.txt"), "bản duy nhất", "utf8");
+    // automatic slug: moves to -2 (the folder is busy) and the failure there removes only truyen-d-2
+    await expect(c.lib.addStory({ name: "Truyện D", thumbnail: join(c.dir, "khong-co.png") })).rejects.toThrow();
+    expect(existsSync(join(dir, "text", "giu.txt"))).toBe(true);
+    expect(existsSync(c.lib.storyDir("truyen-d-2"))).toBe(false);
+    // explicit slug: refused before anything is touched
+    await expect(c.lib.addStory({ name: "Truyện D", slug: "truyen-d" })).rejects.toThrow();
+    expect(existsSync(join(dir, "text", "giu.txt"))).toBe(true);
+  });
+});
