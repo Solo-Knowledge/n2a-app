@@ -1,7 +1,7 @@
 // Export / import of the settings, with the default voice (spec 2026-12-04-import-export-settings). The part that lives in
 // config.json is `core/providers/transfer`; this module adds what lives in the library (default voice, rate, auto job).
 // The two writes are separate: config.json first (the default may point at a provider just imported), then the library.
-import { providerNames } from "../providers/index";
+import { builtinProviders } from "../providers/base";
 import { readCustomProvider } from "../providers/config";
 import {
   applyProviderImport,
@@ -68,7 +68,8 @@ function resolveDefaults(want: SettingsDefaults, lib: Library, usable: (id: stri
   return { change: { provider: want.provider, voice: want.voice, rate, autoJob: want.autoJob, changed, affectedChapters, affectedStories } };
 }
 
-const isBuiltin = (id: string) => providerNames().includes(id);
+// Only the providers the app shows: the hidden `fake` (tests) is not a default a file may ask for.
+const isBuiltin = (id: string) => builtinProviders().some((m) => m.name === id);
 const isMachineTts = (id: string, env: Env) => readCustomProvider(id, env)?.kind === "tts";
 
 /** What importing `file` would do. Writes nothing. Without a library the defaults part is dropped with a warning. */
