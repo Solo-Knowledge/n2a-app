@@ -1,182 +1,105 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import {
-  PermanentProviderError,
-  ProviderNotConfigured,
-  providerMeta,
-  providerMetas,
-  registerProvider,
-  UnknownProviderError,
-} from "./base";
-import { readProviderSettings, writeProviderSettings } from "./config";
-import { configFile, UserConfigError } from "../user-config";
+import { builtinProviders, synthesisSettings, UnknownProviderError } from "./base";
+import { type CustomImageConfig, type CustomTTSConfig, saveCustomProvider } from "./config";
 import { FakeProvider } from "./fake";
-import { getProvider, providerFromSettings, testProvider } from "./index";
+import { FakeImageGenerator } from "./fake-image";
+import { getImageGenerator, getProvider, testProvider } from "./index";
+import { OpenAICompatibleTTS } from "./openai-compatible";
+import { OpenAICompatibleImage } from "./openai-compatible-image";
 
 const cfgEnv = (extra: Record<string, string> = {}) => ({ N2A_CONFIG_DIR: mkdtempSync(join(tmpdir(), "n2a-reg-")), ...extra });
+const tts: CustomTTSConfig = {
+  id: "c-aaaaaa",
+  kind: "tts",
+  label: "Gateway local",
+  baseUrl: "http://localhost:1/v1",
+  apiKey: "",
+  model: "m1",
+  extra: {},
+  voices: ["alloy", "nova"],
+  maxChunkChars: 3000,
+};
+const img: CustomImageConfig = { id: "c-bbbbbb", kind: "image", label: "Ảnh", baseUrl: "http://localhost:1/v1", apiKey: "", model: "i", extra: {} };
 
-// A provider that needs a key, standing in for the real ones until they are registered.
-registerProvider(
-  {
-    name: "test-keyed",
-    label: "Google Cloud TTS",
-    free: false,
-    removable: true,
-    hidden: true,
-    fields: [{ id: "apiKey", label: "API key", secret: true }],
-  },
-  (cfg) => Object.assign(new FakeProvider(), { gotKey: cfg.apiKey }),
-);
-
-test("built-in providers are registered", () => {
+test("built-in providers: edge is listed, fake is hidden", () => {
+  expect(builtinProviders()).toEqual([{ name: "edge", label: "Edge" }]);
   expect(getProvider("fake").name).toBe("fake");
+  expect(getProvider("edge", cfgEnv()).name).toBe("edge");
 });
 
-test("unknown provider lists the available ones", () => {
-  expect(() => getProvider("nope")).toThrow(UnknownProviderError);
-  expect(() => getProvider("nope")).toThrow(/Không có provider 'nope'\. Các provider có sẵn: .*fake/);
+test("getProvider of a missing id says it no longer exists", () => {
+  const env = cfgEnv();
+  expect(() => getProvider("c-zzzzzz", env)).toThrow(UnknownProviderError);
+  expect(() => getProvider("google", env)).toThrow("Provider 'google' không còn tồn tại. Hãy chọn giọng khác cho truyện.");
+});
+
+test("a saved tts entry builds OpenAICompatibleTTS named by its id, read again at each call", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts, env);
+  const a = getProvider("c-aaaaaa", env);
+  expect(a).toBeInstanceOf(OpenAICompatibleTTS);
+  expect(a.name).toBe("c-aaaaaa");
+  expect(a.maxChunkChars).toBe(3000);
+  await saveCustomProvider({ ...tts, model: "m2" }, env);
+  expect(getProvider("c-aaaaaa", env).cacheTag).not.toBe(a.cacheTag);
+});
+
+test("an image provider id is not a TTS provider, even under N2A_PROVIDER=fake", async () => {
+  for (const extra of [{}, { N2A_PROVIDER: "fake" }] as Record<string, string>[]) {
+    const env = cfgEnv(extra);
+    await saveCustomProvider(img, env);
+    expect(() => getProvider("c-bbbbbb", env)).toThrow(UnknownProviderError);
+  }
+});
+
+test("N2A_PROVIDER=fake reads the audio but keeps the configured voices of a custom provider", async () => {
+  const env = cfgEnv({ N2A_PROVIDER: "fake" });
+  await saveCustomProvider(tts, env);
+  const p = getProvider("c-aaaaaa", env);
+  expect((await p.listVoices("vi")).map((v) => v.id)).toEqual(["alloy", "nova"]);
+  expect((await p.synthesize("Xin chào.", synthesisSettings("alloy"))).format).toBe("wav");
+  await testProvider(p);
+  expect(getProvider("edge", env).name).toBe("fake");
+  expect(getProvider("c-never1", env).name).toBe("fake");
+});
+
+test("getImageGenerator: image entries only; fake under N2A_PROVIDER=fake", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts, env);
+  await saveCustomProvider(img, env);
+  expect(getImageGenerator("c-bbbbbb", env)).toBeInstanceOf(OpenAICompatibleImage);
+  expect(getImageGenerator("c-bbbbbb", env).id).toBe("c-bbbbbb");
+  expect(() => getImageGenerator("c-aaaaaa", env)).toThrow(UnknownProviderError);
+  expect(() => getImageGenerator("edge", env)).toThrow(UnknownProviderError);
+  expect(() => getImageGenerator("c-zzzzzz", env)).toThrow(/không còn tồn tại/);
+  expect(getImageGenerator("c-bbbbbb", { ...env, N2A_PROVIDER: "fake" })).toBeInstanceOf(FakeImageGenerator);
+  expect(() => getImageGenerator("c-aaaaaa", { ...env, N2A_PROVIDER: "fake" })).toThrow(UnknownProviderError);
 });
 
 test("N2A_FAKE_DELAY_MS slows the registered fake provider", async () => {
   process.env.N2A_FAKE_DELAY_MS = "60";
   try {
     const t0 = Date.now();
-    await getProvider("fake").synthesize("a", { voice: "fake-vi", rate: 1, volume: 1, pitch: 0 });
+    await getProvider("fake").synthesize("a", synthesisSettings("fake-vi"));
     expect(Date.now() - t0).toBeGreaterThanOrEqual(50);
   } finally {
     delete process.env.N2A_FAKE_DELAY_MS;
   }
 });
 
-test("providerMetas starts with Edge, which cannot be removed and needs no config", () => {
-  const metas = providerMetas();
-  expect(metas[0]).toMatchObject({ name: "edge", removable: false, fields: [] });
-  expect(metas.map((m) => m.name)).not.toContain("fake");
-  expect(metas.map((m) => m.name)).not.toContain("test-keyed");
-});
-
-test("providerMetas lists edge, azure, google, openai in that order", () => {
-  expect(providerMetas().map((m) => m.name)).toEqual(["edge", "azure", "google", "openai"]);
-  expect(providerMetas().map((m) => [m.label, m.free, m.removable, m.fields.map((f) => [f.id, f.secret])])).toEqual([
-    ["Edge", true, false, []],
-    [
-      "Azure AI Speech",
-      false,
-      true,
-      [
-        ["key", true],
-        ["region", false],
-      ],
-    ],
-    ["Google Cloud TTS", false, true, [["apiKey", true]]],
-    ["OpenAI TTS", false, true, [["apiKey", true]]],
-  ]);
-});
-
-test("each paid provider without config throws its standard Vietnamese message", () => {
-  const env = cfgEnv();
-  expect(() => getProvider("google", env)).toThrow(/Chưa cấu hình provider Google Cloud TTS\. Vào Cài đặt › Provider để nhập key\./);
-  expect(() => getProvider("azure", env)).toThrow(/Chưa cấu hình provider Azure AI Speech\./);
-  expect(() => getProvider("openai", env)).toThrow(/Chưa cấu hình provider OpenAI TTS\./);
-});
-
-test("N2A_PROVIDER=fake makes a paid provider usable without config", () => {
-  expect(getProvider("google", cfgEnv({ N2A_PROVIDER: "fake" })).name).toBe("fake");
-});
-
-test("a saved key builds the real provider", async () => {
-  const env = cfgEnv();
-  await writeProviderSettings("google", { apiKey: "k" }, env);
-  await writeProviderSettings("azure", { key: "k", region: "eastus" }, env);
-  await writeProviderSettings("openai", { apiKey: "k" }, env);
-  expect(["google", "azure", "openai"].map((n) => getProvider(n, env).name)).toEqual(["google", "azure", "openai"]);
-});
-
-test("providerMeta of an unknown name throws UnknownProviderError", () => {
-  expect(() => providerMeta("nope")).toThrow(UnknownProviderError);
-  expect(providerMeta("fake")).toMatchObject({ name: "fake", hidden: true });
-});
-
-test("a provider with missing fields throws ProviderNotConfigured with the standard message", () => {
-  const env = cfgEnv();
-  expect(() => getProvider("test-keyed", env)).toThrow(ProviderNotConfigured);
-  expect(() => getProvider("test-keyed", env)).toThrow(/Chưa cấu hình provider Google Cloud TTS\. Vào Cài đặt › Provider để nhập key\./);
-  expect(new ProviderNotConfigured("x")).toBeInstanceOf(PermanentProviderError);
-});
-
-test("an empty field counts as missing", async () => {
-  const env = cfgEnv();
-  await writeProviderSettings("test-keyed", { apiKey: "  " }, env);
-  expect(() => getProvider("test-keyed", env)).toThrow(ProviderNotConfigured);
-});
-
-test("getProvider builds the provider from the saved settings", async () => {
-  const env = cfgEnv();
-  await writeProviderSettings("test-keyed", { apiKey: "k1" }, env);
-  expect((getProvider("test-keyed", env) as unknown as { gotKey: string }).gotKey).toBe("k1");
-});
-
-test("N2A_PROVIDER=fake stands in for every provider", () => {
-  const env = cfgEnv({ N2A_PROVIDER: "fake" });
-  expect(getProvider("test-keyed", env).name).toBe("fake");
-  expect(getProvider("edge", env).name).toBe("fake");
-  expect(providerFromSettings("test-keyed", {}, env).name).toBe("fake");
-});
-
-test("getProvider('edge') needs no configuration", () => {
-  expect(getProvider("edge", cfgEnv()).name).toBe("edge");
-});
-
-test("providerFromSettings uses an unsaved draft and still checks its fields", () => {
-  const env = cfgEnv();
-  expect((providerFromSettings("test-keyed", { apiKey: "draft" }, env) as unknown as { gotKey: string }).gotKey).toBe("draft");
-  expect(() => providerFromSettings("test-keyed", {}, env)).toThrow(ProviderNotConfigured);
-});
-
 test("testProvider calls testConnection when there is one, else listVoices('vi')", async () => {
   const calls: string[] = [];
   const base = new FakeProvider();
   await testProvider({
-    ...base,
     name: "a",
     maxChunkChars: 1,
     synthesize: base.synthesize.bind(base),
-    listVoices: async () => {
-      calls.push("list");
-      return [];
-    },
-    testConnection: async () => {
-      calls.push("test");
-    },
+    listVoices: async () => (calls.push("list"), []),
+    testConnection: async () => void calls.push("test"),
   });
-  await testProvider({
-    name: "b",
-    maxChunkChars: 1,
-    synthesize: base.synthesize.bind(base),
-    listVoices: async (lang) => {
-      calls.push(`list:${lang}`);
-      return [];
-    },
-  });
+  await testProvider({ name: "b", maxChunkChars: 1, synthesize: base.synthesize.bind(base), listVoices: async (l) => (calls.push(`list:${l}`), []) });
   expect(calls).toEqual(["test", "list:vi"]);
-});
-
-test("writeProviderSettings merges, and null removes the entry", async () => {
-  const env = cfgEnv();
-  await writeProviderSettings("google", { apiKey: "k" }, env);
-  await writeProviderSettings("azure", { key: "a", region: "r" }, env);
-  expect(readProviderSettings("google", env)).toEqual({ apiKey: "k" });
-  await writeProviderSettings("google", null, env);
-  expect(readProviderSettings("google", env)).toBeNull();
-  expect(readProviderSettings("azure", env)).toEqual({ key: "a", region: "r" });
-});
-
-test("saving a key into a config.json that cannot be parsed is refused and the other keys survive", async () => {
-  const env = cfgEnv();
-  const broken = '{"providers":{"azure":{"key":"A","region":"r"}},}';
-  writeFileSync(configFile(env), broken);
-  await expect(writeProviderSettings("google", { apiKey: "k" }, env)).rejects.toBeInstanceOf(UserConfigError);
-  expect(readFileSync(configFile(env), "utf8")).toBe(broken);
 });

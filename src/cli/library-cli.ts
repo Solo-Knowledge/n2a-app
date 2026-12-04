@@ -1,7 +1,8 @@
 // CLI shell for the library commands (spec 3.9). No business rules here: parse arguments, call one
 // operation of core/library, print its result (JSON = the result object itself), map errors to exit codes.
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
+import { coverPrompt, getImageProvider, getTextProvider } from "../core/ai/index";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { type FfmpegTools, FFmpegMissing, resolveFfmpeg } from "../core/media/ffmpeg";
 import {
@@ -71,7 +72,7 @@ function yes(values: Values, what: string): void {
 
 const list = (xs: unknown[]) => xs.join(", ");
 
-type Handler = (lib: Library, v: Values, pos: string[], ctx: { path: (p: string) => string }) => Promise<unknown> | unknown;
+type Handler = (lib: Library, v: Values, pos: string[], ctx: { path: (p: string) => string; signal?: AbortSignal }) => Promise<unknown> | unknown;
 type Command = { options?: Opts; handler: Handler; format: (r: any) => string };
 
 const warn = (r: { warnings?: string[] }) => (r.warnings?.length ? `\n${r.warnings.map((w) => `Cảnh báo: ${w}`).join("\n")}` : "");
@@ -80,6 +81,7 @@ const rateArg = (v: Values) => (typeof v.rate === "string" ? num("--rate", v.rat
 const STORY_OPTS = {
   name: { type: "string" }, slug: { type: "string" }, "source-url": { type: "string" }, thumbnail: { type: "string" },
   background: { type: "string" }, "background-from-thumbnail": { type: "boolean" }, provider: { type: "string" }, voice: { type: "string" }, rate: { type: "string" },
+  description: { type: "string" },
 } as const satisfies Opts;
 
 const COMMANDS: Record<string, Command> = {
@@ -117,6 +119,7 @@ const COMMANDS: Record<string, Command> = {
         provider: v.provider as string | undefined,
         voice: v.voice as string | undefined,
         rate: rateArg(v),
+        description: v.description as string | undefined,
       });
     },
     format: (r) => `${r.slug}${warn(r)}`,
@@ -145,9 +148,56 @@ const COMMANDS: Record<string, Command> = {
         provider: def(v.provider),
         voice: def(v.voice),
         rate: v.rate === "default" ? null : rateArg(v),
+        description: v.description as string | undefined,
       });
     },
     format: (r) => `Đã lưu ${r.slug}. ${r.affectedChapters} chương bị lệch.${warn(r)}`,
+  },
+  "story summarize": {
+    options: { save: { type: "boolean" } },
+    handler: async (lib, v, pos, c) => {
+      need(pos, 1, "story summarize <slug> [--save]");
+      const slug = pos[0]!;
+      const r = await lib.summarizeStory(slug, { signal: c.signal });
+      const saved = v.save === true;
+      if (saved) await lib.setStory(slug, { description: r.description });
+      return { slug, ...r, saved };
+    },
+    format: (r) => `${r.description}${r.saved ? "\nĐã lưu mô tả." : ""}`,
+  },
+  "story cover": {
+    options: { style: { type: "string" }, prompt: { type: "string" }, count: { type: "string" }, out: { type: "string" }, use: { type: "string" } },
+    handler: async (lib, v, pos, c) => {
+      need(pos, 1, "story cover <slug> [--style S] [--prompt P] [--count N] [--out DIR] [--use N]");
+      const story = await lib.showStory(pos[0]!);
+      const count = typeof v.count === "string" ? int("--count", v.count) : 2;
+      const use = typeof v.use === "string" ? int("--use", v.use) : undefined;
+      // Checked before the (paid) call, not after.
+      if (use !== undefined && (use < 1 || use > count)) throw new UsageError(`--use phải từ 1 đến ${count} (số ảnh)`);
+      const prompt =
+        typeof v.prompt === "string" ? v.prompt : coverPrompt({ name: story.name, description: story.description, style: v.style as string | undefined });
+      const outDir = c.path(typeof v.out === "string" ? v.out : ".");
+      const { files: tmp } = await lib.generateCovers({ prompt, count, signal: c.signal });
+      try {
+        await mkdir(outDir, { recursive: true });
+        const files: string[] = [];
+        for (const [i, f] of tmp.entries()) {
+          const dest = join(outDir, `cover-${story.slug}-${i + 1}${extname(f)}`);
+          await copyFile(f, dest);
+          files.push(dest);
+        }
+        let used: string | null = null;
+        if (use !== undefined) {
+          if (use > files.length) throw new InputError(`AI chỉ trả về ${files.length} ảnh, không có ảnh thứ ${use}. Ảnh đã lưu: ${files.join(", ")}`);
+          await lib.setStory(story.slug, { thumbnail: files[use - 1]! });
+          used = files[use - 1]!;
+        }
+        return { slug: story.slug, prompt, files, used };
+      } finally {
+        await lib.discardCovers(tmp);
+      }
+    },
+    format: (r) => `${r.files.join("\n")}${r.used ? `\nĐã đặt làm thumbnail: ${r.used}` : ""}`,
   },
   "story delete": {
     options: { yes: { type: "boolean" } },
@@ -250,9 +300,14 @@ export const LIBRARY_HELP = `Thư viện:
   n2a defaults show | set [--provider P --voice V [--keep <slug>]…] [--rate R]
   n2a settings set --auto-job on|off
   n2a story add --name <tên> [--slug S] [--source-url URL] [--thumbnail FILE] [--background FILE] [--provider P --voice V] [--rate R]
+                       [--description TEXT]
   n2a story list | show <slug> | delete <slug> --yes
   n2a story set <slug> [--name] [--source-url] [--thumbnail FILE] [--background FILE | --background-from-thumbnail]
                        [--provider P --voice V | --voice default] [--rate R|default]
+                       [--description TEXT]   ("" để xoá)
+  n2a story summarize <slug> [--save]          AI viết mô tả từ các chương đầu; --save thì lưu luôn
+  n2a story cover <slug> [--style S] [--prompt P] [--count N] [--out DIR] [--use N]
+                       AI tạo N ảnh bìa (1–4, mặc định 2) vào DIR; --use N đặt ảnh thứ N làm thumbnail
   n2a chapter add <slug> <FILE | -> [--title T] [--source-url URL]
   n2a chapter show <id> [--text] | update <id> <FILE | -> | set <id> --title T | move <id> --to N | delete <id> --yes
   n2a status [<slug>] [--outdated]
@@ -291,9 +346,21 @@ export async function runLibraryCommand(argv: string[], io: Io, o: LibraryRunOpt
       readStdin: o.readStdin ?? readAllStdin,
       processName: "cli",
       voiceProvider: (name) => getProvider(name, env),
+      textProvider: () => getTextProvider(env),
+      imageProvider: () => getImageProvider(env),
       ...o.libraryOptions,
     });
-    const open = (flag: string | undefined) => openLibrary(resolveLibraryPath(flag, cwd, env), libOptions());
+    // A one-time notice left by a migration goes to stderr (never into --json), and only the first opener sees it.
+    const open = (flag: string | undefined) => {
+      const lib = openLibrary(resolveLibraryPath(flag, cwd, env), libOptions());
+      try {
+        const notice = lib.takeNotice();
+        if (notice) io.err(`${notice}\n`);
+      } catch {
+        // a busy database: the notice waits for the next opener
+      }
+      return lib;
+    };
     const emit = (result: unknown, text: string) => io.out(json ? `${JSON.stringify(result)}\n` : text === "" ? "" : `${text}\n`);
 
     const [group, ...tail] = argv;
@@ -316,7 +383,7 @@ export async function runLibraryCommand(argv: string[], io: Io, o: LibraryRunOpt
     if (values.help) return io.out(LIBRARY_HELP), 0;
     const lib = open(values.library as string | undefined);
     try {
-      const result = await command.handler(lib, values as Values, positionals, { path: (p) => resolve(cwd, p) });
+      const result = await command.handler(lib, values as Values, positionals, { path: (p) => resolve(cwd, p), signal: o.signal });
       emit(result, command.format(result));
       return 0;
     } finally {
@@ -340,7 +407,7 @@ async function runCommand(args: string[], io: Io, o: LibraryRunOptions, open: (f
   const named = (values as Values).provider;
   const which =
     typeof named === "string"
-      ? { provider: (o.providerFactory ?? getProvider)(named) }
+      ? { provider: o.providerFactory ? o.providerFactory(named) : getProvider(named, o.env ?? process.env) }
       : { providerFor: o.providerFactory ?? ((name: string) => getProvider(name, o.env ?? process.env)) };
   const tools = await (o.tools ?? resolveFfmpeg)();
   const lib = open(values.library as string | undefined);

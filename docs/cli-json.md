@@ -32,10 +32,12 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 | `library init` | `{ path, created }` |
 | `defaults show` | `{ provider, voice, rate, autoJob }` |
 | `defaults set` | như `defaults show` + `affectedChapters`, `affectedStories`, `warnings` (cờ: `--provider P --voice V --rate R`, và `--keep <slug>` lặp được, xem dưới) |
-| `story add` | `{ id, slug, name, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, warnings }` |
-| `story list` | `[ { id, slug, name, sourceUrl, chapters, withVideo, outdated } ]` |
+| `story add` | `{ id, slug, name, description, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, warnings }` |
+| `story list` | `[ { id, slug, name, description, sourceUrl, chapters, withVideo, outdated } ]` |
 | `story show` | thông tin truyện (xem dưới) + `chapterList` (mảng trạng thái chương) |
 | `story set` | thông tin truyện (xem dưới) + `affectedChapters`, `warnings` |
+| `story summarize` | `{ slug, description, chaptersUsed, truncated, saved }` (cờ `--save`: lưu luôn mô tả; xem dưới) |
+| `story cover` | `{ slug, prompt, files: [đường dẫn], used: đường dẫn \| null }` (cờ `--style S --prompt P --count N --out DIR --use N`; xem dưới) |
 | `story delete` | `{ slug, deletedChapters, deletedVideos, warnings }` |
 | `chapter add` | `{ id, slug, action: "added" \| "updated" \| "unchanged", jobId, warnings }` |
 | `chapter update` | `{ id, action: "updated" \| "unchanged", state }` |
@@ -49,11 +51,16 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 | `queue pause` / `resume` | `{ paused, reason }` |
 | `cache clean` | `{ removed, freedBytes }` |
 
-**Giọng = cặp provider + giọng.** Provider là `edge`, `azure`, `google` hoặc `openai` (key của ba provider trả phí do app lưu trong `config.json`, CLI không có lệnh nhập key).
+**Giọng = cặp provider + giọng.** Provider là `edge` hoặc id của một provider TTS custom (`c-xxxxxx`, khai báo trong app, lưu trong `config.json`; CLI không có lệnh khai báo). `n2a voices --json` (không có `--provider`) liệt kê giọng của mọi provider TTS: mảng `{ provider, id, name, language, gender }`; giọng `*` là giọng mặc định của model. Id provider ảnh không dùng làm giọng được (`InputError`).
+- Lần đầu mở một thư viện cũ có truyện hoặc giọng mặc định dùng Azure/Google/OpenAI (đã bỏ), lệnh thư viện in **một lần** ra stderr câu báo chúng đã được chuyển về giọng mặc định/Edge; câu này không bao giờ vào stdout `--json`.
 
-- **Thông tin truyện** (`story show` / `story set`): `{ id, slug, name, sourceUrl, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, provider, voice, rate, effectiveProvider, effectiveVoice, effectiveRate }`. `provider` và `voice` luôn cùng `null` (theo giọng mặc định) hoặc cùng có giá trị.
+- **Mô tả truyện** `description`: chuỗi hoặc `null` (chưa có). `story add` / `story set` nhận `--description TEXT`; chuỗi rỗng (sau khi bỏ khoảng trắng) thì xoá về `null`. Đổi mô tả không làm video lệch.
+- **`story summarize`**: AI viết mô tả 3–5 câu từ phần đầu truyện (tối đa 40.000 ký tự, từ chương 1). `chaptersUsed` là số chương đã đưa vào, `truncated` là `true` khi phải bỏ bớt nội dung. Không có `--save` thì không lưu gì. Truyện chưa có chương: `InputError`.
+- **`story cover`**: AI tạo `--count` ảnh (1–4, mặc định 2) và chép vào `--out` (mặc định thư mục hiện hành) với tên `cover-<slug>-<i>.<đuôi>`, `i` từ 1. Không có `--prompt` thì yêu cầu được dựng từ tên truyện, mô tả đã lưu và `--style`; `prompt` trong kết quả là yêu cầu đã gửi. `--use N` đặt ảnh thứ N làm thumbnail (như `story set --thumbnail`); N ngoài khoảng 1..`--count` là `UsageError` trước khi gọi AI. Tạo ảnh không tự thử lại.
+- Chưa cấu hình provider văn bản hoặc ảnh: `InputError` (mã 2), thông điệp `Chưa cấu hình provider văn bản (tóm tắt) trong Cài đặt.` hoặc `Chưa cấu hình provider tạo ảnh trong Cài đặt.` Lỗi của dịch vụ AI: `ProcessingError` (mã 1).
+- **Thông tin truyện** (`story show` / `story set`): `{ id, slug, name, description, sourceUrl, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, provider, voice, rate, effectiveProvider, effectiveVoice, effectiveRate }`. `provider` và `voice` luôn cùng `null` (theo giọng mặc định) hoặc cùng có giá trị.
 - `--voice V` mà không có `--provider` thì hiểu là provider hiện tại của mục đang sửa (với truyện đang theo mặc định là provider mặc định). `story set --voice default` (hoặc `--provider default`) trả truyện về giọng mặc định. Đổi sang provider khác thì phải kèm `--voice`.
-- Provider chưa có key: lỗi `InputError` (mã 2), thông điệp `Chưa cấu hình provider <Nhãn>. Vào Cài đặt › Provider để nhập key.`
+- Provider không còn (hoặc là provider ảnh): lỗi `InputError` (mã 2), thông điệp `Provider '<id>' không còn tồn tại. Hãy chọn giọng khác cho truyện.`
 - `defaults set --provider P --voice V --keep <slug> --keep <slug2>`: khi đổi giọng mặc định, các truyện đang theo mặc định đi theo giọng mới, trừ những truyện nêu trong `--keep`: chúng được ghim vào giọng mặc định cũ (cả provider lẫn giọng). Mỗi slug trong `--keep` phải là truyện đang theo mặc định, nếu không là `InputError` và không đổi gì. `--keep` không có tác dụng khi giọng không đổi.
 
 **Trạng thái chương:** `{ id, position, title, sourceUrl, state, reasons, notes, videoFile, durationS, renamePending }`
@@ -78,7 +85,7 @@ Mỗi dòng là một sự kiện, trường `event`:
 | `chapter-done` | `jobId`, `chapterId`, `file`, `durationS` |
 | `chapter-failed` | `jobId`, `chapterId`, `error` |
 | `job-done` | `jobId`, `status` (`xong` \| `xong-co-loi`) |
-| `queue-paused` | `reason`: `tay` (tạm dừng bằng tay) hoặc tên provider (`edge`, `azure`, …) vừa lỗi tạm thời liên tiếp |
+| `queue-paused` | `reason`: `tay` (tạm dừng bằng tay) hoặc id provider (`edge`, `c-…`) vừa lỗi tạm thời liên tiếp |
 | `stopped` | `done`, `failed`, `jobs`, `paused`, `pauseReason`, `edgeBlocked`, `interrupted`, `lostLock` (`edgeBlocked` giữ tên cũ: nghĩa là một dịch vụ đọc có vẻ bị chặn, không riêng Edge) |
 
 `stopped` luôn là sự kiện cuối khi chạy xong (kể cả hàng chờ đang tạm dừng từ trước: `paused: true`). Nếu không lấy được khoá (mã 3) thì dòng cuối là `{"error":{"code":"Busy",…}}`.

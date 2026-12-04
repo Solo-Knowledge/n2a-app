@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { probeImage } from "../media/ffmpeg";
 import { InputError, NotFound } from "./errors";
 import { FakeProvider } from "../providers/fake";
+import { saveCustomProvider } from "../providers/config";
 import { initLibrary, openLibrary } from "./library";
 import { openDb, SCHEMA_VERSION } from "./store";
 import { chapterText, type Ctx, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
@@ -163,6 +164,28 @@ describe("outdated detection", () => {
   });
 });
 
+describe("story description", () => {
+  test("set, show, clear, never outdates videos", async () => {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await c.lib.addStory({ name: "Kiếm Lai", description: "  Thiếu niên ở trấn nhỏ.  " });
+    expect(s.description).toBe("Thiếu niên ở trấn nhỏ.");
+    expect((await c.lib.showStory(s.slug)).description).toBe("Thiếu niên ở trấn nhỏ.");
+    await addChapters(s.slug, 1);
+    await run(c.lib);
+    const r = await c.lib.setStory(s.slug, { description: "Khác" });
+    expect(r.affectedChapters).toBe(0);
+    expect((await stateOf(s.slug))[0]!.state).toBe("co-video");
+    expect((await c.lib.listStories())[0]!.description).toBe("Khác");
+    expect((await c.lib.setStory(s.slug, { description: "   " })).description).toBeNull();
+    expect((await c.lib.addStory({ name: "Không mô tả" })).description).toBeNull();
+  });
+
+  test("a description in NFD is stored as NFC", async () => {
+    const s = await c.lib.addStory({ name: "A", description: "Truyện hay".normalize("NFD") });
+    expect((await c.lib.showStory(s.slug)).description).toBe("Truyện hay".normalize("NFC"));
+  });
+});
+
 async function makeJpeg(): Promise<string> {
   const { execFileSync } = await import("node:child_process");
   const t = await getTools();
@@ -312,7 +335,10 @@ describe("a voice is a provider + voice pair", () => {
     const raw = openDb(join(root, "library.db"), false);
     raw.run("ALTER TABLE settings DROP COLUMN provider");
     raw.run("ALTER TABLE stories DROP COLUMN provider");
-    raw.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+    // schema version 3: before the provider columns (migration 4); every later migration's column goes too
+    raw.run("ALTER TABLE stories DROP COLUMN description");
+    raw.run("ALTER TABLE settings DROP COLUMN notice");
+    raw.run("PRAGMA user_version = 3");
     raw.close();
 
     const lib = openLibrary(root);
@@ -363,7 +389,7 @@ describe("a voice is a provider + voice pair", () => {
     expect((await stateOf(s.slug))[0]!.state).toBe("lech");
   });
 
-  test("unconfigured provider is InputError", async () => {
+  test("a provider that does not exist, or is not a TTS provider, is InputError", async () => {
     await c.cleanup();
     c = await makeLibrary({ voiceProvider: undefined });
     const before = process.env.N2A_CONFIG_DIR;
@@ -372,11 +398,11 @@ describe("a voice is a provider + voice pair", () => {
       const s = await addStory();
       const err = await c.lib.setStory(s.slug, { provider: "google", voice: "x" }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(InputError);
-      expect((err as Error).message).toMatch(/Chưa cấu hình provider Google Cloud TTS\. Vào Cài đặt › Provider để nhập key\./);
-      const unknown = await c.lib.setStory(s.slug, { provider: "nope", voice: "x" }).catch((e: unknown) => e);
-      expect(unknown).toBeInstanceOf(InputError);
-      expect((unknown as Error).message).toMatch(/Không có provider 'nope'/);
-      await expect(c.lib.setDefaults({ provider: "azure", voice: "x" })).rejects.toThrow(/Chưa cấu hình provider Azure AI Speech/);
+      expect((err as Error).message).toBe("Provider 'google' không còn tồn tại. Hãy chọn giọng khác cho truyện.");
+      await saveCustomProvider({ id: "c-img000", kind: "image", label: "Ảnh", baseUrl: "http://localhost:1/v1", apiKey: "", model: "", extra: {} });
+      const image = await c.lib.setStory(s.slug, { provider: "c-img000", voice: "x" }).catch((e: unknown) => e);
+      expect(image).toBeInstanceOf(InputError);
+      await expect(c.lib.setDefaults({ provider: "azure", voice: "x" })).rejects.toThrow(/không còn tồn tại/);
       expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null });
       expect(c.lib.getDefaults().provider).toBe("edge");
     } finally {

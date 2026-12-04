@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { type Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
 import { FONT, getTools, chapterText } from "../core/library/test-helpers";
-import { PermanentProviderError, type ProviderSettings, type TTSProvider } from "../core/providers/base";
-import { readProviderSettings } from "../core/providers/config";
+import { PermanentProviderError, type TTSProvider } from "../core/providers/base";
+import { readCustomProvider } from "../core/providers/config";
 import { FakeProvider } from "../core/providers/fake";
+import { FakeImageProvider, FakeTextProvider, solidPng } from "../core/ai/index";
+import { FakeImageGenerator } from "../core/providers/fake-image";
+import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,10 +22,14 @@ let opened: string[];
 let openError: string;
 let ctl: Controller;
 /** What the app asked the provider factory for, and the provider it got back (tests swap `makeProvider`). */
-let created: { name: string; draft: ProviderSettings | undefined }[];
+let created: { kind: "tts" | "image" | "text"; id: string; draft: unknown }[];
 let fake: FakeProvider;
 let makeProvider: () => TTSProvider;
+let fakeImage: FakeImageGenerator;
+let imageNote: string | null;
+let fakeText: FakeTextGenerator;
 const cfgEnv = () => ({ N2A_CONFIG_DIR: join(dir, "cfg") });
+let imageGate: Promise<void> = Promise.resolve();
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string): WorkerHandle {
@@ -48,15 +55,34 @@ beforeEach(async () => {
   created = [];
   fake = new FakeProvider();
   makeProvider = () => fake;
+  imageGate = Promise.resolve();
+  fakeImage = new FakeImageGenerator();
+  imageNote = null;
+  fakeText = new FakeTextGenerator();
   ctl = new Controller({
     env: cfgEnv(),
     providers: {
-      create: (name, draft) => {
-        created.push({ name, draft });
+      tts: (id, draft) => {
+        created.push({ kind: "tts", id, draft });
         return makeProvider();
       },
+      image: (id, draft) => {
+        created.push({ kind: "image", id, draft });
+        return Object.assign(fakeImage, { testConnection: async () => ({ note: imageNote }) });
+      },
+      text: (id, draft) => {
+        created.push({ kind: "text", id, draft });
+        return fakeText;
+      },
     },
-    libraryOptions: () => ({ tools: getTools, fontPath: FONT, voiceProvider: () => new FakeProvider() }),
+    libraryOptions: () => ({
+      tools: getTools,
+      fontPath: FONT,
+      voiceProvider: () => new FakeProvider(),
+      textProvider: () => new FakeTextProvider(),
+      // a test may hold the image call open with `imageGate`
+      imageProvider: () => new FakeImageProvider({ images: async (n) => (await imageGate, Array.from({ length: n }, () => solidPng(16, 9))) }),
+    }),
     launchWorker: (p) => inProcessWorker(p),
     emit: (e) => events.push(e),
     dialogs: {
@@ -91,6 +117,58 @@ async function files(...names: string[]) {
   }
   return out;
 }
+
+test("AI calls: summary, prompt, covers as data URLs, discard; none of them emits 'changed'", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Kiếm Lai", description: "Mở đầu." });
+  await call("addChapters", "kiem-lai", await files("1.txt"));
+  expect((await call("story", "kiem-lai")).description).toBe("Mở đầu.");
+  events.length = 0;
+  expect(await call("summarizeStory", "kiem-lai", "r0")).toEqual({ description: "Mô tả giả của truyện.", chaptersUsed: 1, truncated: false });
+  expect(await call("coverPrompt", { name: "Kiếm Lai" })).toContain("“Kiếm Lai”");
+  expect(await call("coverPrompt", { name: "Kiếm Lai", description: "Mô tả.", style: "tranh" })).toContain("Phong cách: tranh");
+  const r = await call("generateCovers", { prompt: "p", count: 2 }, "r1");
+  expect(r.images).toHaveLength(2);
+  for (const img of r.images) {
+    expect(img.dataUrl.startsWith("data:image/png;base64,")).toBe(true);
+    expect(existsSync(img.path)).toBe(true);
+  }
+  expect(await call("discardCovers", r.images.map((i: any) => i.path))).toEqual({ removed: 2 });
+  expect(r.images.some((i: any) => existsSync(i.path))).toBe(false);
+  await call("cancelAi", "khong-co");
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("cancelAi stops a cover call that is still running", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  let open!: () => void;
+  imageGate = new Promise((r) => (open = r));
+  const p = ctl.invoke("generateCovers", [{ prompt: "p", count: 1 }, "r2"]);
+  await new Promise((r) => setTimeout(r, 20));
+  await call("cancelAi", "r2");
+  open();
+  expect(await p).toEqual({ ok: false, error: { code: "ProcessingError", message: "Đã huỷ." } });
+  const tmp = join(dir, "lib", ".cover-tmp");
+  expect(existsSync(tmp) ? await readdir(tmp) : []).toEqual([]);
+});
+
+test("generateCovers checks its input", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const bad = await ctl.invoke("generateCovers", [{ prompt: "p", count: "2" }, "r3"]);
+  expect(bad).toMatchObject({ ok: false, error: { code: "InputError" } });
+});
+
+test("opening a library clears covers left over for more than a day", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const { images } = await call("generateCovers", { prompt: "p", count: 1 }, "r4");
+  const { utimes } = await import("node:fs/promises");
+  const old = new Date(Date.now() - 2 * 86_400_000);
+  await utimes(images[0].path, old, old);
+  await ctl.shutdown();
+  await ctl.start();
+  expect(existsSync(images[0].path)).toBe(false);
+});
 
 test("no library yet, then choose one", async () => {
   await ctl.start();
@@ -226,87 +304,131 @@ test("the old player calls are gone", async () => {
   }
 });
 
-// ---- providers (spec 5: Cài đặt › Provider) ----
+// ---- providers (spec 2026-12-03-provider-custom: Cài đặt › Provider) ----
 
-test("saving a provider with the secret box left blank keeps the old key (review focus 5)", async () => {
-  await call("saveProvider", "google", { apiKey: "k" });
-  expect(readProviderSettings("google", cfgEnv())).toEqual({ apiKey: "k" });
-  await call("saveProvider", "google", { apiKey: "" });
-  expect(readProviderSettings("google", cfgEnv())).toEqual({ apiKey: "k" });
-  await call("saveProvider", "google", { apiKey: " k2 " });
-  expect(readProviderSettings("google", cfgEnv())).toEqual({ apiKey: "k2" });
+const ttsForm = (o: Record<string, unknown> = {}) => ({
+  label: "Gateway local",
+  baseUrl: "http://localhost:20128/v1/",
+  apiKey: "sk-1",
+  model: "",
+  extra: { response_format: "mp3" },
+  voices: ["alloy", "nova"],
+  maxChunkChars: 4000,
+  ...o,
+});
+const imageForm = (o: Record<string, unknown> = {}) => ({
+  label: "Gemini ảnh",
+  baseUrl: "http://localhost:20128/v1",
+  apiKey: "",
+  model: "ag/gemini-3.1-flash-image",
+  extra: { size: "auto" },
+  ...o,
 });
 
-test("providers() lists the four providers; secret values never leave, plain ones do", async () => {
-  await call("saveProvider", "google", { apiKey: "k" });
-  await call("saveProvider", "azure", { key: "az", region: "eastus" });
+test("createProvider saves a TTS entry; providers() lists it after Edge without its key", async () => {
+  const { id } = await call("createProvider", "tts", ttsForm());
+  expect(id).toMatch(/^c-[a-z0-9]{6}$/);
+  expect(readCustomProvider(id, cfgEnv())).toMatchObject({ kind: "tts", baseUrl: "http://localhost:20128/v1", apiKey: "sk-1", voices: ["alloy", "nova"] });
   const list = await call("providers");
-  expect(list.map((p: any) => p.name)).toEqual(["edge", "azure", "google", "openai"]);
-  const by = Object.fromEntries(list.map((p: any) => [p.name, p]));
-  expect(by.edge).toMatchObject({ label: "Edge", free: true, removable: false, fields: [], configured: true, values: {} });
-  expect(by.google).toMatchObject({ label: "Google Cloud TTS", configured: true, values: { apiKey: "" } });
-  expect(by.azure).toMatchObject({ configured: true, values: { key: "", region: "eastus" } });
-  expect(by.openai).toMatchObject({ configured: false, values: { apiKey: "" } });
-  expect(JSON.stringify(list)).not.toContain('"az"');
-});
-
-test("saveProvider refuses Edge, an incomplete form and an unknown provider", async () => {
-  expect((await ctl.invoke("saveProvider", ["edge", {}]))).toMatchObject({ ok: false, error: { message: "Edge không cần cấu hình." } });
-  const missing = await ctl.invoke("saveProvider", ["azure", { key: "k", region: "" }]);
-  expect(missing).toMatchObject({ ok: false, error: { code: "InputError" } });
-  expect(readProviderSettings("azure", cfgEnv())).toBeNull();
-  expect((await ctl.invoke("saveProvider", ["nope", { apiKey: "k" }])).ok).toBe(false);
-});
-
-test("testProvider tries the draft merged with the saved key, and returns the Vietnamese voices", async () => {
-  await call("saveProvider", "google", { apiKey: "saved" });
-  const r = await call("testProvider", "google", { apiKey: "" });
-  expect(r.voices.map((v: any) => v.id)).toEqual(["fake-vi"]);
-  const typed = await call("testProvider", "google", { apiKey: "typed" });
-  expect(typed.voices).toHaveLength(1);
-  expect(created).toEqual([
-    { name: "google", draft: { apiKey: "saved" } },
-    { name: "google", draft: { apiKey: "typed" } },
+  expect(list).toEqual([
+    { id: "edge", kind: "tts", label: "Edge", builtin: true, configured: true, values: null, usedFor: null },
+    {
+      id,
+      kind: "tts",
+      label: "Gateway local",
+      builtin: false,
+      configured: true,
+      values: { label: "Gateway local", baseUrl: "http://localhost:20128/v1", model: "", extra: { response_format: "mp3" }, hasKey: true, voices: ["alloy", "nova"], maxChunkChars: 4000 },
+      usedFor: null,
+    },
   ]);
-  expect(readProviderSettings("google", cfgEnv())).toEqual({ apiKey: "saved" }); // testing saves nothing
+  expect(JSON.stringify(list)).not.toContain("sk-1");
+});
+
+test("saveProvider: a blank key keeps the saved one, clearKey empties it, a typed key wins (review focus 3)", async () => {
+  const { id } = await call("createProvider", "tts", ttsForm());
+  await call("saveProvider", id, ttsForm({ apiKey: "", label: "Đổi tên" }));
+  expect(readCustomProvider(id, cfgEnv())).toMatchObject({ apiKey: "sk-1", label: "Đổi tên" });
+  await call("saveProvider", id, ttsForm({ apiKey: "", clearKey: true }));
+  expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("");
+  await call("saveProvider", id, ttsForm({ apiKey: " k2 ", clearKey: true }));
+  expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("k2");
+});
+
+test("a reserved extra key, a bad URL or a bad kind is an InputError and saves nothing", async () => {
+  const bad = await ctl.invoke("createProvider", ["tts", ttsForm({ extra: { voice: "x" } })]);
+  expect(bad).toMatchObject({ ok: false, error: { code: "InputError" } });
+  expect(bad.ok ? "" : bad.error.message).toContain("'voice'");
+  expect((await ctl.invoke("createProvider", ["image", imageForm({ extra: { n: 4 } })])).ok).toBe(false);
+  expect((await ctl.invoke("createProvider", ["tts", ttsForm({ baseUrl: "localhost" })])).ok).toBe(false);
+  expect((await ctl.invoke("createProvider", ["video", imageForm()])).ok).toBe(false);
+  expect(await call("providers")).toHaveLength(1);
+});
+
+test("saveProvider refuses Edge and an id that does not exist", async () => {
+  expect(await ctl.invoke("saveProvider", ["edge", {}])).toMatchObject({ ok: false, error: { message: "Edge không cần cấu hình." } });
+  expect(await ctl.invoke("saveProvider", ["c-zzzzzz", ttsForm()])).toMatchObject({ ok: false, error: { code: "InputError" } });
+});
+
+test("testProvider(null, 'tts', draft) tries the form as typed and saves nothing", async () => {
+  const r = await call("testProvider", null, "tts", ttsForm({ apiKey: "typed" }));
+  expect(r).toEqual({ voices: [{ id: "fake-vi", name: "Fake Vietnamese", language: "vi-VN", gender: null }], note: null });
+  expect(created).toEqual([{ kind: "tts", id: "c-nhap00", draft: expect.objectContaining({ apiKey: "typed", voices: ["alloy", "nova"] }) }]);
+  expect(await call("providers")).toHaveLength(1);
+});
+
+test("testProvider(id, …) merges the saved key into the form", async () => {
+  const { id } = await call("createProvider", "tts", ttsForm());
+  await call("testProvider", id, "tts", ttsForm({ apiKey: "" }));
+  expect(created.at(-1)).toEqual({ kind: "tts", id, draft: expect.objectContaining({ apiKey: "sk-1" }) });
 });
 
 test("testProvider shows the provider's own Vietnamese reason", async () => {
   makeProvider = () => ({
-    name: "google",
+    name: "c-x",
     maxChunkChars: 1,
     synthesize: () => Promise.reject(new Error("unused")),
-    listVoices: () => Promise.reject(new PermanentProviderError("Google Cloud TTS: key không hợp lệ hoặc không có quyền (HTTP 403)")),
+    listVoices: async () => [],
+    testConnection: () => Promise.reject(new PermanentProviderError("Gateway local: key không hợp lệ hoặc không có quyền (HTTP 401)")),
   });
-  expect(await ctl.invoke("testProvider", ["google", { apiKey: "bad" }])).toMatchObject({
+  expect(await ctl.invoke("testProvider", [null, "tts", ttsForm()])).toMatchObject({
     ok: false,
-    error: { message: "Google Cloud TTS: key không hợp lệ hoặc không có quyền (HTTP 403)" },
+    error: { message: "Gateway local: key không hợp lệ hoặc không có quyền (HTTP 401)" },
   });
 });
 
-test("providerVoices lists the Vietnamese voices of the saved provider", async () => {
-  const voices = await call("providerVoices", "google");
-  expect(voices.map((v: any) => v.id)).toEqual(["fake-vi"]);
-  expect(created).toEqual([{ name: "google", draft: undefined }]);
+test("an image provider: test returns its note, a test image comes back as a data URL", async () => {
+  imageNote = "Gateway không có /models nên chưa kiểm tra được key và model. Hãy bấm Tạo ảnh thử.";
+  expect(await call("testProvider", null, "image", imageForm())).toEqual({ voices: [], note: imageNote });
+  const { id } = await call("createProvider", "image", imageForm());
+  const img = await call("generateTestImage", id, imageForm(), "A cute cat wearing a hat");
+  expect(img.dataUrl.startsWith("data:image/png;base64,")).toBe(true);
+  expect(img).toMatchObject({ format: "png" });
+  expect(typeof img.ms).toBe("number");
+  expect(fakeImage.prompts).toEqual(["A cute cat wearing a hat"]);
+  expect((await ctl.invoke("generateTestImage", [id, imageForm(), "  "])).ok).toBe(false);
 });
 
-test("previewVoice returns audio as a data URL, from the fixed sentence, without the cache", async () => {
-  const r = await call("previewVoice", "google", "fake-vi");
+test("providerVoices and previewVoice use the saved provider, or the form as typed", async () => {
+  const { id } = await call("createProvider", "tts", ttsForm());
+  expect((await call("providerVoices", id)).map((v: any) => v.id)).toEqual(["fake-vi"]);
+  expect(created.at(-1)).toEqual({ kind: "tts", id, draft: undefined });
+  const r = await call("previewVoice", id, "alloy", ttsForm({ apiKey: "" }));
   expect(r.dataUrl.startsWith("data:audio/wav;base64,")).toBe(true);
   expect(fake.calls).toEqual(["Xin chào, đây là giọng đọc thử của n2a."]);
-  await call("saveProvider", "google", { apiKey: "saved" });
-  await call("previewVoice", "google", "fake-vi", { apiKey: "" });
-  expect(created.at(-1)).toEqual({ name: "google", draft: { apiKey: "saved" } });
-  makeProvider = () => Object.assign(new FakeProvider(), { synthesize: async () => ({ data: new Uint8Array([1, 2]), format: "mp3" as const, sampleRate: null }) });
-  expect((await call("previewVoice", "google", "x")).dataUrl).toBe("data:audio/mpeg;base64,AQI=");
+  expect(created.at(-1)).toEqual({ kind: "tts", id, draft: expect.objectContaining({ apiKey: "sk-1" }) });
+  await call("previewVoice", "edge", "fake-vi");
+  expect(created.at(-1)).toEqual({ kind: "tts", id: "edge", draft: undefined });
+  await call("previewVoice", null, "alloy", ttsForm({ apiKey: "typed" }));
+  expect(created.at(-1)).toEqual({ kind: "tts", id: "c-nhap00", draft: expect.objectContaining({ apiKey: "typed" }) });
 });
 
-test("choosing a library keeps the keys, and saving a key keeps the library (review focus 1)", async () => {
+test("choosing a library keeps the providers, and saving one keeps the library", async () => {
   await call("chooseLibrary", join(dir, "lib"));
-  await call("saveProvider", "google", { apiKey: "k" });
+  const { id } = await call("createProvider", "tts", ttsForm());
   expect(readConfiguredLibrary(cfgEnv())).toBe(join(dir, "lib"));
   await call("chooseLibrary", join(dir, "lib2"));
-  expect(readProviderSettings("google", cfgEnv())).toEqual({ apiKey: "k" });
+  expect(readCustomProvider(id, cfgEnv())).not.toBeNull();
   expect(readConfiguredLibrary(cfgEnv())).toBe(join(dir, "lib2"));
 });
 
@@ -315,42 +437,58 @@ test("removeProvider refuses Edge", async () => {
   expect(await ctl.invoke("removeProvider", ["edge"])).toMatchObject({ ok: false, error: { message: "Không xóa được Edge." } });
 });
 
-test("removeProvider moves the stories that pin it to the default, then drops the key", async () => {
+test("removeProvider moves the stories that pin a TTS provider to the default, then drops the entry", async () => {
   await call("chooseLibrary", join(dir, "lib"));
-  await call("saveProvider", "google", { apiKey: "k" });
-  await call("addStory", { name: "Truyện A", provider: "google", voice: "fake-vi" });
+  const { id } = await call("createProvider", "tts", ttsForm());
+  await call("addStory", { name: "Truyện A", provider: id, voice: "fake-vi" });
   await call("addStory", { name: "Truyện B" });
-  const pre = await call("previewRemoveProvider", "google");
+  const pre = await call("previewRemoveProvider", id);
   expect(pre).toEqual({ blockedByDefault: false, inConfig: true, stories: [{ slug: "truyen-a", name: "Truyện A", voice: "fake-vi", affectedChapters: 0 }] });
-  expect(await call("removeProvider", "google")).toEqual({ moved: 1 });
+  expect(await call("removeProvider", id)).toEqual({ moved: 1 });
   expect(await call("story", "truyen-a")).toMatchObject({ provider: null, voice: null, effectiveProvider: "edge" });
-  expect(readProviderSettings("google", cfgEnv())).toBeNull();
-  expect((await call("previewRemoveProvider", "google")).inConfig).toBe(false);
+  expect(readCustomProvider(id, cfgEnv())).toBeNull();
+  expect((await call("previewRemoveProvider", id)).inConfig).toBe(false);
 });
 
-test("removeProvider is blocked while the default voice uses it, and keeps the key", async () => {
+test("an image provider has no stories to move and is removed at once", async () => {
   await call("chooseLibrary", join(dir, "lib"));
-  await call("saveProvider", "google", { apiKey: "k" });
-  await call("setDefaults", { provider: "google", voice: "fake-vi" });
-  expect((await call("previewRemoveProvider", "google")).blockedByDefault).toBe(true);
-  expect(await ctl.invoke("removeProvider", ["google"])).toMatchObject({
+  const { id } = await call("createProvider", "image", imageForm());
+  expect(await call("previewRemoveProvider", id)).toEqual({ blockedByDefault: false, stories: [], inConfig: true });
+  expect(await call("removeProvider", id)).toEqual({ moved: 0 });
+  expect(await call("providers")).toHaveLength(1);
+});
+
+test("removeProvider is blocked while the default voice uses it, and keeps the entry", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const { id } = await call("createProvider", "tts", ttsForm());
+  await call("setDefaults", { provider: id, voice: "fake-vi" });
+  expect((await call("previewRemoveProvider", id)).blockedByDefault).toBe(true);
+  expect(await ctl.invoke("removeProvider", [id])).toMatchObject({
     ok: false,
     error: { message: "Hãy chọn giọng mặc định thuộc provider khác trước khi xóa." },
   });
-  expect(readProviderSettings("google", cfgEnv())).toEqual({ apiKey: "k" });
+  expect(readCustomProvider(id, cfgEnv())).not.toBeNull();
 });
 
-test("when the key cannot be removed, the stories stay moved and the error says so", async () => {
+test("when the entry cannot be removed, the stories stay moved and the error says so", async () => {
   await call("chooseLibrary", join(dir, "lib"));
-  await call("saveProvider", "google", { apiKey: "k" });
-  await call("addStory", { name: "Truyện A", provider: "google", voice: "fake-vi" });
-  // a folder where config.json should be: reading it gives nothing, and the final rename onto it fails
+  const { id } = await call("createProvider", "tts", ttsForm());
+  await call("addStory", { name: "Truyện A", provider: id, voice: "fake-vi" });
+  // a folder where config.json should be: the final rename onto it fails
   await rm(join(dir, "cfg", "config.json"));
   await mkdir(join(dir, "cfg", "config.json"));
-  const r = await ctl.invoke("removeProvider", ["google"]);
+  const r = await ctl.invoke("removeProvider", [id]);
   expect(r).toMatchObject({ ok: false, error: { code: "ProcessingError" } });
   expect(r.ok ? "" : r.error.message).toMatch(/^Đã chuyển các truyện về giọng mặc định nhưng chưa xóa được provider: /);
   expect(await call("story", "truyen-a")).toMatchObject({ provider: null, voice: null });
+});
+
+test("takeNotice returns the library notice once", async () => {
+  expect(await call("takeNotice")).toBeNull();
+  await call("chooseLibrary", join(dir, "lib"));
+  ctl.library!.db.run("UPDATE settings SET notice = 'Thông báo'");
+  expect(await call("takeNotice")).toBe("Thông báo");
+  expect(await call("takeNotice")).toBeNull();
 });
 
 test("changing the default voice asks first, and keep pins the stories left unticked", async () => {
@@ -383,7 +521,7 @@ test("a config.json that cannot be parsed is never overwritten: saving a key and
   const broken = '{"library":"x","providers":{"google":{"apiKey":"SECRET"}},}';
   await writeFile(file, broken, "utf8");
 
-  const save = await ctl.invoke("saveProvider", ["google", { apiKey: "new" }]);
+  const save = await ctl.invoke("createProvider", ["tts", ttsForm()]);
   expect(save).toMatchObject({ ok: false, error: { code: "ProcessingError" } });
   expect(save.ok ? "" : save.error.message).toContain("không ghi đè");
 
@@ -396,4 +534,41 @@ test("a config.json that cannot be parsed is never overwritten: saving a key and
   expect((await call("overview")).stories.map((s: any) => s.slug)).toEqual(["a"]);
   await call("addStory", { name: "B" });
   expect((await call("overview")).stories).toHaveLength(2);
+});
+
+// ---- spec 2026-12-03-noi-anh-bia-provider-custom: text providers and the choice of provider per AI feature ----
+
+const textForm = (o: Record<string, unknown> = {}) => ({ label: "Gateway chat", baseUrl: "http://localhost:20128/v1", apiKey: "sk-t", model: "gpt-x", extra: { temperature: 0.2 }, ...o });
+
+test("a text provider: create, test (note), ask a test question; it has no stories to move", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  expect(await call("testProvider", null, "text", textForm())).toEqual({ voices: [], note: null });
+  const { id } = await call("createProvider", "text", textForm());
+  expect(readCustomProvider(id, cfgEnv())).toMatchObject({ kind: "text", model: "gpt-x", apiKey: "sk-t" });
+  const r = await call("askTestText", id, textForm({ apiKey: "" }), "Xin chào?");
+  expect(r).toMatchObject({ text: "Câu trả lời giả." });
+  expect(typeof r.ms).toBe("number");
+  expect(fakeText.prompts).toEqual(["Xin chào?"]);
+  // the blank key box kept the saved key
+  expect(created.at(-1)).toMatchObject({ kind: "text", id, draft: { apiKey: "sk-t" } });
+  expect((await ctl.invoke("askTestText", [id, textForm(), " "])).ok).toBe(false);
+  expect((await ctl.invoke("createProvider", ["text", textForm({ extra: { messages: [] } })])).ok).toBe(false);
+  expect(await call("previewRemoveProvider", id)).toEqual({ blockedByDefault: false, stories: [], inConfig: true });
+  expect(await call("removeProvider", id)).toEqual({ moved: 0 });
+});
+
+test("usedFor: the only provider of a kind is used; with two, the one chosen with setAiChoice", async () => {
+  const a = (await call("createProvider", "image", imageForm())).id;
+  const t = (await call("createProvider", "text", textForm())).id;
+  const used = async () => Object.fromEntries((await call("providers")).map((p: { id: string; usedFor: unknown }) => [p.id, p.usedFor]));
+  expect(await used()).toEqual({ edge: null, [a]: "coverImage", [t]: "summaryText" });
+  const b = (await call("createProvider", "image", imageForm({ label: "Ảnh 2" }))).id;
+  expect(await used()).toEqual({ edge: null, [a]: null, [b]: null, [t]: "summaryText" });
+  await call("setAiChoice", "coverImage", b);
+  expect(await used()).toEqual({ edge: null, [a]: null, [b]: "coverImage", [t]: "summaryText" });
+  expect((await ctl.invoke("setAiChoice", ["coverImage", t])).ok).toBe(false);
+  expect((await ctl.invoke("setAiChoice", ["nope", b])).ok).toBe(false);
+  // removing the chosen one: the choice goes, and the remaining image provider is used again
+  await call("removeProvider", b);
+  expect(await used()).toEqual({ edge: null, [a]: "coverImage", [t]: "summaryText" });
 });

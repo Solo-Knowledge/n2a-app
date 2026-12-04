@@ -233,6 +233,19 @@ export async function probeImage(tools: FfmpegTools, path: string, signal?: Abor
   }
 }
 
+/** A WebP file (RIFF….WEBP), by its first bytes. */
+export function isWebp(b: Uint8Array): boolean {
+  return b.length >= 12 && Buffer.from(b.subarray(0, 4)).toString("latin1") === "RIFF" && Buffer.from(b.subarray(8, 12)).toString("latin1") === "WEBP";
+}
+
+/**
+ * Converts a still WebP (some image gateways answer with one) to PNG, file to file. Thumbnails stay JPG/PNG/GIF only:
+ * the caller then checks the PNG with `probeImage` like any image. Throws `FfmpegError` when ffmpeg cannot decode it.
+ */
+export async function webpToPng(tools: FfmpegTools, src: string, dest: string, signal?: AbortSignal): Promise<void> {
+  await run("ffmpeg", tools.ffmpeg, ["-v", "error", "-y", "-f", "webp_pipe", "-i", src, "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", dest], signal);
+}
+
 export const VIDEO_WIDTH = 1280;
 export const VIDEO_HEIGHT = 720;
 const BACKGROUND = "0x101418";

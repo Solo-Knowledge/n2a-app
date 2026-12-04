@@ -166,6 +166,15 @@ main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .image-pick { display: flex; gap: 10px; align-items: center; padding: 7px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
 .image-pick-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+/* ảnh bìa AI */
+.cover-preview { width: 200px; }
+.cover-prompt-toggle { justify-self: start; padding-left: 0; }
+.cover-bar { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.cover-count { width: 90px; }
+.cover-running { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; align-self: center; }
+.cover-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cover-option { display: block; width: 100%; padding: 4px; border-radius: 10px; border: 2px solid var(--line); background: var(--bg); }
+.cover-option[aria-pressed="true"] { border-color: var(--accent); }
 .modal textarea { background: var(--bg); font-size: 14px; line-height: 1.6; resize: vertical; }
 
 /* ---- cài đặt, setup ---- */
@@ -178,6 +187,8 @@ main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-
 .provider-list { list-style: none; margin: 0; padding: 0; width: 100%; }
 .provider-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .provider-row:last-child { border-bottom: 0; }
+.provider-row.ai { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.ai-use { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-text); font-size: 13px; }
 .provider-name { font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
 .provider-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .test-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -197,6 +208,15 @@ input[type="radio"] { accent-color: var(--accent); padding: 0; width: 15px; heig
 .pick-name { min-width: 0; overflow-wrap: anywhere; }
 .remove-row { display: flex; gap: 10px; align-items: center; padding: 6px 10px; }
 .form .voice-change { margin: 0; font-size: 13.5px; }
+.section-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; width: 100%; }
+.key-row { display: flex; gap: 8px; align-items: center; }
+.key-row input { flex: 1; min-width: 0; }
+.field-note { font-size: 12px; }
+textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; resize: vertical; }
+.test-answer { display: flex; flex-direction: column; gap: 4px; }
+.test-answer p { margin: 0; white-space: pre-wrap; }
+.test-image { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.test-image img { max-width: 200px; max-height: 200px; border-radius: 8px; border: 1px solid var(--line); background: var(--line); }
 .actions.wrap { flex-wrap: wrap; }
 .setup { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 100vh; text-align: center; }
 .setup > * { margin: 0; max-width: 560px; overflow-wrap: anywhere; }

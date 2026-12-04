@@ -4,8 +4,8 @@ import { FfmpegError, FFmpegMissing, type FfmpegTools, type ImageInfo, probeImag
 import { roundHalfEven } from "../core/num";
 import { srtPath } from "../core/output-files";
 import { ChunkFailed, convert } from "../core/pipeline";
-import { ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError } from "../core/providers/base";
-import { getProvider } from "../core/providers/index";
+import { ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
+import { customTtsProviders, getProvider } from "../core/providers/index";
 import { InputError } from "../core/text/loader";
 import { LIBRARY_COMMANDS, LIBRARY_HELP, runLibraryCommand } from "./library-cli";
 import { UsageError } from "./usage";
@@ -23,6 +23,8 @@ export type RunOptions = {
   readStdin?: () => Promise<Uint8Array>;
   fontPath?: string;
   providerFactory?: (name: string) => import("../core/providers/base").TTSProvider;
+  /** Library commands: options merged over the CLI's own (tests inject the fake AI providers). */
+  libraryOptions?: import("../core/library/index").LibraryOptions;
 };
 
 export const DEFAULT_VOICE = "vi-VN-HoaiMyNeural";
@@ -33,7 +35,7 @@ export const HELP_TEXT = `n2a — chuyển tiểu thuyết tiếng Việt thành
 Cách dùng:
   n2a convert INPUT [-o OUTPUT.mp4] [--image FILE] [--provider edge] [--voice ${DEFAULT_VOICE}]
                     [--rate 1.0] [--concurrency 2] [--keep-work]
-  n2a voices [--provider edge] [--lang vi]
+  n2a voices [--provider ID] [--lang vi] [--json]
   n2a --version
   (thư viện, truyện, chương, job: xem phần "Thư viện" bên dưới)
 
@@ -45,15 +47,17 @@ Tuỳ chọn của convert:
   -o, --output     file .mp4 kết quả (mặc định: cạnh file vào, đuôi .mp4);
                    file .srt cùng tên được đặt cạnh
   --image          ảnh JPG/PNG/GIF làm hình video (mặc định: nền tối)
-  --provider       dịch vụ đọc (mặc định: edge)
+  --provider       dịch vụ đọc: edge hoặc id provider custom (mặc định: edge)
   --voice          giọng đọc (mặc định: ${DEFAULT_VOICE})
   --rate           hệ số tốc độ (1.0 = bình thường)
   --concurrency    số đoạn gửi đi cùng lúc (mặc định: 2)
   --keep-work      giữ thư mục .n2a sau khi xong
 
 Tuỳ chọn của voices:
-  --provider       dịch vụ đọc (mặc định: edge)
+  --provider       chỉ liệt kê giọng của một provider (edge hoặc id provider custom);
+                   không có thì liệt kê mọi provider đọc, mỗi dòng có id provider ở đầu
   --lang           lọc theo mã ngôn ngữ (mặc định: vi; "" = tất cả)
+  --json           in mảng JSON { provider, id, name, language, gender }
 
 Tuỳ chọn chung:
   -h, --help       In hướng dẫn này
@@ -76,8 +80,9 @@ const CONVERT_OPTIONS = {
 
 const VOICES_OPTIONS = {
   ...HELP,
-  provider: { type: "string", default: "edge" },
+  provider: { type: "string" },
   lang: { type: "string", default: "vi" },
+  json: { type: "boolean", default: false },
 } as const satisfies ParseArgsConfig["options"];
 
 function parse<O extends NonNullable<ParseArgsConfig["options"]>>(args: string[], options: O) {
@@ -224,10 +229,15 @@ async function cmdVoices(args: string[], io: Io, o: RunOptions): Promise<number>
     return 0;
   }
   if (positionals.length > 0) throw new UsageError(`voices không nhận tham số: ${positionals.join(" ")}`);
-  const provider = getProvider(values.provider, o.env);
-  let voices;
+  const env = o.env ?? process.env;
+  // No --provider: every TTS provider, Edge first, then the custom ones in config.json order.
+  const ids = values.provider !== undefined ? [values.provider] : ["edge", ...customTtsProviders(env).map((p) => p.id)];
+  const rows: (Voice & { provider: string })[] = [];
   try {
-    voices = await untilAborted(provider.listVoices(values.lang || undefined), o.signal);
+    for (const id of ids) {
+      const voices = await untilAborted(getProvider(id, env).listVoices(values.lang || undefined), o.signal);
+      rows.push(...voices.map((v) => ({ provider: id, ...v })));
+    }
   } catch (e) {
     if (e instanceof ProviderError) {
       io.err(`${e.message}\n`);
@@ -235,7 +245,12 @@ async function cmdVoices(args: string[], io: Io, o: RunOptions): Promise<number>
     }
     throw e;
   }
-  for (const v of voices) io.out(`${v.id}\t${v.gender || "-"}\t${v.name}\n`);
+  if (values.json) {
+    io.out(`${JSON.stringify(rows.map(({ provider, id, name, language, gender }) => ({ provider, id, name, language, gender })))}\n`);
+    return 0;
+  }
+  const prefix = (r: { provider: string }) => (values.provider !== undefined ? "" : `${r.provider}\t`);
+  for (const v of rows) io.out(`${prefix(v)}${v.id}\t${v.gender || "-"}\t${v.name}\n`);
   return 0;
 }
 

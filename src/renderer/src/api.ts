@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Api } from "../../main/api";
 import type { AppEvent, Bridge } from "../../shared/ipc";
 
@@ -20,6 +20,12 @@ export const api = new Proxy({} as Remote, {
 });
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Provider id → the name the user gave it, for `voiceLabel` and `providerLabel` (reloads with the provider list). */
+export function useProviderLabels(): Record<string, string> {
+  const { data } = useLive(() => api.providers(), []);
+  return useMemo(() => Object.fromEntries((data ?? []).map((p) => [p.id, p.label])), [data]);
+}
 
 /** Loads data and reloads it when the library changes (by this app, its worker or the CLI). */
 export function useLive<T>(load: () => Promise<T>, deps: unknown[]): { data: T | undefined; error: string | null; reload: () => void } {
