@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   AiNotConfigured,
   getImageProvider,
@@ -1232,6 +1232,31 @@ export class Library {
       freedBytes += await dirSize(join(this.root, ".work", name));
     }
     return { removable, freedBytes, active };
+  }
+
+  /**
+   * After a successful render: drops the older hash folders of `.work/<chapterId>` (left by earlier texts), keeping `keepDir`.
+   * Only folders named like a hash are touched; a removal that fails is a leftover that expires with the chapter's cache.
+   */
+  async pruneStaleHashDirs(chapterId: number, keepDir: string): Promise<number> {
+    let entries;
+    try {
+      entries = await readdir(this.workDir(chapterId), { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    const keepName = basename(keepDir);
+    let removed = 0;
+    for (const e of entries) {
+      if (!e.isDirectory() || !/^[0-9a-f]{16}$/.test(e.name) || e.name === keepName) continue;
+      try {
+        await this.doRm(join(this.workDir(chapterId), e.name));
+        removed++;
+      } catch {
+        // best effort
+      }
+    }
+    return removed;
   }
 
   private cacheInUse(): Set<string> {

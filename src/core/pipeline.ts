@@ -38,6 +38,8 @@ export class ChunkFailed extends Error {
 class CoverageError extends Error {}
 
 export type ConvertResult = {
+  /** The hash folder under the work root that held this render's chunks (what `keepWork` leaves behind). */
+  workDir: string;
   output: string;
   subtitles: string;
   durationS: number;
@@ -270,6 +272,7 @@ export async function convert(
 
   if (!o.keepWork) await rm(work, { recursive: true, force: true }).catch(() => {});
   return {
+    workDir: work,
     output: outputPath,
     subtitles: srtPath(outputPath),
     durationS: durationMs / 1000,

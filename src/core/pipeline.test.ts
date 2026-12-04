@@ -230,3 +230,10 @@ test("cacheIdentity changes with chunk size and cache tag, not with an empty tag
   expect(cacheIdentity({ maxChunkChars: 200 })).not.toBe(a);
   expect(cacheIdentity({ maxChunkChars: 1000, cacheTag: "x" })).not.toBe(a);
 });
+
+test("the result names the hash folder of this render", async () => {
+  const r = await run(fake(), undefined, { keepWork: true });
+  expect(r.workDir).toMatch(/[\\/][0-9a-f]{16}$/);
+  expect(existsSync(r.workDir)).toBe(true);
+  expect(r.workDir.startsWith(join(dir, ".n2a"))).toBe(true);
+});

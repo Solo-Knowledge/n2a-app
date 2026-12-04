@@ -542,3 +542,79 @@ describe("the provider is chosen per chapter", () => {
     expect(summary).toMatchObject({ paused: false, failed: 2, done: 0, edgeBlocked: false });
   });
 });
+
+describe("cache leftovers after renders (spec dot3 F5, F6)", () => {
+  const hashDirs = async (id: number) => (await readdir(c.lib.workDir(id), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
+
+  test("re-rendering after the text changed leaves one hash folder; foreign names are kept", async () => {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const { s, ids } = await story(1);
+    await run(c.lib);
+    for (const n of [1, 2]) {
+      await c.lib.updateChapter(ids[0]!, await textFile(c.dir, `edit${n}.txt`, chapterText(1, `Sửa lần ${n}. `)));
+      c.lib.createJob({ story: s.slug });
+      await run(c.lib);
+    }
+    await mkdir(join(c.lib.workDir(ids[0]!), "keep-me"), { recursive: true });
+    await writeFile(join(c.lib.workDir(ids[0]!), "note.txt"), "x");
+    expect((await hashDirs(ids[0]!)).filter((d) => /^[0-9a-f]{16}$/.test(d))).toHaveLength(1);
+    expect(await hashDirs(ids[0]!)).toContain("keep-me");
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "note.txt"))).toBe(true);
+  });
+
+  test("pruneStaleHashDirs removes only 16-hex folders other than the kept one", async () => {
+    const { mkdir } = await import("node:fs/promises");
+    const { ids } = await story(1, false);
+    const w = c.lib.workDir(ids[0]!);
+    for (const d of ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "keep-me"]) await mkdir(join(w, d), { recursive: true });
+    await expect(c.lib.pruneStaleHashDirs(ids[0]!, join(w, "aaaaaaaaaaaaaaaa"))).resolves.toBe(1);
+    expect((await hashDirs(ids[0]!)).sort()).toEqual(["aaaaaaaaaaaaaaaa", "keep-me"]);
+  });
+
+  test("pruneStaleHashDirs never throws when a removal fails", async () => {
+    const { mkdir } = await import("node:fs/promises");
+    await c.cleanup();
+    c = await makeLibrary({ fsOps: { rm: async () => { throw new Error("EBUSY"); } } });
+    const { ids } = await story(1, false);
+    const w = c.lib.workDir(ids[0]!);
+    for (const d of ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]) await mkdir(join(w, d), { recursive: true });
+    await expect(c.lib.pruneStaleHashDirs(ids[0]!, join(w, "aaaaaaaaaaaaaaaa"))).resolves.toBe(0);
+    expect((await hashDirs(ids[0]!)).sort()).toEqual(["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]);
+  });
+
+  /** Makes publish throw: `out/` becomes a plain file. */
+  async function breakOut(slug: string) {
+    const { rm, writeFile } = await import("node:fs/promises");
+    await rm(c.lib.outDir(slug), { recursive: true, force: true });
+    await writeFile(c.lib.outDir(slug), "not a folder");
+  }
+
+  test("a publish that fails removes video.mp4/.srt but keeps the chunks (keep hours 48)", async () => {
+    const { s, ids } = await story(1);
+    await breakOut(s.slug);
+    const { summary } = await run(c.lib);
+    expect(summary).toMatchObject({ done: 0, failed: 1 });
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "video.mp4"))).toBe(false);
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "video.srt"))).toBe(false);
+    expect(await hashDirs(ids[0]!)).toHaveLength(1);
+  });
+
+  test("a failed chapter with keep hours 0 loses its whole work folder and snapshot flags", async () => {
+    c.lib.setSettings({ workKeepHours: 0 });
+    const { s, ids } = await story(1);
+    await breakOut(s.slug);
+    const { summary } = await run(c.lib);
+    expect(summary).toMatchObject({ failed: 1 });
+    expect(existsSync(c.lib.workDir(ids[0]!))).toBe(false);
+    expect(c.lib.chapterRow(ids[0]!)).toMatchObject({ work_complete: 0, work_used_at: null });
+  });
+
+  test("an interrupted run removes nothing", async () => {
+    const { ids } = await story(1, true, "Truyện thử", true);
+    const ctl = new AbortController();
+    const fake = new FakeProvider({ maxChunkChars: 60, onCall: () => { if (fake.calls.length === 3) ctl.abort(); } });
+    await run(c.lib, fake, { signal: ctl.signal });
+    expect(existsSync(c.lib.workDir(ids[0]!))).toBe(true);
+    expect(await hashDirs(ids[0]!)).toHaveLength(1);
+  });
+});
