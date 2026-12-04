@@ -20,7 +20,7 @@
     "test:network": "vitest run --config vitest.network.config.ts",
     "package:win": "node scripts/package-win.mjs",
     "test:e2e": "node scripts/e2e/interrupt.mjs node dist/cli/n2a.js",
-    "test:e2e:app": "node scripts/e2e/app.mjs",
+    "test:e2e:app": "node scripts/e2e/app.mjs && node scripts/e2e/worker-fail.mjs",
     "package:installer": "node scripts/package-installer.mjs",
     "test:launcher": "cd tools/launcher && go test ./..."
   },
