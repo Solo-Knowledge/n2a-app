@@ -193,3 +193,26 @@ export function defaultVoiceBlock(p: { hasFields: boolean; dirty: boolean; confi
   if (!wouldSave || p.testOk) return null;
   return "Thông tin vừa nhập chưa được kiểm tra. Hãy bấm “Kiểm tra kết nối” trước (hoặc bấm “Lưu dù chưa kiểm tra được”), rồi chọn lại giọng.";
 }
+
+// ---- importing settings (spec 2026-12-04-import-export-settings) ----
+
+export type ImportAction = "add" | "update" | "same";
+
+export const importActionLabel = (a: ImportAction): string => (a === "add" ? "Thêm" : a === "update" ? "Cập nhật" : "Không đổi");
+
+/** Add and update are on by default; a provider that would not change is off. */
+export const importDefaultChecked = (a: ImportAction): boolean => a !== "same";
+
+/** The lines under a provider of the import box: what changes besides the plain fields. */
+export function importChangeNote(c: { action: ImportAction; changed: string[]; keyDropped: boolean; cacheLost: boolean }): string[] {
+  if (c.action !== "update") return [];
+  const out: string[] = [];
+  if (c.changed.includes("baseUrl")) out.push("baseUrl đổi");
+  if (c.keyDropped) out.push("Key sẽ bị xóa vì địa chỉ đổi. Nhập lại key.");
+  if (c.cacheLost) out.push("Audio đã cache của provider này sẽ không dùng lại");
+  return out;
+}
+
+/** Labels of the providers still ticked in the import box that need their key typed again. */
+export const importNeedKeyLabels = (ps: { id: string; label: string; needKey: boolean }[], on: Record<string, boolean>): string[] =>
+  ps.filter((p) => p.needKey && on[p.id]).map((p) => p.label);

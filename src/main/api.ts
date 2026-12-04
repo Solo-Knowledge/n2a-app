@@ -1,10 +1,11 @@
 // The calls the renderer may make. Each one validates its input, calls one operation of core/library
 // and returns plain data; errors with a code become Vietnamese messages in Controller.invoke.
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { InputError, type Library, ProcessingError } from "../core/library/index";
+import { applySettingsImport, exportSettings, InputError, type Library, planSettingsImport, ProcessingError } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -25,6 +26,7 @@ import {
   withoutKey,
 } from "../core/providers/config";
 import { testProvider as probeProvider } from "../core/providers/index";
+import { parseSettingsFile, readSettingsFile, writeSettingsFile } from "../core/providers/transfer";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
@@ -104,6 +106,10 @@ export function makeApi(c: Controller) {
       if (aborts.get(id) === ac) aborts.delete(id);
     }
   };
+
+  /** The file chosen in the last import preview: the token the renderer holds, and a hash of the text it saw. */
+  let pendingImport: { token: string; path: string; digest: string } | null = null;
+  const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 
   const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
   const kindOf = (v: unknown): CustomKind => {
@@ -360,6 +366,52 @@ export function makeApi(c: Controller) {
       });
       return [...edge, ...custom];
     },
+    /**
+     * Saves the providers, the AI choice and the default voice to a file the user picks (no key inside). The path comes
+     * from the save dialog, never from the renderer. null = the user cancelled.
+     */
+    exportSettings: () =>
+      providerCall(async () => {
+        const path = await c.deps.dialogs.saveSettingsFile(`n2a-settings-${new Date().toISOString().slice(0, 10)}.json`);
+        if (path === null) return null;
+        const file = exportSettings(c.library, c.env);
+        await writeSettingsFile(path, file);
+        return { file: path, providers: Object.keys(file.providers).length, includesKeys: false as const };
+      }),
+    /** Step 1 of an import: the user picks a file, it is checked and planned, nothing is written. null = cancelled. */
+    previewImportSettings: () =>
+      providerCall(async () => {
+        const path = await c.deps.dialogs.pickSettingsFile();
+        if (path === null) return null;
+        const text = await readSettingsFile(path);
+        const { file, warnings } = parseSettingsFile(text);
+        const plan = planSettingsImport(file, c.library, c.env);
+        const token = randomUUID();
+        pendingImport = { token, path, digest: sha(text) };
+        return { token, source: basename(path), exportedAt: file.exportedAt ?? null, plan: { ...plan, warnings: [...warnings, ...plan.warnings] } };
+      }),
+    /** Step 2: reads the same file again, refuses it when it changed since the preview, and imports with the user's choices. */
+    applyImportSettings: (token: unknown, choices: unknown) =>
+      providerCall(async () => {
+        const p = pendingImport;
+        if (!p || typeof token !== "string" || token !== p.token) throw new InputError("Phiên nhập đã hết hạn, hãy chọn file lại.");
+        if (!isObj(choices) || typeof choices.defaults !== "boolean") throw new InputError("Lựa chọn nhập không hợp lệ.");
+        const strings = (v: unknown, what: string): string[] => {
+          if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new InputError(`${what} không hợp lệ.`);
+          return v as string[];
+        };
+        const skip = strings(choices.skip, "Danh sách bỏ qua");
+        const skipAi = strings(choices.skipAi, "Danh sách bỏ qua AI").filter((s): s is AiSlot => Object.hasOwn(AI_SLOTS, s));
+        const text = await readSettingsFile(p.path);
+        if (sha(text) !== p.digest) {
+          pendingImport = null;
+          throw new InputError("File đã thay đổi sau khi xem trước, hãy chọn lại.");
+        }
+        const { file, warnings } = parseSettingsFile(text);
+        const report = await applySettingsImport(file, { skip, skipAi, defaults: choices.defaults }, c.library, c.env);
+        pendingImport = null;
+        return { ...report, warnings: [...warnings, ...report.warnings] };
+      }),
     /** Uses provider `id` for an AI feature ("coverImage" or "summaryText"); it must be of the feature's kind. */
     setAiChoice: (slot: unknown, id: unknown) =>
       providerCall(async () => {

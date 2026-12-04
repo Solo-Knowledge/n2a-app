@@ -3,6 +3,10 @@ import {
   cardFacts,
   dataUrlBytes,
   defaultVoiceBlock,
+  importActionLabel,
+  importChangeNote,
+  importDefaultChecked,
+  importNeedKeyLabels,
   jobBadge,
   jobCounts,
   jobsHeadline,
@@ -152,4 +156,36 @@ test("aiGroupNote: only when two or more providers of the group and none is used
   expect(aiGroupNote([p(null), p(null)], "image")).toBe("Chưa chọn provider dùng cho ảnh bìa: tạo ảnh bìa sẽ báo lỗi cho tới khi chọn.");
   expect(aiGroupNote([p(null), p("coverImage")], "image")).toBeNull();
   expect(aiGroupNote([{ kind: "text", usedFor: null }, { kind: "text", usedFor: null }], "text")).toBe("Chưa chọn provider dùng để tóm tắt: nút Tóm tắt sẽ báo lỗi cho tới khi chọn.");
+});
+
+test("importActionLabel and importDefaultChecked: add and update are on by default, same is off", () => {
+  expect(importActionLabel("add")).toBe("Thêm");
+  expect(importActionLabel("update")).toBe("Cập nhật");
+  expect(importActionLabel("same")).toBe("Không đổi");
+  expect(importDefaultChecked("add")).toBe(true);
+  expect(importDefaultChecked("update")).toBe(true);
+  expect(importDefaultChecked("same")).toBe(false);
+});
+
+test("importNeedKeyLabels: only the providers still ticked and needing a key", () => {
+  const ps = [
+    { id: "a", label: "A", needKey: true },
+    { id: "b", label: "B", needKey: true },
+    { id: "c", label: "C", needKey: false },
+  ];
+  expect(importNeedKeyLabels(ps, { a: true, b: false, c: true })).toEqual(["A"]);
+  expect(importNeedKeyLabels(ps, { a: false, b: false, c: true })).toEqual([]);
+});
+
+test("importChangeNote:what the user must know before an update is applied", () => {
+  const base = { action: "add" as const, changed: [] as string[], keyDropped: false, cacheLost: false };
+  expect(importChangeNote(base)).toEqual([]);
+  expect(importChangeNote({ ...base, action: "same" })).toEqual([]);
+  expect(importChangeNote({ ...base, action: "update", changed: ["label"] })).toEqual([]);
+  expect(importChangeNote({ ...base, action: "update", changed: ["baseUrl", "model"], keyDropped: true, cacheLost: true })).toEqual([
+    "baseUrl đổi",
+    "Key sẽ bị xóa vì địa chỉ đổi. Nhập lại key.",
+    "Audio đã cache của provider này sẽ không dùng lại",
+  ]);
+  expect(importChangeNote({ ...base, action: "update", changed: ["model"], cacheLost: true })).toEqual(["Audio đã cache của provider này sẽ không dùng lại"]);
 });

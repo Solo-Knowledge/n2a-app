@@ -1,8 +1,9 @@
-import { FolderOpen, Plus, Star, Trash2 } from "lucide-react";
+import { Download, FolderOpen, Plus, Star, Trash2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
 import { ImageProviderDialog } from "./ImageProviderDialog";
+import { ImportSettingsDialog } from "./ImportSettingsDialog";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
 import { fmtBytes, Pill, useUi } from "./ui";
@@ -19,6 +20,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   // The open provider box: `id` null = adding a new one of that kind.
   const [editing, setEditing] = useState<{ kind: "tts" | "image" | "text"; id: string | null } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [importing, setImporting] = useState<Awaited<ReturnType<typeof api.previewImportSettings>>>(null);
   useEffect(() => {
     if (d) setRate(String(d.rate));
   }, [d?.rate]);
@@ -51,6 +53,17 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
       const r = await api.cleanCache();
       notify(`Đã dọn ${r.removed} mục, giải phóng ${fmtBytes(r.freedBytes)}.`);
       reloadCache();
+    });
+
+  const exportFile = () =>
+    guard(async () => {
+      const r = await api.exportSettings();
+      if (r) notify(`Đã xuất ${r.providers} provider ra ${r.file} (không kèm key).`);
+    });
+  const importFile = () =>
+    guard(async () => {
+      const p = await api.previewImportSettings();
+      if (p) setImporting(p);
     });
 
   const editingProvider = editing?.id ? (providers?.find((p) => p.id === editing.id) ?? null) : null;
@@ -155,6 +168,27 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
         <p>{cache ? `Dọn được ${fmtBytes(cache.freedBytes)}.` : "…"}</p>
         <button onClick={clean} disabled={!cache || cache.removable === 0}><Trash2 size={15} />Dọn cache</button>
       </section>
+      <section className="surface settings-section">
+        <h2>Sao lưu và chuyển máy</h2>
+        <p>Xuất provider, lựa chọn AI và giọng mặc định ra một file, nhập lại ở máy khác.</p>
+        <p className="muted">File này không chứa key API. Bạn sẽ phải nhập lại key ở máy nhận. Kiểm tra cả phần tham số thêm của provider nếu bạn có dán token vào đó.</p>
+        <div className="actions start">
+          <button onClick={exportFile}><Download size={15} />Xuất cài đặt...</button>
+          <button onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
+        </div>
+      </section>
+      {importing && (
+        <ImportSettingsDialog
+          preview={importing}
+          onClose={(applied) => {
+            setImporting(null);
+            if (applied) {
+              reload();
+              reloadProviders();
+            }
+          }}
+        />
+      )}
       {editing?.kind === "tts" && (editing.id === null || editingProvider) && (
         <ProviderDialog key={editing.id ?? "new"} provider={editingProvider} onTested={tested} onClose={() => setEditing(null)} />
       )}
