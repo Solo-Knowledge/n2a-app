@@ -76,7 +76,7 @@ Core không cần thay đổi nào khác cho SD-03: dialog tự báo đúng `thu
 - SD-06: key theo vai trò (`thumb-preview`, `bg-preview`) cộng một số đếm tăng khi đường dẫn đổi, không dùng data URL.
 - SD-07: khi `busy`, nút Huỷ bị khoá, Esc/click nền không đóng (`close` thoát sớm).
 - SD-09: `ImagePick` có nút "Bỏ ảnh đã chọn" khi `value` có; bỏ ảnh AI thì gọi `dropAiThumb`.
-- SD-05 + SD-08 (quyết định của người viết): `imageData` từ chối file lớn hơn 30 MB (`MAX_PREVIEW_BYTES = 30 * 1024 * 1024`, kiểm bằng `stat` trước khi đọc) và từ chối file có chữ ký không phải JPEG/PNG/GIF (đọc 12 byte đầu). Thông báo tiếng Việt. Đây là câu hỏi số 4 của review (trần 20–30 MB); chọn 30.
+- SD-05 + SD-08 (quyết định của người viết): `imageData` từ chối file lớn hơn 25 MB (`MAX_PREVIEW_BYTES = 25 * 1024 * 1024`, kiểm bằng `stat` trước khi đọc) và từ chối file có chữ ký không phải JPEG/PNG/GIF (đọc 12 byte đầu). Thông báo tiếng Việt. Đây là câu hỏi số 4 của review (trần 20–25 MB); chọn 25 (đã thống nhất với các đợt khác).
 
 ## 5. Nhóm D: độ bền worker
 
@@ -126,12 +126,12 @@ Hai lớp: `parseCustomEntry` trả `null` khi `maxChunkChars` không phải s�
 
 1. SD-04: người viết chọn phương án A (gợi ý, giữ mặc định bật). Chủ dự án có muốn B (mặc định tắt cho truyện mới) không? Đổi sau này chỉ là một dòng ở `addStory` cộng một migration dữ liệu nếu muốn áp cho truyện cũ.
 2. `Library.pauseQueue(reason)`: một tham số mặc định ngoài phạm vi "SD-02/03" đã được đồng ý cho `library.ts`. Nếu không được, phương án thay: `Controller` ghi `settings` qua `lib.db.run` (vi phạm "không có luật nghiệp vụ trong main").
-3. Ngưỡng `WORKER_FAIL_LIMIT = 3`, `MAX_PREVIEW_BYTES = 30 MB`, hạn thoát 10 giây: giá trị người viết chọn.
+3. Ngưỡng `WORKER_FAIL_LIMIT = 3`, `MAX_PREVIEW_BYTES = 25 MB`, hạn thoát 10 giây: giá trị người viết chọn.
 4. IE-06 che hay chỉ cảnh báo (quyết định đang là che).
 5. Có cần thông báo hệ thống (tray/Notification) khi hàng chờ tự dừng lúc cửa sổ ẩn không? Spec này chỉ làm toast và thanh bên; thông báo hệ thống thuộc UX-17.
 6. `parseCustomEntry` trả `null` cho `maxChunkChars` sai: provider đó hiện ra như "đã bị xoá" ở truyện đang dùng nó. Có cần thông báo riêng "cấu hình lỗi" không?
 7. Nên bắt các `baseUrl` cũ có userinfo ngay khi mở Cài đặt (nhắc sửa) không? Hiện chỉ che khi xuất và khi báo lỗi.
-8. Trần 30 MB cho `imageData` cũng nên áp cho `setStory(thumbnail/background)` ở core (`importImage`) không? Hiện không.
+8. Trần 25 MB cho `imageData` cũng nên áp cho `setStory(thumbnail/background)` ở core (`importImage`) không? Hiện không.
 
 ## 10. Việc để người thực hiện quyết
 

@@ -69,7 +69,7 @@ export function parseCustomEntry(id: string, raw: unknown): CustomProviderConfig
   const voices = raw.voices === undefined ? [] : raw.voices;
   const max = raw.maxChunkChars === undefined ? DEFAULT_MAX_CHUNK_CHARS : raw.maxChunkChars;
   if (!Array.isArray(voices) || !voices.every((v) => typeof v === "string")) return null;
-  if (typeof max !== "number" || !Number.isFinite(max)) return null;
+  if (typeof max !== "number" || !Number.isInteger(max) || max < 1 || max > MAX_CHUNK_CHARS) return null;
   return { ...common, kind: "tts", voices: [...voices], maxChunkChars: max };
 }
 
@@ -108,12 +108,27 @@ export function readCustomProvider(id: string, env: Env = process.env): CustomPr
   return parseCustomEntry(id, providersOf(readUserConfig(env))[id]);
 }
 
+/**
+ * Refuses a Base URL that carries a user name or password (`http://user:pw@host`): `fetch` puts the whole URL into its errors,
+ * which reach toasts, the job log and the CLI. The key belongs in the Key field. An entry saved earlier with one still loads.
+ */
+export function assertPlainBaseUrl(baseUrl: string): void {
+  let u: URL;
+  try {
+    u = new URL(baseUrl);
+  } catch {
+    return; // the pattern check next to it refuses what is not a URL
+  }
+  if (u.username !== "" || u.password !== "") throw new InputError("Base URL không được chứa tên đăng nhập hay mật khẩu. Nhập key vào ô Key.");
+}
+
 /** Tidies a config (trims, drops the trailing slash, dedupes voices) and refuses what cannot work, with an InputError. */
 export function validateCustomProvider<T extends CustomProviderConfig>(cfg: T): T {
   const label = cfg.label.trim();
   if (label === "") throw new InputError("Chưa nhập tên provider.");
   const baseUrl = cfg.baseUrl.trim().replace(/\/+$/, "");
   if (!/^https?:\/\/[^/\s]+/i.test(baseUrl)) throw new InputError("Base URL phải bắt đầu bằng http:// hoặc https://.");
+  assertPlainBaseUrl(baseUrl);
   if (!isObject(cfg.extra)) throw new InputError("Tham số thêm phải là một JSON object.");
   const bad = RESERVED_EXTRA[cfg.kind].find((k) => Object.hasOwn(cfg.extra, k));
   if (bad) throw new InputError(`Tham số thêm không được chứa khóa '${bad}' (app tự đặt).`);

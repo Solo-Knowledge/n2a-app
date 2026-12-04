@@ -147,6 +147,40 @@ describe("outdated detection", () => {
     expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["nen"] });
   });
 
+  test("backgroundFromThumbnail:false stops following: a new thumbnail leaves the background alone (no video)", async () => {
+    const s = await addStory();
+    const dir = c.lib.storyDir(s.slug);
+    const before = await readFile(join(dir, s.background));
+    await c.lib.setStory(s.slug, { thumbnail: await makeJpeg(), backgroundFromThumbnail: false });
+    expect(await readFile(join(dir, s.background))).toEqual(before);
+    expect((await c.lib.storyView(s.slug)).backgroundFromThumbnail).toBe(false);
+  });
+
+  test("backgroundFromThumbnail:false on a story with video marks nothing out of date, and a later thumbnail no longer moves the background", async () => {
+    const { s } = await ready();
+    const r = await c.lib.setStory(s.slug, { backgroundFromThumbnail: false });
+    expect(r.affectedChapters).toBe(0);
+    expect((await c.lib.storyView(s.slug)).backgroundFromThumbnail).toBe(false);
+    const r2 = await c.lib.setStory(s.slug, { thumbnail: await makeJpeg() });
+    expect(r2.affectedChapters).toBe(0);
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+  });
+
+  test("backgroundFromThumbnail:false together with background is accepted; true together with background is refused", async () => {
+    const s = await addStory();
+    const jpg = await makeJpeg();
+    await c.lib.setStory(s.slug, { background: jpg, backgroundFromThumbnail: false });
+    await expect(c.lib.setStory(s.slug, { background: jpg, backgroundFromThumbnail: true })).rejects.toBeInstanceOf(InputError);
+  });
+
+  test("pauseQueue records the reason, and defaults to a manual pause", async () => {
+    c.lib.pauseQueue("loi-worker");
+    expect(c.lib.queueInfo()).toMatchObject({ paused: true, pauseReason: "loi-worker" });
+    c.lib.resumeQueue();
+    c.lib.pauseQueue();
+    expect(c.lib.queueInfo()).toMatchObject({ paused: true, pauseReason: "tay" });
+  });
+
   test("a rate written two ways is one setting", async () => {
     const { s } = await ready();
     await c.lib.setStory(s.slug, { rate: 1.0 });

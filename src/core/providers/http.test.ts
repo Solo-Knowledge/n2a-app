@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { PermanentProviderError, TransientProviderError } from "./base";
-import { requestBytes, requestJson, type Fetch } from "./http";
+import { redactSecrets, requestBytes, requestJson, type Fetch } from "./http";
 
 const respond = (status: number, body: BodyInit = ""): Fetch => async () => new Response(body, { status });
 
@@ -94,4 +94,46 @@ test("retrySafe: only 429 and a connection that never opened are safe to resend"
   }
   expect(await flag(requestBytes(failWith("ECONNRESET"), "X", "https://x/y", {}))).toBe(false);
   expect(new TransientProviderError("x").retrySafe).toBe(false);
+});
+
+test("redactSecrets hides known secrets, URL logins and bearer tokens, but not short words", () => {
+  expect(redactSecrets("a sk-abc123 b", ["sk-abc123"])).toBe("a *** b");
+  expect(redactSecrets("ab cd", ["ab"])).toBe("ab cd");
+  expect(redactSecrets("http://u:p@h/v1", [])).toBe("http://***@h/v1");
+  expect(redactSecrets("Bearer sk-x1", [])).toBe("Bearer ***");
+});
+
+test("an error body that echoes the key does not leak it", async () => {
+  const f = respond(400, "bad header Authorization: Bearer sk-SECRET123");
+  const err = await requestBytes(f, "X", "https://x/y", { headers: { Authorization: "Bearer sk-SECRET123" } }).catch((e) => e);
+  expect(err).toBeInstanceOf(PermanentProviderError);
+  expect(err.message).not.toContain("sk-SECRET123");
+});
+
+test("an echoed key cut by the 200-character limit is still hidden", async () => {
+  const f = respond(400, `${"p".repeat(195)}sk-SECRET123`); // the cut at 200 would leave "sk-SE" if it came before the hiding
+  const err = await requestBytes(f, "X", "https://x/y", { headers: { Authorization: "Bearer sk-SECRET123" } }).catch((e) => e);
+  expect(err.message).not.toContain("sk-");
+});
+
+test("a connection error that names the URL does not leak its password", async () => {
+  const f: Fetch = async () => {
+    throw new TypeError("Request cannot be constructed from a URL that includes credentials: http://user:SECRETPASS@h/v1/audio/speech");
+  };
+  const err = await requestBytes(f, "X", "http://user:SECRETPASS@h/v1/audio/speech", {}).catch((e) => e);
+  expect(err).toBeInstanceOf(TransientProviderError);
+  expect(err.message).not.toContain("SECRETPASS");
+});
+
+test("an x-api-key header value is redacted too", async () => {
+  const err = await requestBytes(respond(400, "echo: KEY-ABCDEF"), "X", "https://x/y", { headers: { "x-api-key": "KEY-ABCDEF" } }).catch((e) => e);
+  expect(err.message).not.toContain("KEY-ABCDEF");
+});
+
+test("redactSecrets also hides key-like URL parameters and Basic or Bearer credentials", () => {
+  expect(redactSecrets("GET https://h/v1?api_key=ABC123&x=1", [])).toBe("GET https://h/v1?api_key=***&x=1");
+  expect(redactSecrets("https://h/v1?region=eu&apikey=ABC123", [])).toBe("https://h/v1?region=eu&apikey=***");
+  expect(redactSecrets("https://h/v1?key=ABC123", [])).toBe("https://h/v1?key=***");
+  expect(redactSecrets("Authorization: Basic dXNlcjpwYXNz", [])).toBe("Authorization: Basic ***");
+  expect(redactSecrets("Authorization: Bearer abc.def", [])).toBe("Authorization: Bearer ***");
 });

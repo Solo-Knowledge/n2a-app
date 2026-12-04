@@ -73,7 +73,7 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 
 **Trạng thái job:** `cho` · `dang-chay` · `tam-dung` · `xong` · `xong-co-loi` · `da-huy`. **Trạng thái mục trong job:** `cho` · `dang-lam` · `xong` · `loi` · `bo-qua`.
 
-`queue` trong `status`: `{ paused, pauseReason: "tay" | <tên provider> | null, worker: { name, pid, since, heartbeat } | null, pendingJobs }`.
+`queue` trong `status`: `{ paused, pauseReason: "tay" | "loi-worker" (tiến trình nền lỗi 3 lần liên tiếp) | <tên provider> | null, worker: { name, pid, since, heartbeat } | null, pendingJobs }`.
 
 ## `n2a run --json`
 

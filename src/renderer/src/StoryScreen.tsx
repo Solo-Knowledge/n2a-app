@@ -105,10 +105,10 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   return (
     <main
       className={dropping ? "dropping" : ""}
-      onDragOver={(e) => e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
+      onDragOver={(e) => !editStory && e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
       onDragLeave={(e) => e.currentTarget === e.target && setDropping(false)}
       onDrop={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (editStory || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDropping(false);
         const paths = [...e.dataTransfer.files].filter((f) => /\.txt$/i.test(f.name)).map((f) => window.n2a.pathForFile(f));
@@ -203,7 +203,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
         <span><Upload size={13} /> thả file .txt vào để thêm chương</span>
       </p>
       {editing && <ChapterEditor chapter={editing} onClose={() => (setEditing(null), reload())} />}
-      {editStory && <StoryDialog story={s} onClose={() => (setEditStory(false), reload())} />}
+      {editStory && <StoryDialog story={{ ...s, videoCount: s.chapterList.filter((c) => c.videoFile).length }} onClose={() => (setEditStory(false), reload())} />}
     </main>
   );
 }

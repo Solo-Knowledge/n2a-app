@@ -176,6 +176,31 @@ try {
     await buttonsInside("Truyện (có lỗi job dài)");
   });
 
+  // Thả file vào popup sửa truyện không được thêm chương (SD-01): chỗ trống của popup, và ảnh thả vào ô ảnh.
+  await check("Sửa truyện: thả file vào popup không thêm chương và không báo gì", async () => {
+    await openStory();
+    const count = () => page.locator(".chapters .title").count();
+    const before = await count();
+    await page.getByRole("button", { name: "Sửa truyện" }).click();
+    const edit = page.getByRole("dialog", { name: "Sửa truyện" });
+    await edit.waitFor();
+    const drop = (selector, name, type) =>
+      page.evaluate(([sel, n, ty]) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File(["x"], n, { type: ty }));
+        document.querySelector(sel).dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+      }, [selector, name, type]);
+    await page.evaluate(() => document.querySelectorAll(".toast").forEach((t) => t.remove()));
+    await drop('[role="dialog"] h2', "x.txt", "text/plain");
+    await drop('[role="dialog"] h2', "x.png", "image/png");
+    await page.waitForTimeout(500);
+    const toasts = await page.locator(".toast").allTextContents();
+    if (toasts.length > 0) throw new Error(`thả file vào popup vẫn sinh thông báo: ${toasts.join(" | ")}`);
+    await edit.getByRole("button", { name: "Huỷ" }).click();
+    await edit.waitFor({ state: "detached" });
+    if ((await count()) !== before) throw new Error("thả file vào popup đã thêm chương");
+  });
+
   // Ảnh bìa AI (spec 2026-12-03-anh-bia-ai): N2A_PROVIDER=fake cũng đóng vai provider văn bản và ảnh.
   await check("Sửa truyện: tóm tắt, tạo ảnh bìa bằng AI, chọn ảnh, lưu", async () => {
     await openStory();

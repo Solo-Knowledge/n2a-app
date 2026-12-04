@@ -1,7 +1,7 @@
 // The calls the renderer may make. Each one validates its input, calls one operation of core/library
 // and returns plain data; errors with a code become Vietnamese messages in Controller.invoke.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
@@ -26,7 +26,7 @@ import {
   withoutKey,
 } from "../core/providers/config";
 import { testProvider as probeProvider } from "../core/providers/index";
-import { parseSettingsFile, readSettingsFile, writeSettingsFile } from "../core/providers/transfer";
+import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
@@ -38,6 +38,18 @@ const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg"
 
 const dataUrlOf = async (file: string) =>
   `data:${MIME[extname(file).toLowerCase()] ?? "image/png"};base64,${(await readFile(file)).toString("base64")}`;
+
+/** The biggest picked image the preview reads (the renderer gets it as a data URL held in memory). */
+export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
+
+/** The image type a file's first bytes say it is, whatever its name says; null when it is none of JPEG, PNG or GIF. */
+export function sniffImage(head: Uint8Array): "image/png" | "image/jpeg" | "image/gif" | null {
+  const is = (...b: number[]) => b.every((x, i) => head[i] === x);
+  if (is(0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (is(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (is(0x47, 0x49, 0x46, 0x38)) return "image/gif";
+  return null;
+}
 
 const str = (v: unknown, what: string): string => {
   if (typeof v !== "string") throw new InputError(`${what} không hợp lệ.`);
@@ -207,8 +219,26 @@ export function makeApi(c: Controller) {
     async imageData(path: unknown) {
       const file = str(path, "Ảnh");
       if (!MIME[extname(file).toLowerCase()]) throw new InputError("Ảnh phải là JPG, PNG hoặc GIF.");
+      let size: number;
+      let head = Buffer.alloc(12);
       try {
-        return await dataUrlOf(file);
+        size = (await stat(file)).size;
+        if (size <= MAX_PREVIEW_BYTES) {
+          const fh = await open(file, "r");
+          try {
+            await fh.read(head, 0, 12, 0);
+          } finally {
+            await fh.close();
+          }
+        }
+      } catch {
+        throw new InputError("Không đọc được ảnh.");
+      }
+      if (size > MAX_PREVIEW_BYTES) throw new InputError("Ảnh quá lớn (tối đa 25 MB).");
+      const type = sniffImage(head);
+      if (!type) throw new InputError("File không phải ảnh JPG, PNG hoặc GIF.");
+      try {
+        return `data:${type};base64,${(await readFile(file)).toString("base64")}`;
       } catch {
         throw new InputError("Không đọc được ảnh.");
       }
@@ -238,7 +268,7 @@ export function makeApi(c: Controller) {
         sourceUrl: typeof p?.sourceUrl === "string" ? p.sourceUrl : undefined,
         thumbnail: optStr(p?.thumbnail),
         background: optStr(p?.background),
-        backgroundFromThumbnail: p?.backgroundFromThumbnail === true ? true : undefined,
+        backgroundFromThumbnail: typeof p?.backgroundFromThumbnail === "boolean" ? p.backgroundFromThumbnail : undefined,
         provider: p?.provider === null ? null : optStr(p?.provider),
         voice: p?.voice === null ? null : optStr(p?.voice),
         rate: p?.rate === null ? null : optRate(p?.rate),
@@ -397,9 +427,9 @@ export function makeApi(c: Controller) {
       providerCall(async () => {
         const path = await c.deps.dialogs.saveSettingsFile(`n2a-settings-${new Date().toISOString().slice(0, 10)}.json`);
         if (path === null) return null;
-        const file = exportSettings(c.library, c.env);
+        const { file, notes } = redactExport(exportSettings(c.library, c.env));
         await writeSettingsFile(path, file);
-        return { file: path, providers: Object.keys(file.providers).length, includesKeys: false as const };
+        return { file: path, providers: Object.keys(file.providers).length, includesKeys: false as const, redacted: notes };
       }),
     /** Step 1 of an import: the user picks a file, it is checked and planned, nothing is written. null = cancelled. */
     previewImportSettings: () =>

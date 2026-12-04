@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
@@ -13,7 +13,8 @@ import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { Controller, type WorkerHandle } from "./controller";
+import { sniffImage } from "./api";
+import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 
 let dir: string;
 let events: AppEvent[];
@@ -177,6 +178,32 @@ test("imageData reads a picked image and refuses other files", async () => {
   await expect(call("imageData", join(dir, "a.txt"))).rejects.toThrow("JPG, PNG hoặc GIF");
   await expect(call("imageData", join(dir, "none.png"))).rejects.toThrow("Không đọc được ảnh");
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("sniffImage knows PNG, JPEG and GIF by their first bytes and nothing else", () => {
+  expect(sniffImage(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d]))).toBe("image/png");
+  expect(sniffImage(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+  expect(sniffImage(Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39]))).toBe("image/gif");
+  expect(sniffImage(Buffer.from("RIFF\0\0\0\0WEBP"))).toBeNull();
+  expect(sniffImage(Buffer.from("hello world!"))).toBeNull();
+  expect(sniffImage(new Uint8Array())).toBeNull();
+});
+
+test("imageData refuses a WebP renamed .jpg and a file over the size cap without reading it", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await writeFile(join(dir, "w.jpg"), Buffer.from("RIFF\0\0\0\0WEBPVP8 "));
+  await expect(call("imageData", join(dir, "w.jpg"))).rejects.toThrow("không phải ảnh JPG, PNG hoặc GIF");
+  await writeFile(join(dir, "ok.png"), solidPng(16, 9));
+  expect((await call("imageData", join(dir, "ok.png"))).startsWith("data:image/png;base64,")).toBe(true);
+  const big = join(dir, "big.png");
+  await writeFile(big, solidPng(16, 9));
+  const CAP = 25 * 1024 * 1024; // written out on purpose: changing the cap in api.ts must fail this test
+  await truncate(big, CAP + 1); // sparse: reading it would be slow and heavy
+  const t0 = Date.now();
+  await expect(call("imageData", big)).rejects.toThrow("quá lớn");
+  expect(Date.now() - t0).toBeLessThan(500);
+  await truncate(big, CAP); // exactly the cap is still accepted
+  expect((await call("imageData", big)).startsWith("data:image/png;base64,")).toBe(true);
 });
 
 test("cancelAi stops a cover call that is still running", async () => {
@@ -553,6 +580,14 @@ test("a story can pin a provider and voice through the app calls", async () => {
   expect(await call("story", "a")).toMatchObject({ provider: null, voice: null });
 });
 
+test("setStory passes backgroundFromThumbnail:false through", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "A" });
+  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: true });
+  await call("setStory", "a", { backgroundFromThumbnail: false });
+  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: false });
+});
+
 test("a config.json that cannot be parsed is never overwritten: saving a key and choosing a library both refuse", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "A" });
@@ -632,7 +667,7 @@ test("exportSettings: a cancelled dialog does nothing; otherwise a file with no 
   expect(savedName).toMatch(/^n2a-settings-\d{4}-\d{2}-\d{2}\.json$/);
   expect(existsSync(target)).toBe(false);
   settingsSave = target;
-  expect(await call("exportSettings")).toEqual({ file: target, providers: 1, includesKeys: false });
+  expect(await call("exportSettings")).toEqual({ file: target, providers: 1, includesKeys: false, redacted: [] });
   const text = await readFile(target, "utf8");
   expect(text).not.toContain("SECRET-XYZ");
   const j = JSON.parse(text);
@@ -837,4 +872,110 @@ test("setWorkKeepHours saves a valid number and refuses the rest; cacheInfo repo
   await expect(call("setWorkKeepHours", 999)).rejects.toThrow("0 đến 720");
   await expect(call("setWorkKeepHours", "12")).rejects.toThrow("0 đến 720");
   expect(await call("cacheInfo")).toEqual({ removable: 0, freedBytes: 0, active: 0 });
+});
+
+/** Workers that follow a script: a string = fails with that message, null = runs and ends cleanly. */
+function scriptedWorkers(script: (string | null)[]) {
+  ctl.deps.launchWorker = (_p, _e, onFail) => {
+    launches++;
+    const step = script.shift();
+    if (step) onFail(step);
+    return { stop() {}, exited: Promise.resolve() };
+  };
+}
+async function tickAndSettle() {
+  await ctl.tick();
+  await vi.waitFor(() => expect(ctl.workerRunning).toBe(false));
+}
+async function readyToWork() {
+  await libraryWithCaches();
+  ctl.requireLibrary().db.run("UPDATE settings SET queue_paused = 0");
+  events.length = 0;
+}
+const workerErrors = () => events.filter((e) => e.type === "worker-error") as Extract<AppEvent, { type: "worker-error" }>[];
+
+test("a failing worker is reported on every failure and the queue pauses after 3", async () => {
+  await readyToWork();
+  scriptedWorkers(["ffmpeg không chạy", "ffmpeg không chạy", "ffmpeg không chạy", "không bao giờ tới"]);
+  expect(WORKER_FAIL_LIMIT).toBe(3);
+  for (let i = 0; i < 4; i++) await tickAndSettle();
+  expect(workerErrors().map((e) => [e.failures, e.paused])).toEqual([[1, false], [2, false], [3, true]]);
+  expect(workerErrors()[0]!.message).toBe("ffmpeg không chạy");
+  expect(ctl.requireLibrary().queueInfo()).toMatchObject({ paused: true, pauseReason: "loi-worker" });
+  expect(launches).toBe(3);
+});
+
+test("a worker that ends cleanly resets the failure count", async () => {
+  await readyToWork();
+  scriptedWorkers(["x", "x", null, "x", "x"]);
+  for (let i = 0; i < 5; i++) await tickAndSettle();
+  expect(workerErrors().map((e) => e.failures)).toEqual([1, 2, 1, 2]);
+  expect(ctl.requireLibrary().queueInfo().paused).toBe(false);
+});
+
+test("resume clears the failure count", async () => {
+  await readyToWork();
+  scriptedWorkers(["x", "x", "x", "x"]);
+  for (let i = 0; i < 3; i++) await tickAndSettle();
+  expect(ctl.requireLibrary().queueInfo()).toMatchObject({ paused: true, pauseReason: "loi-worker" });
+  await call("resumeQueue");
+  await vi.waitFor(() => expect(workerErrors()).toHaveLength(4));
+  await vi.waitFor(() => expect(ctl.workerRunning).toBe(false));
+  expect(workerErrors()[3]).toMatchObject({ failures: 1, paused: false });
+  expect(ctl.requireLibrary().queueInfo().paused).toBe(false);
+});
+
+test("opening another library resets the failure count", async () => {
+  await readyToWork();
+  scriptedWorkers(["x", "x"]);
+  for (let i = 0; i < 2; i++) await tickAndSettle();
+  const path = ctl.requireLibrary().root;
+  await ctl.tryOpen(path);
+  scriptedWorkers(["x"]);
+  await tickAndSettle();
+  expect(workerErrors().map((e) => e.failures)).toEqual([1, 2, 1]);
+});
+
+test("a long worker message is cut to 300 characters", async () => {
+  await readyToWork();
+  scriptedWorkers(["a".repeat(1000)]);
+  await tickAndSettle();
+  expect(workerErrors()[0]!.message).toHaveLength(300);
+});
+
+test("a write that fails still tells the renderer to reload; a read that fails does not", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  events.length = 0;
+  expect(await ctl.invoke("removeProvider", ["edge"])).toMatchObject({ ok: false });
+  expect(events).toContainEqual({ type: "changed" });
+  events.length = 0;
+  expect(await ctl.invoke("story", ["khong-co"])).toMatchObject({ ok: false });
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("exportSettings hides a login in baseUrl and a secret in extra, and reports it", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const { id } = await call("createProvider", "tts", ttsForm());
+  const cfgFile = join(cfgEnv().N2A_CONFIG_DIR, "config.json");
+  const cfg = JSON.parse(await readFile(cfgFile, "utf8"));
+  cfg.providers[id].baseUrl = "http://user:SECRETPASS@localhost:20128/v1";
+  cfg.providers[id].extra = { api_key: "SECRETEXTRA" };
+  await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
+  settingsSave = join(dir, "out2.json");
+  const r = await call("exportSettings");
+  expect(r.redacted.length).toBe(2);
+  const text = await readFile(settingsSave, "utf8");
+  expect(text).not.toContain("SECRETPASS");
+  expect(text).not.toContain("SECRETEXTRA");
+});
+
+test("a Base URL with a login is refused when saving a provider, and an older entry that has one still lists", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  expect((await ctl.invoke("createProvider", ["tts", ttsForm({ baseUrl: "http://u:SECRETPASS@h/v1" })])).ok).toBe(false);
+  const { id } = await call("createProvider", "tts", ttsForm());
+  const cfgFile = join(cfgEnv().N2A_CONFIG_DIR, "config.json");
+  const cfg = JSON.parse(await readFile(cfgFile, "utf8"));
+  cfg.providers[id].baseUrl = "http://u:pw@localhost:20128/v1";
+  await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
+  expect((await call("providers")).some((p: any) => p.id === id)).toBe(true);
 });

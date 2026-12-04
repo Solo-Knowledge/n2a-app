@@ -68,6 +68,72 @@ export function buildProviderExport(env: Env = process.env, now: Date = new Date
   return file;
 }
 
+const SENSITIVE_KEY = /key|token|secret|passw|auth|sig|credential/i;
+
+/** Base URL without its login and without query parameters named like a secret; `notes` says what went. Unchanged text comes back as is. */
+function redactUrl(baseUrl: string, who: string, notes: string[]): string {
+  let u: URL;
+  try {
+    u = new URL(baseUrl);
+  } catch {
+    return baseUrl;
+  }
+  let changed = false;
+  if (u.username !== "" || u.password !== "") {
+    u.username = "";
+    u.password = "";
+    changed = true;
+    notes.push(`${who}: đã bỏ tên đăng nhập và mật khẩu trong Base URL`);
+  }
+  for (const name of [...new Set(u.searchParams.keys())]) {
+    if (!SENSITIVE_KEY.test(name)) continue;
+    u.searchParams.delete(name);
+    changed = true;
+    notes.push(`${who}: đã bỏ tham số '${name}' (có thể là key) trong Base URL`);
+  }
+  return changed ? u.toString() : baseUrl;
+}
+
+/** Names that look secret but only size a request (`max_tokens`): their numbers are not credentials. */
+const HARMLESS_KEY = /(^|_)(max|min|total|prompt|completion|output|input)_?tokens$/i;
+
+/**
+ * Copy of `v` where whatever sits under a key that looks like a secret (a string, a number, a whole nested object or array)
+ * becomes "". `path` names the place for the note: `headers.nested[0].password`.
+ */
+function redactExtra(v: unknown, path: string, who: string, notes: string[]): unknown {
+  if (Array.isArray(v)) return v.map((x, i) => redactExtra(x, `${path}[${i}]`, who, notes));
+  if (!isObject(v)) return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    const here = path === "" ? k : `${path}.${k}`;
+    if (SENSITIVE_KEY.test(k) && !HARMLESS_KEY.test(k)) {
+      if (x !== "" && x !== null && x !== undefined) notes.push(`${who}: đã xóa giá trị của '${here}' trong Tham số thêm (có thể là key)`);
+      out[k] = "";
+    } else out[k] = redactExtra(x, here, who, notes);
+  }
+  return out;
+}
+
+/**
+ * A copy of the file with secrets that sit outside the key field taken out: a login or secret-looking query parameter in a
+ * `baseUrl`, and string values under secret-looking keys in `extra`. `notes` lists each change for the user. The export
+ * is something people send to others, so this hides first and tells after.
+ */
+export function redactExport(file: SettingsFile): { file: SettingsFile; notes: string[] } {
+  const notes: string[] = [];
+  const providers: Record<string, ExportedProvider> = {};
+  for (const [id, p] of Object.entries(file.providers)) {
+    const who = `Provider '${p.label}'`;
+    providers[id] = {
+      ...p,
+      baseUrl: redactUrl(p.baseUrl, who, notes),
+      extra: redactExtra(p.extra, "", who, notes) as Record<string, unknown>,
+    };
+  }
+  return { file: { ...file, providers }, notes };
+}
+
 const TOP_KEYS = new Set(["format", "version", "exportedAt", "app", "providers", "ai", "defaults", "keys"]);
 const ENTRY_KEYS: Record<CustomKind, Set<string>> = {
   tts: new Set(["kind", "label", "baseUrl", "model", "extra", "voices", "maxChunkChars", "hadKey", "apiKey"]),

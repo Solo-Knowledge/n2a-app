@@ -123,8 +123,14 @@ test("defaults pointing at an unknown provider, an image provider, or with a bad
 });
 
 test("the built-in providers are valid defaults without being in the file", () => {
+  const plan = planSettingsImport(fileWith({}, { provider: "edge", voice: "vi-VN-HoaiMyNeural", rate: 1.1, autoJob: true }), c.lib, env);
+  expect(plan.defaults).toMatchObject({ provider: "edge", voice: "vi-VN-HoaiMyNeural", changed: true });
+});
+
+test("a hidden provider such as fake is not a valid default", () => {
   const plan = planSettingsImport(fileWith({}, { provider: "fake", voice: "fake-en", rate: 1, autoJob: true }), c.lib, env);
-  expect(plan.defaults).toMatchObject({ provider: "fake", voice: "fake-en", changed: true });
+  expect(plan.defaults).toBeNull();
+  expect(plan.warnings.join("\n")).toMatch(/fake/);
 });
 
 test("unchanged defaults: changed false and nothing is written", async () => {

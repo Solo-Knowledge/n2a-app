@@ -6,6 +6,7 @@ import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
 import { Controller, type WorkerHandle } from "./controller";
+import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { COMMIT, VERSION } from "../cli/version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 
@@ -19,6 +20,7 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 let hintShown = false;
+let started = false;
 
 function quitApp(): void {
   quitting = true;
@@ -26,6 +28,8 @@ function quitApp(): void {
 }
 
 function showWindow(): void {
+  // A second launch while the first is still starting: the first one opens its window in a moment.
+  if (!started) return;
   if (!win) createWindow();
   win?.show();
   if (win?.isMinimized()) win.restore();
@@ -74,11 +78,25 @@ function createTray(): void {
 }
 
 
-function launchWorker(libraryPath: string, onEvent: Parameters<Controller["deps"]["launchWorker"]>[1]): WorkerHandle {
+function launchWorker(
+  libraryPath: string,
+  onEvent: Parameters<Controller["deps"]["launchWorker"]>[1],
+  onFail: Parameters<Controller["deps"]["launchWorker"]>[2],
+): WorkerHandle {
   const child = utilityProcess.fork(join(import.meta.dirname, "worker.js"), [], { env: process.env as Record<string, string>, stdio: "ignore" });
+  let reported = false; // one failure is counted once, whether the worker says so or only dies
+  const report = (message: string) => {
+    if (reported) return;
+    reported = true;
+    onFail(message);
+  };
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.on("message", (m: any) => {
     if (m?.type === "event") onEvent(m.event);
+    else if (m?.type === "error") report(String(m.message));
+  });
+  child.once("exit", (code) => {
+    if (code !== 0) report(`Tiến trình nền thoát bất thường (mã ${code}).`);
   });
   // N2A_PROVIDER (tests) makes one provider play them all; normally absent, so each story uses its own.
   child.postMessage({ type: "start", library: libraryPath, provider: process.env.N2A_PROVIDER || undefined });
@@ -129,6 +147,7 @@ const controller = new Controller({
 });
 
 function createWindow(): void {
+  if (win) return;
   nativeTheme.themeSource = "dark";
   win = new BrowserWindow({
     width: 1100,
@@ -173,6 +192,7 @@ if (gotLock) {
     await controller.start();
     createWindow();
     createTray();
+    started = true;
   });
 }
 
@@ -183,7 +203,8 @@ app.on("before-quit", (e) => {
   if (shuttingDown) return;
   e.preventDefault();
   shuttingDown = true;
-  void controller.shutdown().finally(() => app.quit());
+  // A worker that does not stop must not keep the app from leaving.
+  void withTimeout(controller.shutdown(), SHUTDOWN_TIMEOUT_MS).finally(() => app.quit());
 });
 
 // Stay alive in the tray when every window is gone.

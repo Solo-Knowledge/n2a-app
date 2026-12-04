@@ -10,6 +10,7 @@ import {
   listCustomProviders,
   newCustomId,
   newProviderId,
+  parseCustomEntry,
   readCustomProvider,
   readCustomProviders,
   removeCustomProvider,
@@ -193,4 +194,29 @@ test("a write touches only providers: other top-level keys (library, ai, unknown
   // removing a provider also drops the AI choice that pointed at it (spec 2026-12-03-noi-anh-bia-provider-custom)
   await removeCustomProvider("c-bbbbbb", env);
   expect(readUserConfig(env)).toEqual({ library: "/x", ai: { summaryText: "c-tttttt" }, other: [1], providers: {} });
+});
+
+test("parseCustomEntry: maxChunkChars must be an integer from 1 to the cap, else the entry is not there", () => {
+  const entry = (maxChunkChars?: unknown) => parseCustomEntry("c-aaaaaa", { kind: "tts", label: "a", baseUrl: "http://h", ...(maxChunkChars === undefined ? {} : { maxChunkChars }) });
+  for (const bad of [0, -1, 1.5, 10001, Number.NaN]) expect(entry(bad)).toBeNull();
+  expect(entry(100)).toMatchObject({ maxChunkChars: 100 }); // below the form's minimum: an old hand edit stays usable
+  expect(entry(4000)).toMatchObject({ maxChunkChars: 4000 });
+  expect(entry()).toMatchObject({ maxChunkChars: 4000 });
+});
+
+test("validateCustomProvider refuses a Base URL with a user name or password, and never prints it", () => {
+  const cfg = (baseUrl: string): CustomTTSConfig => ({ id: "c-aaaaaa", kind: "tts", label: "a", baseUrl, apiKey: "", model: "", extra: {}, voices: [], maxChunkChars: 4000 });
+  for (const url of ["http://user:SECRETPASS@host/v1", "http://user@host/v1"]) {
+    const err = (() => {
+      try {
+        validateCustomProvider(cfg(url));
+      } catch (e) {
+        return e as Error;
+      }
+    })();
+    expect(err).toBeInstanceOf(InputError);
+    expect(err!.message).toMatch(/ô Key/);
+    expect(err!.message).not.toContain("SECRETPASS");
+  }
+  expect(() => validateCustomProvider(cfg("http://host:8080/v1?x=1"))).not.toThrow();
 });

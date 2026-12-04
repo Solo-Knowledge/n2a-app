@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { chunkParagraphs, contentSignature, NothingToSpeak } from "./chunker";
+import { InputError } from "./loader";
 import { cleanText, type Paragraph, splitParagraphs } from "./paragraphs";
 
 const WORDS = "hắn nhìn ra ngoài cửa sổ bầu trời Thần Minh Lam Tinh đã chìm vào Vĩnh Dạ thật sự kỳ quái 😀 𠀀".split(" ");
@@ -114,4 +115,11 @@ test("hard cut never splits a surrogate pair", () => {
   const chunks = chunkParagraphs([{ text, kind: "text" }], 50);
   for (const c of chunks) expect(c.text).not.toMatch(/\p{Cs}/u);
   expect(chunks[0]!.text).toBe("a".repeat(49) + "😀");
+});
+
+test("a bad maxChars is refused, never loops", { timeout: 2000 }, () => {
+  const paras: Paragraph[] = [{ kind: "text", text: "Một câu khá dài để cắt. Câu hai." }];
+  for (const v of [0, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => chunkParagraphs(paras, v)).toThrow(InputError);
+  }
 });

@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { CoverDialog, type CoverImage } from "./CoverDialog";
 import { Modal, useUi } from "./ui";
-import { backgroundPreview, bgFromThumbSend, isImagePath, providerLabel, voiceLabel, voiceName } from "./view";
+import { backgroundPreview, bgFromThumbSend, bgHint, isImagePath, lagReasons, providerLabel, thumbWillChange, voiceLabel, voiceName } from "./view";
 
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
 type Group = { name: string; label: string; voices: Voice[] };
@@ -31,6 +31,8 @@ export type StoryForEdit = {
   /** Only its length is used: "Tóm tắt từ các chương" needs at least one chapter. */
   chapterList: unknown[];
   backgroundFromThumbnail: boolean;
+  /** Chapters that already have a video: the hint under the background box counts them. */
+  videoCount: number;
 };
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
@@ -46,6 +48,7 @@ function ImagePick({
   shown,
   extra,
   onChange,
+  onClear,
 }: {
   label: string;
   value: string | undefined;
@@ -53,6 +56,8 @@ function ImagePick({
   shown?: string;
   extra?: ReactNode;
   onChange: (p: string | undefined) => void;
+  /** Drops the picked file again (the saved image shows once more). */
+  onClear?: () => void;
 }) {
   const { notify } = useUi();
   // Every path (drop, dialog even with its filter off) goes through the extension check; a wrong one leaves the field as it was.
@@ -68,6 +73,7 @@ function ImagePick({
         <ImageIcon size={18} aria-hidden="true" />
         <span className="muted image-pick-name">{shown ?? (value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)")}</span>
         <button type="button" className="sm" onClick={async () => accept(await api.pickImage())}>Chọn ảnh…</button>
+        {value && onClear && <button type="button" className="sm" onClick={onClear}>Bỏ ảnh đã chọn</button>}
         {extra}
       </span>
     </div>
@@ -128,7 +134,9 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const dropAiThumb = (img: CoverImage | null) => {
     if (img) void api.discardCovers([img.path]).catch(() => {});
   };
-  const close = (slug?: string) => {
+  const close = (slug?: string, saved = false) => {
+    // While a save is running the form stays: closing would delete a temp image that setStory may still be reading.
+    if (busy && !saved) return;
     if (summaryId.current) void api.cancelAi(summaryId.current);
     dropAiThumb(aiThumbRef.current);
     onClose(slug);
@@ -215,6 +223,9 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const customProviders = [...new Set([...(groups ?? []).map((g) => g.name), customProvider])];
   const labels = Object.fromEntries((groups ?? []).map((g) => [g.name, g.label]));
 
+  const bgHintText = story
+    ? bgHint({ checked: bgFromThumb, thumbChanged: thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name }), videos: story.videoCount })
+    : null;
   const rateValue = rate.trim() === "" ? null : Number(rate);
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -227,21 +238,23 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, description: desc, thumbnail: thumb, background: bg, provider: pair?.provider, voice: pair?.voice, rate: rateValue ?? undefined });
         r.warnings.forEach((w) => notify(w, "warn"));
         notify(`Đã thêm truyện “${r.name}”.`);
-        close(r.slug);
+        close(r.slug, true);
       } else {
+        const thumbChanged = thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name });
         const patch = {
           name, sourceUrl: url, description: desc, thumbnail: thumb, background: bg,
-          backgroundFromThumbnail: bgFromThumbSend({ saved: story.backgroundFromThumbnail, checked: bgFromThumb, thumbChanged: thumb !== undefined }),
+          backgroundFromThumbnail: bgFromThumbSend({ saved: story.backgroundFromThumbnail, checked: bgFromThumb, thumbChanged }),
           // the pair goes whole: both null = follow the default
           provider: pair?.provider ?? null, voice: pair?.voice ?? null, rate: rateValue,
         };
         const same = (pair?.provider ?? null) === story.provider && (pair?.voice ?? null) === story.voice && rateValue === story.rate;
         const { affectedChapters } = await api.previewStory(story.slug, { ...(same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate }), background: !!bg || patch.backgroundFromThumbnail === true });
-        if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch). Tiếp tục?`, "Lưu"))) return;
+        const why = lagReasons({ voice: !same, background: !!bg || patch.backgroundFromThumbnail === true });
+        if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch)${why ? ` ${why}` : ""}. Tiếp tục?`, "Lưu"))) return;
         const r = await api.setStory(story.slug, patch);
         r.warnings.forEach((w) => notify(w, "warn"));
         notify("Đã lưu truyện.");
-        close(r.slug);
+        close(r.slug, true);
       }
     } catch (e) {
       notify(errorText(e), "error");
@@ -273,22 +286,24 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
           value={thumb}
           shown={aiThumb && thumb === aiThumb.path ? "ảnh bìa tạo bằng AI" : undefined}
           onChange={pickThumb}
+          onClear={() => pickThumb(undefined)}
           extra={
             <button type="button" className="sm" disabled={name.trim() === ""} onClick={() => setCoverOpen(true)}>
               <Sparkles size={14} aria-hidden="true" /> Tạo bằng AI
             </button>
           }
         />
-        {thumbShown && <Preview key={`t:${thumbShown}`} src={thumbShown} alt="Thumbnail" />}
+        {thumbShown && <Preview key={`t:${thumb ?? "saved"}`} src={thumbShown} alt="Thumbnail" />}
         {!story && !thumb && <p className="muted">Không chọn thumbnail thì app tự tạo ảnh tên truyện.</p>}
-        <ImagePick label="Nền video" value={bg} onChange={(p) => (setBg(p), p && setBgFromThumb(false))} />
-        {bgShown && <Preview key={`b:${bgShown}`} src={bgShown} alt="Nền video" />}
+        <ImagePick label="Nền video" value={bg} onChange={(p) => (setBg(p), p && setBgFromThumb(false))} onClear={() => setBg(undefined)} />
+        {bgShown && <Preview key={`b:${bg ?? (bgFollows ? `thumb:${thumb ?? "saved"}` : "saved")}`} src={bgShown} alt="Nền video" />}
         {!story && !bg && <p className="muted">Không chọn nền thì nền là bản sao của thumbnail.</p>}
         {story && (
           <label className="check">
             <input type="checkbox" checked={bgFromThumb} disabled={!!bg} onChange={(e) => setBgFromThumb(e.target.checked)} /> Dùng thumbnail làm nền video
           </label>
         )}
+        {story && !bg && bgHintText && <p className="muted">{bgHintText}</p>}
         <div className="two">
           <label className="field">
             <span>Giọng</span>
@@ -318,7 +333,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
           </div>
         )}
         <div className="actions">
-          <button type="button" className="ghost" onClick={() => close()}>Huỷ</button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => close()}>Huỷ</button>
           <button className="primary" disabled={busy || name.trim() === ""}>{story ? "Lưu" : "Thêm truyện"}</button>
         </div>
       </form>

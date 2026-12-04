@@ -29,6 +29,17 @@ function Shell() {
     refresh();
     return window.n2a.onEvent((e) => e.type === "state" && refresh());
   }, [refresh]);
+  useEffect(
+    () =>
+      window.n2a.onEvent((e) => {
+        if (e.type !== "worker-error") return;
+        notify(
+          e.paused ? `Hàng chờ đã tự dừng sau ${e.failures} lần lỗi: ${e.message}` : `Tiến trình nền gặp lỗi (lần ${e.failures}): ${e.message}`,
+          "error",
+        );
+      }),
+    [notify],
+  );
   // A one-time message a migration left in the library (e.g. stories moved off Azure/Google/OpenAI): shown once.
   const readyPath = state?.kind === "ready" ? state.path : null;
   useEffect(() => {

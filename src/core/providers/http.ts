@@ -24,9 +24,48 @@ const NEVER_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 
 const isAbort = (e: unknown) => e instanceof Error && e.name === "AbortError";
 
-async function detail(res: Response): Promise<string> {
+/** A secret shorter than this is not replaced: it would mangle ordinary words. */
+const MIN_SECRET = 4;
+
+/**
+ * Hides keys and passwords in text that may reach a toast, the database or a file: every known `secret`, any `user:pass@` before
+ * a host, and any `Bearer <token>`. A gateway that echoes the request, or a `fetch` error that names the URL, then leaks nothing.
+ */
+export function redactSecrets(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const s of secrets) if (s.length >= MIN_SECRET) out = out.split(s).join("***");
+  return out
+    .replace(/:\/\/[^/\s@]+@/g, "://***@")
+    .replace(/([?&](?:api[_-]?key|key|token|access[_-]?token|secret)=)[^&\s"']+/gi, "$1***")
+    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 ***");
+}
+
+/** What a request carries that must never be shown: the tokens in its headers and the login in its URL. */
+function secretsOf(url: string, init: RequestInit): string[] {
+  const out: string[] = [];
   try {
-    return (await res.text()).trim().slice(0, MAX_DETAIL);
+    const h = new Headers(init.headers);
+    const auth = h.get("authorization");
+    if (auth) out.push(auth.replace(/^Bearer\s+/i, ""));
+    const key = h.get("x-api-key");
+    if (key) out.push(key);
+  } catch {
+    // headers that cannot be read hold nothing we could name
+  }
+  try {
+    const u = new URL(url);
+    if (u.password) out.push(decodeURIComponent(u.password), u.password);
+    if (u.username) out.push(decodeURIComponent(u.username), u.username);
+  } catch {
+    // not a URL fetch could use either
+  }
+  return out;
+}
+
+async function detail(res: Response, secrets: readonly string[]): Promise<string> {
+  try {
+    // Redact first, cut after: a key split by the cut would otherwise survive as its first half.
+    return redactSecrets((await res.text()).trim(), secrets).slice(0, MAX_DETAIL);
   } catch {
     return "";
   }
@@ -47,7 +86,8 @@ async function send(
   } catch (e) {
     if (signal?.aborted || isAbort(e)) throw e;
     const code = ((e as { cause?: { code?: unknown } })?.cause?.code ?? "") as string;
-    throw new TransientProviderError(`${label}: không kết nối được (${e instanceof Error ? e.message : String(e)})`, {
+    const why = redactSecrets(e instanceof Error ? e.message : String(e), secretsOf(url, init));
+    throw new TransientProviderError(`${label}: không kết nối được (${why})`, {
       retrySafe: NEVER_SENT.has(code),
     });
   }
@@ -55,7 +95,7 @@ async function send(
   const s = res.status;
   if (s === 401 || s === 403) throw new HttpStatusError(`${label}: key không hợp lệ hoặc không có quyền (HTTP ${s})`, s);
   if (s === 408 || s === 429 || s >= 500) throw new TransientProviderError(`${label}: dịch vụ báo lỗi tạm thời (HTTP ${s})`, { retrySafe: s === 429 });
-  const d = await detail(res);
+  const d = await detail(res, secretsOf(url, init));
   throw new HttpStatusError(`${label}: yêu cầu bị từ chối (HTTP ${s})${d ? `: ${d}` : ""}`, s);
 }
 
