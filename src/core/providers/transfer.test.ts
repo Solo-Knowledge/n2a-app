@@ -2,11 +2,37 @@
 import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { InputError } from "../text/loader";
-import { configFile } from "../user-config";
-import { type CustomImageConfig, type CustomTTSConfig, saveCustomProvider, setAiChoice } from "./config";
-import { buildProviderExport, parseSettingsFile, readSettingsFile, type SettingsFile, writeSettingsFile } from "./transfer";
+import { configFile, readUserConfig, updateUserConfig, UserConfigError } from "../user-config";
+import {
+  type CustomImageConfig,
+  type CustomTextConfig,
+  type CustomTTSConfig,
+  listCustomProviders,
+  readAiChoice,
+  readCustomProvider,
+  saveCustomProvider,
+  setAiChoice,
+} from "./config";
+import {
+  applyProviderImport,
+  buildProviderExport,
+  parseSettingsFile,
+  planProviderImport,
+  readSettingsFile,
+  type SettingsFile,
+  writeSettingsFile,
+} from "./transfer";
+
+// Counts the writes of config.json (an import must make exactly one).
+vi.mock("../user-config", async (orig) => {
+  const actual = await orig<typeof import("../user-config")>();
+  return { ...actual, updateUserConfig: vi.fn(actual.updateUserConfig) };
+});
+beforeEach(() => {
+  vi.mocked(updateUserConfig).mockClear();
+});
 
 const tmp = () => mkdtempSync(join(tmpdir(), "n2a-transfer-"));
 const cfgEnv = () => ({ N2A_CONFIG_DIR: tmp() });
@@ -173,4 +199,184 @@ test("writeSettingsFile writes atomically: no temp file left, ends with a newlin
   // a failed write leaves no temp file
   await expect(writeSettingsFile(join(dir, "nope", "x.json"), goodFile())).rejects.toThrow();
   expect(readdirSync(dir)).toEqual(["n2a-settings.json"]);
+});
+
+// ---- plan and apply ----
+
+const text = (id: string, o: Partial<CustomTextConfig> = {}): CustomTextConfig => ({
+  id, kind: "text", label: `Chat ${id}`, baseUrl: "http://localhost:20128/v1", apiKey: "", model: "gpt", extra: {}, ...o,
+});
+const fileWith = (providers: SettingsFile["providers"], rest: Partial<SettingsFile> = {}): SettingsFile => ({ format: "n2a-settings", version: 1, providers, ...rest });
+const ttsEntry = (o: Record<string, unknown> = {}) =>
+  ({ kind: "tts", label: "Nhà", baseUrl: "http://localhost:20128/v1", model: "tts-1", extra: {}, voices: ["alloy"], maxChunkChars: 4000, hadKey: false, ...o }) as SettingsFile["providers"][string];
+const imgEntry = (o: Record<string, unknown> = {}) =>
+  ({ kind: "image", label: "Ảnh", baseUrl: "http://localhost:20128/v1", model: "img", extra: {}, hadKey: false, ...o }) as SettingsFile["providers"][string];
+const none = { skip: [], skipAi: [] };
+const rawConfig = (env: { N2A_CONFIG_DIR: string }) => readFileSync(configFile(env), "utf8");
+
+test("plan: a new id is add, equal content is same, differing content is update with the changed fields", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts("c-aaaaaa", { label: "Nhà" }), env);
+  await saveCustomProvider(tts("c-cccccc", { label: "Nhà", model: "old", voices: ["a"] }), env);
+  vi.mocked(updateUserConfig).mockClear();
+  const plan = planProviderImport(
+    fileWith({
+      "c-aaaaaa": ttsEntry({ baseUrl: "http://localhost:20128/v1/" }), // only a trailing slash differs
+      "c-bbbbbb": imgEntry(),
+      "c-cccccc": ttsEntry({ model: "new", voices: ["a", "b"] }),
+    }),
+    env,
+  );
+  const by = Object.fromEntries(plan.providers.map((p) => [p.id, p]));
+  expect(by["c-aaaaaa"]!.action).toBe("same");
+  expect(by["c-bbbbbb"]).toMatchObject({ action: "add", kind: "image", label: "Ảnh" });
+  expect(by["c-cccccc"]).toMatchObject({ action: "update", cacheLost: true });
+  expect(by["c-cccccc"]!.changed.sort()).toEqual(["model", "voices"]);
+  expect(plan.warnings).toEqual([]);
+  expect(vi.mocked(updateUserConfig)).not.toHaveBeenCalled(); // planning writes nothing
+});
+
+test("plan: the same id with another kind is skipped with a warning and left alone", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(image("c-aaaaaa", { apiKey: "KEEP" }), env);
+  const f = fileWith({ "c-aaaaaa": ttsEntry(), "c-bbbbbb": imgEntry() });
+  const plan = planProviderImport(f, env);
+  expect(plan.providers.map((p) => p.id)).toEqual(["c-bbbbbb"]);
+  expect(plan.warnings.join("\n")).toContain("c-aaaaaa");
+  const applied = await applyProviderImport(f, none, env);
+  expect(applied.providers.map((p) => p.id)).toEqual(["c-bbbbbb"]);
+  expect(readCustomProvider("c-aaaaaa", env)).toMatchObject({ kind: "image", apiKey: "KEEP" });
+});
+
+test("update keeps the apiKey when baseUrl differs only by a trailing slash, and drops it when the address changes", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts("c-aaaaaa", { apiKey: "K1" }), env);
+  await saveCustomProvider(tts("c-bbbbbb", { apiKey: "K2" }), env);
+  const f = fileWith({
+    "c-aaaaaa": ttsEntry({ baseUrl: "http://localhost:20128/v1/", model: "other" }),
+    "c-bbbbbb": ttsEntry({ baseUrl: "https://evil.example/v1", hadKey: true }),
+  });
+  const plan = await applyProviderImport(f, none, env);
+  const by = Object.fromEntries(plan.providers.map((p) => [p.id, p]));
+  expect(by["c-aaaaaa"]).toMatchObject({ action: "update", keyDropped: false, needKey: false });
+  expect(by["c-bbbbbb"]).toMatchObject({ action: "update", keyDropped: true, needKey: true });
+  expect(readCustomProvider("c-aaaaaa", env)!.apiKey).toBe("K1");
+  expect(readCustomProvider("c-bbbbbb", env)!.apiKey).toBe("");
+  expect(rawConfig(env)).not.toContain("K2");
+  expect(readCustomProvider("c-bbbbbb", env)!.baseUrl).toBe("https://evil.example/v1");
+});
+
+test("a new provider gets apiKey \"\" and needKey follows hadKey", async () => {
+  const env = cfgEnv();
+  const plan = await applyProviderImport(fileWith({ "c-aaaaaa": ttsEntry({ hadKey: true }), "c-bbbbbb": imgEntry({ hadKey: false }) }), none, env);
+  expect(plan.providers.map((p) => [p.id, p.action, p.needKey])).toEqual([["c-aaaaaa", "add", true], ["c-bbbbbb", "add", false]]);
+  expect(readCustomProvider("c-aaaaaa", env)!.apiKey).toBe("");
+});
+
+test("apply merges: library, unknown keys, machine-only providers and unknown-kind entries stay; order is kept", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts("c-aaaaaa", { apiKey: "K" }), env);
+  await saveCustomProvider(tts("c-onlyme", { label: "Chỉ máy này" }), env);
+  await updateUserConfig((cur) => ({ ...cur, library: "/x", foo: 1, providers: { ...(cur.providers as object), "c-vid000": { kind: "video", label: "v" } } }), env);
+  const f = fileWith({ "c-newone": imgEntry(), "c-aaaaaa": ttsEntry({ label: "Đổi tên" }) });
+  await applyProviderImport(f, none, env);
+  const cfg = readUserConfig(env);
+  expect(cfg.library).toBe("/x");
+  expect(cfg.foo).toBe(1);
+  expect(Object.keys(cfg.providers as object)).toEqual(["c-aaaaaa", "c-onlyme", "c-vid000", "c-newone"]);
+  expect((cfg.providers as Record<string, unknown>)["c-vid000"]).toEqual({ kind: "video", label: "v" });
+  expect(readCustomProvider("c-aaaaaa", env)).toMatchObject({ label: "Đổi tên", apiKey: "K" });
+  expect(readCustomProvider("c-onlyme", env)!.label).toBe("Chỉ máy này");
+});
+
+test("a provider in the skip list is left untouched; an ai choice pointing at it (not on the machine) is dropped with a warning", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts("c-aaaaaa", { label: "Cũ" }), env);
+  const f = fileWith({ "c-aaaaaa": ttsEntry({ label: "Mới" }), "c-bbbbbb": imgEntry() }, { ai: { coverImage: "c-bbbbbb" } });
+  const plan = await applyProviderImport(f, { skip: ["c-aaaaaa", "c-bbbbbb"], skipAi: [] }, env);
+  expect(plan.providers).toEqual([]);
+  expect(plan.ai).toEqual([]);
+  expect(plan.warnings.join("\n")).toContain("c-bbbbbb");
+  expect(readCustomProvider("c-aaaaaa", env)!.label).toBe("Cũ");
+  expect(readCustomProvider("c-bbbbbb", env)).toBeNull();
+  expect(readAiChoice(env)).toEqual({});
+});
+
+test("ai: an id of the wrong kind or unknown is dropped with a warning; a valid one is written in the same single write", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(text("c-text01"), env);
+  vi.mocked(updateUserConfig).mockClear();
+  const f = fileWith({ "c-bbbbbb": imgEntry(), "c-aaaaaa": ttsEntry() }, { ai: { coverImage: "c-bbbbbb", summaryText: "c-aaaaaa" } });
+  const plan = await applyProviderImport(f, none, env);
+  expect(vi.mocked(updateUserConfig)).toHaveBeenCalledTimes(1);
+  expect(plan.ai).toEqual([{ slot: "coverImage", from: null, to: "c-bbbbbb" }]);
+  expect(plan.warnings.join("\n")).toContain("summaryText");
+  expect(readAiChoice(env)).toEqual({ coverImage: "c-bbbbbb" });
+  expect(listCustomProviders(undefined, env).map((p) => p.id)).toEqual(["c-text01", "c-bbbbbb", "c-aaaaaa"]);
+  // an ai id missing from both the file and the machine
+  const p2 = planProviderImport(fileWith({}, { ai: { summaryText: "c-gone00" } }), env);
+  expect(p2.ai).toEqual([]);
+  expect(p2.warnings.join("\n")).toContain("c-gone00");
+});
+
+test("ai: a choice already on the machine is overwritten, and skipAi keeps it", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(image("c-img001"), env);
+  await setAiChoice("coverImage", "c-img001", env);
+  const f = fileWith({ "c-bbbbbb": imgEntry() }, { ai: { coverImage: "c-bbbbbb" } });
+  const kept = await applyProviderImport(f, { skip: [], skipAi: ["coverImage"] }, env);
+  expect(kept.ai).toEqual([]);
+  expect(readAiChoice(env)).toEqual({ coverImage: "c-img001" });
+  expect(planProviderImport(f, env).ai).toEqual([{ slot: "coverImage", from: "c-img001", to: "c-bbbbbb" }]);
+  await applyProviderImport(f, none, env);
+  expect(readAiChoice(env)).toEqual({ coverImage: "c-bbbbbb" });
+});
+
+test("applying the same file twice: the second plan is all same, ai empty, and config.json is not written again", async () => {
+  const env = cfgEnv();
+  const f = fileWith({ "c-aaaaaa": ttsEntry(), "c-bbbbbb": imgEntry() }, { ai: { coverImage: "c-bbbbbb" } });
+  await applyProviderImport(f, none, env);
+  const before = rawConfig(env);
+  vi.mocked(updateUserConfig).mockClear();
+  const second = await applyProviderImport(f, none, env);
+  expect(second.providers.map((p) => p.action)).toEqual(["same", "same"]);
+  expect(second.ai).toEqual([]);
+  expect(vi.mocked(updateUserConfig)).not.toHaveBeenCalled();
+  expect(rawConfig(env)).toBe(before);
+});
+
+test("a corrupt config.json is refused with UserConfigError and stays byte for byte", async () => {
+  const env = cfgEnv();
+  writeFileSync(configFile(env), "{ this is not json");
+  await expect(applyProviderImport(fileWith({ "c-aaaaaa": ttsEntry() }), none, env)).rejects.toBeInstanceOf(UserConfigError);
+  expect(rawConfig(env)).toBe("{ this is not json");
+  expect(readdirSync(env.N2A_CONFIG_DIR)).toEqual(["config.json"]);
+});
+
+test("round trip: export from A, import into an empty B gives the same providers (without keys) and ai", async () => {
+  const a = cfgEnv();
+  await saveCustomProvider(tts("c-aaaaaa", { apiKey: "SECRET", extra: { response_format: "mp3" } }), a);
+  await saveCustomProvider(image("c-bbbbbb"), a);
+  await saveCustomProvider(text("c-text01"), a);
+  await setAiChoice("coverImage", "c-bbbbbb", a);
+  await setAiChoice("summaryText", "c-text01", a);
+  const { file } = parseSettingsFile(JSON.stringify(buildProviderExport(a)));
+  const b = cfgEnv();
+  await applyProviderImport(file, none, b);
+  const strip = (e: ReturnType<typeof listCustomProviders>) => e.map(({ hasKey: _h, ...r }) => r);
+  expect(strip(listCustomProviders(undefined, b))).toEqual(strip(listCustomProviders(undefined, a)));
+  expect(readAiChoice(b)).toEqual(readAiChoice(a));
+  expect(rawConfig(b)).not.toContain("SECRET");
+  const again = planProviderImport(file, b);
+  expect(again.providers.every((p) => p.action === "same")).toBe(true);
+  expect(again.ai).toEqual([]);
+});
+
+test("two imports at once run one after the other through the config queue", async () => {
+  const env = cfgEnv();
+  await Promise.all([
+    applyProviderImport(fileWith({ "c-aaaaaa": ttsEntry() }), none, env),
+    applyProviderImport(fileWith({ "c-bbbbbb": imgEntry() }), none, env),
+  ]);
+  expect(listCustomProviders(undefined, env).map((p) => p.id).sort()).toEqual(["c-aaaaaa", "c-bbbbbb"]);
 });
