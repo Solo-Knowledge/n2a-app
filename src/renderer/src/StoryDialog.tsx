@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { CoverDialog, type CoverImage } from "./CoverDialog";
 import { Modal, useUi } from "./ui";
-import { backgroundPreview, bgFromThumbSend, isImagePath, providerLabel, voiceLabel, voiceName } from "./view";
+import { backgroundPreview, bgFromThumbSend, bgHint, isImagePath, lagReasons, providerLabel, thumbWillChange, voiceLabel, voiceName } from "./view";
 
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
 type Group = { name: string; label: string; voices: Voice[] };
@@ -31,6 +31,8 @@ export type StoryForEdit = {
   /** Only its length is used: "Tóm tắt từ các chương" needs at least one chapter. */
   chapterList: unknown[];
   backgroundFromThumbnail: boolean;
+  /** Chapters that already have a video: the hint under the background box counts them. */
+  videoCount: number;
 };
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
@@ -215,6 +217,9 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const customProviders = [...new Set([...(groups ?? []).map((g) => g.name), customProvider])];
   const labels = Object.fromEntries((groups ?? []).map((g) => [g.name, g.label]));
 
+  const bgHintText = story
+    ? bgHint({ checked: bgFromThumb, thumbChanged: thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name }), videos: story.videoCount })
+    : null;
   const rateValue = rate.trim() === "" ? null : Number(rate);
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -229,15 +234,17 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         notify(`Đã thêm truyện “${r.name}”.`);
         close(r.slug);
       } else {
+        const thumbChanged = thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name });
         const patch = {
           name, sourceUrl: url, description: desc, thumbnail: thumb, background: bg,
-          backgroundFromThumbnail: bgFromThumbSend({ saved: story.backgroundFromThumbnail, checked: bgFromThumb, thumbChanged: thumb !== undefined }),
+          backgroundFromThumbnail: bgFromThumbSend({ saved: story.backgroundFromThumbnail, checked: bgFromThumb, thumbChanged }),
           // the pair goes whole: both null = follow the default
           provider: pair?.provider ?? null, voice: pair?.voice ?? null, rate: rateValue,
         };
         const same = (pair?.provider ?? null) === story.provider && (pair?.voice ?? null) === story.voice && rateValue === story.rate;
         const { affectedChapters } = await api.previewStory(story.slug, { ...(same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate }), background: !!bg || patch.backgroundFromThumbnail === true });
-        if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch). Tiếp tục?`, "Lưu"))) return;
+        const why = lagReasons({ voice: !same, background: !!bg || patch.backgroundFromThumbnail === true });
+        if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch)${why ? ` ${why}` : ""}. Tiếp tục?`, "Lưu"))) return;
         const r = await api.setStory(story.slug, patch);
         r.warnings.forEach((w) => notify(w, "warn"));
         notify("Đã lưu truyện.");
@@ -289,6 +296,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
             <input type="checkbox" checked={bgFromThumb} disabled={!!bg} onChange={(e) => setBgFromThumb(e.target.checked)} /> Dùng thumbnail làm nền video
           </label>
         )}
+        {story && !bg && bgHintText && <p className="muted">{bgHintText}</p>}
         <div className="two">
           <label className="field">
             <span>Giọng</span>
