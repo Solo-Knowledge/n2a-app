@@ -78,6 +78,10 @@ const base = { paused: false, pauseReason: null, pendingJobs: 0, runner: null, c
 const names = nameLookup([{ slug: "kiem-lai", name: "Kiếm Lai" }]);
 const clock = () => "14:02";
 test("queueView", () => {
+  const lw = queueView({ ...base, paused: true, pauseReason: "loi-worker" } as any, names, clock);
+  expect(lw).toMatchObject({ tone: "warn", title: "Hàng chờ đã dừng" });
+  expect(lw.detail).toContain("bị lỗi nhiều lần");
+  expect(lw.detail).not.toContain("Không gửi được tới");
   expect(queueView({ ...base, paused: true, pauseReason: "edge" } as any, names, clock)).toMatchObject({ tone: "warn", title: "Hàng chờ đã dừng", detail: "Không gửi được tới Edge. Kiểm tra mạng rồi bấm Tiếp tục." });
   expect(queueView({ ...base, paused: true, pauseReason: "c-aaaaaa" } as any, names, clock, { "c-aaaaaa": "Gateway local" }).detail).toBe(
     "Không gửi được tới Gateway local. Kiểm tra mạng rồi bấm Tiếp tục.",

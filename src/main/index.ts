@@ -74,11 +74,25 @@ function createTray(): void {
 }
 
 
-function launchWorker(libraryPath: string, onEvent: Parameters<Controller["deps"]["launchWorker"]>[1]): WorkerHandle {
+function launchWorker(
+  libraryPath: string,
+  onEvent: Parameters<Controller["deps"]["launchWorker"]>[1],
+  onFail: Parameters<Controller["deps"]["launchWorker"]>[2],
+): WorkerHandle {
   const child = utilityProcess.fork(join(import.meta.dirname, "worker.js"), [], { env: process.env as Record<string, string>, stdio: "ignore" });
+  let reported = false; // one failure is counted once, whether the worker says so or only dies
+  const report = (message: string) => {
+    if (reported) return;
+    reported = true;
+    onFail(message);
+  };
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.on("message", (m: any) => {
     if (m?.type === "event") onEvent(m.event);
+    else if (m?.type === "error") report(String(m.message));
+  });
+  child.once("exit", (code) => {
+    if (code !== 0) report(`Tiến trình nền thoát bất thường (mã ${code}).`);
   });
   // N2A_PROVIDER (tests) makes one provider play them all; normally absent, so each story uses its own.
   child.postMessage({ type: "start", library: libraryPath, provider: process.env.N2A_PROVIDER || undefined });

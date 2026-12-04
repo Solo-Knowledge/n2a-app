@@ -38,7 +38,7 @@ export type Dialogs = {
 export type ControllerDeps = {
   env?: Record<string, string | undefined>;
   libraryOptions: () => LibraryOptions;
-  launchWorker: (libraryPath: string, onEvent: (e: QueueEvent) => void) => WorkerHandle;
+  launchWorker: (libraryPath: string, onEvent: (e: QueueEvent) => void, onFail: (message: string) => void) => WorkerHandle;
   emit: (e: AppEvent) => void;
   dialogs: Dialogs;
   /**
@@ -57,6 +57,8 @@ export type ControllerDeps = {
 
 /** A lock heartbeat older than this means the owner is gone (the worker beats every 10 s). */
 const LOCK_STALE_MS = 30_000;
+/** This many failed worker runs in a row pause the queue (reason "loi-worker"): no endless relaunch every poll. */
+export const WORKER_FAIL_LIMIT = 3;
 
 export class Controller {
   state: AppState = { kind: "none" };
@@ -65,6 +67,7 @@ export class Controller {
   private timer: NodeJS.Timeout | null = null;
   private dataVersion = -1;
   private busy = false;
+  private workerFailures = 0;
   readonly env: Record<string, string | undefined>;
   readonly api = makeApi(this);
 
@@ -115,6 +118,7 @@ export class Controller {
     this.library?.close();
     this.library = null;
     this.dataVersion = -1;
+    this.workerFailures = 0;
     try {
       if (!existsSync(join(path, "library.db"))) this.state = { kind: "missing", path };
       else {
@@ -148,6 +152,7 @@ export class Controller {
     this.library?.close();
     this.library = library;
     this.dataVersion = -1;
+    this.workerFailures = 0;
     await library.retryPending();
     await library.cleanCoverTmp();
     await this.sweepSafely(library);
@@ -179,9 +184,18 @@ export class Controller {
 
   private startWorker(path: string): void {
     const lib = this.library;
-    const handle = this.deps.launchWorker(path, (e) => this.deps.emit({ type: "queue", event: e }));
+    let failed = false;
+    const handle = this.deps.launchWorker(
+      path,
+      (e) => this.deps.emit({ type: "queue", event: e }),
+      (message) => {
+        failed = true;
+        this.onWorkerFail(message, lib);
+      },
+    );
     this.worker = handle;
     void handle.exited.finally(() => {
+      if (!failed) this.workerFailures = 0;
       if (this.worker === handle) this.worker = null;
       this.deps.emit({ type: "changed" });
       // The queue is done: sweep, unless the library was closed or replaced meanwhile.
@@ -191,6 +205,21 @@ export class Controller {
         // the library has just been closed
       }
     });
+  }
+
+  private onWorkerFail(message: string, lib: Library | null): void {
+    this.workerFailures++;
+    const failures = this.workerFailures;
+    const paused = failures >= WORKER_FAIL_LIMIT;
+    if (paused) {
+      try {
+        if (lib && this.library === lib) lib.pauseQueue("loi-worker");
+      } catch {
+        // the library has just been closed
+      }
+    }
+    this.deps.emit({ type: "worker-error", message: message.slice(0, 300), failures, paused });
+    this.deps.emit({ type: "changed" });
   }
 
   async stopWorker(): Promise<void> {
@@ -232,6 +261,7 @@ export class Controller {
 
   resume() {
     const r = this.requireLibrary().resumeQueue();
+    this.workerFailures = 0;
     void this.tick();
     return r;
   }

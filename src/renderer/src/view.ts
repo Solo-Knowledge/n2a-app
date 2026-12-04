@@ -144,6 +144,8 @@ export function nameLookup(stories: { slug: string; name: string }[] | undefined
 
 export function queueView(q: QueueStatus, nameOf: (slug: string) => string, clock: (ms: number) => string, labels: Labels = {}): QueueView {
   const none = { progress: null, ratio: null, jobId: null };
+  if (q.paused && q.pauseReason === "loi-worker")
+    return { tone: "warn", title: "Hàng chờ đã dừng", detail: "Tiến trình xử lý bị lỗi nhiều lần. Xem lỗi gần nhất rồi bấm Tiếp tục.", ...none };
   // "tay" = paused by hand; any other reason is the provider whose service stopped answering.
   if (q.paused && q.pauseReason && q.pauseReason !== "tay")
     return { tone: "warn", title: "Hàng chờ đã dừng", detail: `Không gửi được tới ${providerLabel(q.pauseReason, labels)}. Kiểm tra mạng rồi bấm Tiếp tục.`, ...none };

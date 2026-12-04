@@ -173,6 +173,14 @@ describe("outdated detection", () => {
     await expect(c.lib.setStory(s.slug, { background: jpg, backgroundFromThumbnail: true })).rejects.toBeInstanceOf(InputError);
   });
 
+  test("pauseQueue records the reason, and defaults to a manual pause", async () => {
+    c.lib.pauseQueue("loi-worker");
+    expect(c.lib.queueInfo()).toMatchObject({ paused: true, pauseReason: "loi-worker" });
+    c.lib.resumeQueue();
+    c.lib.pauseQueue();
+    expect(c.lib.queueInfo()).toMatchObject({ paused: true, pauseReason: "tay" });
+  });
+
   test("a rate written two ways is one setting", async () => {
     const { s } = await ready();
     await c.lib.setStory(s.slug, { rate: 1.0 });

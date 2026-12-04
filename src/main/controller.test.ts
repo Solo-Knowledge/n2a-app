@@ -14,7 +14,7 @@ import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, sniffImage } from "./api";
-import { Controller, type WorkerHandle } from "./controller";
+import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 
 let dir: string;
 let events: AppEvent[];
@@ -869,4 +869,73 @@ test("setWorkKeepHours saves a valid number and refuses the rest; cacheInfo repo
   await expect(call("setWorkKeepHours", 999)).rejects.toThrow("0 đến 720");
   await expect(call("setWorkKeepHours", "12")).rejects.toThrow("0 đến 720");
   expect(await call("cacheInfo")).toEqual({ removable: 0, freedBytes: 0, active: 0 });
+});
+
+/** Workers that follow a script: a string = fails with that message, null = runs and ends cleanly. */
+function scriptedWorkers(script: (string | null)[]) {
+  ctl.deps.launchWorker = (_p, _e, onFail) => {
+    launches++;
+    const step = script.shift();
+    if (step) onFail(step);
+    return { stop() {}, exited: Promise.resolve() };
+  };
+}
+async function tickAndSettle() {
+  await ctl.tick();
+  await vi.waitFor(() => expect(ctl.workerRunning).toBe(false));
+}
+async function readyToWork() {
+  await libraryWithCaches();
+  ctl.requireLibrary().db.run("UPDATE settings SET queue_paused = 0");
+  events.length = 0;
+}
+const workerErrors = () => events.filter((e) => e.type === "worker-error") as Extract<AppEvent, { type: "worker-error" }>[];
+
+test("a failing worker is reported on every failure and the queue pauses after 3", async () => {
+  await readyToWork();
+  scriptedWorkers(["ffmpeg không chạy", "ffmpeg không chạy", "ffmpeg không chạy", "không bao giờ tới"]);
+  expect(WORKER_FAIL_LIMIT).toBe(3);
+  for (let i = 0; i < 4; i++) await tickAndSettle();
+  expect(workerErrors().map((e) => [e.failures, e.paused])).toEqual([[1, false], [2, false], [3, true]]);
+  expect(workerErrors()[0]!.message).toBe("ffmpeg không chạy");
+  expect(ctl.requireLibrary().queueInfo()).toMatchObject({ paused: true, pauseReason: "loi-worker" });
+  expect(launches).toBe(3);
+});
+
+test("a worker that ends cleanly resets the failure count", async () => {
+  await readyToWork();
+  scriptedWorkers(["x", "x", null, "x", "x"]);
+  for (let i = 0; i < 5; i++) await tickAndSettle();
+  expect(workerErrors().map((e) => e.failures)).toEqual([1, 2, 1, 2]);
+  expect(ctl.requireLibrary().queueInfo().paused).toBe(false);
+});
+
+test("resume clears the failure count", async () => {
+  await readyToWork();
+  scriptedWorkers(["x", "x", "x", "x"]);
+  for (let i = 0; i < 3; i++) await tickAndSettle();
+  expect(ctl.requireLibrary().queueInfo()).toMatchObject({ paused: true, pauseReason: "loi-worker" });
+  await call("resumeQueue");
+  await vi.waitFor(() => expect(workerErrors()).toHaveLength(4));
+  await vi.waitFor(() => expect(ctl.workerRunning).toBe(false));
+  expect(workerErrors()[3]).toMatchObject({ failures: 1, paused: false });
+  expect(ctl.requireLibrary().queueInfo().paused).toBe(false);
+});
+
+test("opening another library resets the failure count", async () => {
+  await readyToWork();
+  scriptedWorkers(["x", "x"]);
+  for (let i = 0; i < 2; i++) await tickAndSettle();
+  const path = ctl.requireLibrary().root;
+  await ctl.tryOpen(path);
+  scriptedWorkers(["x"]);
+  await tickAndSettle();
+  expect(workerErrors().map((e) => e.failures)).toEqual([1, 2, 1]);
+});
+
+test("a long worker message is cut to 300 characters", async () => {
+  await readyToWork();
+  scriptedWorkers(["a".repeat(1000)]);
+  await tickAndSettle();
+  expect(workerErrors()[0]!.message).toHaveLength(300);
 });

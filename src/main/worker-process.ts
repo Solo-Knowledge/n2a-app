@@ -27,8 +27,16 @@ port.on("message", async ({ data }) => {
       lib.close();
     }
   } catch (e) {
-    port.postMessage({ type: "error", message: (e as Error).message });
+    fail(e);
   }
   port.postMessage({ type: "exit" });
   process.exit(0);
 });
+
+// A failure the controller counts: report it, then leave with a non-zero code.
+function fail(e: unknown): never {
+  port.postMessage({ type: "error", message: String((e as Error)?.message ?? e) });
+  process.exit(1);
+}
+process.on("uncaughtException", fail);
+process.on("unhandledRejection", fail);
