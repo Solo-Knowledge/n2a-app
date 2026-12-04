@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type DragEvent, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Check, CircleX, Clock, LoaderCircle, TriangleAlert } from "lucide-react";
 import { api } from "./api";
 import type { Badge, Tone } from "./view";
@@ -109,7 +109,8 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
     };
   }, [opener]);
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    // Files dropped on a dialog belong to the dialog: nothing underneath it (the story screen adds chapters) may see them.
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onDragEnter={swallow} onDragOver={swallow} onDrop={swallow}>
       <div ref={box} tabIndex={-1} className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         {children}
@@ -117,6 +118,8 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
     </div>
   );
 }
+
+const swallow = (e: DragEvent) => (e.preventDefault(), e.stopPropagation());
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
