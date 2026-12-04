@@ -1,9 +1,10 @@
 // Regression tests for data loss in Library (review 2026-12-04: FT-08/CB-01, CB-02, CB-03, CB-05).
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { chapterText, type Ctx, makeLibrary, run, textFile } from "./test-helpers";
+import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
 
 let c: Ctx;
 // Paths whose rm / rename-to fails, like a file locked on Windows.
@@ -131,5 +132,40 @@ describe("addStory failure path removes only what it created (CB-02)", () => {
     // explicit slug: refused before anything is touched
     await expect(c.lib.addStory({ name: "Truyện D", slug: "truyen-d" })).rejects.toThrow();
     expect(existsSync(join(dir, "text", "giu.txt"))).toBe(true);
+  });
+});
+
+async function makeJpeg(name = "anh.jpg"): Promise<string> {
+  const t = await getTools();
+  const out = join(c.dir, name);
+  execFileSync(t.ffmpeg, ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", out]);
+  return out;
+}
+const storyRow = (slug: string) => c.lib.db.get("SELECT * FROM stories WHERE slug = ?", slug)!;
+
+describe("setStory writes the database before it deletes old files (CB-03)", () => {
+  test("a valid --thumbnail with a broken --background changes nothing", async () => {
+    const s = await c.lib.addStory({ name: "Truyện E" }); // generated thumbnail.png
+    const jpg = await makeJpeg();
+    await expect(c.lib.setStory(s.slug, { thumbnail: jpg, background: join(c.dir, "khong-co.png") })).rejects.toThrow();
+    const dir = c.lib.storyDir(s.slug);
+    expect(storyRow(s.slug).thumbnail_file).toBe("thumbnail.png");
+    expect(existsSync(join(dir, "thumbnail.png"))).toBe(true); // the old file is still there
+    expect(existsSync(join(dir, "thumbnail.jpg"))).toBe(false); // nothing half-written
+  });
+
+  test("the old thumbnail is removed only after the database points at the new one", async () => {
+    const s = await c.lib.addStory({ name: "Truyện F" });
+    const jpg = await makeJpeg();
+    const seen: string[] = [];
+    const lib = c.lib as unknown as { doRm: (p: string) => Promise<void> };
+    const real = lib.doRm.bind(c.lib);
+    lib.doRm = async (p: string) => {
+      seen.push(`${p.endsWith("thumbnail.png") ? "rm-old" : "rm"}:${storyRow(s.slug).thumbnail_file}`);
+      return real(p);
+    };
+    await c.lib.setStory(s.slug, { thumbnail: jpg });
+    expect(seen).toContain("rm-old:thumbnail.jpg"); // the row already said thumbnail.jpg when the old png went
+    expect(existsSync(join(c.lib.storyDir(s.slug), "thumbnail.png"))).toBe(false);
   });
 });

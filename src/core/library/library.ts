@@ -73,6 +73,7 @@ export type ChapterStatus = {
 };
 
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
+type ImageInfo = NonNullable<Awaited<ReturnType<typeof probeImage>>>;
 const sha256 = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 /** Drops a BOM and turns `\r\n` into `\n`; nothing else is touched (spec 3.5). */
@@ -282,10 +283,16 @@ export class Library {
     throw new InputError(`Đổi sang provider '${provider}' thì phải chọn luôn giọng (--voice).`);
   }
 
-  private async importImage(src: string, destBase: string, what: string): Promise<{ file: string; hash: string }> {
+  /** Checks that a file is an image ffmpeg can read, without writing anything. */
+  private async checkImage(src: string, what: string): Promise<ImageInfo> {
     if (!this.opts.tools) throw new ProcessingError("Chưa cấu hình ffmpeg.");
     const info = await probeImage(await this.opts.tools(), src);
     if (!info) throw new InputError(`${what} phải là ảnh JPG, PNG hoặc GIF đọc được: ${src}`);
+    return info;
+  }
+
+  private async importImage(src: string, destBase: string, what: string, checked?: ImageInfo): Promise<{ file: string; hash: string }> {
+    const info = checked ?? (await this.checkImage(src, what));
     const file = `${destBase}.${IMAGE_EXT[info.codec]}`;
     return { file, hash: await this.copyImage(src, file) };
   }
@@ -626,6 +633,11 @@ export class Library {
     const before = this.outdatedCount(s.id);
     const dir = this.storyDir(slug);
     const hasVideo = !!this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id);
+    // Check every image before anything is written: a bad one must leave files and database as they were.
+    const thumbInfo = p.thumbnail !== undefined ? await this.checkImage(p.thumbnail, "--thumbnail") : undefined;
+    const bgInfo = p.background !== undefined ? await this.checkImage(p.background, "--background") : undefined;
+    // Old files to delete, but only once the row points at the new ones.
+    const stale: string[] = [];
     const set: Record<string, string | number | null> = {};
     const base = (f: string) => f.slice(dir.length + 1);
     const ext = (f: string) => f.slice(f.lastIndexOf("."));
@@ -645,8 +657,8 @@ export class Library {
       }
     }
     if (p.thumbnail !== undefined) {
-      const t = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail");
-      if (t.file !== thumbFile) await this.doRm(thumbFile).catch(() => {});
+      const t = await this.importImage(p.thumbnail, join(dir, "thumbnail"), "--thumbnail", thumbInfo);
+      if (t.file !== thumbFile) stale.push(thumbFile);
       thumbFile = t.file;
       set.thumbnail_file = base(thumbFile);
       set.thumbnail_auto = 0;
@@ -664,14 +676,14 @@ export class Library {
     // The background follows the thumbnail when asked, or when it is a copy of it and no video would go out of date.
     const follow = p.backgroundFromThumbnail || (thumbChanged && s.bg_from_thumbnail && !hasVideo && p.background === undefined);
     if (p.background !== undefined) {
-      const b = await this.importImage(p.background, join(dir, "background"), "--background");
-      if (join(dir, s.bg_file) !== b.file) await this.doRm(join(dir, s.bg_file)).catch(() => {});
+      const b = await this.importImage(p.background, join(dir, "background"), "--background", bgInfo);
+      if (join(dir, s.bg_file) !== b.file) stale.push(join(dir, s.bg_file));
       set.bg_file = base(b.file);
       set.bg_hash = b.hash;
       set.bg_from_thumbnail = 0;
     } else if (follow) {
       const dest = join(dir, `background${ext(thumbFile)}`);
-      if (join(dir, s.bg_file) !== dest) await this.doRm(join(dir, s.bg_file)).catch(() => {});
+      if (join(dir, s.bg_file) !== dest) stale.push(join(dir, s.bg_file));
       set.bg_file = base(dest);
       set.bg_hash = await this.copyImage(thumbFile, dest);
       set.bg_from_thumbnail = 1;
@@ -680,6 +692,7 @@ export class Library {
     if (keys.length > 0) {
       this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k] ?? null), s.id);
     }
+    for (const f of stale) await this.doRm(f).catch(() => {}); // the row is saved: a file that cannot be removed is only a leftover
     return { ...this.storyInfo(this.storyById(s.id)), affectedChapters: Math.max(0, this.outdatedCount(s.id) - before), warnings };
   }
 
