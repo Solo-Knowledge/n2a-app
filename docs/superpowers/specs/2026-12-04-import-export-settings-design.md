@@ -275,7 +275,7 @@ n2a settings import FILE [--yes] [--json]
 
 ## 10. Việc cần làm sơ bộ
 
-Giai đoạn 1 (app + lõi):
+Giai đoạn 1 (app + lõi), **đã làm xong** (2026-12-04):
 1. `core/providers/transfer.ts`: kiểu file, xuất, kiểm tra, kế hoạch, áp dụng một lần ghi + test.
 2. `core/library/settings-transfer.ts`: thêm `defaults` vào xuất, kế hoạch và áp dụng + test.
 3. `src/main`: `Deps.dialogs.pickSettingsFile/saveSettingsFile`, ba lệnh `api.ts`, giới hạn 1 MiB, token kế hoạch + test `controller.test.ts`.
