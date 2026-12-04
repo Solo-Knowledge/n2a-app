@@ -485,6 +485,39 @@ describe("move, retitle, delete", () => {
     expect(await names(s2.slug)).toEqual(["00001 - Chương 3 Khởi đầu.mp4", "00002 - Chương 1 Khởi đầu.mp4", "00003 - Hai.mp4"]);
   });
 
+  test("files left as .tmp-<id> by a rename that died half way are put back and the rename finishes (D3)", async () => {
+    const { s, ids } = await ready();
+    const { rename, readdir: ls } = await import("node:fs/promises");
+    const out = c.lib.outDir(s.slug);
+    const row = c.lib.db.get("SELECT video_file FROM chapters WHERE id = ?", ids[0]!)!;
+    const home = String(row.video_file);
+    c.lib.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = 1 WHERE id = ?", "00009 - Đã đổi", ids[0]!);
+    // the process died after step 1: the files sit under the temporary name
+    await rename(join(out, `${home}.mp4`), join(out, `.tmp-${ids[0]}.mp4`));
+    const hadSrt = existsSync(join(out, `${home}.srt`));
+    if (hadSrt) await rename(join(out, `${home}.srt`), join(out, `.tmp-${ids[0]}.srt`));
+    const warnings = await c.lib.retryPending();
+    expect(warnings).toEqual([]);
+    const left = await ls(out);
+    expect(left.filter((n) => n.startsWith(".tmp-"))).toEqual([]);
+    expect(left).toContain("00009 - Đã đổi.mp4");
+    if (hadSrt) expect(left).toContain("00009 - Đã đổi.srt");
+    expect(c.lib.db.get("SELECT video_file, rename_pending FROM chapters WHERE id = ?", ids[0]!)).toMatchObject({ video_file: "00009 - Đã đổi", rename_pending: 0 });
+  });
+
+  test("a .tmp-<id> file next to the real one is not overwritten: both stay and a warning says so (D3)", async () => {
+    const { s, ids } = await ready();
+    const { writeFile: wf, readFile: rf } = await import("node:fs/promises");
+    const out = c.lib.outDir(s.slug);
+    const home = String(c.lib.db.get("SELECT video_file FROM chapters WHERE id = ?", ids[0]!)!.video_file);
+    c.lib.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = 1 WHERE id = ?", "00009 - Đã đổi", ids[0]!);
+    await wf(join(out, `.tmp-${ids[0]}.mp4`), "giữ lại");
+    const warnings = await c.lib.retryPending();
+    expect(warnings.join("\n")).toContain(`.tmp-${ids[0]}.mp4`);
+    expect(await rf(join(out, `.tmp-${ids[0]}.mp4`), "utf8")).toBe("giữ lại");
+    expect(existsSync(join(out, `${home}.mp4`))).toBe(true);
+  });
+
   test("deleting a chapter removes its files and cache, shifts positions, drops it from jobs", async () => {
     const { s, ids } = await ready();
     const job = c.lib.createJob({ story: s.slug, chapters: [ids[1]!, ids[2]!] });

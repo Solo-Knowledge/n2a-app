@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   AiNotConfigured,
   getImageProvider,
@@ -1111,9 +1111,31 @@ export class Library {
     const rows = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND rename_pending = 1 AND video_file IS NOT NULL", story.id);
     if (rows.length === 0) return warnings;
     const out = this.outDir(story.slug);
+    // Step 0: a process that died between step 1 and step 2 left `.tmp-<id>.*` where `video_file` still points: put them back.
+    // Both names present is not ours to settle (a file got in the way): keep both and say so.
+    const conflicted = new Set<unknown>();
+    for (const r of rows) {
+      const tmp = join(out, `.tmp-${r.id}`);
+      for (const ext of ["mp4", "srt"]) {
+        const held = `${tmp}.${ext}`;
+        const home = join(out, `${r.video_file}.${ext}`);
+        if (!existsSync(held)) continue;
+        if (existsSync(home)) {
+          warnings.push(`Còn file tạm ${basename(held)} bên cạnh "${r.video_file}.${ext}": n2a giữ cả hai, hãy xoá bản không cần.`);
+          conflicted.add(r.id);
+          continue;
+        }
+        try {
+          await this.doRename(held, home);
+        } catch (e) {
+          warnings.push(`Chưa khôi phục được "${r.video_file}.${ext}" từ file tạm: ${(e as Error).message}`);
+        }
+      }
+    }
     const moved: Row[] = [];
     // Step 1: every file to a temporary name, so no target name collides with a source name.
     for (const r of rows) {
+      if (conflicted.has(r.id)) continue; // renaming over the kept temp file would destroy it
       const tmp = join(out, `.tmp-${r.id}`);
       try {
         await this.doRename(join(out, `${r.video_file}.mp4`), `${tmp}.mp4`);
