@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
 import {
   audioBadge,
+  backgroundPreview,
+  bgFromThumbSend,
   cardFacts,
+  isImagePath,
   dataUrlBytes,
   defaultVoiceBlock,
   importActionLabel,
@@ -201,4 +204,25 @@ test("importChangeNote:what the user must know before an update is applied", () 
     "Audio đã cache của provider này sẽ không dùng lại",
   ]);
   expect(importChangeNote({ ...base, action: "update", changed: ["model"], cacheLost: true })).toEqual(["Audio đã cache của provider này sẽ không dùng lại"]);
+});
+
+test("backgroundPreview: the picked file wins, then the thumbnail when it is followed, then the saved background", () => {
+  expect(backgroundPreview({ picked: "P", fromThumb: true, thumb: "T", saved: "S" })).toBe("P");
+  expect(backgroundPreview({ picked: null, fromThumb: true, thumb: "T", saved: "S" })).toBe("T");
+  expect(backgroundPreview({ picked: null, fromThumb: false, thumb: "T", saved: "S" })).toBe("S");
+  expect(backgroundPreview({ picked: null, fromThumb: true, thumb: null, saved: "S" })).toBe("S");
+  expect(backgroundPreview({ picked: null, fromThumb: false, thumb: null, saved: null })).toBeNull();
+});
+
+test("bgFromThumbSend: only sent when newly checked or when the thumbnail changes under a checked box", () => {
+  expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: false })).toBeUndefined();
+  expect(bgFromThumbSend({ saved: false, checked: true, thumbChanged: false })).toBe(true);
+  expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: true })).toBe(true);
+  expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: true })).toBeUndefined();
+  expect(bgFromThumbSend({ saved: false, checked: false, thumbChanged: false })).toBeUndefined();
+});
+
+test("isImagePath: only jpg, jpeg, png, gif by the last extension of the file name", () => {
+  for (const ok of ["a.PNG", "C:\\x\\ảnh bìa.JPEG", "/t/a.gif", "/t/a.jpg"]) expect(isImagePath(ok)).toBe(true);
+  for (const bad of ["a.txt", "a.docx", "a.png.txt", "png", "", "/t.png/a", "C:\\x.png\\a"]) expect(isImagePath(bad)).toBe(false);
 });

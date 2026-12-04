@@ -233,3 +233,24 @@ export function importChangeNote(c: { action: ImportAction; changed: string[]; k
 /** Labels of the providers still ticked in the import box that need their key typed again. */
 export const importNeedKeyLabels = (ps: { id: string; label: string; needKey: boolean }[], on: Record<string, boolean>): string[] =>
   ps.filter((p) => p.needKey && on[p.id]).map((p) => p.label);
+
+/** The image shown under "Nền video": a file just picked, else the thumbnail when the background follows it, else the saved background. */
+export function backgroundPreview(o: { picked: string | null; fromThumb: boolean; thumb: string | null; saved: string | null }): string | null {
+  return o.picked ?? (o.fromThumb ? o.thumb : null) ?? o.saved;
+}
+
+/**
+ * Whether to send `backgroundFromThumbnail: true`. Opening and saving a story that already follows its thumbnail sends nothing
+ * (it would mark chapters out of date for no reason). A changed thumbnail under a checked box is sent explicitly: the background
+ * only follows a new thumbnail by itself while the story has no video, so this keeps the result equal to the preview.
+ */
+export function bgFromThumbSend(o: { saved: boolean; checked: boolean; thumbChanged: boolean }): true | undefined {
+  return o.checked && (!o.saved || o.thumbChanged) ? true : undefined;
+}
+
+/** Whether a picked or dropped path looks like an image the app reads (by the extension of its file name only; the content is checked when it is read and saved). */
+export function isImagePath(path: string): boolean {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 && ["jpg", "jpeg", "png", "gif"].includes(name.slice(dot + 1).toLowerCase());
+}

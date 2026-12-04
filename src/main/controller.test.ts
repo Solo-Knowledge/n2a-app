@@ -152,6 +152,33 @@ test("AI calls: summary, prompt, covers as data URLs, discard; none of them emit
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
+test("storyBackground returns the saved background as a data URL, null when the file is gone", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Kiếm Lai" });
+  events.length = 0;
+  expect((await call("storyBackground", "kiem-lai")).startsWith("data:image/png;base64,")).toBe(true);
+  const story = await call("story", "kiem-lai");
+  const lib = openLibrary(join(dir, "lib"), { processName: "cli" });
+  try {
+    await rm(join(lib.storyDir("kiem-lai"), story.background));
+  } finally {
+    lib.close();
+  }
+  expect(await call("storyBackground", "kiem-lai")).toBeNull();
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("imageData reads a picked image and refuses other files", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  events.length = 0;
+  await writeFile(join(dir, "a.png"), solidPng(16, 9));
+  await writeFile(join(dir, "a.txt"), "x");
+  expect((await call("imageData", join(dir, "a.png"))).startsWith("data:image/png;base64,")).toBe(true);
+  await expect(call("imageData", join(dir, "a.txt"))).rejects.toThrow("JPG, PNG hoặc GIF");
+  await expect(call("imageData", join(dir, "none.png"))).rejects.toThrow("Không đọc được ảnh");
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
 test("cancelAi stops a cover call that is still running", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   let open!: () => void;
