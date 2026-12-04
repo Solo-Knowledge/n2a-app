@@ -362,3 +362,10 @@ export const showClearImage = (value: string | undefined, hasHandler: boolean): 
 export function imageDataError(message: string | null): string | null {
   return message === null || message === "" ? null : message;
 }
+
+/** True when the saved key will be dropped on save: a key is saved, none typed, not cleared, and the address changed (same rule as main). */
+export function keyDroppedByAddress(o: { hasKey: boolean; clearKey: boolean; apiKey: string; savedBaseUrl?: string; baseUrl: string }): boolean {
+  if (!o.hasKey || o.clearKey || o.apiKey !== "" || o.savedBaseUrl === undefined) return false;
+  const norm = (u: string) => u.trim().replace(/\/+$/, "");
+  return norm(o.savedBaseUrl) !== norm(o.baseUrl);
+}

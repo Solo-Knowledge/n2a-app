@@ -20,6 +20,7 @@ import {
   storyFormControls,
   showClearImage,
   imageDataError,
+  keyDroppedByAddress,
   type StoryFormState,
   importDefaultChecked,
   importNeedKeyLabels,
@@ -321,4 +322,14 @@ test("imageDataError passes main's message through and is null when there is non
   expect(imageDataError(null)).toBeNull();
   expect(imageDataError("")).toBeNull();
   expect(imageDataError("Ảnh quá lớn (tối đa 25 MB).")).toBe("Ảnh quá lớn (tối đa 25 MB).");
+});
+
+test("keyDroppedByAddress: a saved key is dropped only when the address changes and no new key is typed", () => {
+  const base = { hasKey: true, clearKey: false, apiKey: "", savedBaseUrl: "http://a/v1", baseUrl: "http://a/v1/" };
+  expect(keyDroppedByAddress(base)).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1" })).toBe(true);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", apiKey: "new" })).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", clearKey: true })).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", hasKey: false })).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", savedBaseUrl: undefined })).toBe(false);
 });

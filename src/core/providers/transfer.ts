@@ -14,6 +14,7 @@ import {
   parseCustomEntry,
   readAiChoice,
   readCustomProviders,
+  sameAddress,
   validateCustomProvider,
 } from "./config";
 
@@ -292,7 +293,6 @@ export type AiChange = { slot: AiSlot; from: string | null; to: string };
 export type ProviderPlan = { providers: ProviderChange[]; ai: AiChange[]; warnings: string[] };
 export type ProviderChoices = { skip: string[]; skipAi: AiSlot[] };
 
-const normUrl = (u: string) => u.trim().replace(/\/+$/, "");
 /** JSON with sorted keys, so two objects with the same content compare equal. */
 const stable = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
@@ -303,7 +303,7 @@ const providersOf = (cur: UserConfig): Record<string, unknown> => (isObject(cur.
 function differences(have: CustomProviderConfig, want: ExportedProvider): string[] {
   const out: string[] = [];
   if (have.label !== want.label) out.push("label");
-  if (normUrl(have.baseUrl) !== normUrl(want.baseUrl)) out.push("baseUrl");
+  if (!sameAddress(have.baseUrl, want.baseUrl)) out.push("baseUrl");
   if (have.model !== want.model) out.push("model");
   if (stable(have.extra) !== stable(want.extra)) out.push("extra");
   if (have.kind === "tts" && want.kind === "tts") {
@@ -345,9 +345,9 @@ function planFromConfig(file: SettingsFile, cur: UserConfig, choices: ProviderCh
       changes.push({ ...base, action: "same", changed, keyDropped: false, cacheLost: false, needKey: want.hadKey && exist.apiKey === "" });
       continue;
     }
-    const sameAddress = normUrl(exist.baseUrl) === normUrl(want.baseUrl);
-    const apiKey = sameAddress ? exist.apiKey : "";
-    const keyDropped = !sameAddress && exist.apiKey !== "";
+    const same = sameAddress(exist.baseUrl, want.baseUrl);
+    const apiKey = same ? exist.apiKey : "";
+    const keyDropped = !same && exist.apiKey !== "";
     changes.push({
       ...base,
       action: "update",

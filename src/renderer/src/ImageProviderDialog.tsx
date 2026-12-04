@@ -105,7 +105,7 @@ export function ImageProviderDialog({
   return (
     <Modal title={provider ? provider.label : kind === "image" ? "Thêm provider tạo ảnh" : "Thêm provider văn bản"} onClose={() => guard(onClose)} wide>
       <div className="form">
-        <CustomFields kind={kind} form={form} hasKey={provider?.values?.hasKey ?? false} extraError={formError} onChange={edit} />
+        <CustomFields kind={kind} form={form} hasKey={provider?.values?.hasKey ?? false} savedBaseUrl={provider?.values?.baseUrl} extraError={formError} onChange={edit} />
         <div className="test-row">
           <button type="button" onClick={runTest} disabled={test.state === "busy" || !draft}>
             {test.state === "busy" && <LoaderCircle size={14} className="spin" />}Kiểm tra kết nối

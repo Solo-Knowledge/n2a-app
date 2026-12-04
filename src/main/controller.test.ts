@@ -421,6 +421,18 @@ test("saveProvider: a blank key keeps the saved one, clearKey empties it, a type
   expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("k2");
 });
 
+test("editing the baseUrl drops the saved key, in saveProvider and in the connection test (no key to a new address)", async () => {
+  const { id } = await call("createProvider", "tts", ttsForm({ baseUrl: "http://a.example/v1" }));
+  await call("saveProvider", id, ttsForm({ baseUrl: "http://a.example/v1/", apiKey: "" })); // same address (a trailing slash)
+  expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("sk-1");
+  await call("testProvider", id, "tts", ttsForm({ baseUrl: "http://b.example/v1", apiKey: "" }));
+  expect((created.at(-1)!.draft as { apiKey: string }).apiKey).toBe("");
+  await call("saveProvider", id, ttsForm({ baseUrl: "http://b.example/v1", apiKey: "" }));
+  expect(readCustomProvider(id, cfgEnv())).toMatchObject({ baseUrl: "http://b.example/v1", apiKey: "" });
+  await call("saveProvider", id, ttsForm({ baseUrl: "http://c.example/v1", apiKey: "fresh" })); // a typed key wins
+  expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("fresh");
+});
+
 test("a reserved extra key, a bad URL or a bad kind is an InputError and saves nothing", async () => {
   const bad = await ctl.invoke("createProvider", ["tts", ttsForm({ extra: { voice: "x" } })]);
   expect(bad).toMatchObject({ ok: false, error: { code: "InputError" } });

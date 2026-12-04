@@ -8,6 +8,12 @@ import { readUserConfig, updateUserConfig, type UserConfig } from "../user-confi
 type Env = Record<string, string | undefined>;
 
 /** The only list of kinds: adding one ("text") is a change here. */
+/** Two Base URLs name the same address when they differ only by spaces or a trailing "/". A key may stay only across the same address. */
+export function sameAddress(a: string, b: string): boolean {
+  const norm = (u: string) => u.trim().replace(/\/+$/, "");
+  return norm(a) === norm(b);
+}
+
 export const CUSTOM_KINDS = ["tts", "image", "text"] as const;
 export type CustomKind = (typeof CUSTOM_KINDS)[number];
 

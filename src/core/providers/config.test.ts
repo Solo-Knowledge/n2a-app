@@ -9,6 +9,7 @@ import {
   type CustomTTSConfig,
   listCustomProviders,
   newCustomId,
+  sameAddress,
   newProviderId,
   parseCustomEntry,
   readCustomProvider,
@@ -219,4 +220,9 @@ test("validateCustomProvider refuses a Base URL with a user name or password, an
     expect(err!.message).not.toContain("SECRETPASS");
   }
   expect(() => validateCustomProvider(cfg("http://host:8080/v1?x=1"))).not.toThrow();
+});
+
+test("sameAddress ignores spaces and a trailing slash only", () => {
+  expect(sameAddress("http://x/v1/", "http://x/v1 ")).toBe(true);
+  expect(sameAddress("http://x/v1", "http://y/v1")).toBe(false);
 });

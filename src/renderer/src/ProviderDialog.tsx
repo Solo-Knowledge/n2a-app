@@ -168,7 +168,7 @@ export function ProviderDialog({
         <div className="form">
           {!builtin && (
             <>
-              <CustomFields kind="tts" form={form} hasKey={provider?.values?.hasKey ?? false} extraError={formError} onChange={edit} />
+              <CustomFields kind="tts" form={form} hasKey={provider?.values?.hasKey ?? false} savedBaseUrl={provider?.values?.baseUrl} extraError={formError} onChange={edit} />
               {provider && <p className="muted">{EDIT_NOTE}</p>}
               <div className="test-row">
                 <button type="button" onClick={runTest} disabled={test.state === "busy" || !formReady}>
