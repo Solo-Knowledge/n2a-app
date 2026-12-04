@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  audioBadge,
   cardFacts,
   dataUrlBytes,
   defaultVoiceBlock,
@@ -26,6 +27,18 @@ test("videoBadge", () => {
   expect(videoBadge({ state: "lech", reasons: ["noi-dung", "nen"], notes: [] })).toEqual({ tone: "warn", text: "Lệch: nội dung, nền" });
   expect(videoBadge({ state: "mat-file", reasons: [], notes: ["x"] })).toEqual({ tone: "warn", text: "Mất file video (x)" });
   expect(videoBadge({ state: "chua-co", reasons: [], notes: [] })).toEqual({ tone: "none", text: "Chưa có video" });
+});
+test("audioBadge", () => {
+  const H = 3_600_000;
+  const now = 1_000_000_000;
+  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now + 30.5 * H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · còn ~31 giờ" });
+  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now + 31 * H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · còn ~31 giờ" });
+  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now + 0.5 * H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · sắp hết hạn" });
+  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now - H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · sắp hết hạn" });
+  expect(audioBadge({ audio: "san-sang", audioExpiresAt: null }, now)).toEqual({ tone: "ok", text: "Có âm thanh" });
+  expect(audioBadge({ audio: "mot-phan", audioExpiresAt: now + H }, now)).toEqual({ tone: "warn", text: "Âm thanh chưa đủ" });
+  expect(audioBadge({ audio: "can-tao", audioExpiresAt: null }, now)).toEqual({ tone: "none", text: "Cần tạo TTS mới" });
+  expect(audioBadge({ audio: "dang-xu-ly", audioExpiresAt: null }, now)).toEqual({ tone: "run", text: "Đang xử lý" });
 });
 test("jobBadge", () => {
   expect(jobBadge(null)).toBeNull();

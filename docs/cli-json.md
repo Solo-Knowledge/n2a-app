@@ -30,7 +30,8 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 | Lệnh | Đối tượng |
 |---|---|
 | `library init` | `{ path, created }` |
-| `defaults show` | `{ provider, voice, rate, autoJob }` |
+| `defaults show` | `{ provider, voice, rate, autoJob, workKeepHours }` |
+| `settings set` | như `defaults show` (cờ: `--auto-job on\|off`, `--keep-hours N` là số giờ giữ file tạm, 0–720, 0 = không giữ; cần ít nhất một cờ) |
 | `defaults set` | như `defaults show` + `affectedChapters`, `affectedStories`, `warnings` (cờ: `--provider P --voice V --rate R`, và `--keep <slug>` lặp được, xem dưới) |
 | `story add` | `{ id, slug, name, description, thumbnail, thumbnailGenerated, background, backgroundFromThumbnail, warnings }` |
 | `story list` | `[ { id, slug, name, description, sourceUrl, chapters, withVideo, outdated } ]` |
@@ -49,7 +50,7 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 | `job retry` | `{ jobId, retried, skipped }` |
 | `job retry-failed` | như `job create` |
 | `queue pause` / `resume` | `{ paused, reason }` |
-| `cache clean` | `{ removed, freedBytes }` |
+| `cache clean` | `{ removed, freedBytes, skipped, active }` (`active`: chương được giữ lại vì đang nằm trong job chưa xong; `skipped`: chương không đổi tên/xoá được, thường do file đang bị khoá) |
 
 **Giọng = cặp provider + giọng.** Provider là `edge` hoặc id của một provider TTS custom (`c-xxxxxx`, khai báo trong app, lưu trong `config.json`; CLI không có lệnh khai báo). `n2a voices --json` (không có `--provider`) liệt kê giọng của mọi provider TTS: mảng `{ provider, id, name, language, gender }`; giọng `*` là giọng mặc định của model. Id provider ảnh không dùng làm giọng được (`InputError`).
 - Lần đầu mở một thư viện cũ có truyện hoặc giọng mặc định dùng Azure/Google/OpenAI (đã bỏ), lệnh thư viện in **một lần** ra stderr câu báo chúng đã được chuyển về giọng mặc định/Edge; câu này không bao giờ vào stdout `--json`.
@@ -63,11 +64,12 @@ Mã thoát chung: `0` thành công · `1` lỗi xử lý · `2` lỗi đầu và
 - Provider không còn (hoặc là provider ảnh): lỗi `InputError` (mã 2), thông điệp `Provider '<id>' không còn tồn tại. Hãy chọn giọng khác cho truyện.`
 - `defaults set --provider P --voice V --keep <slug> --keep <slug2>`: khi đổi giọng mặc định, các truyện đang theo mặc định đi theo giọng mới, trừ những truyện nêu trong `--keep`: chúng được ghim vào giọng mặc định cũ (cả provider lẫn giọng). Mỗi slug trong `--keep` phải là truyện đang theo mặc định, nếu không là `InputError` và không đổi gì. `--keep` không có tác dụng khi giọng không đổi.
 
-**Trạng thái chương:** `{ id, position, title, sourceUrl, state, reasons, notes, videoFile, durationS, renamePending }`
+**Trạng thái chương:** `{ id, position, title, sourceUrl, state, reasons, notes, videoFile, durationS, renamePending, audio, audioExpiresAt }`
 
 - `state`: `chua-co-video` · `co-video` · `lech` · `mat-file`.
 - `reasons` (khi `lech`): `noi-dung` · `giong-toc-do` · `nen`.
 - `notes`: ví dụ `"thiếu phụ đề"`, `"chờ đổi tên file"`.
+- `audio`: giọng đã đọc còn giữ lại để render lại (spec `2026-12-04-file-tam-giu-lai`): `dang-xu-ly` (chương nằm trong job chưa xong) · `san-sang` (còn đủ giọng, khớp văn bản/giọng/tốc độ hiện tại) · `mot-phan` (còn một phần) · `can-tao` (cần tạo mới). `audioExpiresAt`: mốc hết hạn (ms, cùng đơn vị `work_used_at`) cho `san-sang`/`mot-phan`, còn lại `null`. Chỉ là gợi ý: đổi `baseUrl`/`model` của provider custom không làm `audio` đổi dù pipeline sẽ đọc lại.
 
 **Trạng thái job:** `cho` · `dang-chay` · `tam-dung` · `xong` · `xong-co-loi` · `da-huy`. **Trạng thái mục trong job:** `cho` · `dang-lam` · `xong` · `loi` · `bo-qua`.
 

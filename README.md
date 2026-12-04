@@ -79,7 +79,7 @@ n2a voices --lang vi
 | `--concurrency` | Số lượt gửi cùng lúc (mặc định 2) |
 | `--keep-work` | Giữ thư mục `.n2a` sau khi xong |
 
-Bị lỗi mạng hoặc bấm Ctrl+C giữa chừng: chạy lại đúng lệnh cũ, các đoạn đã đọc được lấy từ cache. ffmpeg đã đi kèm; muốn dùng bản khác thì đặt `N2A_FFMPEG`/`N2A_FFPROBE`.
+Bị lỗi mạng hoặc bấm Ctrl+C giữa chừng: chạy lại đúng lệnh cũ, các đoạn đã đọc được lấy từ cache. Giọng đã đọc được giữ lại sau khi render (mặc định 48 giờ kể từ lần cuối dùng đến) để render lại, ví dụ khi đổi ảnh bìa, mà không phải đọc lại: chỉnh bằng `n2a settings set --keep-hours N` (0 = không giữ) hoặc trong Cài đặt của app, dọn tay bằng `n2a cache clean`. ffmpeg đã đi kèm; muốn dùng bản khác thì đặt `N2A_FFMPEG`/`N2A_FFPROBE`.
 
 Mã thoát: 0 thành công · 1 lỗi khi đọc hoặc ghép · 2 lỗi đầu vào hoặc tham số · 130 bị ngắt.
 

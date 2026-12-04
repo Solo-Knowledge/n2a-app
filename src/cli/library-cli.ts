@@ -292,7 +292,13 @@ const COMMANDS: Record<string, Command> = {
   "job delete": { handler: (lib, _v, pos) => (need(pos, 1, "job delete <id>"), lib.deleteJob(int("id", pos[0]))), format: (r) => `Đã xoá job #${r.jobId}` },
   "queue pause": { handler: (lib) => lib.pauseQueue(), format: () => "Đã tạm dừng hàng chờ." },
   "queue resume": { handler: (lib) => lib.resumeQueue(), format: () => "Đã cho hàng chờ chạy tiếp." },
-  "cache clean": { handler: (lib) => lib.cleanCache(), format: (r) => `Đã xoá cache của ${r.removed} chương, giải phóng ${(r.freedBytes / 1048576).toFixed(1)} MB.` },
+  "cache clean": {
+    handler: (lib) => lib.cleanCache(),
+    format: (r) =>
+      `Đã xoá cache của ${r.removed} chương, giải phóng ${(r.freedBytes / 1048576).toFixed(1)} MB.` +
+      (r.active > 0 ? ` Giữ lại ${r.active} chương đang xử lý.` : "") +
+      (r.skipped > 0 ? ` Bỏ qua ${r.skipped} chương không xoá được.` : ""),
+  },
 };
 
 const GROUPS = new Set(["defaults", "settings", "story", "chapter", "job", "queue", "cache", "library"]);
