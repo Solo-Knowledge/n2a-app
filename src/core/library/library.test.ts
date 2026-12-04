@@ -238,6 +238,86 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
   });
 });
 
+describe("audio state of a chapter", () => {
+  const H = 3_600_000;
+  async function rendered() {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    const [id] = await addChapters(s.slug, 1);
+    await run(c.lib);
+    return { s, id: id! };
+  }
+  const audio = async (slug: string) => (await stateOf(slug))[0]!;
+
+  test("audio is san-sang after a render, with the expiry", async () => {
+    const { s, id } = await rendered();
+    const used = c.lib.chapterRow(id).work_used_at as number;
+    expect(await audio(s.slug)).toMatchObject({ audio: "san-sang", audioExpiresAt: used + 48 * H });
+    expect((await c.lib.showChapter(id)).audio).toBe("san-sang");
+  });
+
+  test("audio is can-tao when the text, the voice or the speed changed", async () => {
+    const { s, id } = await rendered();
+    await c.lib.setStory(s.slug, { voice: "fake-en" });
+    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+    await c.lib.setStory(s.slug, { voice: null });
+    expect((await audio(s.slug)).audio).toBe("san-sang");
+    await c.lib.setDefaults({ rate: 1.25 });
+    expect((await audio(s.slug)).audio).toBe("can-tao");
+    await c.lib.setDefaults({ rate: 1 });
+    expect((await audio(s.slug)).audio).toBe("san-sang");
+    await c.lib.updateChapter(id, await textFile(c.dir, "n.txt", chapterText(1, "Thêm câu mới. ")));
+    expect((await audio(s.slug)).audio).toBe("can-tao");
+  });
+
+  test("audio is can-tao when the work dir was deleted by hand", async () => {
+    const { s, id } = await rendered();
+    const { rm } = await import("node:fs/promises");
+    await rm(c.lib.workDir(id), { recursive: true });
+    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+  });
+
+  test("audio is mot-phan after a cancelled run and san-sang after it resumes", async () => {
+    c.lib.setSettings({ autoJob: false });
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    const { id } = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "l.txt", chapterText(1, "Một câu khá dài để chia thành nhiều đoạn nhỏ. ".repeat(40))) });
+    const j = c.lib.createJob({ story: s.slug });
+    const fake = new FakeProvider({ maxChunkChars: 60, delayMs: 40, onCall: () => { if (fake.calls.length === 3) c.lib.cancelJob(j.jobId); } });
+    await run(c.lib, fake);
+    expect(c.lib.getJob(j.jobId).status).toBe("da-huy");
+    expect(await audio(s.slug)).toMatchObject({ audio: "mot-phan" });
+    expect((await audio(s.slug)).audioExpiresAt).toBe((c.lib.chapterRow(id).work_used_at as number) + 48 * H);
+    c.lib.createJob({ story: s.slug });
+    const again = new FakeProvider({ maxChunkChars: 60 });
+    await run(c.lib, again);
+    expect(again.calls.length).toBeGreaterThan(0);
+    expect((await audio(s.slug)).audio).toBe("san-sang");
+  });
+
+  test("audio is dang-xu-ly while the chapter is in an unfinished job", async () => {
+    const { s } = await rendered();
+    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    c.lib.createJob({ story: s.slug });
+    expect((await audio(s.slug)).audio).toBe("dang-xu-ly");
+  });
+
+  test("audio is can-tao for a chapter that never rendered", async () => {
+    c.lib.setSettings({ autoJob: false });
+    const s = await addStory();
+    await addChapters(s.slug, 1);
+    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+  });
+
+  test("a work_used_at in the future still gives a finite audioExpiresAt", async () => {
+    const { s, id } = await rendered();
+    c.lib.db.run("UPDATE chapters SET work_used_at = ? WHERE id = ?", Date.now() + 1000 * H, id);
+    const a = await audio(s.slug);
+    expect(a.audio).toBe("san-sang");
+    expect(Number.isFinite(a.audioExpiresAt)).toBe(true);
+  });
+});
+
 describe("story description", () => {
   test("set, show, clear, never outdates videos", async () => {
     c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");

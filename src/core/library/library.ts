@@ -54,6 +54,8 @@ export type LibraryOptions = {
 
 export type ChapterState = "chua-co-video" | "co-video" | "lech" | "mat-file";
 export type OutdatedReason = "noi-dung" | "giong-toc-do" | "nen";
+/** What is left of a chapter's voice: in a job, ready to re-render, partly there, or has to be made again. */
+export type AudioState = "dang-xu-ly" | "san-sang" | "mot-phan" | "can-tao";
 export type ChapterStatus = {
   id: number;
   position: number;
@@ -65,6 +67,9 @@ export type ChapterStatus = {
   videoFile: string | null;
   durationS: number | null;
   renamePending: boolean;
+  audio: AudioState;
+  /** When the kept voice expires (for san-sang and mot-phan), else null. */
+  audioExpiresAt: number | null;
 };
 
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
@@ -161,7 +166,8 @@ export class Library {
     return reasons;
   }
 
-  chapterStatus(ch: Row, story: Row, defaults: Row): ChapterStatus {
+  /** `active` = ids (as strings) of chapters in an unfinished job; computed here when the caller has no list of its own. */
+  chapterStatus(ch: Row, story: Row, defaults: Row, active: Set<string> = this.cacheInUse()): ChapterStatus {
     const reasons = this.reasonsFor(ch, story, defaults);
     const notes: string[] = [];
     let state: ChapterState;
@@ -172,6 +178,7 @@ export class Library {
       if (!existsSync(join(this.outDir(story.slug), `${ch.video_file}.srt`))) notes.push("thiếu phụ đề");
     }
     if (ch.rename_pending) notes.push("chờ đổi tên file");
+    const { audio, audioExpiresAt } = this.audioOf(ch, story, defaults, active);
     return {
       id: ch.id,
       position: ch.position,
@@ -183,6 +190,22 @@ export class Library {
       videoFile: ch.video_file,
       durationS: ch.video_duration,
       renamePending: !!ch.rename_pending,
+      audio,
+      audioExpiresAt,
+    };
+  }
+
+  /** Spec 5.8: one existsSync per chapter; the snapshot says whether what the cache holds still fits the chapter. */
+  private audioOf(ch: Row, story: Row, defaults: Row, active: Set<string>): { audio: AudioState; audioExpiresAt: number | null } {
+    if (active.has(String(ch.id))) return { audio: "dang-xu-ly", audioExpiresAt: null };
+    const none = { audio: "can-tao" as const, audioExpiresAt: null };
+    if (ch.work_text_hash === null || !existsSync(this.workDir(ch.id))) return none;
+    const eff = this.effective(story, defaults);
+    if (ch.work_text_hash !== ch.text_hash || ch.work_provider !== eff.provider || ch.work_voice !== eff.voice || ch.work_rate !== eff.rate) return none;
+    const used = ch.work_used_at as number | null;
+    return {
+      audio: ch.work_complete ? "san-sang" : "mot-phan",
+      audioExpiresAt: used === null ? null : used + (defaults.work_keep_hours as number) * 3_600_000,
     };
   }
 
@@ -539,7 +562,8 @@ export class Library {
   async showStory(slug: string) {
     const s = this.storyRow(slug);
     const defaults = this.settingsRow();
-    const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults));
+    const active = this.cacheInUse();
+    const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active));
     return { ...this.storyInfo(s), chapterList: chapters };
   }
 
@@ -955,11 +979,12 @@ export class Library {
   async getStatus(slug?: string, o: { outdated?: boolean } = {}) {
     const defaults = this.settingsRow();
     const stories = slug ? [this.storyRow(slug)] : this.db.all("SELECT * FROM stories ORDER BY sort_order, id");
+    const active = this.cacheInUse();
     return {
       defaults: this.getDefaults(),
       queue: this.queueInfo(),
       stories: stories.map((s) => {
-        let chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults));
+        let chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active));
         if (o.outdated) chapters = chapters.filter((c) => c.state === "lech" || c.state === "mat-file");
         return { slug: s.slug as string, name: s.name as string, chapters };
       }),
@@ -1267,9 +1292,10 @@ export class Library {
       } else ids = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`).map((r) => r.id);
       // Chapters whose file vanished also have no video to play.
       const defaults = this.settingsRow();
+      const active = this.cacheInUse();
       for (const s of p.story !== undefined ? [this.storyRow(p.story)] : this.db.all("SELECT * FROM stories ORDER BY sort_order")) {
         for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL ORDER BY position", s.id)) {
-          if (this.chapterStatus(c, s, defaults).state === "mat-file") ids.push(c.id);
+          if (this.chapterStatus(c, s, defaults, active).state === "mat-file") ids.push(c.id);
         }
       }
     } else {
