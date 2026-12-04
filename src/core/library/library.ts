@@ -873,6 +873,15 @@ export class Library {
     await writeFile(this.textPath(slug, id), text, "utf8");
   }
 
+  /** Writes the text to a temporary file next to its final place; the caller renames it. A crash leaves only a `.new-*` file. */
+  private async stageText(slug: string, text: string): Promise<string> {
+    const dir = join(this.storyDir(slug), "text");
+    await mkdir(dir, { recursive: true });
+    const tmp = join(dir, `.new-${randomUUID()}.txt`);
+    await writeFile(tmp, text, "utf8");
+    return tmp;
+  }
+
   async addChapter(slug: string, p: { input: string; title?: string; sourceUrl?: string }) {
     const story = this.storyRow(slug);
     const text = await this.readInput(p.input);
@@ -896,18 +905,34 @@ export class Library {
       }
     }
     const finalTitle = title ?? deriveTitle(text);
-    const { id, jobId } = this.db.tx(() => {
-      const position = (this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", story.id)!.n as number) + 1;
-      const id = this.db.run(
-        "INSERT INTO chapters (story_id, position, title, source_url, text_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        story.id, position, finalTitle, p.sourceUrl || null, hash, this.now(), this.now(),
-      ).id;
-      return { id, jobId: this.settingsRow().auto_job ? this.addToAutoJob(id) : null };
-    });
+    // The text goes to disk first (under a temporary name), then the rows, then the rename to text/<id>.txt: a failure in
+    // between is undone here, and a crash leaves at worst a `.new-*` file or (in the tiny window after the transaction) a chapter
+    // without its text file (spec 2026-12-04-dot1, CB-05).
+    const tmp = await this.stageText(slug, text);
+    let id: number;
+    let jobId: number | null;
     try {
-      await this.writeText(slug, id, text);
+      ({ id, jobId } = this.db.tx(() => {
+        const position = (this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", story.id)!.n as number) + 1;
+        const id = this.db.run(
+          "INSERT INTO chapters (story_id, position, title, source_url, text_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          story.id, position, finalTitle, p.sourceUrl || null, hash, this.now(), this.now(),
+        ).id;
+        return { id, jobId: this.settingsRow().auto_job ? this.addToAutoJob(id) : null };
+      }));
     } catch (e) {
-      this.db.run("DELETE FROM chapters WHERE id = ?", id);
+      await this.doRm(tmp).catch(() => {});
+      throw e;
+    }
+    try {
+      await this.doRename(tmp, this.textPath(slug, id));
+    } catch (e) {
+      this.db.tx(() => {
+        this.db.run("DELETE FROM job_items WHERE chapter_id = ?", id);
+        this.db.run("DELETE FROM chapters WHERE id = ?", id);
+        this.db.run("DELETE FROM jobs WHERE id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
+      });
+      await this.doRm(tmp).catch(() => {});
       throw e;
     }
     return { id, slug, action: "added" as const, jobId, warnings };

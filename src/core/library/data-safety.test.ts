@@ -1,6 +1,6 @@
 // Regression tests for data loss in Library (review 2026-12-04: FT-08/CB-01, CB-02, CB-03, CB-05).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -167,5 +167,39 @@ describe("setStory writes the database before it deletes old files (CB-03)", () 
     await c.lib.setStory(s.slug, { thumbnail: jpg });
     expect(seen).toContain("rm-old:thumbnail.jpg"); // the row already said thumbnail.jpg when the old png went
     expect(existsSync(join(c.lib.storyDir(s.slug), "thumbnail.png"))).toBe(false);
+  });
+});
+
+describe("addChapter leaves nothing behind when the text cannot be written (CB-05)", () => {
+  const counts = () => ({
+    chapters: c.lib.db.all("SELECT 1 FROM chapters").length,
+    items: c.lib.db.all("SELECT 1 FROM job_items").length,
+    jobs: c.lib.db.all("SELECT 1 FROM jobs").length,
+  });
+
+  test("the text folder cannot be used: no chapter, no job item, no job", async () => {
+    const s = await c.lib.addStory({ name: "Truyện G" });
+    const textDir = join(c.lib.storyDir(s.slug), "text");
+    rmSync(textDir, { recursive: true });
+    writeFileSync(textDir, "không phải thư mục", "utf8"); // mkdir/writeFile under it fail
+    const f = await textFile(c.dir, "g.txt", chapterText(1));
+    await expect(c.lib.addChapter(s.slug, { input: f })).rejects.toThrow();
+    expect(counts()).toEqual({ chapters: 0, items: 0, jobs: 0 });
+  });
+
+  test("the final rename fails after the row was added: the row, its job item and the empty job are undone", async () => {
+    const s = await c.lib.addStory({ name: "Truyện H" });
+    failRenameTo = /text[\\/]\d+\.txt$/;
+    const f = await textFile(c.dir, "h.txt", chapterText(1));
+    await expect(c.lib.addChapter(s.slug, { input: f })).rejects.toThrow();
+    expect(counts()).toEqual({ chapters: 0, items: 0, jobs: 0 });
+    expect(readdirSync(join(c.lib.storyDir(s.slug), "text"))).toEqual([]); // no .new-* left
+  });
+
+  test("a normal add still produces text/<id>.txt and one job item", async () => {
+    const s = await c.lib.addStory({ name: "Truyện I" });
+    const id = await addChapter(s.slug);
+    expect(readdirSync(join(c.lib.storyDir(s.slug), "text"))).toEqual([`${id}.txt`]);
+    expect(counts()).toMatchObject({ chapters: 1, items: 1, jobs: 1 });
   });
 });
