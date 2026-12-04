@@ -212,3 +212,7 @@ export function importChangeNote(c: { action: ImportAction; changed: string[]; k
   if (c.cacheLost) out.push("Audio đã cache của provider này sẽ không dùng lại");
   return out;
 }
+
+/** Labels of the providers still ticked in the import box that need their key typed again. */
+export const importNeedKeyLabels = (ps: { id: string; label: string; needKey: boolean }[], on: Record<string, boolean>): string[] =>
+  ps.filter((p) => p.needKey && on[p.id]).map((p) => p.label);

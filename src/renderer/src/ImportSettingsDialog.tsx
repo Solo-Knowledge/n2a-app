@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, errorText } from "./api";
 import { Modal, useUi } from "./ui";
-import { importActionLabel, importChangeNote, importDefaultChecked, voiceName } from "./view";
+import { importActionLabel, importChangeNote, importDefaultChecked, importNeedKeyLabels, voiceName } from "./view";
 
 type Preview = NonNullable<Awaited<ReturnType<typeof api.previewImportSettings>>>;
 type Report = Awaited<ReturnType<typeof api.applyImportSettings>>;
@@ -100,8 +100,8 @@ export function ImportSettingsDialog({ preview, onClose }: { preview: Preview; o
               : " (không đổi)"}
           </label>
         )}
-        {plan.providers.some((p) => p.needKey) && (
-          <p className="muted">Cần nhập key sau khi nhập: {plan.providers.filter((p) => p.needKey).map((p) => p.label).join(", ")}.</p>
+        {importNeedKeyLabels(plan.providers, on).length > 0 && (
+          <p className="muted">Cần nhập key sau khi nhập: {importNeedKeyLabels(plan.providers, on).join(", ")}.</p>
         )}
         {plan.warnings.map((w, i) => <p key={i} className="warn-text">{w}</p>)}
       </div>

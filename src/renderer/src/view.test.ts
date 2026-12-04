@@ -6,6 +6,7 @@ import {
   importActionLabel,
   importChangeNote,
   importDefaultChecked,
+  importNeedKeyLabels,
   jobBadge,
   jobCounts,
   jobsHeadline,
@@ -166,7 +167,17 @@ test("importActionLabel and importDefaultChecked: add and update are on by defau
   expect(importDefaultChecked("same")).toBe(false);
 });
 
-test("importChangeNote: what the user must know before an update is applied", () => {
+test("importNeedKeyLabels: only the providers still ticked and needing a key", () => {
+  const ps = [
+    { id: "a", label: "A", needKey: true },
+    { id: "b", label: "B", needKey: true },
+    { id: "c", label: "C", needKey: false },
+  ];
+  expect(importNeedKeyLabels(ps, { a: true, b: false, c: true })).toEqual(["A"]);
+  expect(importNeedKeyLabels(ps, { a: false, b: false, c: true })).toEqual([]);
+});
+
+test("importChangeNote:what the user must know before an update is applied", () => {
   const base = { action: "add" as const, changed: [] as string[], keyDropped: false, cacheLost: false };
   expect(importChangeNote(base)).toEqual([]);
   expect(importChangeNote({ ...base, action: "same" })).toEqual([]);
