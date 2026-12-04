@@ -55,6 +55,17 @@ test("an image provider id is not a TTS provider, even under N2A_PROVIDER=fake",
   }
 });
 
+test("under N2A_PROVIDER=fake a custom provider keeps its real cacheTag and maxChunkChars, the name stays fake", async () => {
+  const env = cfgEnv({ N2A_PROVIDER: "fake" });
+  await saveCustomProvider(tts, env);
+  const real = getProvider("c-aaaaaa", { ...env, N2A_PROVIDER: "" });
+  const p = getProvider("c-aaaaaa", env);
+  expect(p.name).toBe("fake");
+  expect(p.maxChunkChars).toBe(3000);
+  expect(p.cacheTag).toBe(real.cacheTag);
+  expect(p.cacheTag).toBeTruthy();
+});
+
 test("N2A_PROVIDER=fake reads the audio but keeps the configured voices of a custom provider", async () => {
   const env = cfgEnv({ N2A_PROVIDER: "fake" });
   await saveCustomProvider(tts, env);

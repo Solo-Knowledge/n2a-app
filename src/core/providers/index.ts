@@ -44,7 +44,8 @@ export function ttsFromConfig(cfg: CustomTTSConfig, env: Env = process.env): TTS
   if (!fake) return real;
   return {
     name: fake.name,
-    maxChunkChars: fake.maxChunkChars,
+    maxChunkChars: real.maxChunkChars,
+    cacheTag: real.cacheTag,
     synthesize: (text, settings, signal) => fake.synthesize(text, settings, signal),
     listVoices: (language) => real.listVoices(language),
     testConnection: async () => {},
