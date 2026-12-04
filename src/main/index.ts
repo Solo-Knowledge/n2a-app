@@ -6,6 +6,7 @@ import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
 import { Controller, type WorkerHandle } from "./controller";
+import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { COMMIT, VERSION } from "../cli/version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 
@@ -19,6 +20,7 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 let hintShown = false;
+let started = false;
 
 function quitApp(): void {
   quitting = true;
@@ -26,6 +28,8 @@ function quitApp(): void {
 }
 
 function showWindow(): void {
+  // A second launch while the first is still starting: the first one opens its window in a moment.
+  if (!started) return;
   if (!win) createWindow();
   win?.show();
   if (win?.isMinimized()) win.restore();
@@ -143,6 +147,7 @@ const controller = new Controller({
 });
 
 function createWindow(): void {
+  if (win) return;
   nativeTheme.themeSource = "dark";
   win = new BrowserWindow({
     width: 1100,
@@ -187,6 +192,7 @@ if (gotLock) {
     await controller.start();
     createWindow();
     createTray();
+    started = true;
   });
 }
 
@@ -197,7 +203,8 @@ app.on("before-quit", (e) => {
   if (shuttingDown) return;
   e.preventDefault();
   shuttingDown = true;
-  void controller.shutdown().finally(() => app.quit());
+  // A worker that does not stop must not keep the app from leaving.
+  void withTimeout(controller.shutdown(), SHUTDOWN_TIMEOUT_MS).finally(() => app.quit());
 });
 
 // Stay alive in the tray when every window is gone.

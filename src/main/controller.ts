@@ -278,6 +278,8 @@ export class Controller {
       }
       return { ok: true, value };
     } catch (e) {
+      // A write may have got half way before it failed: the screen must reload what is really there.
+      if (!READS.has(name)) this.deps.emit({ type: "changed" });
       const code = errorCode(e);
       const message = (e as Error)?.message ?? String(e);
       return { ok: false, error: { code: code ?? "Error", message: code ? message : `Lỗi không mong đợi: ${message}` } };

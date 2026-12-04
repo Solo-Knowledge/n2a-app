@@ -939,3 +939,13 @@ test("a long worker message is cut to 300 characters", async () => {
   await tickAndSettle();
   expect(workerErrors()[0]!.message).toHaveLength(300);
 });
+
+test("a write that fails still tells the renderer to reload; a read that fails does not", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  events.length = 0;
+  expect(await ctl.invoke("removeProvider", ["edge"])).toMatchObject({ ok: false });
+  expect(events).toContainEqual({ type: "changed" });
+  events.length = 0;
+  expect(await ctl.invoke("story", ["khong-co"])).toMatchObject({ ok: false });
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
