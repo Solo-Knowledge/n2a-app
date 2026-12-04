@@ -376,6 +376,15 @@ test("a corrupt config.json is refused with UserConfigError and stays byte for b
   expect(readdirSync(env.N2A_CONFIG_DIR)).toEqual(["config.json"]);
 });
 
+test("planProviderImport stops at a corrupt config.json; a missing one plans everything as add (IE-05)", async () => {
+  const env = cfgEnv();
+  writeFileSync(configFile(env), "{ this is not json");
+  expect(() => planProviderImport(fileWith({ "c-aaaaaa": ttsEntry() }), env)).toThrow(UserConfigError);
+  expect(rawConfig(env)).toBe("{ this is not json");
+  const empty = cfgEnv();
+  expect(planProviderImport(fileWith({ "c-aaaaaa": ttsEntry() }), empty).providers.map((p) => p.action)).toEqual(["add"]);
+});
+
 test("round trip: export from A, import into an empty B gives the same providers (without keys) and ai", async () => {
   const a = cfgEnv();
   await saveCustomProvider(tts("c-aaaaaa", { apiKey: "SECRET", extra: { response_format: "mp3" } }), a);

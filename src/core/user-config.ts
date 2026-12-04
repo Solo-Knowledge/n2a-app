@@ -50,6 +50,11 @@ function readStrict(file: string): UserConfig {
   return j as UserConfig;
 }
 
+/** Like `readUserConfig` but a file that exists and cannot be read or parsed throws `UserConfigError` (a missing file is `{}`). */
+export function readUserConfigStrict(env: Env = process.env): UserConfig {
+  return readStrict(configFile(env));
+}
+
 /** The whole file as an object, for reading. A missing, broken or non-object file reads as `{}`. */
 export function readUserConfig(env: Env = process.env): UserConfig {
   try {

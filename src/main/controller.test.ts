@@ -709,6 +709,15 @@ test("previewImportSettings: a cancelled dialog gives null; a file over 1 MiB is
   if (!r.ok) expect(r.error).toMatchObject({ code: "InputError" });
 });
 
+test("previewImportSettings with a corrupt config.json is a ProcessingError with its message, not a plan that adds everything (IE-05)", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await writeFile(join(cfgEnv().N2A_CONFIG_DIR, "config.json"), "{ not json", "utf8");
+  settingsOpen = await settingsFile(settingsJson({ "c-aaaaaa": sttEntry() }));
+  const r = await ctl.invoke("previewImportSettings", []);
+  expect(r).toMatchObject({ ok: false, error: { code: "ProcessingError" } });
+  if (!r.ok) expect(r.error.message).toContain("không đọc được");
+});
+
 test("import: preview writes nothing and has no 'changed' event; apply imports, emits 'changed' and returns the report", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   const cfgFile = join(cfgEnv().N2A_CONFIG_DIR, "config.json");

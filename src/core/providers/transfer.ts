@@ -3,7 +3,7 @@
 // an `apiKey` (only `hadKey`), and an import only merges: what the file does not mention stays as it is.
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { InputError } from "../text/loader";
-import { readUserConfig, updateUserConfig, type UserConfig } from "../user-config";
+import { readUserConfig, readUserConfigStrict, updateUserConfig, type UserConfig } from "../user-config";
 import {
   AI_SLOTS,
   type AiChoice,
@@ -409,7 +409,8 @@ function storeEntry(id: string, want: ExportedProvider, apiKey: string): Record<
 
 /** What importing `file` would do on this machine's config.json. Writes nothing. */
 export function planProviderImport(file: SettingsFile, env: Env = process.env): ProviderPlan {
-  return planFromConfig(file, readUserConfig(env)).plan;
+  // Strict: a config.json that cannot be read must stop the preview, not look like "nothing here, add everything".
+  return planFromConfig(file, readUserConfigStrict(env)).plan;
 }
 
 /**
