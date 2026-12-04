@@ -208,12 +208,22 @@ export function openDb(path: string, create: boolean): Db {
   raw.exec("PRAGMA busy_timeout = 5000");
   raw.exec("PRAGMA journal_mode = WAL");
   raw.exec("PRAGMA foreign_keys = ON");
-  const version = Number((db.get("PRAGMA user_version") as Row).user_version);
-  for (let v = version; v < MIGRATIONS.length; v++) {
+  migrate(db, raw, Number((db.get("PRAGMA user_version") as Row).user_version));
+  return db;
+}
+
+/**
+ * Applies the migrations after `knownVersion`. Each step reads `user_version` again inside its write transaction:
+ * another process may have applied it between our read and our lock (two first launches at once), and a second
+ * `CREATE TABLE` would fail with a raw SQLite error.
+ */
+export function migrate(db: Db, raw: DatabaseSync, knownVersion: number): void {
+  for (let v = knownVersion; v < MIGRATIONS.length; v++) {
     db.tx(() => {
+      const now = Number((raw.prepare("PRAGMA user_version").get() as Row).user_version);
+      if (now >= v + 1) return; // already applied by someone else
       raw.exec(MIGRATIONS[v]!);
       raw.exec(`PRAGMA user_version = ${v + 1}`);
     });
   }
-  return db;
 }
