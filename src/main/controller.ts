@@ -129,7 +129,14 @@ export class Controller {
         this.state = { kind: "ready", path };
       }
     } catch (e) {
-      this.state = e instanceof LibraryTooNew ? { kind: "too-new", path } : { kind: "missing", path };
+      // A half-opened library (retryPending failed after open) must not keep working under a "failed" screen.
+      try {
+        this.library?.close();
+      } catch {
+        // already closed
+      }
+      this.library = null;
+      this.state = e instanceof LibraryTooNew ? { kind: "too-new", path } : { kind: "failed", path, message: (e as Error)?.message ?? String(e) };
     }
     this.deps.emit({ type: "state" });
     void this.tick();
@@ -163,7 +170,7 @@ export class Controller {
   }
 
   async retryOpen(): Promise<AppState> {
-    if (this.state.kind === "missing" || this.state.kind === "too-new") await this.tryOpen(this.state.path);
+    if (this.state.kind === "missing" || this.state.kind === "too-new" || this.state.kind === "failed") await this.tryOpen(this.state.path);
     return this.state;
   }
 

@@ -980,6 +980,29 @@ test("a Base URL with a login is refused when saving a provider, and an older en
   expect((await call("providers")).some((p: any) => p.id === id)).toBe(true);
 });
 
+test("a library that cannot be opened for an ordinary reason is 'failed' with the reason, not 'missing' (UX-06)", async () => {
+  const lib = join(dir, "bad");
+  await mkdir(lib, { recursive: true });
+  await writeFile(join(lib, "library.db"), "this is not a database, just junk text".repeat(50), "utf8");
+  await ctl.tryOpen(lib);
+  expect(ctl.state.kind).toBe("failed");
+  if (ctl.state.kind === "failed") {
+    expect(ctl.state.path).toBe(lib);
+    expect(ctl.state.message.length).toBeGreaterThan(0);
+  }
+  expect(ctl.library).toBeNull();
+  // retryOpen tries again from 'failed'; the file is still junk, so it stays failed
+  expect((await ctl.retryOpen()).kind).toBe("failed");
+  // a folder with no library.db is still 'missing'
+  await ctl.tryOpen(join(dir, "empty"));
+  expect(ctl.state.kind).toBe("missing");
+  // once the library is real, retry from 'failed' opens it
+  await ctl.tryOpen(lib);
+  await rm(join(lib, "library.db"));
+  await ctl.chooseLibrary(lib);
+  expect(ctl.state.kind).toBe("ready");
+});
+
 test("invoke only accepts the api's own commands, not what Object.prototype hands down (UX-05)", async () => {
   for (const [name, args] of [["constructor", []], ["toString", []], ["hasOwnProperty", ["x"]], ["__proto__", []]] as const) {
     expect(await ctl.invoke(name, [...args])).toEqual({ ok: false, error: { code: "InputError", message: `Lệnh không hợp lệ: ${name}` } });

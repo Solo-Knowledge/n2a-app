@@ -42,8 +42,14 @@ export function Setup({ state, onChange }: { state: AppState; onChange: () => vo
           <p>{state.path}</p>
         </>
       )}
+      {state.kind === "failed" && (
+        <>
+          <h2>Không mở được thư viện ở {state.path}</h2>
+          <p>{state.message}</p>
+        </>
+      )}
       <div className="actions">
-        {state.kind === "missing" && <button onClick={retry}>Thử lại</button>}
+        {(state.kind === "missing" || state.kind === "failed") && <button onClick={retry}>Thử lại</button>}
         <button className="primary" disabled={busy} onClick={choose}>
           {state.kind === "none" ? "Chọn thư mục thư viện" : "Chọn thư viện khác"}
         </button>
