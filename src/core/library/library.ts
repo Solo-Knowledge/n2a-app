@@ -42,7 +42,7 @@ export type LibraryOptions = {
   readStdin?: () => Promise<Uint8Array>;
   now?: () => number;
   /** Replaceable file operations (tests simulate a file that cannot be renamed or deleted). */
-  fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void> };
+  fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void>; mkdir?: (path: string) => Promise<void> };
   /** Lock owner name shown to other processes. */
   processName?: "cli" | "app";
   /** Text provider for summaries. Default: `getTextProvider()` (the CLI and app pass their env). */
@@ -123,6 +123,9 @@ export class Library {
   // ---- file operations (replaceable in tests) ----
   doRename(from: string, to: string): Promise<void> {
     return (this.opts.fsOps?.rename ?? rename)(from, to);
+  }
+  doMkdir(path: string): Promise<void> {
+    return this.opts.fsOps?.mkdir ? this.opts.fsOps.mkdir(path) : mkdir(path, { recursive: true }).then(() => {});
   }
   doRm(path: string): Promise<void> {
     return (this.opts.fsOps?.rm ?? ((p: string) => rm(p, { force: true, recursive: true, maxRetries: 3, retryDelay: 100 })))(path);
@@ -1305,12 +1308,12 @@ export class Library {
       }
       // No such chapter (deleted, or not a chapter folder), or keeping is off: expired at once.
     }
-    // Re-check right before the rename: the awaits above leave a window in which a job may have been added.
-    if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
     const rel = join(".work", ".trash", `${name}-${Date.now().toString(36)}${randomUUID().slice(0, 6)}`);
     const dest = join(this.root, rel);
     try {
-      await mkdir(join(this.root, ".work", ".trash"), { recursive: true });
+      await this.doMkdir(join(this.root, ".work", ".trash"));
+      // Re-check right before the rename: the awaits above leave a window in which a job may have been added.
+      if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
       await this.doRename(dir, dest);
     } catch (e) {
       return { outcome: (e as NodeJS.ErrnoException).code === "ENOENT" ? "gone" : "skipped", bytes: 0 };

@@ -196,6 +196,35 @@ describe("cache sweep and clean (spec 2026-12-04-file-tam-giu-lai)", () => {
     }
   });
 
+  test("keep hours boundary: exactly 48 h is kept, one ms more is removed", async () => {
+    await clocked();
+    const { ids } = await story(2, false);
+    const exact = await mkWork(ids[0]!, 48);
+    const over = await mkWork(ids[1]!, 48);
+    c.lib.db.run("UPDATE chapters SET work_used_at = ? WHERE id = ?", t - 48 * H - 1, ids[1]!);
+    expect((await c.lib.sweepWork()).removed).toBe(1);
+    expect(existsSync(exact)).toBe(true);
+    expect(existsSync(over)).toBe(false);
+  });
+
+  test("a job added between mkdir(.trash) and the rename stops the removal (sweep and clean)", async () => {
+    for (const mode of ["sweep", "clean"] as const) {
+      let hook: (() => void) | undefined;
+      const { mkdir } = await import("node:fs/promises");
+      await clocked({ mkdir: async (p) => { hook?.(); await mkdir(p, { recursive: true }); } });
+      const { s, ids } = await story(1, false, `Truyện ${mode}`);
+      const dir = await mkWork(ids[0]!, 500);
+      hook = () => {
+        hook = undefined;
+        c.lib.createJob({ story: s.slug });
+      };
+      if (mode === "sweep") expect((await c.lib.sweepWork()).removed).toBe(0);
+      else expect(await c.lib.cleanCache()).toMatchObject({ removed: 0, active: 1 });
+      expect(existsSync(dir)).toBe(true);
+      expect(existsSync(trash()) ? readdirSync(trash()) : []).toEqual([]);
+    }
+  });
+
   test("a job added after the check but before the rename only costs a re-synthesis", async () => {
     let hook: (() => void) | undefined;
     const { rename } = await import("node:fs/promises");
