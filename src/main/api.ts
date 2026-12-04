@@ -238,7 +238,7 @@ export function makeApi(c: Controller) {
         sourceUrl: typeof p?.sourceUrl === "string" ? p.sourceUrl : undefined,
         thumbnail: optStr(p?.thumbnail),
         background: optStr(p?.background),
-        backgroundFromThumbnail: p?.backgroundFromThumbnail === true ? true : undefined,
+        backgroundFromThumbnail: typeof p?.backgroundFromThumbnail === "boolean" ? p.backgroundFromThumbnail : undefined,
         provider: p?.provider === null ? null : optStr(p?.provider),
         voice: p?.voice === null ? null : optStr(p?.voice),
         rate: p?.rate === null ? null : optRate(p?.rate),

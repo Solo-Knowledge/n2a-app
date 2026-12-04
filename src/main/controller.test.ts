@@ -553,6 +553,14 @@ test("a story can pin a provider and voice through the app calls", async () => {
   expect(await call("story", "a")).toMatchObject({ provider: null, voice: null });
 });
 
+test("setStory passes backgroundFromThumbnail:false through", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "A" });
+  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: true });
+  await call("setStory", "a", { backgroundFromThumbnail: false });
+  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: false });
+});
+
 test("a config.json that cannot be parsed is never overwritten: saving a key and choosing a library both refuse", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "A" });

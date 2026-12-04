@@ -624,7 +624,7 @@ export class Library {
       description?: string;
     },
   ) {
-    if (p.background !== undefined && p.backgroundFromThumbnail) throw new InputError("Không dùng cùng lúc --background và --background-from-thumbnail.");
+    if (p.background !== undefined && p.backgroundFromThumbnail === true) throw new InputError("Không dùng cùng lúc --background và --background-from-thumbnail.");
     const s = this.storyRow(slug);
     const warnings: string[] = [];
     const pair = this.resolvePair(s, p);
@@ -674,7 +674,7 @@ export class Library {
     if (rate !== undefined) set.rate = rate;
 
     // The background follows the thumbnail when asked, or when it is a copy of it and no video would go out of date.
-    const follow = p.backgroundFromThumbnail || (thumbChanged && s.bg_from_thumbnail && !hasVideo && p.background === undefined);
+    const follow = p.backgroundFromThumbnail === true || (p.backgroundFromThumbnail === undefined && thumbChanged && s.bg_from_thumbnail && !hasVideo && p.background === undefined);
     if (p.background !== undefined) {
       const b = await this.importImage(p.background, join(dir, "background"), "--background", bgInfo);
       if (join(dir, s.bg_file) !== b.file) stale.push(join(dir, s.bg_file));
@@ -687,6 +687,8 @@ export class Library {
       set.bg_file = base(dest);
       set.bg_hash = await this.copyImage(thumbFile, dest);
       set.bg_from_thumbnail = 1;
+    } else if (p.backgroundFromThumbnail === false) {
+      set.bg_from_thumbnail = 0; // stop following; the background file stays as it is
     }
     const keys = Object.keys(set);
     if (keys.length > 0) {
@@ -1487,9 +1489,9 @@ export class Library {
   }
 
   // ---- queue pause ----
-  pauseQueue() {
-    this.db.run("UPDATE settings SET queue_paused = 1, pause_reason = 'tay' WHERE id = 1");
-    return { paused: true, reason: "tay" };
+  pauseQueue(reason = "tay") {
+    this.db.run("UPDATE settings SET queue_paused = 1, pause_reason = ? WHERE id = 1", reason);
+    return { paused: true, reason };
   }
 
   resumeQueue() {
