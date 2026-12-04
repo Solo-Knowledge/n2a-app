@@ -48,6 +48,7 @@ function ImagePick({
   shown,
   extra,
   onChange,
+  onClear,
 }: {
   label: string;
   value: string | undefined;
@@ -55,6 +56,8 @@ function ImagePick({
   shown?: string;
   extra?: ReactNode;
   onChange: (p: string | undefined) => void;
+  /** Drops the picked file again (the saved image shows once more). */
+  onClear?: () => void;
 }) {
   const { notify } = useUi();
   // Every path (drop, dialog even with its filter off) goes through the extension check; a wrong one leaves the field as it was.
@@ -70,6 +73,7 @@ function ImagePick({
         <ImageIcon size={18} aria-hidden="true" />
         <span className="muted image-pick-name">{shown ?? (value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)")}</span>
         <button type="button" className="sm" onClick={async () => accept(await api.pickImage())}>Chọn ảnh…</button>
+        {value && onClear && <button type="button" className="sm" onClick={onClear}>Bỏ ảnh đã chọn</button>}
         {extra}
       </span>
     </div>
@@ -130,7 +134,9 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const dropAiThumb = (img: CoverImage | null) => {
     if (img) void api.discardCovers([img.path]).catch(() => {});
   };
-  const close = (slug?: string) => {
+  const close = (slug?: string, saved = false) => {
+    // While a save is running the form stays: closing would delete a temp image that setStory may still be reading.
+    if (busy && !saved) return;
     if (summaryId.current) void api.cancelAi(summaryId.current);
     dropAiThumb(aiThumbRef.current);
     onClose(slug);
@@ -232,7 +238,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         const r = await api.addStory({ name, slug: slug || undefined, sourceUrl: url || undefined, description: desc, thumbnail: thumb, background: bg, provider: pair?.provider, voice: pair?.voice, rate: rateValue ?? undefined });
         r.warnings.forEach((w) => notify(w, "warn"));
         notify(`Đã thêm truyện “${r.name}”.`);
-        close(r.slug);
+        close(r.slug, true);
       } else {
         const thumbChanged = thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name });
         const patch = {
@@ -248,7 +254,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         const r = await api.setStory(story.slug, patch);
         r.warnings.forEach((w) => notify(w, "warn"));
         notify("Đã lưu truyện.");
-        close(r.slug);
+        close(r.slug, true);
       }
     } catch (e) {
       notify(errorText(e), "error");
@@ -280,16 +286,17 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
           value={thumb}
           shown={aiThumb && thumb === aiThumb.path ? "ảnh bìa tạo bằng AI" : undefined}
           onChange={pickThumb}
+          onClear={() => pickThumb(undefined)}
           extra={
             <button type="button" className="sm" disabled={name.trim() === ""} onClick={() => setCoverOpen(true)}>
               <Sparkles size={14} aria-hidden="true" /> Tạo bằng AI
             </button>
           }
         />
-        {thumbShown && <Preview key={`t:${thumbShown}`} src={thumbShown} alt="Thumbnail" />}
+        {thumbShown && <Preview key={`t:${thumb ?? "saved"}`} src={thumbShown} alt="Thumbnail" />}
         {!story && !thumb && <p className="muted">Không chọn thumbnail thì app tự tạo ảnh tên truyện.</p>}
-        <ImagePick label="Nền video" value={bg} onChange={(p) => (setBg(p), p && setBgFromThumb(false))} />
-        {bgShown && <Preview key={`b:${bgShown}`} src={bgShown} alt="Nền video" />}
+        <ImagePick label="Nền video" value={bg} onChange={(p) => (setBg(p), p && setBgFromThumb(false))} onClear={() => setBg(undefined)} />
+        {bgShown && <Preview key={`b:${bg ?? (bgFollows ? `thumb:${thumb ?? "saved"}` : "saved")}`} src={bgShown} alt="Nền video" />}
         {!story && !bg && <p className="muted">Không chọn nền thì nền là bản sao của thumbnail.</p>}
         {story && (
           <label className="check">
@@ -326,7 +333,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
           </div>
         )}
         <div className="actions">
-          <button type="button" className="ghost" onClick={() => close()}>Huỷ</button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => close()}>Huỷ</button>
           <button className="primary" disabled={busy || name.trim() === ""}>{story ? "Lưu" : "Thêm truyện"}</button>
         </div>
       </form>
