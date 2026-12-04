@@ -240,6 +240,25 @@ test("plan: a new id is add, equal content is same, differing content is update 
   expect(vi.mocked(updateUserConfig)).not.toHaveBeenCalled(); // planning writes nothing
 });
 
+test("plan: an update carries what the machine has now (before), an add and a same do not", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts("c-aaaaaa", { baseUrl: "http://old.example/v1", extra: { response_format: "mp3" } }), env);
+  await saveCustomProvider(tts("c-bbbbbb"), env);
+  const plan = planProviderImport(
+    fileWith({
+      "c-aaaaaa": ttsEntry({ baseUrl: "http://new.example/v1", extra: { response_format: "wav" } }),
+      "c-bbbbbb": ttsEntry(),
+      "c-cccccc": imgEntry(),
+    }),
+    env,
+  );
+  const by = Object.fromEntries(plan.providers.map((p) => [p.id, p]));
+  expect(by["c-aaaaaa"]!.before).toEqual({ baseUrl: "http://old.example/v1", extra: { response_format: "mp3" } });
+  expect(by["c-aaaaaa"]!.extra).toEqual({ response_format: "wav" });
+  if (by["c-bbbbbb"]!.action === "same") expect(by["c-bbbbbb"]!.before).toBeNull();
+  expect(by["c-cccccc"]!.before).toBeNull();
+});
+
 test("plan: the same id with another kind is skipped with a warning and left alone", async () => {
   const env = cfgEnv();
   await saveCustomProvider(image("c-aaaaaa", { apiKey: "KEEP" }), env);

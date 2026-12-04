@@ -283,6 +283,10 @@ export type ProviderChange = {
   cacheLost: boolean;
   /** The source had a key and this machine has none after the import. */
   needKey: boolean;
+  /** What this machine has now, for an update (the box shows the old address and the old extra); null for add and same. */
+  before: { baseUrl: string; extra: Record<string, unknown> } | null;
+  /** The `extra` the file brings (shown when it differs from `before.extra`). */
+  extra: Record<string, unknown>;
 };
 export type AiChange = { slot: AiSlot; from: string | null; to: string };
 export type ProviderPlan = { providers: ProviderChange[]; ai: AiChange[]; warnings: string[] };
@@ -328,7 +332,7 @@ function planFromConfig(file: SettingsFile, cur: UserConfig, choices: ProviderCh
       warnings.push(`Bỏ qua provider '${id}': trên máy này nó thuộc loại khác (${exist.kind}), n2a không đổi loại.`);
       continue;
     }
-    const base = { id, label: want.label, kind: want.kind, baseUrl: want.baseUrl };
+    const base = { id, label: want.label, kind: want.kind, baseUrl: want.baseUrl, extra: want.extra, before: null };
     if (!exist) {
       const dup = readTyped(have).find((p) => p.kind === want.kind && p.label === want.label);
       if (dup) warnings.push(`Provider '${want.label}' (${want.kind}) trùng tên với '${dup.id}' đã có trên máy; vẫn là hai provider khác nhau.`);
@@ -347,6 +351,7 @@ function planFromConfig(file: SettingsFile, cur: UserConfig, choices: ProviderCh
     changes.push({
       ...base,
       action: "update",
+      before: { baseUrl: exist.baseUrl, extra: exist.extra },
       changed,
       keyDropped,
       cacheLost: changed.some((c) => c === "baseUrl" || c === "model" || c === "extra"),

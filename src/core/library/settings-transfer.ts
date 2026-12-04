@@ -34,6 +34,8 @@ export type DefaultsChange = SettingsDefaults & {
   /** Chapters with a video that would go out of date (the same numbers as `previewDefaults`). */
   affectedChapters: number;
   affectedStories: number;
+  /** What the library has for "auto job" now (the box says when the file turns it on or off). */
+  currentAutoJob: boolean;
 };
 export type SettingsPlan = ProviderPlan & { defaults: DefaultsChange | null };
 export type ImportChoices = ProviderChoices & { defaults: boolean };
@@ -65,7 +67,7 @@ function resolveDefaults(want: SettingsDefaults, lib: Library, usable: (id: stri
   const pairChanged = cur.provider !== want.provider || cur.voice !== want.voice;
   const changed = pairChanged || cur.rate !== rate || cur.autoJob !== want.autoJob;
   const { affectedChapters, affectedStories } = changed ? lib.previewDefaults({ provider: want.provider, voice: want.voice, rate }) : { affectedChapters: 0, affectedStories: 0 };
-  return { change: { provider: want.provider, voice: want.voice, rate, autoJob: want.autoJob, changed, affectedChapters, affectedStories } };
+  return { change: { provider: want.provider, voice: want.voice, rate, autoJob: want.autoJob, changed, affectedChapters, affectedStories, currentAutoJob: cur.autoJob } };
 }
 
 // Only the providers the app shows: the hidden `fake` (tests) is not a default a file may ask for.
