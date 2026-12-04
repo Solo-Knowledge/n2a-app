@@ -77,6 +77,7 @@ export function CoverDialog({
       const r = await api.generateCovers({ prompt, count }, id);
       if (live.current !== id) return discard(r.images);
       setImages(r.images);
+      if (r.warning) notify(r.warning, "warn");
       setSelected(r.images.length === 1 ? 0 : null);
     } catch (e) {
       if (live.current === id) notify(errorText(e), "error");

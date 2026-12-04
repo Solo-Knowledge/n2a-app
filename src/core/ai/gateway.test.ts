@@ -47,6 +47,18 @@ test("a failure after the first image keeps what came back and makes no more cal
   expect(gen.calls).toHaveLength(2);
 });
 
+test("a later failure calls onPartial once with its message and still returns image 1", async () => {
+  const gen = scripted(["ok", new TransientProviderError("503 quá tải"), "ok"]);
+  const reasons: string[] = [];
+  const out = await new GatewayImageProvider(gen).generate("p", { count: 3, onPartial: (r) => reasons.push(r) });
+  expect(out).toHaveLength(1);
+  expect(reasons).toHaveLength(1);
+  expect(reasons[0]).toContain("503 quá tải");
+  const failFirst = scripted([new TransientProviderError("503")]);
+  await expect(new GatewayImageProvider(failFirst).generate("p", { count: 2, onPartial: (r) => reasons.push(r) })).rejects.toThrow("503");
+  expect(reasons).toHaveLength(1); // a failed first call is thrown, not a partial result
+});
+
 test("a failure on the first call is thrown as is, and never retried", async () => {
   const gen = scripted([new TransientProviderError("503", { retrySafe: true })]);
   await expect(new GatewayImageProvider(gen).generate("p", { count: 2 })).rejects.toThrow("503");

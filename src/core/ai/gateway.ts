@@ -13,7 +13,7 @@ import type { ImageProvider, TextProvider } from "./types";
 export class GatewayImageProvider implements ImageProvider {
   constructor(readonly generator: ImageGenerator) {}
 
-  async generate(prompt: string, opts: { count: number; signal?: AbortSignal }): Promise<Uint8Array[]> {
+  async generate(prompt: string, opts: { count: number; signal?: AbortSignal; onPartial?: (reason: string) => void }): Promise<Uint8Array[]> {
     const out: Uint8Array[] = [];
     for (let i = 0; i < opts.count; i++) {
       opts.signal?.throwIfAborted();
@@ -21,6 +21,8 @@ export class GatewayImageProvider implements ImageProvider {
         out.push((await this.generator.generate(prompt, opts.signal)).data);
       } catch (e) {
         if (out.length === 0 || opts.signal?.aborted) throw e;
+        // Images 1..k were made (and billed): keep them, and say why the rest is missing.
+        opts.onPartial?.(e instanceof Error ? e.message : String(e));
         break;
       }
     }

@@ -804,14 +804,15 @@ export class Library {
    * Never retried (an image call may be billed even when its answer is lost). Fewer images than asked is fine;
    * none at all is a ProcessingError. On any failure or cancel, this call's files are removed.
    */
-  async generateCovers(p: { prompt: string; count?: number; signal?: AbortSignal }): Promise<{ files: string[] }> {
+  async generateCovers(p: { prompt: string; count?: number; signal?: AbortSignal }): Promise<{ files: string[]; warnings: string[] }> {
     const count = p.count ?? 2;
     if (!Number.isInteger(count) || count < 1 || count > 4) throw new InputError("Số ảnh phải từ 1 đến 4.");
     const prompt = p.prompt.normalize("NFC").trim();
     if (prompt === "") throw new InputError("Yêu cầu gửi cho AI không được để trống.");
+    let partial: string | null = null;
     const images = await this.aiCall(async () => {
       const provider = (this.opts.imageProvider ?? (() => getImageProvider()))();
-      return provider.generate(prompt, { count, signal: p.signal });
+      return provider.generate(prompt, { count, signal: p.signal, onPartial: (reason) => (partial = reason) });
     }, p.signal);
     const dir = this.coverTmpDir();
     const written: string[] = [];
@@ -825,7 +826,13 @@ export class Library {
       if (p.signal?.aborted) throw new ProcessingError("Đã huỷ.");
       if (files.length === 0) throw new ProcessingError("AI không trả về ảnh dùng được.");
       for (const f of written) if (!files.includes(f)) await rm(f, { force: true });
-      return { files };
+      // The user asked (and paid) for `count`: say when fewer came back, and why when the provider said.
+      const warnings: string[] = [];
+      if (files.length < count) {
+        const why = partial ?? (images.length > files.length ? "một số ảnh không đọc được" : null);
+        warnings.push(`Chỉ tạo được ${files.length}/${count} ảnh${why ? `: ${why}` : ""}`);
+      }
+      return { files, warnings };
     } catch (e) {
       for (const f of written) await rm(f, { force: true }).catch(() => {});
       throw e;

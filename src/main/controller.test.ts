@@ -206,6 +206,19 @@ test("imageData refuses a WebP renamed .jpg and a file over the size cap without
   expect((await call("imageData", big)).startsWith("data:image/png;base64,")).toBe(true);
 });
 
+test("generateCovers hands the 'only k/n' sentence to the renderer as `warning`, and null when complete", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const full = await call("generateCovers", { prompt: "p", count: 2 }, "w1");
+  expect(full.warning).toBeNull();
+  await call("discardCovers", full.images.map((i: any) => i.path));
+  // an image that cannot be read comes back as one fewer
+  (ctl.library as any).opts.imageProvider = () => new FakeImageProvider({ images: () => [new Uint8Array([1, 2, 3]), solidPng(16, 9)] });
+  const part = await call("generateCovers", { prompt: "p", count: 2 }, "w2");
+  expect(part.images).toHaveLength(1);
+  expect(part.warning).toContain("Chỉ tạo được 1/2 ảnh");
+  await call("discardCovers", part.images.map((i: any) => i.path));
+});
+
 test("cancelAi stops a cover call that is still running", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   let open!: () => void;

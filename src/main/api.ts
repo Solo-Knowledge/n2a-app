@@ -298,12 +298,12 @@ export function makeApi(c: Controller) {
     generateCovers: (p: any, requestId: unknown) =>
       withAbort(requestId, async (signal) => {
         const count = p?.count === undefined ? undefined : int(p.count, "Số ảnh");
-        const { files } = await lib().generateCovers({ prompt: str(p?.prompt, "Yêu cầu gửi cho AI"), count, signal });
+        const { files, warnings } = await lib().generateCovers({ prompt: str(p?.prompt, "Yêu cầu gửi cho AI"), count, signal });
         const images = [];
         for (const path of files) {
           images.push({ path, dataUrl: await dataUrlOf(path) });
         }
-        return { images };
+        return { images, warning: warnings[0] ?? null };
       }),
     /** Aborts a running summarizeStory / generateCovers. An unknown id (already finished) is ignored. */
     cancelAi: (requestId: unknown) => {
