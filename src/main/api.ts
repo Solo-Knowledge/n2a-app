@@ -34,6 +34,9 @@ export const PREVIEW_TEXT = "Xin chào, đây là giọng đọc thử của n2a
 const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif" };
 
+const dataUrlOf = async (file: string) =>
+  `data:${MIME[extname(file).toLowerCase()] ?? "image/png"};base64,${(await readFile(file)).toString("base64")}`;
+
 const str = (v: unknown, what: string): string => {
   if (typeof v !== "string") throw new InputError(`${what} không hợp lệ.`);
   return v;
@@ -179,9 +182,29 @@ export function makeApi(c: Controller) {
       const info = await l.showStory(str(slug, "Truyện"));
       const file = join(l.storyDir(info.slug), info.thumbnail);
       try {
-        return `data:${MIME[extname(file).toLowerCase()] ?? "image/png"};base64,${(await readFile(file)).toString("base64")}`;
+        return await dataUrlOf(file);
       } catch {
         return null;
+      }
+    },
+    /** The saved background image as a data URL, null when its file is gone. */
+    async storyBackground(slug: unknown) {
+      const l = lib();
+      const info = await l.showStory(str(slug, "Truyện"));
+      try {
+        return await dataUrlOf(join(l.storyDir(info.slug), info.background));
+      } catch {
+        return null;
+      }
+    },
+    /** A picked image file as a data URL (the renderer's CSP only allows data: images). */
+    async imageData(path: unknown) {
+      const file = str(path, "Ảnh");
+      if (!MIME[extname(file).toLowerCase()]) throw new InputError("Ảnh phải là JPG, PNG hoặc GIF.");
+      try {
+        return await dataUrlOf(file);
+      } catch {
+        throw new InputError("Không đọc được ảnh.");
       }
     },
     async story(slug: unknown) {
@@ -239,7 +262,7 @@ export function makeApi(c: Controller) {
         const { files } = await lib().generateCovers({ prompt: str(p?.prompt, "Yêu cầu gửi cho AI"), count, signal });
         const images = [];
         for (const path of files) {
-          images.push({ path, dataUrl: `data:${MIME[extname(path).toLowerCase()] ?? "image/png"};base64,${(await readFile(path)).toString("base64")}` });
+          images.push({ path, dataUrl: await dataUrlOf(path) });
         }
         return { images };
       }),
