@@ -3,6 +3,9 @@ import {
   audioBadge,
   backgroundPreview,
   bgFromThumbSend,
+  bgHint,
+  lagReasons,
+  thumbWillChange,
   cardFacts,
   isImagePath,
   dataUrlBytes,
@@ -214,12 +217,36 @@ test("backgroundPreview: the picked file wins, then the thumbnail when it is fol
   expect(backgroundPreview({ picked: null, fromThumb: false, thumb: null, saved: null })).toBeNull();
 });
 
-test("bgFromThumbSend: only sent when newly checked or when the thumbnail changes under a checked box", () => {
+test("bgFromThumbSend: true when newly checked or the thumbnail changes under a checked box, false when unticked on a saved follower", () => {
   expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: false })).toBeUndefined();
   expect(bgFromThumbSend({ saved: false, checked: true, thumbChanged: false })).toBe(true);
   expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: true })).toBe(true);
-  expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: true })).toBeUndefined();
+  expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: false })).toBe(false);
+  expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: true })).toBe(false);
+  expect(bgFromThumbSend({ saved: false, checked: false, thumbChanged: true })).toBeUndefined();
   expect(bgFromThumbSend({ saved: false, checked: false, thumbChanged: false })).toBeUndefined();
+});
+
+test("thumbWillChange: a picked file, or a rename of a story whose thumbnail is generated", () => {
+  expect(thumbWillChange({ picked: false, generated: true, oldName: "Đấu Phá", newName: "  Đấu Phá  " })).toBe(false);
+  expect(thumbWillChange({ picked: false, generated: true, oldName: "Đấu Phá", newName: "Đấu Phá 2" })).toBe(true);
+  expect(thumbWillChange({ picked: false, generated: false, oldName: "Đấu Phá", newName: "Đấu Phá 2" })).toBe(false);
+  expect(thumbWillChange({ picked: true, generated: false, oldName: "A", newName: "A" })).toBe(true);
+  expect(thumbWillChange({ picked: false, generated: true, oldName: "\u00e9", newName: "e\u0301" })).toBe(false);
+});
+
+test("bgHint: only when ticked, the thumbnail will change and videos exist", () => {
+  expect(bgHint({ checked: true, thumbChanged: true, videos: 3 })).toContain("3 chương");
+  expect(bgHint({ checked: true, thumbChanged: true, videos: 0 })).toBeNull();
+  expect(bgHint({ checked: false, thumbChanged: true, videos: 3 })).toBeNull();
+  expect(bgHint({ checked: true, thumbChanged: false, videos: 3 })).toBeNull();
+});
+
+test("lagReasons names why chapters go out of date", () => {
+  expect(lagReasons({ voice: true, background: true })).toBe("vì đổi giọng hoặc tốc độ và đổi nền");
+  expect(lagReasons({ voice: true, background: false })).toBe("vì đổi giọng hoặc tốc độ");
+  expect(lagReasons({ voice: false, background: true })).toBe("vì đổi nền");
+  expect(lagReasons({ voice: false, background: false })).toBe("");
 });
 
 test("isImagePath: only jpg, jpeg, png, gif by the last extension of the file name", () => {

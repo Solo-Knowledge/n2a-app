@@ -240,12 +240,33 @@ export function backgroundPreview(o: { picked: string | null; fromThumb: boolean
 }
 
 /**
- * Whether to send `backgroundFromThumbnail: true`. Opening and saving a story that already follows its thumbnail sends nothing
+ * What to send as `backgroundFromThumbnail`. Opening and saving a story that already follows its thumbnail sends nothing
  * (it would mark chapters out of date for no reason). A changed thumbnail under a checked box is sent explicitly: the background
  * only follows a new thumbnail by itself while the story has no video, so this keeps the result equal to the preview.
+ * Unticking a box that was saved ticked sends `false` so the story stops following its thumbnail.
  */
-export function bgFromThumbSend(o: { saved: boolean; checked: boolean; thumbChanged: boolean }): true | undefined {
-  return o.checked && (!o.saved || o.thumbChanged) ? true : undefined;
+export function bgFromThumbSend(o: { saved: boolean; checked: boolean; thumbChanged: boolean }): boolean | undefined {
+  if (o.checked) return !o.saved || o.thumbChanged ? true : undefined;
+  return o.saved ? false : undefined;
+}
+
+/** Whether saving will give the story a new thumbnail: a picked file, or a rename of a story whose thumbnail is drawn from its name. */
+export function thumbWillChange(o: { picked: boolean; generated: boolean; oldName: string; newName: string }): boolean {
+  return o.picked || (o.generated && o.newName.normalize("NFC").trim() !== o.oldName.normalize("NFC"));
+}
+
+/** The line under the "background follows the thumbnail" box when changing the thumbnail would also move the background of videos. */
+export function bgHint(o: { checked: boolean; thumbChanged: boolean; videos: number }): string | null {
+  if (!o.checked || !o.thumbChanged || o.videos <= 0) return null;
+  return `Nền đang theo thumbnail nên đổi thumbnail cũng đổi nền và đánh dấu ${o.videos} chương lệch. Bỏ tick để giữ nền hiện tại.`;
+}
+
+/** Why the chapters in the save confirmation go out of date. */
+export function lagReasons(o: { voice: boolean; background: boolean }): string {
+  if (o.voice && o.background) return "vì đổi giọng hoặc tốc độ và đổi nền";
+  if (o.voice) return "vì đổi giọng hoặc tốc độ";
+  if (o.background) return "vì đổi nền";
+  return "";
 }
 
 /** Whether a picked or dropped path looks like an image the app reads (by the extension of its file name only; the content is checked when it is read and saved). */
