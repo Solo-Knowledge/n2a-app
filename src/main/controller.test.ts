@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
@@ -13,6 +13,7 @@ import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { MAX_PREVIEW_BYTES, sniffImage } from "./api";
 import { Controller, type WorkerHandle } from "./controller";
 
 let dir: string;
@@ -177,6 +178,29 @@ test("imageData reads a picked image and refuses other files", async () => {
   await expect(call("imageData", join(dir, "a.txt"))).rejects.toThrow("JPG, PNG hoặc GIF");
   await expect(call("imageData", join(dir, "none.png"))).rejects.toThrow("Không đọc được ảnh");
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("sniffImage knows PNG, JPEG and GIF by their first bytes and nothing else", () => {
+  expect(sniffImage(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d]))).toBe("image/png");
+  expect(sniffImage(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+  expect(sniffImage(Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39]))).toBe("image/gif");
+  expect(sniffImage(Buffer.from("RIFF\0\0\0\0WEBP"))).toBeNull();
+  expect(sniffImage(Buffer.from("hello world!"))).toBeNull();
+  expect(sniffImage(new Uint8Array())).toBeNull();
+});
+
+test("imageData refuses a WebP renamed .jpg and a file over the size cap without reading it", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await writeFile(join(dir, "w.jpg"), Buffer.from("RIFF\0\0\0\0WEBPVP8 "));
+  await expect(call("imageData", join(dir, "w.jpg"))).rejects.toThrow("không phải ảnh JPG, PNG hoặc GIF");
+  await writeFile(join(dir, "ok.png"), solidPng(16, 9));
+  expect((await call("imageData", join(dir, "ok.png"))).startsWith("data:image/png;base64,")).toBe(true);
+  const big = join(dir, "big.png");
+  await writeFile(big, solidPng(16, 9));
+  await truncate(big, MAX_PREVIEW_BYTES + 1); // sparse: reading it would be slow and heavy
+  const t0 = Date.now();
+  await expect(call("imageData", big)).rejects.toThrow("quá lớn");
+  expect(Date.now() - t0).toBeLessThan(500);
 });
 
 test("cancelAi stops a cover call that is still running", async () => {
