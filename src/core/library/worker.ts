@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type FfmpegTools, probeImage } from "../media/ffmpeg";
-import { convert, type ConvertOptions } from "../pipeline";
+import { cacheIdentity, convert, type ConvertOptions } from "../pipeline";
 import { synthesisSettings, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { Busy } from "./errors";
@@ -251,7 +251,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       const image = await probeImage(o.tools, bgPath, ctl.signal);
       if (!image) throw new Error(`Nền video không đọc được: ${story.bg_file}`);
       await mkdir(work, { recursive: true });
-      lib.noteWorkStart(chapterId, { textHash: ch.text_hash as string, ...eff });
+      lib.noteWorkStart(chapterId, { textHash: ch.text_hash as string, ...eff, cacheKey: cacheIdentity(provider) });
       const result = await convert(
         lib.textPath(story.slug, chapterId),
         join(work, "video.mp4"),
@@ -288,7 +288,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       );
       if (stop !== null) throw ctl.signal.reason;
       if (!owns()) return "lost";
-      const out = await publish(story, ch, itemId, jobId, result.output, result.subtitles, eff, result.durationS);
+      const out = await publish(story, ch, itemId, jobId, result.output, result.subtitles, eff, result.durationS, result.workDir);
       if (out === "lost") return "lost";
       return "done";
     } catch (e) {
@@ -308,6 +308,13 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
         return reason;
       }
       const message = (e as Error).message || String(e);
+      // A publish that threw leaves the finished video in .work: it is large and useless, the chunks are what is worth keeping.
+      await rm(join(work, "video.mp4"), { force: true }).catch(() => {});
+      await rm(join(work, "video.srt"), { force: true }).catch(() => {});
+      if (lib.getDefaults().workKeepHours === 0) {
+        db.run("UPDATE chapters SET work_complete = 0, work_used_at = NULL WHERE id = ?", chapterId);
+        await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+      }
       db.run("UPDATE job_items SET status = 'loi', error = ? WHERE id = ?", message, itemId);
       emit({ event: "chapter-failed", jobId, chapterId, error: message });
       return "failed";
@@ -327,6 +334,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     srt: string,
     eff: { provider: string; voice: string; rate: number },
     durationS: number,
+    workDir: string,
   ): Promise<"ok" | "lost"> {
     const chapterId = chSnap.id as number;
     const cur = db.get("SELECT * FROM chapters WHERE id = ?", chapterId);
@@ -361,6 +369,9 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     if (lib.getDefaults().workKeepHours === 0) {
       db.run("UPDATE chapters SET work_complete = 0, work_used_at = NULL WHERE id = ?", chapterId);
       await rm(lib.workDir(chapterId), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+    } else {
+      // Hash folders of earlier texts are dead weight once this render is published.
+      await lib.pruneStaleHashDirs(chapterId, workDir);
     }
     emit({ event: "chapter-done", jobId, chapterId, file: `${name}.mp4`, durationS });
     // A move or retitle during the run is caught up now.

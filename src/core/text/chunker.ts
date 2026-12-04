@@ -68,6 +68,12 @@ function splitLong(text: string, maxChars: number): string[] {
   return pieces;
 }
 
+/**
+ * Part of the chunk-cache identity (`cacheIdentity` in pipeline.ts). Raise it whenever `chunkParagraphs` returns
+ * different chunks for the same input; the fingerprint test in chunker.test.ts reminds you.
+ */
+export const CHUNKER_VERSION = 1;
+
 export function chunkParagraphs(paragraphs: Paragraph[], maxChars: number): Chunk[] {
   // A size under 1 (or not a whole number) would make the splitter cut nothing and never finish.
   if (!Number.isInteger(maxChars) || maxChars < 1) throw new InputError(`Số ký tự tối đa mỗi đoạn không hợp lệ: ${maxChars}.`);

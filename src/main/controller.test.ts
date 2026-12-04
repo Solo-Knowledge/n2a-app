@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
 import { FONT, getTools, chapterText } from "../core/library/test-helpers";
@@ -19,6 +19,7 @@ import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 let dir: string;
 let events: AppEvent[];
 let launches: number;
+let launchedPaths: string[];
 let opened: string[];
 let openError: string;
 let ctl: Controller;
@@ -39,6 +40,7 @@ let savedName: string | null;
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string): WorkerHandle {
   launches++;
+  launchedPaths.push(libPath);
   const ac = new AbortController();
   const lib: Library = openLibrary(libPath, { processName: "app" });
   const exited = (async () => {
@@ -55,6 +57,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "n2a-app-"));
   events = [];
   launches = 0;
+  launchedPaths = [];
   opened = [];
   openError = "";
   created = [];
@@ -783,7 +786,7 @@ test("opening a library sweeps expired work dirs before the worker starts", asyn
   const { path, ids } = await libraryWithCaches();
   await ctl.tryOpen(path);
   const lib = ctl.requireLibrary();
-  expect(existsSync(lib.workDir(ids[0]!))).toBe(false);
+  await vi.waitFor(() => expect(existsSync(lib.workDir(ids[0]!))).toBe(false));
   expect(existsSync(lib.workDir(ids[1]!))).toBe(true);
   expect(launches).toBe(0);
 });
@@ -791,8 +794,85 @@ test("opening a library sweeps expired work dirs before the worker starts", asyn
 test("choosing a library sweeps it too", async () => {
   const { path, ids } = await libraryWithCaches();
   await call("chooseLibrary", path);
-  expect(existsSync(ctl.requireLibrary().workDir(ids[0]!))).toBe(false);
+  await vi.waitFor(() => expect(existsSync(ctl.requireLibrary().workDir(ids[0]!))).toBe(false));
   expect(existsSync(ctl.requireLibrary().workDir(ids[1]!))).toBe(true);
+});
+
+/** A sweepWork that waits for `release()`; `signals` collects the AbortSignals it was given. */
+function hangingSweep() {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const signals: (AbortSignal | undefined)[] = [];
+  const spy = vi.spyOn(Library.prototype, "sweepWork").mockImplementation(async (o) => {
+    signals.push(o?.signal);
+    await gate;
+    return { removed: 0, freedBytes: 0, skipped: 0 };
+  });
+  return { release, signals, spy };
+}
+
+test("opening returns (ready) while the sweep is still hanging; it finishes in the background", async () => {
+  const { path, ids } = await libraryWithCaches();
+  const h = hangingSweep();
+  try {
+    await ctl.tryOpen(path);
+    expect(ctl.state.kind).toBe("ready");
+    await vi.waitFor(() => expect(h.spy).toHaveBeenCalled());
+    expect(existsSync(ctl.requireLibrary().workDir(ids[0]!))).toBe(true);
+  } finally {
+    h.release();
+    h.spy.mockRestore();
+  }
+});
+
+test("shutdown aborts a hanging sweep and closes the library only after it ended, with no unhandled rejection", async () => {
+  const { path } = await libraryWithCaches();
+  const h = hangingSweep();
+  const order: string[] = [];
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    await ctl.tryOpen(path);
+    await vi.waitFor(() => expect(h.signals).toHaveLength(1));
+    const lib = ctl.requireLibrary();
+    const realClose = lib.close.bind(lib);
+    lib.close = () => {
+      order.push("close");
+      realClose();
+    };
+    const down = ctl.shutdown();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(h.signals[0]!.aborted).toBe(true);
+    expect(order).toEqual([]);
+    order.push("sweep-end");
+    h.release();
+    await down;
+    expect(order).toEqual(["sweep-end", "close"]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    h.spy.mockRestore();
+  }
+});
+
+test("choosing another library aborts the sweep of the old one", async () => {
+  const { path } = await libraryWithCaches();
+  const h = hangingSweep();
+  try {
+    await ctl.tryOpen(path);
+    await vi.waitFor(() => expect(h.signals).toHaveLength(1));
+    const other = join(dir, "other");
+    const p = ctl.chooseLibrary(other);
+    await vi.waitFor(() => expect(h.signals[0]!.aborted).toBe(true));
+    h.release();
+    await p;
+    expect(ctl.state).toMatchObject({ kind: "ready" });
+  } finally {
+    h.release();
+    h.spy.mockRestore();
+  }
 });
 
 test("a failing sweep does not stop the library from opening", async () => {
@@ -802,8 +882,8 @@ test("a failing sweep does not stop the library from opening", async () => {
   try {
     await ctl.tryOpen(path);
     expect(ctl.state.kind).toBe("ready");
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
     expect(spy).toHaveBeenCalled();
-    expect(warn).toHaveBeenCalled();
   } finally {
     spy.mockRestore();
     warn.mockRestore();
@@ -978,4 +1058,85 @@ test("a Base URL with a login is refused when saving a provider, and an older en
   cfg.providers[id].baseUrl = "http://u:pw@localhost:20128/v1";
   await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
   expect((await call("providers")).some((p: any) => p.id === id)).toBe(true);
+});
+
+test("switching libraries never starts a worker on the old path while the new one is still being prepared", async () => {
+  const a = join(dir, "A");
+  const b = join(dir, "B");
+  await call("chooseLibrary", a);
+  const { initLibrary } = await import("../core/library/library");
+  const made = await initLibrary(b, { tools: getTools, fontPath: FONT });
+  const s = await made.library.addStory({ name: "Truyện B" });
+  await made.library.addChapter(s.slug, { input: (await files("1.txt"))[0]! });
+  made.library.close();
+  launches = 0;
+  launchedPaths = [];
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let hit = false;
+  const real = Library.prototype.retryPending;
+  const spy = vi.spyOn(Library.prototype, "retryPending").mockImplementation(async function (this: Library, ...args) {
+    if (this.root === resolve(b) && !hit) {
+      hit = true;
+      await gate;
+    }
+    return real.apply(this, args);
+  });
+  try {
+    const p = ctl.chooseLibrary(b);
+    await vi.waitFor(() => expect(hit).toBe(true));
+    await ctl.tick();
+    release();
+    await p;
+    await ctl.stopWorker();
+    expect(launchedPaths.filter((x) => x !== resolve(b))).toEqual([]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});
+
+test("imageData: MIME by content and the bytes survive the round trip", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const cases: [string, Buffer, string][] = [
+    ["a.jpg", Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("jpeg body")]), "image/jpeg"],
+    ["a.gif", Buffer.concat([Buffer.from("GIF89a"), Buffer.from("gif body")]), "image/gif"],
+    ["a.png", Buffer.from(solidPng(16, 9)), "image/png"],
+  ];
+  for (const [name, bytes, mime] of cases) {
+    await writeFile(join(dir, name), bytes);
+    const url: string = await call("imageData", join(dir, name));
+    expect(url.startsWith(`data:${mime};base64,`)).toBe(true);
+    expect(Buffer.from(url.slice(url.indexOf(",") + 1), "base64").equals(bytes)).toBe(true);
+  }
+});
+
+test("cleanCache through the api removes unused caches, keeps the one in a job, never touches out/", async () => {
+  const { ids } = await libraryWithCaches();
+  const lib = ctl.requireLibrary();
+  lib.db.run("UPDATE chapters SET work_used_at = ?", Date.now()); // fresh: only "clean all" would remove it
+  const outFile = join(lib.outDir("truyen-a"), "keep.mp4");
+  await mkdir(lib.outDir("truyen-a"), { recursive: true });
+  await writeFile(outFile, "v");
+  expect(await call("cleanCache")).toMatchObject({ removed: 1, active: 1 });
+  expect(existsSync(lib.workDir(ids[0]!))).toBe(false);
+  expect(existsSync(lib.workDir(ids[1]!))).toBe(true);
+  expect(existsSync(outFile)).toBe(true);
+  expect(await call("cacheInfo")).toMatchObject({ removable: 0, active: 1 });
+});
+
+test("setStory passes backgroundFromThumbnail through; absent leaves the flag alone", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await writeFile(join(dir, "bg.png"), solidPng(16, 9));
+  await call("addStory", { name: "Truyện N", background: join(dir, "bg.png") });
+  const flag = () => ctl.requireLibrary().db.get("SELECT bg_from_thumbnail FROM stories WHERE slug = 'truyen-n'")!.bg_from_thumbnail;
+  expect(flag()).toBe(0);
+  await call("setStory", "truyen-n", { description: "x" });
+  expect(flag()).toBe(0);
+  await call("setStory", "truyen-n", { backgroundFromThumbnail: true });
+  expect(flag()).toBe(1);
+  await call("setStory", "truyen-n", { description: "y" });
+  expect(flag()).toBe(1);
+  await call("setStory", "truyen-n", { backgroundFromThumbnail: false });
+  expect(flag()).toBe(0);
 });

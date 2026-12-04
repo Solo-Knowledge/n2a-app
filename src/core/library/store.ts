@@ -143,6 +143,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE chapters ADD COLUMN work_complete INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE chapters ADD COLUMN work_used_at INTEGER;
   `,
+  // Hash of what else decides whether cached chunks are reused (maxChunkChars, cacheTag, chunker version). NULL = old data, unknown: the label is not lowered.
+  `
+  ALTER TABLE chapters ADD COLUMN work_cache_key TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

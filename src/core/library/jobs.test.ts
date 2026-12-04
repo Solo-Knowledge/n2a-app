@@ -196,6 +196,53 @@ describe("cache sweep and clean (spec 2026-12-04-file-tam-giu-lai)", () => {
     }
   });
 
+  test("keep hours boundary: exactly 48 h is kept, one ms more is removed", async () => {
+    await clocked();
+    const { ids } = await story(2, false);
+    const exact = await mkWork(ids[0]!, 48);
+    const over = await mkWork(ids[1]!, 48);
+    c.lib.db.run("UPDATE chapters SET work_used_at = ? WHERE id = ?", t - 48 * H - 1, ids[1]!);
+    expect((await c.lib.sweepWork()).removed).toBe(1);
+    expect(existsSync(exact)).toBe(true);
+    expect(existsSync(over)).toBe(false);
+  });
+
+  test("sweepWork with an aborted signal removes nothing; aborting midway stops without throwing", async () => {
+    await clocked();
+    const { ids } = await story(3, false);
+    const dirs = [await mkWork(ids[0]!, 500), await mkWork(ids[1]!, 500), await mkWork(ids[2]!, 500)];
+    const done = new AbortController();
+    done.abort();
+    expect((await c.lib.sweepWork({ signal: done.signal })).removed).toBe(0);
+    expect(dirs.every((d) => existsSync(d))).toBe(true);
+    const mid = new AbortController();
+    const { rm } = await import("node:fs/promises");
+    await clocked({ rm: async (p) => { mid.abort(); await rm(p, { recursive: true, force: true }); } });
+    const again = await story(3, false);
+    for (const id of again.ids) await mkWork(id, 500);
+    const r = await c.lib.sweepWork({ signal: mid.signal });
+    expect(r.removed).toBeGreaterThan(0);
+    expect(r.removed).toBeLessThan(3);
+  });
+
+  test("a job added between mkdir(.trash) and the rename stops the removal (sweep and clean)", async () => {
+    for (const mode of ["sweep", "clean"] as const) {
+      let hook: (() => void) | undefined;
+      const { mkdir } = await import("node:fs/promises");
+      await clocked({ mkdir: async (p) => { hook?.(); await mkdir(p, { recursive: true }); } });
+      const { s, ids } = await story(1, false, `Truyện ${mode}`);
+      const dir = await mkWork(ids[0]!, 500);
+      hook = () => {
+        hook = undefined;
+        c.lib.createJob({ story: s.slug });
+      };
+      if (mode === "sweep") expect((await c.lib.sweepWork()).removed).toBe(0);
+      else expect(await c.lib.cleanCache()).toMatchObject({ removed: 0, active: 1 });
+      expect(existsSync(dir)).toBe(true);
+      expect(existsSync(trash()) ? readdirSync(trash()) : []).toEqual([]);
+    }
+  });
+
   test("a job added after the check but before the rename only costs a re-synthesis", async () => {
     let hook: (() => void) | undefined;
     const { rename } = await import("node:fs/promises");
@@ -540,5 +587,81 @@ describe("the provider is chosen per chapter", () => {
     await secondChapter({ provider: "azure", voice: "fake-vi" });
     const { summary } = await run(c.lib, {}, { providerFor: flaky, convert: conv });
     expect(summary).toMatchObject({ paused: false, failed: 2, done: 0, edgeBlocked: false });
+  });
+});
+
+describe("cache leftovers after renders (spec dot3 F5, F6)", () => {
+  const hashDirs = async (id: number) => (await readdir(c.lib.workDir(id), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
+
+  test("re-rendering after the text changed leaves one hash folder; foreign names are kept", async () => {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const { s, ids } = await story(1);
+    await run(c.lib);
+    for (const n of [1, 2]) {
+      await c.lib.updateChapter(ids[0]!, await textFile(c.dir, `edit${n}.txt`, chapterText(1, `Sửa lần ${n}. `)));
+      c.lib.createJob({ story: s.slug });
+      await run(c.lib);
+    }
+    await mkdir(join(c.lib.workDir(ids[0]!), "keep-me"), { recursive: true });
+    await writeFile(join(c.lib.workDir(ids[0]!), "note.txt"), "x");
+    expect((await hashDirs(ids[0]!)).filter((d) => /^[0-9a-f]{16}$/.test(d))).toHaveLength(1);
+    expect(await hashDirs(ids[0]!)).toContain("keep-me");
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "note.txt"))).toBe(true);
+  });
+
+  test("pruneStaleHashDirs removes only 16-hex folders other than the kept one", async () => {
+    const { mkdir } = await import("node:fs/promises");
+    const { ids } = await story(1, false);
+    const w = c.lib.workDir(ids[0]!);
+    for (const d of ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "keep-me"]) await mkdir(join(w, d), { recursive: true });
+    await expect(c.lib.pruneStaleHashDirs(ids[0]!, join(w, "aaaaaaaaaaaaaaaa"))).resolves.toBe(1);
+    expect((await hashDirs(ids[0]!)).sort()).toEqual(["aaaaaaaaaaaaaaaa", "keep-me"]);
+  });
+
+  test("pruneStaleHashDirs never throws when a removal fails", async () => {
+    const { mkdir } = await import("node:fs/promises");
+    await c.cleanup();
+    c = await makeLibrary({ fsOps: { rm: async () => { throw new Error("EBUSY"); } } });
+    const { ids } = await story(1, false);
+    const w = c.lib.workDir(ids[0]!);
+    for (const d of ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]) await mkdir(join(w, d), { recursive: true });
+    await expect(c.lib.pruneStaleHashDirs(ids[0]!, join(w, "aaaaaaaaaaaaaaaa"))).resolves.toBe(0);
+    expect((await hashDirs(ids[0]!)).sort()).toEqual(["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]);
+  });
+
+  /** Makes publish throw: `out/` becomes a plain file. */
+  async function breakOut(slug: string) {
+    const { rm, writeFile } = await import("node:fs/promises");
+    await rm(c.lib.outDir(slug), { recursive: true, force: true });
+    await writeFile(c.lib.outDir(slug), "not a folder");
+  }
+
+  test("a publish that fails removes video.mp4/.srt but keeps the chunks (keep hours 48)", async () => {
+    const { s, ids } = await story(1);
+    await breakOut(s.slug);
+    const { summary } = await run(c.lib);
+    expect(summary).toMatchObject({ done: 0, failed: 1 });
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "video.mp4"))).toBe(false);
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "video.srt"))).toBe(false);
+    expect(await hashDirs(ids[0]!)).toHaveLength(1);
+  });
+
+  test("a failed chapter with keep hours 0 loses its whole work folder and snapshot flags", async () => {
+    c.lib.setSettings({ workKeepHours: 0 });
+    const { s, ids } = await story(1);
+    await breakOut(s.slug);
+    const { summary } = await run(c.lib);
+    expect(summary).toMatchObject({ failed: 1 });
+    expect(existsSync(c.lib.workDir(ids[0]!))).toBe(false);
+    expect(c.lib.chapterRow(ids[0]!)).toMatchObject({ work_complete: 0, work_used_at: null });
+  });
+
+  test("an interrupted run removes nothing", async () => {
+    const { ids } = await story(1, true, "Truyện thử", true);
+    const ctl = new AbortController();
+    const fake = new FakeProvider({ maxChunkChars: 60, onCall: () => { if (fake.calls.length === 3) ctl.abort(); } });
+    await run(c.lib, fake, { signal: ctl.signal });
+    expect(existsSync(c.lib.workDir(ids[0]!))).toBe(true);
+    expect(await hashDirs(ids[0]!)).toHaveLength(1);
   });
 });

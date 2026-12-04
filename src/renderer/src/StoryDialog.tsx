@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { CoverDialog, type CoverImage } from "./CoverDialog";
 import { Modal, useUi } from "./ui";
-import { backgroundPreview, bgFromThumbSend, bgHint, isImagePath, lagReasons, providerLabel, thumbWillChange, voiceLabel, voiceName } from "./view";
+import { backgroundShown, bgHint, previewArgs, storyPatch, isImagePath, lagReasons, providerLabel, thumbWillChange, voiceLabel, voiceName } from "./view";
 
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
 type Group = { name: string; label: string; voices: Voice[] };
@@ -188,7 +188,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   // A path is chosen: show its image, or nothing while it loads or when it is not a readable image; never the saved one.
   const thumbShown = thumb ? pickedThumbUrl : savedThumb;
   const bgFollows = bgFromThumb || (!story && !bg);
-  const bgShown = bg ? pickedBgUrl : bgFollows && thumb && !thumbShown ? null : backgroundPreview({ picked: pickedBgUrl, fromThumb: bgFollows, thumb: thumbShown, saved: savedBg });
+  const bgShown = backgroundShown({ story: !!story, bg, thumb, bgFromThumb, pickedBg: pickedBgUrl, thumbShown, savedBg });
 
   const pickThumb = (p: string | undefined) => {
     if (p !== aiThumb?.path) {
@@ -241,14 +241,9 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         close(r.slug, true);
       } else {
         const thumbChanged = thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name });
-        const patch = {
-          name, sourceUrl: url, description: desc, thumbnail: thumb, background: bg,
-          backgroundFromThumbnail: bgFromThumbSend({ saved: story.backgroundFromThumbnail, checked: bgFromThumb, thumbChanged }),
-          // the pair goes whole: both null = follow the default
-          provider: pair?.provider ?? null, voice: pair?.voice ?? null, rate: rateValue,
-        };
+        const patch = storyPatch({ name, url, desc, thumb, bg, bgFromThumb, savedBgFromThumb: story.backgroundFromThumbnail, thumbChanged, pair, rate: rateValue });
         const same = (pair?.provider ?? null) === story.provider && (pair?.voice ?? null) === story.voice && rateValue === story.rate;
-        const { affectedChapters } = await api.previewStory(story.slug, { ...(same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate }), background: !!bg || patch.backgroundFromThumbnail === true });
+        const { affectedChapters } = await api.previewStory(story.slug, previewArgs(patch, story, bg));
         const why = lagReasons({ voice: !same, background: !!bg || patch.backgroundFromThumbnail === true });
         if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch)${why ? ` ${why}` : ""}. Tiếp tục?`, "Lưu"))) return;
         const r = await api.setStory(story.slug, patch);
