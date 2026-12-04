@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 import {
+  backgroundPreview,
+  bgFromThumbSend,
   cardFacts,
   dataUrlBytes,
   defaultVoiceBlock,
@@ -152,4 +154,20 @@ test("aiGroupNote: only when two or more providers of the group and none is used
   expect(aiGroupNote([p(null), p(null)], "image")).toBe("Chưa chọn provider dùng cho ảnh bìa: tạo ảnh bìa sẽ báo lỗi cho tới khi chọn.");
   expect(aiGroupNote([p(null), p("coverImage")], "image")).toBeNull();
   expect(aiGroupNote([{ kind: "text", usedFor: null }, { kind: "text", usedFor: null }], "text")).toBe("Chưa chọn provider dùng để tóm tắt: nút Tóm tắt sẽ báo lỗi cho tới khi chọn.");
+});
+
+test("backgroundPreview: the picked file wins, then the thumbnail when it is followed, then the saved background", () => {
+  expect(backgroundPreview({ picked: "P", fromThumb: true, thumb: "T", saved: "S" })).toBe("P");
+  expect(backgroundPreview({ picked: null, fromThumb: true, thumb: "T", saved: "S" })).toBe("T");
+  expect(backgroundPreview({ picked: null, fromThumb: false, thumb: "T", saved: "S" })).toBe("S");
+  expect(backgroundPreview({ picked: null, fromThumb: true, thumb: null, saved: "S" })).toBe("S");
+  expect(backgroundPreview({ picked: null, fromThumb: false, thumb: null, saved: null })).toBeNull();
+});
+
+test("bgFromThumbSend: only sent when newly checked or when the thumbnail changes under a checked box", () => {
+  expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: false })).toBeUndefined();
+  expect(bgFromThumbSend({ saved: false, checked: true, thumbChanged: false })).toBe(true);
+  expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: true })).toBe(true);
+  expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: true })).toBeUndefined();
+  expect(bgFromThumbSend({ saved: false, checked: false, thumbChanged: false })).toBeUndefined();
 });

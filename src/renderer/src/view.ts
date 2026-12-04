@@ -193,3 +193,17 @@ export function defaultVoiceBlock(p: { hasFields: boolean; dirty: boolean; confi
   if (!wouldSave || p.testOk) return null;
   return "Thông tin vừa nhập chưa được kiểm tra. Hãy bấm “Kiểm tra kết nối” trước (hoặc bấm “Lưu dù chưa kiểm tra được”), rồi chọn lại giọng.";
 }
+
+/** The image shown under "Nền video": a file just picked, else the thumbnail when the background follows it, else the saved background. */
+export function backgroundPreview(o: { picked: string | null; fromThumb: boolean; thumb: string | null; saved: string | null }): string | null {
+  return o.picked ?? (o.fromThumb ? o.thumb : null) ?? o.saved;
+}
+
+/**
+ * Whether to send `backgroundFromThumbnail: true`. Opening and saving a story that already follows its thumbnail sends nothing
+ * (it would mark chapters out of date for no reason). A changed thumbnail under a checked box is sent explicitly: the background
+ * only follows a new thumbnail by itself while the story has no video, so this keeps the result equal to the preview.
+ */
+export function bgFromThumbSend(o: { saved: boolean; checked: boolean; thumbChanged: boolean }): true | undefined {
+  return o.checked && (!o.saved || o.thumbChanged) ? true : undefined;
+}
