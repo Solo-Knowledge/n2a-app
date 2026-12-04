@@ -16,7 +16,7 @@
 - `core` không import `electron`/`cli`/`main`; `core/providers` không import `core/library` (`src/boundaries/repo.test.ts`).
 - Không đổi schema SQLite, không tăng `SCHEMA_VERSION`, không thêm dependency.
 - Test đặt cạnh nguồn, `*.test.ts`. Test không được ghi vào config thật: luôn truyền `N2A_CONFIG_DIR` tạm hoặc `env` tường minh.
-- Hằng số: `WORKER_FAIL_LIMIT = 3`, `MAX_PREVIEW_BYTES = 30 * 1024 * 1024`, hạn thoát `SHUTDOWN_TIMEOUT_MS = 10_000`, lý do tạm dừng `"loi-worker"`.
+- Hằng số: `WORKER_FAIL_LIMIT = 3`, `MAX_PREVIEW_BYTES = 25 * 1024 * 1024`, hạn thoát `SHUTDOWN_TIMEOUT_MS = 10_000`, lý do tạm dừng `"loi-worker"`.
 - Lệnh kiểm từng task: `npx vitest run <file>`; cuối mỗi nhóm: `npm run typecheck && npx vitest run`. Cuối đợt: `N2A_OUT_DIR=$(mktemp -d) npm run check`.
 - Commit nhỏ sau mỗi task, thông điệp tiếng Việt kiểu repo (`fix: ...`).
 
@@ -128,12 +128,12 @@ Các tình huống spec ngầm đòi nhưng dễ bị bỏ sót; mỗi dòng có
 - Test: `src/main/controller.test.ts` (gần test `imageData` nếu có, nếu không thì cuối nhóm test story)
 
 **Interfaces:**
-- Produces: `export const MAX_PREVIEW_BYTES = 30 * 1024 * 1024`; `export function sniffImage(head: Uint8Array): "image/png" | "image/jpeg" | "image/gif" | null` (PNG `89 50 4E 47`, JPEG `FF D8 FF`, GIF `47 49 46 38`).
+- Produces: `export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024`; `export function sniffImage(head: Uint8Array): "image/png" | "image/jpeg" | "image/gif" | null` (PNG `89 50 4E 47`, JPEG `FF D8 FF`, GIF `47 49 46 38`).
 
 - [ ] **Bước 1: Test đỏ** (`controller.test.ts`): (a) `sniffImage` trả đúng cho 3 chữ ký và `null` cho `RIFF....WEBP` và cho chuỗi văn bản; (b) `call("imageData", path)` với WebP đổi tên `.jpg` -> `{ok:false}` thông báo chứa "không phải ảnh JPG, PNG hoặc GIF"; (c) file `.png` thật 1 KB -> `ok`; (d) file `.png` có kích thước lớn hơn `MAX_PREVIEW_BYTES` (tạo bằng `truncate`/`writeFile` sparse: `fh.truncate(MAX_PREVIEW_BYTES + 1)`) -> lỗi chứa "quá lớn" và KHÔNG đọc file (kiểm bằng thời gian < 500 ms hoặc spy `readFile`).
 - [ ] **Bước 2: Chạy** `npx vitest run src/main/controller.test.ts -t imageData`; mong đợi FAIL.
-- [ ] **Bước 3: Cài đặt:** trong `imageData`: `stat` -> `size > MAX_PREVIEW_BYTES` ném `InputError("Ảnh quá lớn (tối đa 30 MB).")`; mở file đọc 12 byte đầu, `sniffImage` null -> `InputError("File không phải ảnh JPG, PNG hoặc GIF.")`; rồi `dataUrlOf`. Lỗi `stat/open` vẫn thành "Không đọc được ảnh.".
-- [ ] **Bước 4: Chạy lại**, PASS. **Bước 5: Commit** `fix: xem trước ảnh có trần 30 MB và kiểm chữ ký (SD-05, SD-08)`.
+- [ ] **Bước 3: Cài đặt:** trong `imageData`: `stat` -> `size > MAX_PREVIEW_BYTES` ném `InputError("Ảnh quá lớn (tối đa 25 MB).")`; mở file đọc 12 byte đầu, `sniffImage` null -> `InputError("File không phải ảnh JPG, PNG hoặc GIF.")`; rồi `dataUrlOf`. Lỗi `stat/open` vẫn thành "Không đọc được ảnh.".
+- [ ] **Bước 4: Chạy lại**, PASS. **Bước 5: Commit** `fix: xem trước ảnh có trần 25 MB và kiểm chữ ký (SD-05, SD-08)`.
 
 ### Task 6: Lỗi nhỏ của form: khoá khi bận, key preview, bỏ ảnh (SD-06, SD-07, SD-09)
 
