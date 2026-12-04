@@ -264,8 +264,17 @@ try {
     await dlg.getByText("Kết nối được · 2 giọng").waitFor();
     await buttonsInside("Hộp provider TTS");
     // Nghe thử trên giá trị đang gõ (chưa lưu): không có thông báo lỗi nào.
+    // Tín hiệu dương thay cho chờ 1,5 giây: mẫu thật sự bắt đầu phát (Web Audio, src/renderer/src/sample.ts).
+    await page.evaluate(() => {
+      window.__sampleStarted = false;
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...a) {
+        window.__sampleStarted = true;
+        return start.apply(this, a);
+      };
+    });
     await dlg.getByRole("button", { name: "Nghe thử" }).first().click();
-    await page.waitForTimeout(1500);
+    await page.waitForFunction(() => window.__sampleStarted === true || document.querySelector(".toast.error") !== null, null, { timeout: 10_000 });
     if ((await page.locator(".toast.error").count()) !== 0) throw new Error(`nghe thử báo lỗi: ${await page.locator(".toast.error").first().innerText()}`);
 
     // Đặt làm mặc định: lưu provider rồi hỏi truyện nào đi theo; bỏ tích thì truyện giữ giọng cũ.
