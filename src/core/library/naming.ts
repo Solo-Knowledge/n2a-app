@@ -7,6 +7,11 @@ export const TITLE_FILE_MAX = 80;
 const FORBIDDEN = /[<>:"/\\|?*\p{Cc}]/gu;
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
+/** A Windows device name (`con`, `nul`, `com1`...): a folder with this name breaks on Windows. */
+export function isReservedName(s: string): boolean {
+  return RESERVED.test(s);
+}
+
 const cp = (s: string) => Array.from(s);
 const cut = (s: string, n: number) => cp(s).slice(0, n).join("");
 
@@ -19,13 +24,17 @@ export function slugify(name: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   if (base === "") return "truyen";
-  if (base.length <= SLUG_MAX) return base;
-  let s = base.slice(0, SLUG_MAX);
-  if (base[SLUG_MAX] !== "-") {
-    const i = s.lastIndexOf("-");
-    if (i > 0) s = s.slice(0, i);
+  let out = base;
+  if (base.length > SLUG_MAX) {
+    let s = base.slice(0, SLUG_MAX);
+    if (base[SLUG_MAX] !== "-") {
+      const i = s.lastIndexOf("-");
+      if (i > 0) s = s.slice(0, i);
+    }
+    out = s.replace(/-+$/g, "");
   }
-  return s.replace(/-+$/g, "");
+  // "Con" is a common Vietnamese word written without marks, and `con` is a device name on Windows.
+  return isReservedName(out) ? `${out}-truyen` : out;
 }
 
 /** `base`, `base-2`, `base-3`… that is not taken (the suffix keeps the slug within SLUG_MAX). */
@@ -42,6 +51,7 @@ export function validateCustomSlug(slug: string): void {
   if (!/^[a-z0-9-]{1,40}$/.test(slug)) {
     throw new InputError("--slug chỉ gồm a-z, 0-9 và dấu '-', dài tối đa 40 ký tự.");
   }
+  if (isReservedName(slug)) throw new InputError(`--slug "${slug}" trùng tên thiết bị của Windows, hãy chọn tên khác (ví dụ ${slug}-truyen).`);
 }
 
 /** A title made safe for a Windows file name (Vietnamese diacritics kept, NFC). */
