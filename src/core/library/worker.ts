@@ -251,6 +251,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       const image = await probeImage(o.tools, bgPath, ctl.signal);
       if (!image) throw new Error(`Nền video không đọc được: ${story.bg_file}`);
       await mkdir(work, { recursive: true });
+      lib.noteWorkStart(chapterId, { textHash: ch.text_hash as string, ...eff });
       const result = await convert(
         lib.textPath(story.slug, chapterId),
         join(work, "video.mp4"),
@@ -258,6 +259,8 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
         synthesisSettings(eff.voice, { rate: eff.rate }),
         {
           maxRetries: 3,
+          keepWork: true,
+          onAudioReady: () => lib.noteAudioReady(chapterId),
           ...o.convert,
           tools: o.tools,
           cwd: lib.root,
@@ -345,8 +348,8 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       if (!owns()) return false;
       db.run(
         `UPDATE chapters SET video_file = ?, video_text_hash = ?, video_provider = ?, video_voice = ?, video_rate = ?, video_bg_hash = ?,
-           video_duration = ?, video_at = ?, wanted_file = ?, rename_pending = 0 WHERE id = ?`,
-        name, chSnap.text_hash, eff.provider, eff.voice, eff.rate, story.bg_hash, durationS, lib.now(), name, chapterId,
+           video_duration = ?, video_at = ?, wanted_file = ?, rename_pending = 0, work_used_at = ? WHERE id = ?`,
+        name, chSnap.text_hash, eff.provider, eff.voice, eff.rate, story.bg_hash, durationS, lib.now(), name, lib.now(), chapterId,
       );
       db.run("UPDATE job_items SET status = 'xong', progress_done = progress_total WHERE id = ?", itemId);
       return true;
@@ -354,7 +357,11 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     if (!committed) return "lost";
     const warnings: string[] = [];
     if (old !== null && old !== name) await lib.removeOutFiles(story.slug, old, warnings);
-    await rm(lib.workDir(chapterId), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+    // The voice stays for re-rendering unless the user turned that off (spec 2026-12-04-file-tam-giu-lai).
+    if (lib.getDefaults().workKeepHours === 0) {
+      db.run("UPDATE chapters SET work_complete = 0, work_used_at = NULL WHERE id = ?", chapterId);
+      await rm(lib.workDir(chapterId), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+    }
     emit({ event: "chapter-done", jobId, chapterId, file: `${name}.mp4`, durationS });
     // A move or retitle during the run is caught up now.
     await lib.syncNames(story.id as number);

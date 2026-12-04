@@ -20,7 +20,11 @@ type Env = Record<string, string | undefined>;
 /** The file for this machine: providers, `ai`, and the library's defaults when a library is open. */
 export function exportSettings(lib: Library | null, env: Env = process.env, now: Date = new Date()): SettingsFile {
   const file = buildProviderExport(env, now);
-  if (lib) file.defaults = lib.getDefaults();
+  if (lib) {
+    // Only the voice, speed and auto job travel; `workKeepHours` belongs to this library (spec 2026-12-04-file-tam-giu-lai).
+    const { provider, voice, rate, autoJob } = lib.getDefaults();
+    file.defaults = { provider, voice, rate, autoJob };
+  }
   return file;
 }
 

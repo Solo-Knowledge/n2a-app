@@ -15,6 +15,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), []);
   const [rate, setRate] = useState("");
+  const [keepHours, setKeepHours] = useState("");
   // The latest connection test of each provider in this session: shown on its row, never saved.
   const [tests, setTests] = useState<Record<string, "ok" | "fail">>({});
   // The open provider box: `id` null = adding a new one of that kind.
@@ -24,6 +25,9 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   useEffect(() => {
     if (d) setRate(String(d.rate));
   }, [d?.rate]);
+  useEffect(() => {
+    if (d) setKeepHours(String(d.workKeepHours));
+  }, [d?.workKeepHours]);
   const guard = (fn: () => Promise<unknown>) => fn().catch((e) => notify(errorText(e), "error"));
 
   // The voice is changed from a provider (below); here only the speed, which is the same for every voice.
@@ -47,11 +51,21 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
       notify("Đã đổi thư viện.");
       onLibraryChange();
     });
+  const saveKeepHours = () =>
+    guard(async () => {
+      const h = Number(keepHours);
+      if (keepHours.trim() === "" || !Number.isFinite(h)) throw new Error("Số giờ giữ file tạm phải là số.");
+      await api.setWorkKeepHours(h);
+      notify("Đã lưu thời gian giữ file tạm.");
+      reload();
+    });
   const clean = () =>
     guard(async () => {
-      if (!cache || !(await confirm(`Dọn cache sẽ giải phóng ${fmtBytes(cache.freedBytes)} (${cache.removable} mục). Tiếp tục?`, "Dọn cache"))) return;
+      if (!cache) return;
+      const kept = cache.active > 0 ? ` Giữ lại ${cache.active} chương đang xử lý.` : "";
+      if (!(await confirm(`Dọn cache sẽ giải phóng ${fmtBytes(cache.freedBytes)} (${cache.removable} chương). Các chương sẽ phải tạo lại giọng khi render.${kept} Tiếp tục?`, "Dọn cache"))) return;
       const r = await api.cleanCache();
-      notify(`Đã dọn ${r.removed} mục, giải phóng ${fmtBytes(r.freedBytes)}.`);
+      notify(`Đã dọn ${r.removed} chương, giải phóng ${fmtBytes(r.freedBytes)}.${r.active > 0 ? ` Giữ lại ${r.active} chương đang xử lý.` : ""}${r.skipped > 0 ? ` Bỏ qua ${r.skipped} chương không xoá được.` : ""}`);
       reloadCache();
     });
 
@@ -165,7 +179,10 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
       </section>
       <section className="surface settings-section">
         <h2>Cache</h2>
-        <p>{cache ? `Dọn được ${fmtBytes(cache.freedBytes)}.` : "…"}</p>
+        <p className="muted">Giọng đã đọc được giữ lại sau khi render để render lại không phải đọc lại. Tính từ lần cuối chương được dùng đến; 0 là không giữ.</p>
+        <label className="field"><span>Giữ file tạm (giờ)</span><input value={keepHours} onChange={(e) => setKeepHours(e.target.value)} inputMode="numeric" /></label>
+        <div className="actions"><button className="primary" onClick={saveKeepHours}>Lưu</button></div>
+        <p>{cache ? `Dọn được ${fmtBytes(cache.freedBytes)}${cache.active > 0 ? `, ${cache.active} chương đang xử lý được giữ lại` : ""}.` : "…"}</p>
         <button onClick={clean} disabled={!cache || cache.removable === 0}><Trash2 size={15} />Dọn cache</button>
       </section>
       <section className="surface settings-section">

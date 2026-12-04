@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { type Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
 import { FONT, getTools, chapterText } from "../core/library/test-helpers";
 import { PermanentProviderError, type TTSProvider } from "../core/providers/base";
 import { readCustomProvider } from "../core/providers/config";
@@ -683,4 +683,131 @@ test("the renderer cannot pass a path: exportSettings and previewImportSettings 
   const api = (ctl as unknown as { api: Record<string, (...a: unknown[]) => unknown> }).api;
   expect(api.exportSettings!.length).toBe(0);
   expect(api.previewImportSettings!.length).toBe(0);
+});
+
+// ---- temp files kept for re-rendering (spec 2026-12-04-file-tam-giu-lai) ----
+
+/** A library with two chapters and no auto job; the first has an expired cache folder, the second is in a (paused) job. */
+async function libraryWithCaches() {
+  const path = join(dir, "lib");
+  await call("chooseLibrary", path);
+  const lib = ctl.requireLibrary();
+  lib.db.run("UPDATE settings SET queue_paused = 1");
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt", "2.txt"));
+  const ids: number[] = (await call("story", "truyen-a")).chapterList.map((c: any) => c.id);
+  await call("createJob", "truyen-a", [ids[1]]);
+  lib.db.run("UPDATE chapters SET work_used_at = 1");
+  for (const id of ids) {
+    await mkdir(lib.workDir(id), { recursive: true });
+    await writeFile(join(lib.workDir(id), "x.mp3"), "x");
+  }
+  return { path, ids };
+}
+
+/** A worker that never runs anything: the test decides when it exits. */
+function manualWorker() {
+  let exit!: () => void;
+  const exited = new Promise<void>((r) => (exit = r));
+  ctl.deps.launchWorker = () => {
+    launches++;
+    return { stop: () => exit(), exited };
+  };
+  return exit;
+}
+
+test("opening a library sweeps expired work dirs before the worker starts", async () => {
+  const { path, ids } = await libraryWithCaches();
+  await ctl.tryOpen(path);
+  const lib = ctl.requireLibrary();
+  expect(existsSync(lib.workDir(ids[0]!))).toBe(false);
+  expect(existsSync(lib.workDir(ids[1]!))).toBe(true);
+  expect(launches).toBe(0);
+});
+
+test("choosing a library sweeps it too", async () => {
+  const { path, ids } = await libraryWithCaches();
+  await call("chooseLibrary", path);
+  expect(existsSync(ctl.requireLibrary().workDir(ids[0]!))).toBe(false);
+  expect(existsSync(ctl.requireLibrary().workDir(ids[1]!))).toBe(true);
+});
+
+test("a failing sweep does not stop the library from opening", async () => {
+  const { path } = await libraryWithCaches();
+  const spy = vi.spyOn(Library.prototype, "sweepWork").mockRejectedValue(new Error("đĩa lỗi"));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await ctl.tryOpen(path);
+    expect(ctl.state.kind).toBe("ready");
+    expect(spy).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+    warn.mockRestore();
+  }
+});
+
+test("when the worker exits and no job is left, expired work dirs are swept", async () => {
+  const { ids } = await libraryWithCaches();
+  const lib = ctl.requireLibrary();
+  const exit = manualWorker();
+  lib.db.run("UPDATE settings SET queue_paused = 0");
+  await ctl.tick();
+  expect(launches).toBe(1);
+  // the job finished; an old cache appears for a chapter that is no longer in any job
+  lib.db.run("UPDATE jobs SET status = 'xong'");
+  expect(existsSync(lib.workDir(ids[1]!))).toBe(true);
+  exit();
+  await vi.waitFor(() => expect(existsSync(lib.workDir(ids[1]!))).toBe(false));
+  expect(events.some((e) => e.type === "changed")).toBe(true);
+});
+
+test("not swept while jobs are still pending", async () => {
+  const { ids } = await libraryWithCaches();
+  const lib = ctl.requireLibrary();
+  const spy = vi.spyOn(Library.prototype, "sweepWork");
+  const exit = manualWorker();
+  lib.db.run("UPDATE settings SET queue_paused = 0");
+  await ctl.tick();
+  expect(launches).toBe(1);
+  await mkdir(lib.workDir(9999), { recursive: true });
+  exit();
+  await vi.waitFor(() => expect(ctl.workerRunning).toBe(false));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(spy).not.toHaveBeenCalled();
+  expect(existsSync(lib.workDir(9999))).toBe(true);
+  expect(existsSync(lib.workDir(ids[1]!))).toBe(true);
+  spy.mockRestore();
+});
+
+test("closing the library before the worker exits does not throw", async () => {
+  await libraryWithCaches();
+  const lib = ctl.requireLibrary();
+  const exit = manualWorker();
+  lib.db.run("UPDATE settings SET queue_paused = 0");
+  await ctl.tick();
+  expect(launches).toBe(1);
+  lib.db.run("UPDATE jobs SET status = 'xong'");
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    await ctl.shutdown();
+    exit();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("setWorkKeepHours saves a valid number and refuses the rest; cacheInfo reports active", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  expect((await call("settings")).workKeepHours).toBe(48);
+  await call("setWorkKeepHours", 24);
+  expect((await call("settings")).workKeepHours).toBe(24);
+  await expect(call("setWorkKeepHours", 999)).rejects.toThrow("0 đến 720");
+  await expect(call("setWorkKeepHours", "12")).rejects.toThrow("0 đến 720");
+  expect(await call("cacheInfo")).toEqual({ removable: 0, freedBytes: 0, active: 0 });
 });

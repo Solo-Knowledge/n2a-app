@@ -65,7 +65,7 @@ test("plan: the affected chapters equal previewDefaults for the same pair and ra
 test("apply changes provider and voice, rate and autoJob", async () => {
   const report = await applySettingsImport(fileWith({ "c-aaaaaa": ttsEntry() }, wanted), all, c.lib, env);
   expect(report).toMatchObject({ added: 1, updated: 0, unchanged: 0, defaultsApplied: true, warnings: [], needKey: [] });
-  expect(c.lib.getDefaults()).toEqual(wanted);
+  expect(c.lib.getDefaults()).toMatchObject(wanted);
   expect(readCustomProvider("c-aaaaaa", env)).not.toBeNull();
 });
 

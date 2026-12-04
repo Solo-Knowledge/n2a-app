@@ -121,6 +121,7 @@ export class Controller {
         this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app" });
         await this.library.retryPending();
         await this.library.cleanCoverTmp();
+        await this.sweepSafely(this.library);
         this.state = { kind: "ready", path };
       }
     } catch (e) {
@@ -149,6 +150,7 @@ export class Controller {
     this.dataVersion = -1;
     await library.retryPending();
     await library.cleanCoverTmp();
+    await this.sweepSafely(library);
     this.state = { kind: "ready", path: root };
     this.deps.emit({ type: "state" });
     void this.tick();
@@ -165,12 +167,29 @@ export class Controller {
     return this.worker !== null;
   }
 
+  /** Removes expired temp files (spec 2026-12-04-file-tam-giu-lai). A failure is only a warning: it never blocks opening or the queue. */
+  private async sweepSafely(lib: Library): Promise<void> {
+    try {
+      const r = await lib.sweepWork();
+      if (r.removed > 0) this.deps.emit({ type: "changed" });
+    } catch (e) {
+      console.warn(`Không dọn được file tạm quá hạn: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
   private startWorker(path: string): void {
+    const lib = this.library;
     const handle = this.deps.launchWorker(path, (e) => this.deps.emit({ type: "queue", event: e }));
     this.worker = handle;
     void handle.exited.finally(() => {
       if (this.worker === handle) this.worker = null;
       this.deps.emit({ type: "changed" });
+      // The queue is done: sweep, unless the library was closed or replaced meanwhile.
+      try {
+        if (lib && this.library === lib && lib.queueInfo().pendingJobs === 0) void this.sweepSafely(lib);
+      } catch {
+        // the library has just been closed
+      }
     });
   }
 

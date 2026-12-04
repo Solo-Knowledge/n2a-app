@@ -132,6 +132,17 @@ const MIGRATIONS: string[] = [
   UPDATE stories SET provider = NULL, voice = NULL WHERE provider IN ('azure', 'google', 'openai');
   UPDATE settings SET provider = 'edge', voice = 'vi-VN-HoaiMyNeural' WHERE provider IN ('azure', 'google', 'openai');
   `,
+  // Keep a chapter's voice (chunk cache) after rendering so it can be re-rendered (spec 2026-12-04-file-tam-giu-lai).
+  // work_keep_hours: 0 = do not keep. chapters.work_*: snapshot of what the cache holds; NULL on old data.
+  `
+  ALTER TABLE settings ADD COLUMN work_keep_hours INTEGER NOT NULL DEFAULT 48;
+  ALTER TABLE chapters ADD COLUMN work_text_hash TEXT;
+  ALTER TABLE chapters ADD COLUMN work_provider TEXT;
+  ALTER TABLE chapters ADD COLUMN work_voice TEXT;
+  ALTER TABLE chapters ADD COLUMN work_rate REAL;
+  ALTER TABLE chapters ADD COLUMN work_complete INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chapters ADD COLUMN work_used_at INTEGER;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

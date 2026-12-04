@@ -64,6 +64,23 @@ export const ITEM_TONE: Record<string, Tone> = { cho: "none", "dang-lam": "run",
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
 
+/** The badge for a chapter's kept voice (spec 2026-12-04-file-tam-giu-lai 5.8), shown beside the video badge. */
+export function audioBadge(c: { audio: string; audioExpiresAt: number | null }, now: number): Badge {
+  switch (c.audio) {
+    case "san-sang": {
+      if (c.audioExpiresAt === null) return { tone: "ok", text: "Có âm thanh" };
+      const hours = (c.audioExpiresAt - now) / 3_600_000;
+      return { tone: "ok", text: hours < 1 ? "Có âm thanh · sắp hết hạn" : `Có âm thanh · còn ~${Math.ceil(hours)} giờ` };
+    }
+    case "mot-phan":
+      return { tone: "warn", text: "Âm thanh chưa đủ" };
+    case "dang-xu-ly":
+      return { tone: "run", text: "Đang xử lý" };
+    default:
+      return { tone: "none", text: "Cần tạo TTS mới" };
+  }
+}
+
 export function videoBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
   const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
   switch (c.state) {

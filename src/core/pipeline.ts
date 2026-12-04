@@ -87,6 +87,8 @@ export type ConvertOptions = {
    * (rejected, never retried) or "transient" (still failing after all retries). The library uses it to detect a blocked service.
    */
   onChunkResult?: (outcome: "ok" | "permanent" | "transient") => void;
+  /** Called once when every chunk has its audio and none failed, before the audio is merged (the library records "voice complete"). */
+  onAudioReady?: () => void;
 };
 
 const sha16 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
@@ -221,6 +223,8 @@ export async function convert(
     const idx = Math.min(...failures.keys());
     throw new ChunkFailed(speak.findIndex((c) => c.index === idx), total, failures.get(idx)!);
   }
+
+  o.onAudioReady?.();
 
   const segments: Segment[] = [];
   const segChunks: Chunk[] = [];

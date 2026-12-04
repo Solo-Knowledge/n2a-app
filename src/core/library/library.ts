@@ -1,7 +1,7 @@
 // The one operation layer shared by the CLI and the app (spec 3.0). Each method is a complete call:
 // dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -54,6 +54,8 @@ export type LibraryOptions = {
 
 export type ChapterState = "chua-co-video" | "co-video" | "lech" | "mat-file";
 export type OutdatedReason = "noi-dung" | "giong-toc-do" | "nen";
+/** What is left of a chapter's voice: in a job, ready to re-render, partly there, or has to be made again. */
+export type AudioState = "dang-xu-ly" | "san-sang" | "mot-phan" | "can-tao";
 export type ChapterStatus = {
   id: number;
   position: number;
@@ -65,6 +67,9 @@ export type ChapterStatus = {
   videoFile: string | null;
   durationS: number | null;
   renamePending: boolean;
+  audio: AudioState;
+  /** When the kept voice expires (for san-sang and mot-phan), else null. */
+  audioExpiresAt: number | null;
 };
 
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
@@ -161,7 +166,8 @@ export class Library {
     return reasons;
   }
 
-  chapterStatus(ch: Row, story: Row, defaults: Row): ChapterStatus {
+  /** `active` = ids (as strings) of chapters in an unfinished job; computed here when the caller has no list of its own. */
+  chapterStatus(ch: Row, story: Row, defaults: Row, active: Set<string> = this.cacheInUse()): ChapterStatus {
     const reasons = this.reasonsFor(ch, story, defaults);
     const notes: string[] = [];
     let state: ChapterState;
@@ -172,6 +178,7 @@ export class Library {
       if (!existsSync(join(this.outDir(story.slug), `${ch.video_file}.srt`))) notes.push("thiếu phụ đề");
     }
     if (ch.rename_pending) notes.push("chờ đổi tên file");
+    const { audio, audioExpiresAt } = this.audioOf(ch, story, defaults, active);
     return {
       id: ch.id,
       position: ch.position,
@@ -183,6 +190,22 @@ export class Library {
       videoFile: ch.video_file,
       durationS: ch.video_duration,
       renamePending: !!ch.rename_pending,
+      audio,
+      audioExpiresAt,
+    };
+  }
+
+  /** Spec 5.8: one existsSync per chapter; the snapshot says whether what the cache holds still fits the chapter. */
+  private audioOf(ch: Row, story: Row, defaults: Row, active: Set<string>): { audio: AudioState; audioExpiresAt: number | null } {
+    if (active.has(String(ch.id))) return { audio: "dang-xu-ly", audioExpiresAt: null };
+    const none = { audio: "can-tao" as const, audioExpiresAt: null };
+    if (ch.work_text_hash === null || !existsSync(this.workDir(ch.id))) return none;
+    const eff = this.effective(story, defaults);
+    if (ch.work_text_hash !== ch.text_hash || ch.work_provider !== eff.provider || ch.work_voice !== eff.voice || ch.work_rate !== eff.rate) return none;
+    const used = ch.work_used_at as number | null;
+    return {
+      audio: ch.work_complete ? "san-sang" : "mot-phan",
+      audioExpiresAt: used === null ? null : used + (defaults.work_keep_hours as number) * 3_600_000,
     };
   }
 
@@ -292,7 +315,7 @@ export class Library {
 
   getDefaults() {
     const s = this.settingsRow();
-    return { provider: s.provider as string, voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job };
+    return { provider: s.provider as string, voice: s.voice as string, rate: s.rate as number, autoJob: !!s.auto_job, workKeepHours: s.work_keep_hours as number };
   }
 
   /** Every slug must be a story that follows the default; anything else is the caller's mistake. */
@@ -425,7 +448,11 @@ export class Library {
     return { affectedChapters: n };
   }
 
-  setSettings(p: { autoJob?: boolean }) {
+  setSettings(p: { autoJob?: boolean; workKeepHours?: number }) {
+    if (p.workKeepHours !== undefined && !(Number.isInteger(p.workKeepHours) && p.workKeepHours >= 0 && p.workKeepHours <= 720)) {
+      throw new InputError("Số giờ giữ file tạm phải là số nguyên từ 0 đến 720.");
+    }
+    if (p.workKeepHours !== undefined) this.db.run("UPDATE settings SET work_keep_hours = ? WHERE id = 1", p.workKeepHours);
     if (p.autoJob !== undefined) this.db.run("UPDATE settings SET auto_job = ? WHERE id = 1", p.autoJob ? 1 : 0);
     return this.getDefaults();
   }
@@ -535,7 +562,8 @@ export class Library {
   async showStory(slug: string) {
     const s = this.storyRow(slug);
     const defaults = this.settingsRow();
-    const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults));
+    const active = this.cacheInUse();
+    const chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active));
     return { ...this.storyInfo(s), chapterList: chapters };
   }
 
@@ -951,11 +979,12 @@ export class Library {
   async getStatus(slug?: string, o: { outdated?: boolean } = {}) {
     const defaults = this.settingsRow();
     const stories = slug ? [this.storyRow(slug)] : this.db.all("SELECT * FROM stories ORDER BY sort_order, id");
+    const active = this.cacheInUse();
     return {
       defaults: this.getDefaults(),
       queue: this.queueInfo(),
       stories: stories.map((s) => {
-        let chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults));
+        let chapters = this.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((c) => this.chapterStatus(c, s, defaults, active));
         if (o.outdated) chapters = chapters.filter((c) => c.state === "lech" || c.state === "mat-file");
         return { slug: s.slug as string, name: s.name as string, chapters };
       }),
@@ -1047,23 +1076,66 @@ export class Library {
   }
 
   // ---- cache ----
-  /** What `cleanCache` would free, without deleting. */
+  /**
+   * A chapter starts rendering: record what the cache will hold (text and voice) and when it was last used.
+   * `work_complete` survives only when the snapshot is unchanged (the old chunks still fit).
+   */
+  noteWorkStart(chapterId: number, snap: { textHash: string; provider: string; voice: string; rate: number }): void {
+    this.db.tx(() => {
+      const old = this.db.get("SELECT work_text_hash, work_provider, work_voice, work_rate FROM chapters WHERE id = ?", chapterId);
+      if (!old) return;
+      // work_complete is trusted only while chunk audio is really on disk (the folder may have been deleted by hand or
+      // emptied by a render with keep hours 0, and the caller has just created it empty).
+      const same =
+        old.work_text_hash === snap.textHash && old.work_provider === snap.provider && old.work_voice === snap.voice && old.work_rate === snap.rate && this.hasCachedAudio(chapterId);
+      this.db.run(
+        "UPDATE chapters SET work_text_hash = ?, work_provider = ?, work_voice = ?, work_rate = ?, work_complete = ?, work_used_at = ? WHERE id = ?",
+        snap.textHash, snap.provider, snap.voice, snap.rate, same ? (this.db.get("SELECT work_complete FROM chapters WHERE id = ?", chapterId)!.work_complete as number) : 0, this.now(), chapterId,
+      );
+    });
+  }
+
+  /** True when `.work/<id>` has a hash folder holding at least one audio file (not just `.json` or `.part`). */
+  private hasCachedAudio(chapterId: number): boolean {
+    try {
+      const base = this.workDir(chapterId);
+      return readdirSync(base, { withFileTypes: true }).some(
+        (d) => d.isDirectory() && readdirSync(join(base, d.name)).some((f) => !f.endsWith(".json") && !f.endsWith(".part")),
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /** Every chunk of the chapter now has audio. */
+  noteAudioReady(chapterId: number): void {
+    this.db.run("UPDATE chapters SET work_complete = 1 WHERE id = ?", chapterId);
+  }
+
+  /** The cache folders that can be chapters: real directories whose name does not start with a dot (so never `.trash`). */
+  private async workEntries(): Promise<string[]> {
+    try {
+      return (await readdir(join(this.root, ".work"), { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name);
+    } catch {
+      return []; // no cache yet
+    }
+  }
+
+  /** What `cleanCache` would free, without deleting. `active` = chapters kept because they are in an unfinished job. */
   async cacheInfo() {
     const keep = this.cacheInUse();
-    let entries: string[] = [];
-    try {
-      entries = await readdir(join(this.root, ".work"));
-    } catch {
-      // no cache yet
-    }
     let freedBytes = 0;
     let removable = 0;
-    for (const name of entries) {
-      if (keep.has(name)) continue;
+    let active = 0;
+    for (const name of await this.workEntries()) {
+      if (keep.has(name)) {
+        active++;
+        continue;
+      }
       removable++;
       freedBytes += await dirSize(join(this.root, ".work", name));
     }
-    return { removable, freedBytes };
+    return { removable, freedBytes, active };
   }
 
   private cacheInUse(): Set<string> {
@@ -1074,30 +1146,87 @@ export class Library {
     );
   }
 
-  async cleanCache() {
-    const keep = this.cacheInUse();
-    const base = join(this.root, ".work");
-    let removed = 0;
-    let freedBytes = 0;
-    let entries: string[] = [];
+  /** Empties `.work/.trash` (what an earlier clean could not finish deleting). Failures stay for the next time. */
+  private async purgeTrash(): Promise<void> {
+    const trash = join(this.root, ".work", ".trash");
+    let names: string[];
     try {
-      entries = await readdir(base);
+      names = await readdir(trash);
     } catch {
-      // no cache yet
+      return;
     }
-    for (const name of entries) {
-      if (keep.has(name)) continue;
-      const dir = join(base, name);
-      const size = await dirSize(dir);
-      try {
-        await this.doRm(dir);
-        removed++;
-        freedBytes += size;
-      } catch {
-        // in use: leave it
+    for (const n of names) await this.doRm(join(trash, n)).catch(() => {});
+  }
+
+  /**
+   * Removes one chapter's cache folder (spec 5.4-5.5): re-checks the conditions now, renames it into `.work/.trash/`
+   * in one step, then deletes it. A rename that fails (Windows locking a file) leaves the folder alone: "skipped".
+   * `expired` mode also needs the last use to be older than the keep hours; `all` does not.
+   * "gone" = someone else removed it first (not counted).
+   */
+  private async removeWorkEntry(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
+    const dir = join(this.root, ".work", name);
+    if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
+    if (mode === "expired") {
+      const ch = /^\d+$/.test(name) ? this.db.get("SELECT work_used_at FROM chapters WHERE id = ?", Number(name)) : undefined;
+      const keepHours = this.settingsRow().work_keep_hours as number;
+      if (ch && keepHours > 0) {
+        let used = ch.work_used_at as number | null;
+        if (used === null) {
+          try {
+            used = (await stat(dir)).mtimeMs;
+          } catch {
+            return { outcome: "gone", bytes: 0 };
+          }
+        }
+        // A clock that went backwards leaves `used` in the future: not expired.
+        if (!(this.now() - used > keepHours * 3_600_000)) return { outcome: "kept", bytes: 0 };
       }
+      // No such chapter (deleted, or not a chapter folder), or keeping is off: expired at once.
     }
-    return { removed, freedBytes };
+    // Re-check right before the rename: the awaits above leave a window in which a job may have been added.
+    if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
+    const rel = join(".work", ".trash", `${name}-${Date.now().toString(36)}${randomUUID().slice(0, 6)}`);
+    const dest = join(this.root, rel);
+    try {
+      await mkdir(join(this.root, ".work", ".trash"), { recursive: true });
+      await this.doRename(dir, dest);
+    } catch (e) {
+      return { outcome: (e as NodeJS.ErrnoException).code === "ENOENT" ? "gone" : "skipped", bytes: 0 };
+    }
+    const bytes = await dirSize(dest);
+    try {
+      await this.doRm(dest);
+    } catch {
+      this.db.run("INSERT OR IGNORE INTO pending_deletes (path) VALUES (?)", rel);
+    }
+    if (/^\d+$/.test(name)) this.db.run("UPDATE chapters SET work_complete = 0, work_used_at = NULL WHERE id = ?", Number(name));
+    return { outcome: "removed", bytes };
+  }
+
+  private async removeWorkEntries(mode: "all" | "expired") {
+    await this.purgeTrash();
+    const r = { removed: 0, freedBytes: 0, skipped: 0, active: 0 };
+    for (const name of await this.workEntries()) {
+      const { outcome, bytes } = await this.removeWorkEntry(name, mode);
+      if (outcome === "removed") {
+        r.removed++;
+        r.freedBytes += bytes;
+      } else if (outcome === "skipped") r.skipped++;
+      else if (outcome === "active") r.active++;
+    }
+    return r;
+  }
+
+  /** Removes the cache of chapters whose last use is older than the keep hours (never one in an unfinished job). */
+  async sweepWork(): Promise<{ removed: number; freedBytes: number; skipped: number }> {
+    const { removed, freedBytes, skipped } = await this.removeWorkEntries("expired");
+    return { removed, freedBytes, skipped };
+  }
+
+  /** The "clean all" button: every cache folder except the ones in an unfinished job. */
+  async cleanCache() {
+    return this.removeWorkEntries("all");
   }
 
   // ---- jobs ----
@@ -1180,9 +1309,10 @@ export class Library {
       } else ids = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`).map((r) => r.id);
       // Chapters whose file vanished also have no video to play.
       const defaults = this.settingsRow();
+      const active = this.cacheInUse();
       for (const s of p.story !== undefined ? [this.storyRow(p.story)] : this.db.all("SELECT * FROM stories ORDER BY sort_order")) {
         for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL ORDER BY position", s.id)) {
-          if (this.chapterStatus(c, s, defaults).state === "mat-file") ids.push(c.id);
+          if (this.chapterStatus(c, s, defaults, active).state === "mat-file") ids.push(c.id);
         }
       }
     } else {

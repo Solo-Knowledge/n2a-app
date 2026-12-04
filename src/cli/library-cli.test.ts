@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -168,6 +168,41 @@ describe("library commands", () => {
     expect(Object.keys(noYes.json())).toEqual(["error"]);
     const bad = await call(["chapter", "show", "abc", "--json"]);
     expect(bad.code).toBe(2);
+  });
+
+  test("settings set --keep-hours saves; no option or a non-number is a usage error", async () => {
+    await call(["library", "init", lib]);
+    const ok = await call(["settings", "set", "--keep-hours", "12"]);
+    expect(ok.code).toBe(0);
+    expect(ok.out).toContain("giữ file tạm: 12 giờ");
+    expect((await call(["defaults", "show"])).out).toContain("giữ file tạm: 12 giờ");
+    const none = await call(["settings", "set", "--json"]);
+    expect(none.code).toBe(2);
+    expect(none.json().error.code).toBe("UsageError");
+    const bad = await call(["settings", "set", "--keep-hours", "abc", "--json"]);
+    expect(bad.code).toBe(2);
+    expect(bad.json().error.code).toBe("UsageError");
+    expect((await call(["settings", "set", "--keep-hours", "999"])).code).toBe(2);
+  });
+
+  test("cache clean reports chapters kept (in a job) and skipped, and --json has all four counts", async () => {
+    await call(["library", "init", lib]);
+    await call(["settings", "set", "--auto-job", "off"]);
+    await call(["story", "add", "--name", "A"]);
+    const f = join(dir, "c.txt");
+    for (const n of [1, 2]) {
+      writeFileSync(f, chapter(n));
+      await call(["chapter", "add", "a", f]);
+    }
+    const ids = (await call(["story", "show", "a", "--json"])).json().chapterList.map((c: any) => c.id);
+    await call(["job", "create", "--story", "a", "--chapters", String(ids[0])]);
+    for (const id of ids) mkdirSync(join(lib, ".work", String(id)), { recursive: true });
+    const r = await call(["cache", "clean"]);
+    expect(r.out).toBe("Đã xoá cache của 1 chương, giải phóng 0.0 MB. Giữ lại 1 chương đang xử lý.\n");
+    mkdirSync(join(lib, ".work", "5"), { recursive: true });
+    const j = await call(["cache", "clean", "--json"]);
+    expect(j.json()).toEqual({ removed: 1, freedBytes: 0, skipped: 0, active: 1 });
+    expect((await call(["status", "--json"])).json().stories[0].chapters[0]).toMatchObject({ audio: "dang-xu-ly", audioExpiresAt: null });
   });
 
   test("a library from a newer n2a is refused with exit 2", async () => {

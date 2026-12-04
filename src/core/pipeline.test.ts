@@ -106,6 +106,21 @@ test("resume uses the cache", async () => {
   expect(clean.calls[0]).toContain(PHRASE);
 });
 
+test("onAudioReady fires once after all chunks, not when a chunk fails", async () => {
+  let calls = 0;
+  let finished = false;
+  const p = run(fake(), undefined, { onAudioReady: () => { calls++; expect(finished).toBe(false); } });
+  await p;
+  finished = true;
+  expect(calls).toBe(1);
+  rmSync(join(dir, ".n2a"), { recursive: true, force: true });
+  let failedCalls = 0;
+  await expect(
+    run(fake({ failures: { [PHRASE]: Array.from({ length: 4 }, () => new TransientProviderError("x")) } }), undefined, { onAudioReady: () => failedCalls++ }),
+  ).rejects.toBeInstanceOf(ChunkFailed);
+  expect(failedCalls).toBe(0);
+});
+
 test("changing settings invalidates the cache", async () => {
   await run(fake(), synthesisSettings("fake-vi", { rate: 1 }), { keepWork: true });
   const result = await run(fake(), synthesisSettings("fake-vi", { rate: 1.2 }));

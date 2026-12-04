@@ -8,7 +8,7 @@ import { FakeProvider } from "../providers/fake";
 import { saveCustomProvider } from "../providers/config";
 import { initLibrary, openLibrary } from "./library";
 import { openDb, SCHEMA_VERSION } from "./store";
-import { chapterText, type Ctx, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
+import { chapterText, type Ctx, dropWorkColumns, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
 
 let c: Ctx;
 beforeEach(async () => {
@@ -66,8 +66,20 @@ describe("story, chapters, auto job, run", () => {
       "00003 - Chương 3 Khởi đầu.srt",
     ]);
     expect((await stateOf()).map((x) => x.state)).toEqual(["co-video", "co-video", "co-video"]);
-    expect(existsSync(c.lib.workDir(r1.id))).toBe(false);
+    expect(existsSync(c.lib.workDir(r1.id))).toBe(true);
     expect((await c.lib.getJob(r1.jobId!)).status).toBe("xong");
+  });
+
+  test("a new library keeps temp files for 48 hours", () => {
+    expect(c.lib.getDefaults().workKeepHours).toBe(48);
+  });
+
+  test("setSettings validates and saves workKeepHours", () => {
+    expect(c.lib.setSettings({ workKeepHours: 0 }).workKeepHours).toBe(0);
+    expect(c.lib.setSettings({ workKeepHours: 720 }).workKeepHours).toBe(720);
+    for (const bad of [-1, 721, 1.5, Number.NaN]) expect(() => c.lib.setSettings({ workKeepHours: bad })).toThrow(InputError);
+    c.lib.setSettings({ autoJob: false });
+    expect(c.lib.getDefaults()).toMatchObject({ workKeepHours: 720, autoJob: false });
   });
 
   test("text without anything to read is rejected", async () => {
@@ -161,6 +173,177 @@ describe("outdated detection", () => {
     const after = await stateOf(s.slug);
     expect(after[0]!.state).toBe("mat-file");
     expect(after[1]).toMatchObject({ state: "co-video", notes: ["thiếu phụ đề"] });
+  });
+});
+
+describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", () => {
+  const H = 3_600_000;
+  async function one() {
+    const s = await addStory();
+    const [id] = await addChapters(s.slug, 1);
+    return { s, id: id! };
+  }
+  const workRow = (id: number) => c.lib.chapterRow(id);
+
+  test("a finished chapter keeps its work dir and the next render reuses the chunks", async () => {
+    const { s, id } = await one();
+    const fake = new FakeProvider();
+    await run(c.lib, fake);
+    expect(existsSync(c.lib.workDir(id))).toBe(true);
+    expect(workRow(id).work_complete).toBe(1);
+    expect(typeof workRow(id).work_used_at).toBe("number");
+    const calls = fake.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    c.lib.createJob({ story: s.slug });
+    const second = await run(c.lib, fake);
+    expect(second.summary.done).toBe(1);
+    expect(fake.calls.length).toBe(calls);
+  });
+
+  test("with keep hours 0 the work dir is removed after publish", async () => {
+    c.lib.setSettings({ workKeepHours: 0 });
+    const { id } = await one();
+    await run(c.lib);
+    expect(existsSync(c.lib.workDir(id))).toBe(false);
+  });
+
+  test("render again moves work_used_at forward", async () => {
+    await c.cleanup();
+    let t = 1_000_000;
+    c = await makeLibrary({ now: () => t });
+    const { s, id } = await one();
+    await run(c.lib);
+    const first = workRow(id).work_used_at as number;
+    t += 5 * H;
+    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    c.lib.createJob({ story: s.slug });
+    await run(c.lib);
+    expect(workRow(id).work_used_at).toBe(t);
+    expect(first).toBeLessThan(t);
+  });
+
+  test("keep hours 0 then 48: a cancelled second render is not san-sang (stale work_complete)", async () => {
+    c.lib.setSettings({ workKeepHours: 0 });
+    const { s, id } = await one();
+    await run(c.lib);
+    expect(existsSync(c.lib.workDir(id))).toBe(false);
+    expect(workRow(id)).toMatchObject({ work_complete: 0, work_used_at: null });
+    c.lib.setSettings({ workKeepHours: 48 });
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(c.lib.workDir(id), { recursive: true });
+    const row = workRow(id);
+    c.lib.noteWorkStart(id, { textHash: row.text_hash as string, provider: c.lib.effective(c.lib.storyRow(s.slug)).provider, voice: c.lib.effective(c.lib.storyRow(s.slug)).voice, rate: c.lib.effective(c.lib.storyRow(s.slug)).rate });
+    expect((await stateOf(s.slug))[0]!.audio).not.toBe("san-sang");
+  });
+
+  test("a work dir deleted by hand: noteWorkStart with the same snapshot resets work_complete", async () => {
+    const { id } = await one();
+    await run(c.lib);
+    const row = workRow(id);
+    expect(row.work_complete).toBe(1);
+    const { rm, mkdir } = await import("node:fs/promises");
+    await rm(c.lib.workDir(id), { recursive: true });
+    await mkdir(c.lib.workDir(id), { recursive: true });
+    c.lib.noteWorkStart(id, { textHash: row.work_text_hash as string, provider: row.work_provider as string, voice: row.work_voice as string, rate: row.work_rate as number });
+    expect(workRow(id).work_complete).toBe(0);
+  });
+
+  test("noteWorkStart keeps work_complete for the same snapshot and resets it when the voice changes", async () => {
+    const { id } = await one();
+    const snap = { textHash: "h", provider: "fake", voice: "v1", rate: 1 };
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
+    await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
+    c.lib.noteWorkStart(id, snap);
+    c.lib.noteAudioReady(id);
+    expect(workRow(id).work_complete).toBe(1);
+    c.lib.noteWorkStart(id, snap);
+    expect(workRow(id)).toMatchObject({ work_complete: 1, work_text_hash: "h", work_voice: "v1" });
+    c.lib.noteWorkStart(id, { ...snap, voice: "v2" });
+    expect(workRow(id)).toMatchObject({ work_complete: 0, work_voice: "v2" });
+    c.lib.noteWorkStart(id, { ...snap, voice: "v2", rate: 1.2 });
+    expect(workRow(id)).toMatchObject({ work_complete: 0, work_rate: 1.2 });
+  });
+});
+
+describe("audio state of a chapter", () => {
+  const H = 3_600_000;
+  async function rendered() {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    const [id] = await addChapters(s.slug, 1);
+    await run(c.lib);
+    return { s, id: id! };
+  }
+  const audio = async (slug: string) => (await stateOf(slug))[0]!;
+
+  test("audio is san-sang after a render, with the expiry", async () => {
+    const { s, id } = await rendered();
+    const used = c.lib.chapterRow(id).work_used_at as number;
+    expect(await audio(s.slug)).toMatchObject({ audio: "san-sang", audioExpiresAt: used + 48 * H });
+    expect((await c.lib.showChapter(id)).audio).toBe("san-sang");
+  });
+
+  test("audio is can-tao when the text, the voice or the speed changed", async () => {
+    const { s, id } = await rendered();
+    await c.lib.setStory(s.slug, { voice: "fake-en" });
+    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+    await c.lib.setStory(s.slug, { voice: null });
+    expect((await audio(s.slug)).audio).toBe("san-sang");
+    await c.lib.setDefaults({ rate: 1.25 });
+    expect((await audio(s.slug)).audio).toBe("can-tao");
+    await c.lib.setDefaults({ rate: 1 });
+    expect((await audio(s.slug)).audio).toBe("san-sang");
+    await c.lib.updateChapter(id, await textFile(c.dir, "n.txt", chapterText(1, "Thêm câu mới. ")));
+    expect((await audio(s.slug)).audio).toBe("can-tao");
+  });
+
+  test("audio is can-tao when the work dir was deleted by hand", async () => {
+    const { s, id } = await rendered();
+    const { rm } = await import("node:fs/promises");
+    await rm(c.lib.workDir(id), { recursive: true });
+    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+  });
+
+  test("audio is mot-phan after a cancelled run and san-sang after it resumes", async () => {
+    c.lib.setSettings({ autoJob: false });
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    const { id } = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "l.txt", chapterText(1, "Một câu khá dài để chia thành nhiều đoạn nhỏ. ".repeat(40))) });
+    const j = c.lib.createJob({ story: s.slug });
+    const fake = new FakeProvider({ maxChunkChars: 60, delayMs: 40, onCall: () => { if (fake.calls.length === 3) c.lib.cancelJob(j.jobId); } });
+    await run(c.lib, fake);
+    expect(c.lib.getJob(j.jobId).status).toBe("da-huy");
+    expect(await audio(s.slug)).toMatchObject({ audio: "mot-phan" });
+    expect((await audio(s.slug)).audioExpiresAt).toBe((c.lib.chapterRow(id).work_used_at as number) + 48 * H);
+    c.lib.createJob({ story: s.slug });
+    const again = new FakeProvider({ maxChunkChars: 60 });
+    await run(c.lib, again);
+    expect(again.calls.length).toBeGreaterThan(0);
+    expect((await audio(s.slug)).audio).toBe("san-sang");
+  });
+
+  test("audio is dang-xu-ly while the chapter is in an unfinished job", async () => {
+    const { s } = await rendered();
+    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    c.lib.createJob({ story: s.slug });
+    expect((await audio(s.slug)).audio).toBe("dang-xu-ly");
+  });
+
+  test("audio is can-tao for a chapter that never rendered", async () => {
+    c.lib.setSettings({ autoJob: false });
+    const s = await addStory();
+    await addChapters(s.slug, 1);
+    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+  });
+
+  test("a work_used_at in the future still gives a finite audioExpiresAt", async () => {
+    const { s, id } = await rendered();
+    c.lib.db.run("UPDATE chapters SET work_used_at = ? WHERE id = ?", Date.now() + 1000 * H, id);
+    const a = await audio(s.slug);
+    expect(a.audio).toBe("san-sang");
+    expect(Number.isFinite(a.audioExpiresAt)).toBe(true);
   });
 });
 
@@ -338,6 +521,7 @@ describe("a voice is a provider + voice pair", () => {
     // schema version 3: before the provider columns (migration 4); every later migration's column goes too
     raw.run("ALTER TABLE stories DROP COLUMN description");
     raw.run("ALTER TABLE settings DROP COLUMN notice");
+    dropWorkColumns(raw);
     raw.run("PRAGMA user_version = 3");
     raw.close();
 
