@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { InputError } from "./errors";
+import { FakeProvider } from "../providers/fake";
 import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
 
 let c: Ctx;
@@ -165,7 +167,10 @@ describe("setStory writes the database before it deletes old files (CB-03)", () 
       return real(p);
     };
     await c.lib.setStory(s.slug, { thumbnail: jpg });
-    expect(seen).toContain("rm-old:thumbnail.jpg"); // the row already said thumbnail.jpg when the old png went
+    // Every removal of the old png happened when the row already pointed at thumbnail.jpg (after the UPDATE), never before.
+    const removedOld = seen.filter((x) => x.startsWith("rm-old:"));
+    expect(removedOld.length).toBeGreaterThan(0);
+    expect(removedOld.every((x) => x === "rm-old:thumbnail.jpg")).toBe(true);
     expect(existsSync(join(c.lib.storyDir(s.slug), "thumbnail.png"))).toBe(false);
   });
 });
@@ -201,5 +206,25 @@ describe("addChapter leaves nothing behind when the text cannot be written (CB-0
     const id = await addChapter(s.slug);
     expect(readdirSync(join(c.lib.storyDir(s.slug), "text"))).toEqual([`${id}.txt`]);
     expect(counts()).toMatchObject({ chapters: 1, items: 1, jobs: 1 });
+  });
+});
+
+describe("addStory never reuses a folder that appeared on disk meanwhile (CB-01/CB-02)", () => {
+  test("a folder created between the slug check and mkdir is refused and left untouched", async () => {
+    await c.cleanup();
+    let root = "";
+    const racing = "truyen-race";
+    c = await makeLibrary({
+      voiceProvider: () => {
+        // runs inside addStory after the slug was chosen and before mkdir: somebody else makes the folder
+        mkdirSync(join(root, racing), { recursive: true });
+        writeFileSync(join(root, racing, "cua-nguoi-khac.txt"), "giữ lại", "utf8");
+        return new FakeProvider();
+      },
+    });
+    root = c.lib.root;
+    await expect(c.lib.addStory({ name: "Truyện Race", voice: "fake-vi" })).rejects.toBeInstanceOf(InputError);
+    expect(existsSync(join(root, racing, "cua-nguoi-khac.txt"))).toBe(true);
+    expect(c.lib.db.all("SELECT 1 FROM stories")).toHaveLength(0);
   });
 });
