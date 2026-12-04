@@ -47,6 +47,10 @@ Lỗi 3 trong cùng ghi nhận (cỡ chữ, sidebar khi toàn màn hình) **khô
 - Chỉ gửi `backgroundFromThumbnail: true` khi ô vừa được chọn mới so với trạng thái đã lưu, **hoặc** khi ô đang chọn và người dùng đổi thumbnail trong lần sửa này. Trường hợp sau cần vì `library.ts` chỉ cho nền đi theo thumbnail mới khi truyện chưa có video; gửi rõ `true` làm kết quả khớp với preview (nền = thumbnail mới) và hộp xác nhận báo các chương bị lệch. Giữ nguyên ô và thumbnail thì không gửi. Cũng chỉ truyền `background: true` cho bước xem trước chương bị lệch trong trường hợp đó, kể cả khi đã chọn file nền mới.
 - Chọn file nền mới vẫn tự bỏ chọn ô, như hiện nay. Bỏ chọn ô khi đã lưu "theo thumbnail" và không chọn file nền: giữ nguyên ảnh nền hiện có (không gửi gì), vì back end không có thao tác "tách nền khỏi thumbnail".
 
+**Chặn file không phải ảnh (phương án A)**
+- Ở renderer, mọi đường nhận đường dẫn vào ô ảnh (kéo thả, nút "Chọn ảnh…" kể cả khi người dùng bỏ bộ lọc hộp thoại) đều qua hàm thuần `isImagePath` (chỉ kiểm đuôi jpg, jpeg, png, gif). Sai đuôi thì giữ nguyên giá trị cũ của ô và báo "Chỉ nhận ảnh JPG, PNG hoặc GIF.". Khi đã chọn một đường dẫn mà chưa có dữ liệu ảnh hoặc đọc lỗi, preview để trống, không rơi về ảnh đã lưu.
+- Không chọn kiểm nội dung (đọc đầu file tìm chữ ký ảnh) ở renderer vì phải thêm một lệnh main và một lượt đọc file mà không đổi kết quả cuối: file giả đuôi (ví dụ văn bản đổi tên thành `.png`) vẫn bị chặn ở `imageData`/preview (preview trống) và ở bước Lưu của core.
+
 **Kiểm thử**
 - Test cho logic trạng thái ô nền và việc chỉ gửi khi đổi (tách thành hàm thuần nếu cần, theo kiểu `view.test.ts`).
 - Test cho hai lệnh đọc ảnh mới (có file, thiếu file, sai đuôi).

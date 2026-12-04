@@ -207,3 +207,10 @@ export function backgroundPreview(o: { picked: string | null; fromThumb: boolean
 export function bgFromThumbSend(o: { saved: boolean; checked: boolean; thumbChanged: boolean }): true | undefined {
   return o.checked && (!o.saved || o.thumbChanged) ? true : undefined;
 }
+
+/** Whether a picked or dropped path looks like an image the app reads (by the extension of its file name only; the content is checked when it is read and saved). */
+export function isImagePath(path: string): boolean {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 && ["jpg", "jpeg", "png", "gif"].includes(name.slice(dot + 1).toLowerCase());
+}

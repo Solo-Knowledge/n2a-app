@@ -3,6 +3,7 @@ import {
   backgroundPreview,
   bgFromThumbSend,
   cardFacts,
+  isImagePath,
   dataUrlBytes,
   defaultVoiceBlock,
   jobBadge,
@@ -170,4 +171,9 @@ test("bgFromThumbSend: only sent when newly checked or when the thumbnail change
   expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: true })).toBe(true);
   expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: true })).toBeUndefined();
   expect(bgFromThumbSend({ saved: false, checked: false, thumbChanged: false })).toBeUndefined();
+});
+
+test("isImagePath: only jpg, jpeg, png, gif by the last extension of the file name", () => {
+  for (const ok of ["a.PNG", "C:\\x\\ảnh bìa.JPEG", "/t/a.gif", "/t/a.jpg"]) expect(isImagePath(ok)).toBe(true);
+  for (const bad of ["a.txt", "a.docx", "a.png.txt", "png", "", "/t.png/a", "C:\\x.png\\a"]) expect(isImagePath(bad)).toBe(false);
 });

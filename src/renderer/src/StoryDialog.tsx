@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { CoverDialog, type CoverImage } from "./CoverDialog";
 import { Modal, useUi } from "./ui";
-import { backgroundPreview, bgFromThumbSend, providerLabel, voiceLabel, voiceName } from "./view";
+import { backgroundPreview, bgFromThumbSend, isImagePath, providerLabel, voiceLabel, voiceName } from "./view";
 
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
 type Group = { name: string; label: string; voices: Voice[] };
@@ -54,13 +54,20 @@ function ImagePick({
   extra?: ReactNode;
   onChange: (p: string | undefined) => void;
 }) {
+  const { notify } = useUi();
+  // Every path (drop, dialog even with its filter off) goes through the extension check; a wrong one leaves the field as it was.
+  const accept = (p: string | undefined | null) => {
+    if (!p) return;
+    if (!isImagePath(p)) return notify("Chỉ nhận ảnh JPG, PNG hoặc GIF.", "error");
+    onChange(p);
+  };
   return (
-    <div className="field" onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), onChange(imgPath(e) ?? value))}>
+    <div className="field" onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), accept(imgPath(e)))}>
       <span>{label}</span>
       <span className="image-pick">
         <ImageIcon size={18} aria-hidden="true" />
         <span className="muted image-pick-name">{shown ?? (value ? value.split(/[\\/]/).pop() : "chưa chọn (JPG, PNG, GIF; có thể kéo thả vào đây)")}</span>
-        <button type="button" className="sm" onClick={async () => onChange((await api.pickImage()) ?? value)}>Chọn ảnh…</button>
+        <button type="button" className="sm" onClick={async () => accept(await api.pickImage())}>Chọn ảnh…</button>
         {extra}
       </span>
     </div>
@@ -84,6 +91,12 @@ function useImageData(path: string | undefined, ai: CoverImage | null): string |
   }, [path, aiUrl]);
   if (!path) return null;
   return aiUrl ?? (url?.path === path ? url.data : null);
+}
+
+/** A preview that disappears when the bytes are not an image the browser can decode (a text file renamed to .png). */
+function Preview({ src, alt }: { src: string; alt: string }) {
+  const [bad, setBad] = useState(false);
+  return bad ? null : <img className="thumb cover-preview" src={src} alt={alt} onError={() => setBad(true)} />;
 }
 
 /** Add (no `story`) or edit a story (spec 3.3). */
@@ -164,8 +177,10 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   }, [slugOfStory]);
   const pickedThumbUrl = useImageData(thumb, aiThumb);
   const pickedBgUrl = useImageData(bg, null);
-  const thumbShown = pickedThumbUrl ?? savedThumb;
-  const bgShown = backgroundPreview({ picked: pickedBgUrl, fromThumb: bgFromThumb || (!story && !bg), thumb: thumbShown, saved: savedBg });
+  // A path is chosen: show its image, or nothing while it loads or when it is not a readable image; never the saved one.
+  const thumbShown = thumb ? pickedThumbUrl : savedThumb;
+  const bgFollows = bgFromThumb || (!story && !bg);
+  const bgShown = bg ? pickedBgUrl : bgFollows && thumb && !thumbShown ? null : backgroundPreview({ picked: pickedBgUrl, fromThumb: bgFollows, thumb: thumbShown, saved: savedBg });
 
   const pickThumb = (p: string | undefined) => {
     if (p !== aiThumb?.path) {
@@ -264,10 +279,10 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
             </button>
           }
         />
-        {thumbShown && <img className="thumb cover-preview" src={thumbShown} alt="Thumbnail" />}
+        {thumbShown && <Preview key={`t:${thumbShown}`} src={thumbShown} alt="Thumbnail" />}
         {!story && !thumb && <p className="muted">Không chọn thumbnail thì app tự tạo ảnh tên truyện.</p>}
         <ImagePick label="Nền video" value={bg} onChange={(p) => (setBg(p), p && setBgFromThumb(false))} />
-        {bgShown && <img className="thumb cover-preview" src={bgShown} alt="Nền video" />}
+        {bgShown && <Preview key={`b:${bgShown}`} src={bgShown} alt="Nền video" />}
         {!story && !bg && <p className="muted">Không chọn nền thì nền là bản sao của thumbnail.</p>}
         {story && (
           <label className="check">
