@@ -30,6 +30,10 @@ let imageNote: string | null;
 let fakeText: FakeTextGenerator;
 const cfgEnv = () => ({ N2A_CONFIG_DIR: join(dir, "cfg") });
 let imageGate: Promise<void> = Promise.resolve();
+/** What the settings-file dialogs answer (null = the user cancelled) and the name the save dialog was offered. */
+let settingsOpen: string | null;
+let settingsSave: string | null;
+let savedName: string | null;
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string): WorkerHandle {
@@ -56,6 +60,9 @@ beforeEach(async () => {
   fake = new FakeProvider();
   makeProvider = () => fake;
   imageGate = Promise.resolve();
+  settingsOpen = null;
+  settingsSave = null;
+  savedName = null;
   fakeImage = new FakeImageGenerator();
   imageNote = null;
   fakeText = new FakeTextGenerator();
@@ -89,6 +96,11 @@ beforeEach(async () => {
       pickFolder: async () => null,
       pickTextFiles: async () => null,
       pickImage: async () => null,
+      pickSettingsFile: async () => settingsOpen,
+      saveSettingsFile: async (name) => {
+        savedName = name;
+        return settingsSave;
+      },
       openFolder: async (p) => {
         opened.push(p);
         return openError;
@@ -571,4 +583,104 @@ test("usedFor: the only provider of a kind is used; with two, the one chosen wit
   // removing the chosen one: the choice goes, and the remaining image provider is used again
   await call("removeProvider", b);
   expect(await used()).toEqual({ edge: null, [a]: "coverImage", [t]: "summaryText" });
+});
+
+// ---- export / import of the settings ----
+
+const settingsJson = (providers: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ format: "n2a-settings", version: 1, providers, ...extra });
+const sttEntry = (o: Record<string, unknown> = {}) => ({ kind: "tts", label: "Nhà", baseUrl: "http://localhost:20128/v1", model: "tts-1", extra: {}, voices: ["alloy"], maxChunkChars: 4000, hadKey: true, ...o });
+async function settingsFile(content: string, name = "in.json") {
+  const p = join(dir, name);
+  await writeFile(p, content, "utf8");
+  return p;
+}
+
+test("exportSettings: a cancelled dialog does nothing; otherwise a file with no key, and no 'changed' event", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const { id } = await call("createProvider", "tts", { label: "Nhà", baseUrl: "http://localhost:20128/v1", apiKey: "SECRET-XYZ", model: "tts-1", extra: {}, voices: ["alloy"], maxChunkChars: 4000 });
+  events.length = 0;
+  const target = join(dir, "out.json");
+  expect(await call("exportSettings")).toBeNull();
+  expect(savedName).toMatch(/^n2a-settings-\d{4}-\d{2}-\d{2}\.json$/);
+  expect(existsSync(target)).toBe(false);
+  settingsSave = target;
+  expect(await call("exportSettings")).toEqual({ file: target, providers: 1, includesKeys: false });
+  const text = await readFile(target, "utf8");
+  expect(text).not.toContain("SECRET-XYZ");
+  const j = JSON.parse(text);
+  expect(j).toMatchObject({ format: "n2a-settings", version: 1, providers: { [id]: { hadKey: true } }, defaults: { provider: "edge" } });
+  expect(j.library).toBeUndefined();
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("previewImportSettings: a cancelled dialog gives null; a file over 1 MiB is refused before it is read", async () => {
+  expect(await call("previewImportSettings")).toBeNull();
+  settingsOpen = await settingsFile(" ".repeat(1_048_577), "big.json");
+  const r = await ctl.invoke("previewImportSettings", []);
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toMatchObject({ code: "InputError" });
+});
+
+test("import: preview writes nothing and has no 'changed' event; apply imports, emits 'changed' and returns the report", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const cfgFile = join(cfgEnv().N2A_CONFIG_DIR, "config.json");
+  const before = await readFile(cfgFile, "utf8");
+  settingsOpen = await settingsFile(settingsJson({ "c-aaaaaa": sttEntry({ voices: ["fake-en"] }) }, { defaults: { provider: "c-aaaaaa", voice: "fake-en", rate: 1.1, autoJob: true } }));
+  events.length = 0;
+  const pv = await call("previewImportSettings");
+  expect(pv).toMatchObject({ source: "in.json", exportedAt: null, plan: { providers: [{ id: "c-aaaaaa", action: "add", needKey: true }], defaults: { provider: "c-aaaaaa", changed: true } } });
+  expect(typeof pv.token).toBe("string");
+  expect(await readFile(cfgFile, "utf8")).toBe(before);
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+  const report = await call("applyImportSettings", pv.token, { skip: [], skipAi: [], defaults: true });
+  expect(report).toMatchObject({ added: 1, defaultsApplied: true, needKey: ["Nhà"] });
+  expect(readCustomProvider("c-aaaaaa", cfgEnv())).toMatchObject({ kind: "tts", apiKey: "" });
+  expect(events.some((e) => e.type === "changed")).toBe(true);
+  expect(ctl.library!.getDefaults()).toMatchObject({ provider: "c-aaaaaa", voice: "fake-en", rate: 1.1 });
+  // the token is spent
+  expect((await ctl.invoke("applyImportSettings", [pv.token, { skip: [], skipAi: [], defaults: true }])).ok).toBe(false);
+});
+
+test("import: a wrong token is refused, and so is a file that changed after the preview", async () => {
+  settingsOpen = await settingsFile(settingsJson({ "c-aaaaaa": sttEntry() }));
+  const pv = await call("previewImportSettings");
+  const choices = { skip: [], skipAi: [], defaults: true };
+  expect((await ctl.invoke("applyImportSettings", ["not-the-token", choices])).ok).toBe(false);
+  expect((await ctl.invoke("applyImportSettings", [42, choices])).ok).toBe(false);
+  expect(readCustomProvider("c-aaaaaa", cfgEnv())).toBeNull();
+  await writeFile(settingsOpen, settingsJson({ "c-aaaaaa": sttEntry({ baseUrl: "https://elsewhere.example/v1" }) }), "utf8");
+  const r = await ctl.invoke("applyImportSettings", [pv.token, choices]);
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toMatchObject({ code: "InputError" });
+  expect(readCustomProvider("c-aaaaaa", cfgEnv())).toBeNull();
+});
+
+test("import: the choices arrive checked (skip a provider, wrong shapes are refused)", async () => {
+  settingsOpen = await settingsFile(settingsJson({ "c-aaaaaa": sttEntry(), "c-bbbbbb": sttEntry({ label: "Hai" }) }));
+  const pv = await call("previewImportSettings");
+  expect((await ctl.invoke("applyImportSettings", [pv.token, "x"])).ok).toBe(false);
+  expect((await ctl.invoke("applyImportSettings", [pv.token, { skip: "c-aaaaaa", skipAi: [], defaults: true }])).ok).toBe(false);
+  const report = await call("applyImportSettings", pv.token, { skip: ["c-aaaaaa"], skipAi: [], defaults: false });
+  expect(report).toMatchObject({ added: 1 });
+  expect(readCustomProvider("c-aaaaaa", cfgEnv())).toBeNull();
+  expect(readCustomProvider("c-bbbbbb", cfgEnv())).not.toBeNull();
+});
+
+test("import: a corrupt config.json gives ProcessingError and the file is left as it was", async () => {
+  settingsOpen = await settingsFile(settingsJson({ "c-aaaaaa": sttEntry() }));
+  const pv = await call("previewImportSettings");
+  const cfgFile = join(cfgEnv().N2A_CONFIG_DIR, "config.json");
+  await mkdir(cfgEnv().N2A_CONFIG_DIR, { recursive: true });
+  await writeFile(cfgFile, "{ broken", "utf8");
+  const r = await ctl.invoke("applyImportSettings", [pv.token, { skip: [], skipAi: [], defaults: true }]);
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error.code).toBe("ProcessingError");
+  expect(await readFile(cfgFile, "utf8")).toBe("{ broken");
+});
+
+test("the renderer cannot pass a path: exportSettings and previewImportSettings take no parameter", () => {
+  const api = (ctl as unknown as { api: Record<string, (...a: unknown[]) => unknown> }).api;
+  expect(api.exportSettings!.length).toBe(0);
+  expect(api.previewImportSettings!.length).toBe(0);
 });

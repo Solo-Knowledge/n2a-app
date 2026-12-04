@@ -28,6 +28,10 @@ export type Dialogs = {
   pickFolder(): Promise<string | null>;
   pickTextFiles(): Promise<string[] | null>;
   pickImage(): Promise<string | null>;
+  /** The settings file to import (null = cancelled). The renderer never passes a path. */
+  pickSettingsFile(): Promise<string | null>;
+  /** Where to save the exported settings, offering `defaultName` (null = cancelled). */
+  saveSettingsFile(defaultName: string): Promise<string | null>;
   /** Opens a folder in the system file manager: "" when it worked, else the system's error message (like `shell.openPath`). */
   openFolder(path: string): Promise<string>;
 };
@@ -237,5 +241,5 @@ const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "jobs", "job", "queueStatus", "settings", "cacheInfo",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
-  "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers",
+  "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings",
 ]);

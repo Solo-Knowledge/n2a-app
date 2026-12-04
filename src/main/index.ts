@@ -116,6 +116,14 @@ const controller = new Controller({
       const r = await dialog.showOpenDialog({ title: "Chọn ảnh", properties: ["openFile"], filters: [{ name: "Ảnh", extensions: ["jpg", "jpeg", "png", "gif"] }] });
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
+    pickSettingsFile: async () => {
+      const r = await dialog.showOpenDialog({ title: "Chọn file cài đặt", properties: ["openFile"], filters: [{ name: "Cài đặt n2a", extensions: ["json"] }] });
+      return r.canceled ? null : (r.filePaths[0] ?? null);
+    },
+    saveSettingsFile: async (defaultName) => {
+      const r = await dialog.showSaveDialog({ title: "Xuất cài đặt", defaultPath: defaultName, filters: [{ name: "Cài đặt n2a", extensions: ["json"] }] });
+      return r.canceled ? null : (r.filePath ?? null);
+    },
     openFolder: (path) => shell.openPath(path),
   },
 });
