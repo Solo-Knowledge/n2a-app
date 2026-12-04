@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { PermanentProviderError, ProviderNotConfigured, TransientProviderError } from "../providers/base";
 import { FakeProvider } from "../providers/fake";
 import { Busy, InputError } from "./errors";
+import type { LibraryOptions } from "./library";
 import { chapterText, type Ctx, makeLibrary, run, textFile } from "./test-helpers";
 import { runQueue } from "./worker";
 
@@ -139,6 +140,170 @@ describe("job rules", () => {
     await textFile(c.dir, "late.txt", chapterText(9, "Muộn. "));
     const { summary } = await run(c.lib, fake);
     expect(summary.done).toBe(2);
+  });
+});
+
+let bad = 0;
+
+describe("cache sweep and clean (spec 2026-12-04-file-tam-giu-lai)", () => {
+  const H = 3_600_000;
+  const T0 = 1_000 * H;
+  let t = T0;
+  /** A library on a fake clock, optionally with failing file operations. */
+  async function clocked(fsOps?: LibraryOptions["fsOps"]) {
+    await c.cleanup();
+    t = T0;
+    c = await makeLibrary({ now: () => t, fsOps });
+  }
+  async function mkWork(id: number | string, usedAgoH?: number) {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const dir = join(c.lib.root, ".work", String(id));
+    await mkdir(join(dir, "abc"), { recursive: true });
+    await writeFile(join(dir, "abc", "0.mp3"), "x".repeat(100));
+    if (typeof id === "number" && usedAgoH !== undefined) c.lib.db.run("UPDATE chapters SET work_used_at = ? WHERE id = ?", t - usedAgoH * H, id);
+    return dir;
+  }
+  const trash = () => join(c.lib.root, ".work", ".trash");
+
+  test("sweep removes only chapters whose last use is older than the keep hours", async () => {
+    await clocked();
+    const { ids } = await story(2, false);
+    const oldDir = await mkWork(ids[0]!, 49);
+    const newDir = await mkWork(ids[1]!, 47);
+    const r = await c.lib.sweepWork();
+    expect(r).toMatchObject({ removed: 1, skipped: 0 });
+    expect(r.freedBytes).toBe(100);
+    expect(existsSync(oldDir)).toBe(false);
+    expect(existsSync(newDir)).toBe(true);
+    expect(c.lib.chapterRow(ids[0]!)).toMatchObject({ work_complete: 0, work_used_at: null });
+    expect(c.lib.chapterRow(ids[1]!).work_used_at).toBe(t - 47 * H);
+  });
+
+  test("sweep never touches a chapter in an unfinished job, and clean keeps it too", async () => {
+    await clocked();
+    for (const status of ["cho", "dang-chay", "tam-dung"]) {
+      const { s, ids } = await story(1, false, `Truyện ${status}`);
+      const j = c.lib.createJob({ story: s.slug });
+      c.lib.db.run("UPDATE jobs SET status = ? WHERE id = ?", status, j.jobId);
+      const dir = await mkWork(ids[0]!, 500);
+      expect((await c.lib.sweepWork()).removed).toBe(0);
+      expect(existsSync(dir)).toBe(true);
+      expect(await c.lib.cleanCache()).toMatchObject({ removed: 0, active: 1 });
+      expect(existsSync(dir)).toBe(true);
+      expect(await c.lib.cacheInfo()).toMatchObject({ removable: 0, active: 1 });
+      c.lib.cancelJob(j.jobId);
+      await (await import("node:fs/promises")).rm(dir, { recursive: true });
+    }
+  });
+
+  test("a job added after the check but before the rename only costs a re-synthesis", async () => {
+    let hook: (() => void) | undefined;
+    const { rename } = await import("node:fs/promises");
+    await clocked({ rename: async (a, b) => { hook?.(); await rename(a, b); } });
+    const { s, ids } = await story(1, false);
+    await mkWork(ids[0]!, 500);
+    hook = () => {
+      hook = undefined;
+      c.lib.createJob({ story: s.slug });
+    };
+    expect((await c.lib.sweepWork()).removed).toBe(1);
+    const { summary } = await run(c.lib);
+    expect(summary).toMatchObject({ done: 1, failed: 0 });
+  });
+
+  test("a rename that fails is skipped and counted; the other chapter is still cleaned", async () => {
+    const { rename } = await import("node:fs/promises");
+    await clocked({
+      rename: async (a, b) => {
+        if (a.endsWith(`${sep}.work${sep}${bad}`)) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+        await rename(a, b);
+      },
+    });
+    const { ids } = await story(2, false);
+    const badDir = await mkWork(ids[0]!, 500);
+    const okDir = await mkWork(ids[1]!, 500);
+    bad = ids[0]!;
+    const r = await c.lib.sweepWork();
+    expect(r).toMatchObject({ removed: 1, skipped: 1 });
+    expect(existsSync(badDir)).toBe(true);
+    expect(existsSync(okDir)).toBe(false);
+    expect(c.lib.chapterRow(ids[0]!).work_used_at).toBe(t - 500 * H);
+  });
+
+  test("a half-done delete is finished by retryPending", async () => {
+    let failing = true;
+    const { rm } = await import("node:fs/promises");
+    await clocked({ rm: async (p) => { if (failing) throw new Error("EBUSY"); await rm(p, { recursive: true, force: true }); } });
+    const { ids } = await story(1, false);
+    await mkWork(ids[0]!, 500);
+    expect((await c.lib.sweepWork()).removed).toBe(1);
+    expect(c.lib.db.all("SELECT path FROM pending_deletes")).toHaveLength(1);
+    expect(existsSync(join(c.lib.root, ".work", String(ids[0])))).toBe(false);
+    expect(readdirSync(trash())).toHaveLength(1);
+    failing = false;
+    expect(await c.lib.retryPending()).toEqual([]);
+    expect(readdirSync(trash())).toHaveLength(0);
+    expect(c.lib.db.all("SELECT path FROM pending_deletes")).toHaveLength(0);
+  });
+
+  test("entries that are not chapters are ignored; a stale .trash is emptied", async () => {
+    await clocked();
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    await mkdir(join(trash(), "old-1"), { recursive: true });
+    await mkdir(join(c.lib.root, ".work", ".other"), { recursive: true });
+    await writeFile(join(c.lib.root, ".work", "file.txt"), "x");
+    const abc = await mkWork("abc");
+    const r = await c.lib.sweepWork();
+    expect(r.removed).toBe(1);
+    expect(existsSync(abc)).toBe(false);
+    expect(existsSync(join(c.lib.root, ".work", "file.txt"))).toBe(true);
+    expect(existsSync(join(c.lib.root, ".work", ".other"))).toBe(true);
+    expect(readdirSync(trash())).toHaveLength(0);
+    expect(await c.lib.cacheInfo()).toMatchObject({ removable: 0, active: 0 });
+  });
+
+  test("an orphan dir is removed; a chapter with no work_used_at uses the dir's mtime", async () => {
+    await clocked();
+    const { utimes } = await import("node:fs/promises");
+    const { ids } = await story(2, false);
+    const orphan = await mkWork(9999);
+    const stale = await mkWork(ids[0]!);
+    const fresh = await mkWork(ids[1]!);
+    await utimes(stale, new Date(t - 100 * H), new Date(t - 100 * H));
+    await utimes(fresh, new Date(t - 1 * H), new Date(t - 1 * H));
+    const r = await c.lib.sweepWork();
+    expect(r.removed).toBe(2);
+    expect(existsSync(orphan)).toBe(false);
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+  });
+
+  test("two concurrent sweeps do not double count or fail", async () => {
+    await clocked();
+    const { ids } = await story(3, false);
+    for (const id of ids) await mkWork(id, 500);
+    const [a, b] = await Promise.all([c.lib.sweepWork(), c.lib.sweepWork()]);
+    expect(a.removed + b.removed).toBe(3);
+    expect(a.freedBytes + b.freedBytes).toBe(300);
+  });
+
+  test("a clock going backwards does not expire a chapter", async () => {
+    await clocked();
+    const { ids } = await story(1, false);
+    const dir = await mkWork(ids[0]!, -10);
+    expect((await c.lib.sweepWork()).removed).toBe(0);
+    expect(existsSync(dir)).toBe(true);
+  });
+
+  test("keep hours 0 clears every inactive cache at the next sweep", async () => {
+    await clocked();
+    const { ids } = await story(2, false);
+    const a = await mkWork(ids[0]!, 0);
+    const b = await mkWork(ids[1]!, 0);
+    expect((await c.lib.sweepWork()).removed).toBe(0);
+    c.lib.setSettings({ workKeepHours: 0 });
+    expect((await c.lib.sweepWork()).removed).toBe(2);
+    expect(existsSync(a) || existsSync(b)).toBe(false);
   });
 });
 

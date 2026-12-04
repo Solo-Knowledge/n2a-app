@@ -1072,23 +1072,30 @@ export class Library {
     this.db.run("UPDATE chapters SET work_complete = 1 WHERE id = ?", chapterId);
   }
 
-  /** What `cleanCache` would free, without deleting. */
+  /** The cache folders that can be chapters: real directories whose name does not start with a dot (so never `.trash`). */
+  private async workEntries(): Promise<string[]> {
+    try {
+      return (await readdir(join(this.root, ".work"), { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name);
+    } catch {
+      return []; // no cache yet
+    }
+  }
+
+  /** What `cleanCache` would free, without deleting. `active` = chapters kept because they are in an unfinished job. */
   async cacheInfo() {
     const keep = this.cacheInUse();
-    let entries: string[] = [];
-    try {
-      entries = await readdir(join(this.root, ".work"));
-    } catch {
-      // no cache yet
-    }
     let freedBytes = 0;
     let removable = 0;
-    for (const name of entries) {
-      if (keep.has(name)) continue;
+    let active = 0;
+    for (const name of await this.workEntries()) {
+      if (keep.has(name)) {
+        active++;
+        continue;
+      }
       removable++;
       freedBytes += await dirSize(join(this.root, ".work", name));
     }
-    return { removable, freedBytes };
+    return { removable, freedBytes, active };
   }
 
   private cacheInUse(): Set<string> {
@@ -1099,30 +1106,85 @@ export class Library {
     );
   }
 
-  async cleanCache() {
-    const keep = this.cacheInUse();
-    const base = join(this.root, ".work");
-    let removed = 0;
-    let freedBytes = 0;
-    let entries: string[] = [];
+  /** Empties `.work/.trash` (what an earlier clean could not finish deleting). Failures stay for the next time. */
+  private async purgeTrash(): Promise<void> {
+    const trash = join(this.root, ".work", ".trash");
+    let names: string[];
     try {
-      entries = await readdir(base);
+      names = await readdir(trash);
     } catch {
-      // no cache yet
+      return;
     }
-    for (const name of entries) {
-      if (keep.has(name)) continue;
-      const dir = join(base, name);
-      const size = await dirSize(dir);
-      try {
-        await this.doRm(dir);
-        removed++;
-        freedBytes += size;
-      } catch {
-        // in use: leave it
+    for (const n of names) await this.doRm(join(trash, n)).catch(() => {});
+  }
+
+  /**
+   * Removes one chapter's cache folder (spec 5.4-5.5): re-checks the conditions now, renames it into `.work/.trash/`
+   * in one step, then deletes it. A rename that fails (Windows locking a file) leaves the folder alone: "skipped".
+   * `expired` mode also needs the last use to be older than the keep hours; `all` does not.
+   * "gone" = someone else removed it first (not counted).
+   */
+  private async removeWorkEntry(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
+    const dir = join(this.root, ".work", name);
+    if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
+    if (mode === "expired") {
+      const ch = /^\d+$/.test(name) ? this.db.get("SELECT work_used_at FROM chapters WHERE id = ?", Number(name)) : undefined;
+      const keepHours = this.settingsRow().work_keep_hours as number;
+      if (ch && keepHours > 0) {
+        let used = ch.work_used_at as number | null;
+        if (used === null) {
+          try {
+            used = (await stat(dir)).mtimeMs;
+          } catch {
+            return { outcome: "gone", bytes: 0 };
+          }
+        }
+        // A clock that went backwards leaves `used` in the future: not expired.
+        if (!(this.now() - used > keepHours * 3_600_000)) return { outcome: "kept", bytes: 0 };
       }
+      // No such chapter (deleted, or not a chapter folder), or keeping is off: expired at once.
     }
-    return { removed, freedBytes };
+    const rel = join(".work", ".trash", `${name}-${Date.now().toString(36)}${randomUUID().slice(0, 6)}`);
+    const dest = join(this.root, rel);
+    try {
+      await mkdir(join(this.root, ".work", ".trash"), { recursive: true });
+      await this.doRename(dir, dest);
+    } catch (e) {
+      return { outcome: (e as NodeJS.ErrnoException).code === "ENOENT" ? "gone" : "skipped", bytes: 0 };
+    }
+    const bytes = await dirSize(dest);
+    try {
+      await this.doRm(dest);
+    } catch {
+      this.db.run("INSERT OR IGNORE INTO pending_deletes (path) VALUES (?)", rel);
+    }
+    if (/^\d+$/.test(name)) this.db.run("UPDATE chapters SET work_complete = 0, work_used_at = NULL WHERE id = ?", Number(name));
+    return { outcome: "removed", bytes };
+  }
+
+  private async removeWorkEntries(mode: "all" | "expired") {
+    await this.purgeTrash();
+    const r = { removed: 0, freedBytes: 0, skipped: 0, active: 0 };
+    for (const name of await this.workEntries()) {
+      const { outcome, bytes } = await this.removeWorkEntry(name, mode);
+      if (outcome === "removed") {
+        r.removed++;
+        r.freedBytes += bytes;
+      } else if (outcome === "skipped") r.skipped++;
+      else if (outcome === "active") r.active++;
+    }
+    return r;
+  }
+
+  /** Removes the cache of chapters whose last use is older than the keep hours (never one in an unfinished job). */
+  async sweepWork(): Promise<{ removed: number; freedBytes: number; skipped: number }> {
+    const { removed, freedBytes, skipped } = await this.removeWorkEntries("expired");
+    return { removed, freedBytes, skipped };
+  }
+
+  /** The "clean all" button: every cache folder except the ones in an unfinished job. */
+  async cleanCache() {
+    return this.removeWorkEntries("all");
   }
 
   // ---- jobs ----
