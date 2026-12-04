@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { type FfmpegTools, FfmpegError, resolveFfmpeg } from "./media/ffmpeg";
 import { partMp4Path, partSrtPath, srtPath } from "./output-files";
-import { ChunkFailed, convert, type ConvertOptions } from "./pipeline";
+import { cacheIdentity, ChunkFailed, convert, type ConvertOptions } from "./pipeline";
 import { PermanentProviderError, synthesisSettings, TransientProviderError, type SynthesisSettings } from "./providers/base";
 import { FAKE_CHARS_PER_SECOND, FakeProvider } from "./providers/fake";
 import { chunkParagraphs } from "./text/chunker";
@@ -220,4 +220,13 @@ test("an unexpected error stops the remaining chunks", async () => {
   });
   await expect(run(p, undefined, { concurrency: 1 })).rejects.toThrow("đĩa đầy");
   expect(calls).toBeLessThan(3);
+});
+
+test("cacheIdentity changes with chunk size and cache tag, not with an empty tag", () => {
+  const a = cacheIdentity({ maxChunkChars: 1000 });
+  expect(a).toMatch(/^[0-9a-f]{16}$/);
+  expect(cacheIdentity({ maxChunkChars: 1000 })).toBe(a);
+  expect(cacheIdentity({ maxChunkChars: 1000, cacheTag: "" })).toBe(a);
+  expect(cacheIdentity({ maxChunkChars: 200 })).not.toBe(a);
+  expect(cacheIdentity({ maxChunkChars: 1000, cacheTag: "x" })).not.toBe(a);
 });
