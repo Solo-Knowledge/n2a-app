@@ -66,7 +66,7 @@ n2a.exe voices
 ```bash
 n2a convert truyen.txt                      # → truyen.mp4 + truyen.srt
 n2a convert truyen.txt -o out/chuong1.mp4 --image bia.jpg --voice vi-VN-NamMinhNeural --rate 1.2
-n2a voices --lang vi
+n2a voices --lang vi                        # mọi provider, mỗi dòng: provider, id, giới tính, tên (thêm --json để máy đọc)
 ```
 
 | Tuỳ chọn | Ý nghĩa |

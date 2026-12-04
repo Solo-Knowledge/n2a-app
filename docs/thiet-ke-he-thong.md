@@ -61,7 +61,7 @@ Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `
 ### 3.1 CLI (`cli/main.ts`)
 
 - `n2a convert INPUT [-o OUTPUT] [--provider edge] [--voice vi-VN-HoaiMyNeural] [--rate 1.0] [--concurrency 2] [--keep-work]`
-- `n2a voices [--provider edge] [--lang vi]`: in ra các dòng `id<TAB>giới tính<TAB>tên`. `--lang ""` thì không lọc.
+- `n2a voices [--provider ID] [--lang vi] [--json]`: không có `--provider` thì liệt kê giọng của mọi provider đọc (Edge và các provider custom), mỗi dòng bắt đầu bằng `provider<TAB>`; có `--provider` thì chỉ in `id<TAB>giới tính<TAB>tên`. `--lang ""` thì không lọc. `--json` xem `docs/cli-json.md`.
 - `n2a`, `n2a --help`: in hướng dẫn (mã 0). `n2a --version`: in phiên bản.
 - Parse tham số bằng `parseArgs` của Node. Lỗi parse (tuỳ chọn lạ, thiếu `INPUT`, `--rate abc`) in `Tham số không hợp lệ: <thông báo của parser>`, mã 2.
 - Kiểm tra theo thứ tự: `rate > 0`, `concurrency ≥ 1`, provider tồn tại, tìm ffmpeg, rồi mới chuyển.
