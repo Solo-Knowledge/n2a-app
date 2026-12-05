@@ -5,8 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, resolveLibraryPath, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew } from "./errors";
 import { initLibrary, openLibrary } from "./library";
-import { DatabaseSync } from "node:sqlite";
-import { Db, migrate, openDb, SCHEMA_VERSION } from "./store";
+import { migrate, openDb, SCHEMA_VERSION } from "./store";
 import { dropWorkColumns, FONT } from "./test-helpers";
 
 let dir: string;
@@ -223,13 +222,11 @@ test("migrate skips steps another process already applied (CB-04)", async () => 
   const first = openDb(path, true);
   first.run("UPDATE settings SET voice = 'v-test' WHERE id = 1");
   first.close();
-  const raw = new DatabaseSync(path);
-  raw.exec("PRAGMA busy_timeout = 5000");
-  const db = new Db(raw);
-  // this process read version 0 before the other one finished
-  expect(() => migrate(db, raw, 0)).not.toThrow();
-  expect(Number((raw.prepare("PRAGMA user_version").get() as any).user_version)).toBe(SCHEMA_VERSION);
+  const db = openDb(path, false);
+  // this process read version 0 (or the one before the last) before the other one finished
+  expect(() => migrate(db, 0)).not.toThrow();
+  expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(SCHEMA_VERSION);
   expect(db.get("SELECT voice FROM settings WHERE id = 1")?.voice).toBe("v-test");
-  expect(() => migrate(db, raw, SCHEMA_VERSION - 1)).not.toThrow();
+  expect(() => migrate(db, SCHEMA_VERSION - 1)).not.toThrow();
   db.close();
 });
