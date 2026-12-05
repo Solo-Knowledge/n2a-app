@@ -198,6 +198,8 @@ export class Db {
 function readVersion(path: string): number {
   const probe = new DatabaseSync(path, { readOnly: true });
   try {
+    // another process may hold the write lock while it migrates: wait instead of failing at once (CB-04)
+    probe.exec("PRAGMA busy_timeout = 5000");
     return Number((probe.prepare("PRAGMA user_version").get() as Row).user_version);
   } finally {
     probe.close();
