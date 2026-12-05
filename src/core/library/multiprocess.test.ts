@@ -12,7 +12,9 @@ import { openDb, SCHEMA_VERSION } from "./store";
 import { FONT } from "./test-helpers";
 
 const exec = promisify(execFile);
-const cacheDir = resolve("node_modules", ".cache", "n2a-multiprocess"); // inside the repo so bundled packages resolve
+// Inside the repo so bundled packages resolve; one folder per process, because two vitest runs at once (two terminals,
+// two sessions) would otherwise delete each other's child.mjs in afterAll.
+const cacheDir = resolve("node_modules", ".cache", `n2a-multiprocess-${process.pid}`);
 const childFile = join(cacheDir, "child.mjs");
 let root: string;
 
