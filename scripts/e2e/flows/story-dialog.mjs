@@ -56,7 +56,12 @@ await run("d3-story-dialog", async (h) => {
   ok(chapters() === before, "kéo thả ảnh vào hộp sửa truyện không tạo thêm chương (SD-01)");
   await edit.locator('img[alt="Nền video"]').waitFor();
   ok(true, "kéo thả .png thật: tên file và preview nền hiện ngay");
-  await edit.getByRole("button", { name: "Huỷ" }).click(); await edit.waitFor({ state: "detached" });
+  // the form holds a dropped image: Huỷ asks before throwing it away (UX-17)
+  await edit.getByRole("button", { name: "Huỷ" }).click();
+  const discard = page.getByRole("dialog", { name: "Xác nhận" });
+  await discard.getByText("Bỏ các thay đổi chưa lưu của truyện?").waitFor();
+  ok(true, "Huỷ khi hộp có thay đổi: hỏi trước khi bỏ");
+  await discard.getByRole("button", { name: "Bỏ thay đổi" }).click(); await edit.waitFor({ state: "detached" });
 
   // ticking the box: sent once (confirm lists the chapters), then reopening shows it ticked
   edit = await open();
