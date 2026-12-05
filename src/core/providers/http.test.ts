@@ -100,6 +100,9 @@ test("redactSecrets hides known secrets, URL logins and bearer tokens, but not s
   expect(redactSecrets("a sk-abc123 b", ["sk-abc123"])).toBe("a *** b");
   expect(redactSecrets("ab cd", ["ab"])).toBe("ab cd");
   expect(redactSecrets("http://u:p@h/v1", [])).toBe("http://***@h/v1");
+  expect(redactSecrets("https://u:p@ss@host/v1", [])).toBe("https://***@host/v1");
+  expect(redactSecrets("https://u:pa/ss@host/v1", [])).toBe("https://***@host/v1");
+  expect(redactSecrets("key sk%2Fabc%3D end", ["sk/abc="])).toBe("key *** end");
   expect(redactSecrets("Bearer sk-x1", [])).toBe("Bearer ***");
 });
 

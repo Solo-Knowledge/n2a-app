@@ -33,8 +33,13 @@ const MIN_SECRET = 4;
  */
 export function redactSecrets(text: string, secrets: readonly string[]): string {
   let out = text;
-  for (const s of secrets) if (s.length >= MIN_SECRET) out = out.split(s).join("***");
+  for (const s of secrets) {
+    if (s.length < MIN_SECRET) continue;
+    for (const form of new Set([s, encodeURIComponent(s)])) out = out.split(form).join("***");
+  }
   return out
+    // a password may itself hold "@" or "/": take everything up to the last "@" of the word
+    .replace(/:\/\/[^\s/@:]+:\S*@/g, "://***@")
     .replace(/:\/\/[^/\s@]+@/g, "://***@")
     .replace(/([?&](?:api[_-]?key|key|token|access[_-]?token|secret)=)[^&\s"']+/gi, "$1***")
     .replace(/\b(Bearer|Basic)(\s+)(\S+)/gi, (m, scheme: string, space: string, token: string) =>
