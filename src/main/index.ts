@@ -3,18 +3,56 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, No
 import { findFont } from "../cli/font";
 import { getImageProvider, getTextProvider } from "../core/ai/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
+import { readCustomProvider } from "../core/providers/config";
 import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
 import { Controller, type WorkerHandle } from "./controller";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { COMMIT, VERSION } from "../cli/version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
+import { appMenu, type MenuSpec } from "./app-menu";
+import { type Notice, queueNotification, workerNotification } from "./queue-notify";
+import { isAllowedNavigation, WINDOW_OPEN_RESULT } from "./window-policy";
 
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
-app.setAboutPanelOptions({ applicationName: "n2a", applicationVersion: VERSION, version: COMMIT ?? "" });
+function iconPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, "icon.png") : join(import.meta.dirname, "../../../assets/icon.png");
+}
+
+app.setAboutPanelOptions({
+  applicationName: "n2a",
+  applicationVersion: VERSION,
+  version: COMMIT ?? "",
+  iconPath: iconPath(),
+  credits: "Chuyển truyện chữ tiếng Việt thành audio và video.",
+});
+
+/** Turns the plain menu description into Electron's template (the `action`s need `win` and `quitApp`). */
+function toTemplate(items: MenuSpec[]): Electron.MenuItemConstructorOptions[] {
+  return items.map((i): Electron.MenuItemConstructorOptions => {
+    if ("type" in i) return { type: "separator" };
+    const out: Electron.MenuItemConstructorOptions = { label: i.label };
+    if (i.role) out.role = i.role as Electron.MenuItemConstructorOptions["role"];
+    if (i.accelerator) out.accelerator = i.accelerator;
+    if (i.submenu) out.submenu = toTemplate(i.submenu);
+    if (i.action === "about") out.click = () => app.showAboutPanel();
+    if (i.action === "hide") out.click = () => win?.hide();
+    if (i.action === "quit") out.click = () => quitApp();
+    return out;
+  });
+}
+
+function notify(n: Notice | null): void {
+  if (!n || !Notification.isSupported()) return;
+  const note = new Notification({ title: n.title, body: n.body });
+  note.on("click", showWindow);
+  note.show();
+}
+
+const windowHidden = () => !win || win.isDestroyed() || !win.isVisible() || win.isMinimized();
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -70,8 +108,7 @@ async function trayAction(id: TrayAction): Promise<void> {
 }
 
 function createTray(): void {
-  const packaged = app.isPackaged;
-  const icon = nativeImage.createFromPath(packaged ? join(process.resourcesPath, "icon.png") : join(import.meta.dirname, "../../../assets/icon.png"));
+  const icon = nativeImage.createFromPath(iconPath());
   tray = new Tray(icon.resize({ width: 16, height: 16 }));
   tray.on("click", showWindow);
   refreshTray();
@@ -117,7 +154,10 @@ const controller = new Controller({
   }),
   launchWorker,
   emit: (e: AppEvent) => {
-    if (e.type === "queue") activity.apply(e.event);
+    if (e.type === "queue") {
+      activity.apply(e.event);
+      notify(queueNotification(e.event, { windowHidden: windowHidden(), labelOf: (id) => readCustomProvider(id)?.label ?? id }));
+    } else if (e.type === "worker-error") notify(workerNotification(e, { windowHidden: windowHidden() }));
     win?.webContents.send("n2a:event", e);
     refreshTray();
   },
@@ -161,6 +201,7 @@ function createWindow(): void {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      devTools: !app.isPackaged, // a packaged build has no way to open DevTools (F12 included)
     },
   });
   // Closing the window hides it to the tray: the queue keeps running (spec 3c, 3.3).
@@ -183,6 +224,14 @@ function createWindow(): void {
   else void win.loadFile(join(import.meta.dirname, "../renderer/index.html"));
 }
 
+// The window shows only its own page: a dropped file or a link must never navigate away, and no window opens.
+app.on("web-contents-created", (_e, contents) => {
+  contents.on("will-navigate", (ev, url) => {
+    if (!isAllowedNavigation(url, contents.getURL())) ev.preventDefault();
+  });
+  contents.setWindowOpenHandler(() => WINDOW_OPEN_RESULT);
+});
+
 ipcMain.handle("n2a:invoke", (_e, name: unknown, args: unknown) => controller.invoke(String(name), Array.isArray(args) ? args : []));
 
 app.on("second-instance", showWindow);
@@ -190,6 +239,7 @@ app.on("second-instance", showWindow);
 if (gotLock) {
   void app.whenReady().then(async () => {
     await controller.start();
+    Menu.setApplicationMenu(Menu.buildFromTemplate(toTemplate(appMenu({ packaged: app.isPackaged }))));
     createWindow();
     createTray();
     started = true;

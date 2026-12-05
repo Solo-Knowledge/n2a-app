@@ -223,13 +223,29 @@ export const importActionLabel = (a: ImportAction): string => (a === "add" ? "Th
 export const importDefaultChecked = (a: ImportAction): boolean => a !== "same";
 
 /** The lines under a provider of the import box: what changes besides the plain fields. */
-export function importChangeNote(c: { action: ImportAction; changed: string[]; keyDropped: boolean; cacheLost: boolean }): string[] {
+export function importChangeNote(c: {
+  action: ImportAction;
+  changed: string[];
+  keyDropped: boolean;
+  cacheLost: boolean;
+  baseUrl?: string;
+  before?: { baseUrl: string; extra: Record<string, unknown> } | null;
+  extra?: Record<string, unknown>;
+}): string[] {
   if (c.action !== "update") return [];
   const out: string[] = [];
-  if (c.changed.includes("baseUrl")) out.push("baseUrl đổi");
+  if (c.changed.includes("baseUrl")) out.push(c.before ? `Địa chỉ cũ: ${c.before.baseUrl}` : "baseUrl đổi");
+  // Only the new value: the old one may hold a secret that this machine keeps and the file never had.
+  if (c.changed.includes("extra") && c.extra) out.push(`Tham số thêm đổi thành: ${JSON.stringify(c.extra)}`);
   if (c.keyDropped) out.push("Key sẽ bị xóa vì địa chỉ đổi. Nhập lại key.");
   if (c.cacheLost) out.push("Audio đã cache của provider này sẽ không dùng lại");
   return out;
+}
+
+/** The line about "auto job" in the import box, or "" when the file does not change it. */
+export function importDefaultsNote(d: { autoJob: boolean; currentAutoJob?: boolean }): string {
+  if (d.currentAutoJob === undefined || d.currentAutoJob === d.autoJob) return "";
+  return d.autoJob ? "Sẽ bật tự tạo job khi thêm chương." : "Sẽ tắt tự tạo job khi thêm chương.";
 }
 
 /** Labels of the providers still ticked in the import box that need their key typed again. */
@@ -339,4 +355,80 @@ export function isImagePath(path: string): boolean {
   const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   const dot = name.lastIndexOf(".");
   return dot >= 0 && ["jpg", "jpeg", "png", "gif"].includes(name.slice(dot + 1).toLowerCase());
+}
+
+// ---- closing a dialog that has changes (spec dot4 D5) ----
+
+export type StoryFormState = {
+  name: string;
+  description: string;
+  sourceUrl: string;
+  pick: string;
+  customVoice: string;
+  rate: string;
+  thumb: string | undefined;
+  bg: string | undefined;
+  bgFromThumb: boolean;
+  aiThumb: boolean;
+};
+
+/** Whether the story form differs from how it opened (`rate` "" and null are the same: both mean "follow the default"). */
+export function storyFormDirty(a: StoryFormState, b: StoryFormState): boolean {
+  const rate = (r: string) => r.trim();
+  return (
+    a.name !== b.name ||
+    a.description !== b.description ||
+    a.sourceUrl !== b.sourceUrl ||
+    a.pick !== b.pick ||
+    a.customVoice !== b.customVoice ||
+    rate(a.rate) !== rate(b.rate) ||
+    a.thumb !== b.thumb ||
+    a.bg !== b.bg ||
+    a.bgFromThumb !== b.bgFromThumb ||
+    a.aiThumb !== b.aiThumb
+  );
+}
+
+/** What the "discard changes?" box says, naming what is lost. */
+export function closeMessage(kind: "story" | "provider" | "chapter" | "cover", o: { images?: number; running?: boolean; aiThumb?: boolean } = {}): string {
+  if (kind === "cover") {
+    const parts: string[] = [];
+    if (o.running) parts.push("yêu cầu tạo ảnh đang chạy sẽ bị huỷ");
+    if ((o.images ?? 0) > 0) parts.push(`${o.images} ảnh vừa tạo sẽ mất`);
+    return `Đóng hộp này thì ${parts.join(" và ")}. Ảnh đã tạo có thể đã tính phí.`;
+  }
+  if (kind === "story") return o.aiThumb ? "Bỏ các thay đổi chưa lưu? Ảnh bìa AI vừa tạo sẽ mất." : "Bỏ các thay đổi chưa lưu của truyện?";
+  if (kind === "chapter") return "Bỏ các thay đổi chưa lưu của chương? Nội dung đã sửa sẽ mất.";
+  return "Bỏ các thay đổi chưa lưu của provider?";
+}
+
+/** A new provider is created once; every save after that (even before the box closes) updates it. */
+export function providerSaveMode(o: { id: string | null; hadSaved: boolean }): "create" | "update" {
+  return o.id === null && !o.hadSaved ? "create" : "update";
+}
+
+/** What to do with an AI summary that arrives: replace the box, or ask first when something was typed meanwhile. */
+export function summaryAction(o: { descAtStart: string; descNow: string }): "replace" | "ask" | "keep" {
+  if (o.descNow.trim() === "") return "replace";
+  return "ask";
+}
+
+/** The controls of the story form that follow `busy`: while a save runs it cannot be cancelled or sent twice. */
+export function storyFormControls(o: { busy: boolean; name: string }): { cancelDisabled: boolean; submitDisabled: boolean; closable: boolean } {
+  return { cancelDisabled: o.busy, submitDisabled: o.busy || o.name.trim() === "", closable: !o.busy };
+}
+
+/** "Bỏ ảnh đã chọn" shows only while a file is picked and the field can drop it. */
+export const showClearImage = (value: string | undefined, hasHandler: boolean): boolean => !!value && hasHandler;
+
+/** The line under an image box when the picked file cannot be shown (the message main gave), or null. */
+export function imageDataError(message: string | null): string | null {
+  return message === null || message === "" ? null : message;
+}
+
+/** True when the saved key will be dropped on save: a key is saved, none typed, not cleared, and the address changed (same rule as main). */
+export function keyDroppedByAddress(o: { hasKey: boolean; clearKey: boolean; apiKey: string; savedBaseUrl?: string; baseUrl: string }): boolean {
+  if (!o.hasKey || o.clearKey || o.apiKey !== "" || o.savedBaseUrl === undefined) return false;
+  const norm = (u: string) => u.trim().replace(/\/+$/, "");
+  return norm(o.savedBaseUrl) !== norm(o.baseUrl);
 }

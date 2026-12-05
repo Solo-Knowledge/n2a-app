@@ -1,5 +1,5 @@
 import { Download, FolderOpen, Plus, Star, Trash2, Upload } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
 import { ImageProviderDialog } from "./ImageProviderDialog";
@@ -69,18 +69,32 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
       reloadCache();
     });
 
+  // One native file dialog at a time: a double click must not queue a second one behind the first.
+  const [fileBusy, setFileBusy] = useState(false);
+  const fileBusyRef = useRef(false);
+  const withFile = async (fn: () => Promise<unknown>) => {
+    if (fileBusyRef.current) return;
+    fileBusyRef.current = true;
+    setFileBusy(true);
+    try {
+      await fn();
+    } finally {
+      fileBusyRef.current = false;
+      setFileBusy(false);
+    }
+  };
   const exportFile = () =>
-    guard(async () => {
+    withFile(() => guard(async () => {
       const r = await api.exportSettings();
       if (!r) return;
       notify(`Đã xuất ${r.providers} provider ra ${r.file} (không kèm key).`);
       if (r.redacted.length > 0) notify(`Đã che thông tin nhạy cảm trong file xuất: ${r.redacted.join("; ")}`, "warn");
-    });
+    }));
   const importFile = () =>
-    guard(async () => {
+    withFile(() => guard(async () => {
       const p = await api.previewImportSettings();
       if (p) setImporting(p);
-    });
+    }));
 
   const editingProvider = editing?.id ? (providers?.find((p) => p.id === editing.id) ?? null) : null;
   const removingProvider = providers?.find((p) => p.id === removing);
@@ -192,8 +206,8 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
         <p>Xuất provider, lựa chọn AI và giọng mặc định ra một file, nhập lại ở máy khác.</p>
         <p className="muted">File này không chứa key API. Bạn sẽ phải nhập lại key ở máy nhận. Kiểm tra cả phần tham số thêm của provider nếu bạn có dán token vào đó.</p>
         <div className="actions start">
-          <button onClick={exportFile}><Download size={15} />Xuất cài đặt...</button>
-          <button onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
+          <button disabled={fileBusy} onClick={exportFile}><Download size={15} />Xuất cài đặt...</button>
+          <button disabled={fileBusy} onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
         </div>
       </section>
       {importing && (

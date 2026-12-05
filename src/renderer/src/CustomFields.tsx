@@ -1,6 +1,6 @@
 import { KeyRound } from "lucide-react";
 import type { ProviderValues } from "../../main/api";
-import { parseExtra, parseVoices } from "./view";
+import { keyDroppedByAddress, parseExtra, parseVoices } from "./view";
 
 /** The form of a custom provider as typed. Shared by every kind; the TTS-only boxes show only for "tts". */
 export type CustomForm = {
@@ -48,6 +48,7 @@ export function CustomFields({
   kind,
   form,
   hasKey,
+  savedBaseUrl,
   extraError,
   onChange,
 }: {
@@ -55,10 +56,13 @@ export function CustomFields({
   form: CustomForm;
   /** A key is saved for this provider. */
   hasKey: boolean;
+  /** The address the saved provider has (undefined for a new one): a changed address drops the saved key. */
+  savedBaseUrl?: string;
   extraError: string | null;
   onChange: (patch: Partial<CustomForm>) => void;
 }) {
   const keySaved = hasKey && !form.clearKey;
+  const dropped = keyDroppedByAddress({ hasKey, clearKey: !!form.clearKey, apiKey: form.apiKey, savedBaseUrl, baseUrl: form.baseUrl });
   return (
     <>
       <label className="field">
@@ -76,7 +80,7 @@ export function CustomFields({
             type="password"
             aria-label="API key"
             value={form.apiKey}
-            placeholder={keySaved ? "đã lưu (để trống = giữ key cũ)" : "để trống nếu gateway không cần key"}
+            placeholder={keySaved ? (dropped ? "đã lưu cho địa chỉ cũ" : "đã lưu (để trống = giữ key cũ)") : "để trống nếu gateway không cần key"}
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => onChange({ apiKey: e.target.value })}
@@ -87,6 +91,7 @@ export function CustomFields({
             </button>
           )}
         </span>
+        {dropped && <span className="warn-text field-note">Địa chỉ đã đổi: key đã lưu sẽ bị bỏ, hãy nhập key cho địa chỉ mới.</span>}
         {hasKey && form.clearKey && <span className="muted field-note">Key đã lưu sẽ bị xóa khi bấm Lưu.</span>}
       </div>
       <label className="field">

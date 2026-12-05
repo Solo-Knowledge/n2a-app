@@ -137,3 +137,58 @@ test("redactSecrets also hides key-like URL parameters and Basic or Bearer crede
   expect(redactSecrets("Authorization: Basic dXNlcjpwYXNz", [])).toBe("Authorization: Basic ***");
   expect(redactSecrets("Authorization: Bearer abc.def", [])).toBe("Authorization: Bearer ***");
 });
+
+test("redactSecrets leaves English words after Basic/Bearer alone but hides anything that looks like a credential", () => {
+  expect(redactSecrets("Basic idea of the plan", [])).toBe("Basic idea of the plan");
+  expect(redactSecrets("Bearer token missing", [])).toBe("Bearer token missing");
+  expect(redactSecrets("Authorization: Basic dXNlcjpwYXNz", [])).toBe("Authorization: Basic ***");
+  expect(redactSecrets("Authorization: Basic dXNlcjpwYXNzd29yZA==", [])).toBe("Authorization: Basic ***");
+  expect(redactSecrets("Bearer sk-live_abc123XYZ rejected", [])).toBe("Bearer *** rejected");
+  expect(redactSecrets("bearer abcdefghijklmnopqrstuvwxyz", [])).toBe("bearer ***");
+});
+
+/** A body of `chunks` blocks of 1 MB that counts how many were pulled and whether the reader cancelled it. */
+function counted(chunks: number, headers: Record<string, string> = {}): { fetch: Fetch; pulled: () => number; cancelled: () => boolean } {
+  let pulled = 0;
+  let cancelled = false;
+  const fetch: Fetch = async () => {
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          if (pulled >= chunks) return c.close();
+          pulled++;
+          c.enqueue(new Uint8Array(1024 * 1024));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(body, { status: 200, headers });
+  };
+  return { fetch, pulled: () => pulled, cancelled: () => cancelled };
+}
+const MB = 1024 * 1024;
+
+test("maxBytes: a declared Content-Length over the limit is refused before reading anything", async () => {
+  const c = counted(150, { "content-length": String(150 * MB) });
+  const err = await requestBytes(c.fetch, "X", "https://x/y", {}, undefined, 5000, 20 * MB).catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(PermanentProviderError);
+  expect((err as Error).message).toContain("20 MB");
+  expect(c.pulled()).toBe(0);
+});
+
+test("maxBytes: without Content-Length the read stops soon after the limit and cancels the body", async () => {
+  const c = counted(100);
+  await expect(requestBytes(c.fetch, "X", "https://x/y", {}, undefined, 5000, 20 * MB)).rejects.toBeInstanceOf(PermanentProviderError);
+  expect(c.pulled()).toBeLessThanOrEqual(21);
+  expect(c.cancelled()).toBe(true);
+});
+
+test("maxBytes: an answer within the limit comes back whole; no maxBytes keeps the old behaviour", async () => {
+  const within = counted(1);
+  expect((await requestBytes(within.fetch, "X", "https://x/y", {}, undefined, 5000, 2 * MB)).length).toBe(MB);
+  const open = counted(3);
+  expect((await requestBytes(open.fetch, "X", "https://x/y", {})).length).toBe(3 * MB);
+});

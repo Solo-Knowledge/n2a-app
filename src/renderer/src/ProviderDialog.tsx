@@ -4,8 +4,8 @@ import { api, errorText } from "./api";
 import { CustomFields, type CustomForm, formDraft, initialForm } from "./CustomFields";
 import { DefaultVoiceDialog } from "./DefaultVoiceDialog";
 import { useSamplePlayer } from "./sample";
-import { Modal, useUi } from "./ui";
-import { defaultVoiceBlock, removedVoicesWarning, voiceName } from "./view";
+import { Modal, useCloseGuard, useUi } from "./ui";
+import { closeMessage, defaultVoiceBlock, providerSaveMode, removedVoicesWarning, voiceName } from "./view";
 
 export type ProviderInfo = Awaited<ReturnType<typeof api.providers>>[number];
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
@@ -45,7 +45,12 @@ export function ProviderDialog({
 
   const { draft, error: formError } = formDraft(form, "tts");
   const formReady = builtin || draft !== null;
-  const dirty = !builtin && JSON.stringify(form) !== JSON.stringify(start);
+  // What the form looked like when it was last saved (or opened): "dirty" is measured from there, so a second
+  // "Đặt giọng đã chọn làm mặc định" does not save (and so create) the same provider again.
+  const [baseline, setBaseline] = useState<CustomForm>(start);
+  const lastVoices = useRef<string[] | null>(null);
+  const dirty = !builtin && JSON.stringify(form) !== JSON.stringify(baseline);
+  const guard = useCloseGuard(dirty && !busy, closeMessage("provider"));
   const title = builtin ? provider!.label : provider ? provider.label : "Thêm provider TTS";
 
   useEffect(() => {
@@ -99,18 +104,22 @@ export function ProviderDialog({
     if (!draft) return null;
     setBusy(true);
     try {
-      if (id && provider?.values) {
+      if (id !== null && providerSaveMode({ id, hadSaved: lastVoices.current !== null }) === "update") {
         const [pre, s] = await Promise.all([api.previewRemoveProvider(id), api.settings()]);
-        const warn = removedVoicesWarning(provider.values.voices, (draft.voices as string[]) ?? [], {
+        const warn = removedVoicesWarning(provider?.values?.voices ?? lastVoices.current ?? [], (draft.voices as string[]) ?? [], {
           stories: pre.stories,
           defaultVoice: s.provider === id ? s.voice : null,
         });
         if (warn && !(await confirm(warn, "Vẫn lưu"))) return null;
         await api.saveProvider(id, draft);
+        lastVoices.current = (draft.voices as string[]) ?? [];
+        setBaseline(form);
         return id;
       }
       const r = await api.createProvider("tts", draft);
       setId(r.id);
+      lastVoices.current = (draft.voices as string[]) ?? [];
+      setBaseline(form);
       return r.id;
     } catch (e) {
       notify(errorText(e), "error");
@@ -155,11 +164,11 @@ export function ProviderDialog({
 
   return (
     <>
-      <Modal title={title} onClose={onClose} wide>
+      <Modal title={title} onClose={() => guard(onClose)} wide>
         <div className="form">
           {!builtin && (
             <>
-              <CustomFields kind="tts" form={form} hasKey={provider?.values?.hasKey ?? false} extraError={formError} onChange={edit} />
+              <CustomFields kind="tts" form={form} hasKey={provider?.values?.hasKey ?? false} savedBaseUrl={provider?.values?.baseUrl} extraError={formError} onChange={edit} />
               {provider && <p className="muted">{EDIT_NOTE}</p>}
               <div className="test-row">
                 <button type="button" onClick={runTest} disabled={test.state === "busy" || !formReady}>
@@ -202,7 +211,7 @@ export function ProviderDialog({
           )}
         </div>
         <div className="actions wrap">
-          <button type="button" className="ghost" onClick={onClose}>{builtin ? "Đóng" : "Huỷ"}</button>
+          <button type="button" className="ghost" onClick={() => guard(onClose)}>{builtin ? "Đóng" : "Huỷ"}</button>
           {!builtin && (
             <>
               <button type="button" className="ghost" disabled={busy || !formReady || (!dirty && id !== null)} onClick={saveAndClose}>

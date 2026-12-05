@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, errorText } from "./api";
 import { Modal, useUi } from "./ui";
-import { importActionLabel, importChangeNote, importDefaultChecked, importNeedKeyLabels, voiceName } from "./view";
+import { importActionLabel, importChangeNote, importDefaultChecked, importDefaultsNote, importNeedKeyLabels, voiceName } from "./view";
 
 type Preview = NonNullable<Awaited<ReturnType<typeof api.previewImportSettings>>>;
 type Report = Awaited<ReturnType<typeof api.applyImportSettings>>;
@@ -60,7 +60,8 @@ export function ImportSettingsDialog({ preview, onClose }: { preview: Preview; o
   const nothing = !plan.providers.some((p) => on[p.id] && p.action !== "same") && !plan.ai.some((a) => aiOn[a.slot]) && !(plan.defaults?.changed && defaultsOn);
   const date = preview.exportedAt ? new Date(preview.exportedAt) : null;
   return (
-    <Modal title="Nhập cài đặt" onClose={() => onClose(false)} wide>
+    // While the import runs the box stays: closing now would hide a report that is still coming.
+    <Modal title="Nhập cài đặt" onClose={() => !busy && onClose(false)} wide>
       <div className="form">
         <p className="muted">
           Từ {preview.source}
@@ -100,13 +101,14 @@ export function ImportSettingsDialog({ preview, onClose }: { preview: Preview; o
               : " (không đổi)"}
           </label>
         )}
+        {plan.defaults && defaultsOn && importDefaultsNote(plan.defaults) !== "" && <p className="warn-text">{importDefaultsNote(plan.defaults)}</p>}
         {importNeedKeyLabels(plan.providers, on).length > 0 && (
           <p className="muted">Cần nhập key sau khi nhập: {importNeedKeyLabels(plan.providers, on).join(", ")}.</p>
         )}
         {plan.warnings.map((w, i) => <p key={i} className="warn-text">{w}</p>)}
       </div>
       <div className="actions">
-        <button type="button" className="ghost" onClick={() => onClose(false)}>Huỷ</button>
+        <button type="button" className="ghost" disabled={busy} onClick={() => onClose(false)}>Huỷ</button>
         <button type="button" className="primary" disabled={busy || nothing} onClick={apply}>Nhập</button>
       </div>
     </Modal>

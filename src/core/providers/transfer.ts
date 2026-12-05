@@ -3,7 +3,7 @@
 // an `apiKey` (only `hadKey`), and an import only merges: what the file does not mention stays as it is.
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { InputError } from "../text/loader";
-import { readUserConfig, updateUserConfig, type UserConfig } from "../user-config";
+import { readUserConfig, readUserConfigStrict, updateUserConfig, type UserConfig } from "../user-config";
 import {
   AI_SLOTS,
   type AiChoice,
@@ -14,6 +14,7 @@ import {
   parseCustomEntry,
   readAiChoice,
   readCustomProviders,
+  sameAddress,
   validateCustomProvider,
 } from "./config";
 
@@ -94,8 +95,14 @@ function redactUrl(baseUrl: string, who: string, notes: string[]): string {
   return changed ? u.toString() : baseUrl;
 }
 
-/** Names that look secret but only size a request (`max_tokens`): their numbers are not credentials. */
-const HARMLESS_KEY = /(^|_)(max|min|total|prompt|completion|output|input)_?tokens$/i;
+/**
+ * Names that look secret but only size a request (`max_tokens`, `max_completion_tokens`): the WHOLE key is made of these words,
+ * so `secret_max_tokens` and `api_max_tokens` are not harmless.
+ */
+const HARMLESS_KEY = /^(?:(?:max|min|total|prompt|completion|output|input)_?)+tokens$/i;
+
+/** A harmless-named key keeps its value only when the value is a count; a string such as `sk-...` is hidden anyway. */
+const harmless = (k: string, x: unknown): boolean => HARMLESS_KEY.test(k) && (typeof x === "number" || typeof x === "boolean" || x === null || (typeof x === "string" && /^\d{1,9}$/.test(x)));
 
 /**
  * Copy of `v` where whatever sits under a key that looks like a secret (a string, a number, a whole nested object or array)
@@ -107,7 +114,7 @@ function redactExtra(v: unknown, path: string, who: string, notes: string[]): un
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) {
     const here = path === "" ? k : `${path}.${k}`;
-    if (SENSITIVE_KEY.test(k) && !HARMLESS_KEY.test(k)) {
+    if (SENSITIVE_KEY.test(k) && !harmless(k, x)) {
       if (x !== "" && x !== null && x !== undefined) notes.push(`${who}: đã xóa giá trị của '${here}' trong Tham số thêm (có thể là key)`);
       out[k] = "";
     } else out[k] = redactExtra(x, here, who, notes);
@@ -277,12 +284,15 @@ export type ProviderChange = {
   cacheLost: boolean;
   /** The source had a key and this machine has none after the import. */
   needKey: boolean;
+  /** What this machine has now, for an update (the box shows the old address and the old extra); null for add and same. */
+  before: { baseUrl: string; extra: Record<string, unknown> } | null;
+  /** The `extra` the file brings (shown when it differs from `before.extra`). */
+  extra: Record<string, unknown>;
 };
 export type AiChange = { slot: AiSlot; from: string | null; to: string };
 export type ProviderPlan = { providers: ProviderChange[]; ai: AiChange[]; warnings: string[] };
 export type ProviderChoices = { skip: string[]; skipAi: AiSlot[] };
 
-const normUrl = (u: string) => u.trim().replace(/\/+$/, "");
 /** JSON with sorted keys, so two objects with the same content compare equal. */
 const stable = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
@@ -293,7 +303,7 @@ const providersOf = (cur: UserConfig): Record<string, unknown> => (isObject(cur.
 function differences(have: CustomProviderConfig, want: ExportedProvider): string[] {
   const out: string[] = [];
   if (have.label !== want.label) out.push("label");
-  if (normUrl(have.baseUrl) !== normUrl(want.baseUrl)) out.push("baseUrl");
+  if (!sameAddress(have.baseUrl, want.baseUrl)) out.push("baseUrl");
   if (have.model !== want.model) out.push("model");
   if (stable(have.extra) !== stable(want.extra)) out.push("extra");
   if (have.kind === "tts" && want.kind === "tts") {
@@ -322,7 +332,7 @@ function planFromConfig(file: SettingsFile, cur: UserConfig, choices: ProviderCh
       warnings.push(`Bỏ qua provider '${id}': trên máy này nó thuộc loại khác (${exist.kind}), n2a không đổi loại.`);
       continue;
     }
-    const base = { id, label: want.label, kind: want.kind, baseUrl: want.baseUrl };
+    const base = { id, label: want.label, kind: want.kind, baseUrl: want.baseUrl, extra: want.extra, before: null };
     if (!exist) {
       const dup = readTyped(have).find((p) => p.kind === want.kind && p.label === want.label);
       if (dup) warnings.push(`Provider '${want.label}' (${want.kind}) trùng tên với '${dup.id}' đã có trên máy; vẫn là hai provider khác nhau.`);
@@ -335,12 +345,13 @@ function planFromConfig(file: SettingsFile, cur: UserConfig, choices: ProviderCh
       changes.push({ ...base, action: "same", changed, keyDropped: false, cacheLost: false, needKey: want.hadKey && exist.apiKey === "" });
       continue;
     }
-    const sameAddress = normUrl(exist.baseUrl) === normUrl(want.baseUrl);
-    const apiKey = sameAddress ? exist.apiKey : "";
-    const keyDropped = !sameAddress && exist.apiKey !== "";
+    const same = sameAddress(exist.baseUrl, want.baseUrl);
+    const apiKey = same ? exist.apiKey : "";
+    const keyDropped = !same && exist.apiKey !== "";
     changes.push({
       ...base,
       action: "update",
+      before: { baseUrl: exist.baseUrl, extra: exist.extra },
       changed,
       keyDropped,
       cacheLost: changed.some((c) => c === "baseUrl" || c === "model" || c === "extra"),
@@ -398,7 +409,8 @@ function storeEntry(id: string, want: ExportedProvider, apiKey: string): Record<
 
 /** What importing `file` would do on this machine's config.json. Writes nothing. */
 export function planProviderImport(file: SettingsFile, env: Env = process.env): ProviderPlan {
-  return planFromConfig(file, readUserConfig(env)).plan;
+  // Strict: a config.json that cannot be read must stop the preview, not look like "nothing here, add everything".
+  return planFromConfig(file, readUserConfigStrict(env)).plan;
 }
 
 /**

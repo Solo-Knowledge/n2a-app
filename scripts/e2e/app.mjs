@@ -1,7 +1,7 @@
 // End-to-end: opens the built Electron app (fake TTS provider), adds a story in the UI, adds a chapter from
 // the CLI while the app is open (the app must notice it), and waits until the chapter shows "có video".
 // Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:cli`.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -28,6 +28,7 @@ try {
     env,
   });
   const page = await app.firstWindow();
+  page.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`));
   await page.getByRole("button", { name: "Truyện", exact: true }).click();
   await page.getByLabel("Tên truyện").fill("Truyện thử");
   await page.getByRole("dialog").getByRole("button", { name: "Thêm truyện", exact: true }).click();
@@ -82,10 +83,13 @@ try {
   // ---- Bàn phím, hộp thoại, chữ dài (Review Focus 1, 3, 4). Mỗi mục chạy riêng để một lỗi không che các lỗi khác. ----
   const failures = [];
   const check = async (name, fn) => {
+    if (process.env.E2E_ONLY && !new RegExp(process.env.E2E_ONLY).test(name)) return; // chỉ để dò lỗi: E2E_ONLY="provider TTS"
     try {
       await fn();
     } catch (e) {
-      failures.push(`${name}: ${String(e.message ?? e).split("\n")[0]}`);
+      if (process.env.E2E_SHOT) await page.screenshot({ path: `${process.env.E2E_SHOT}-${failures.length}.png` }).catch(() => {});
+      const open = await page.getByRole("dialog").evaluateAll((els) => els.map((x) => x.getAttribute("aria-label"))).catch(() => []);
+      failures.push(`${name}: ${String(e.message ?? e).split("\n")[0]}${open.length ? ` [hộp đang mở: ${open.join(", ")}]` : ""} (${(String(e.stack).match(/app\.mjs:\d+/) ?? ["?"])[0]})`);
     } finally {
       // Dọn: đóng mọi hộp thoại còn mở bằng cách bấm nền (không phụ thuộc phím Esc đang được kiểm tra).
       for (let i = 0; i < 3 && (await page.getByRole("dialog").count()) > 0; i++) await page.mouse.click(2, 2);
@@ -119,6 +123,8 @@ try {
     await ask.waitFor({ state: "detached" });
     if ((await add.count()) !== 1 || (await add.getByLabel("Tên truyện").inputValue()) !== "Truyện Esc") throw new Error("Esc ở hộp xác nhận đã đóng cả hộp Thêm truyện, mất chữ đã nhập");
     await page.keyboard.press("Escape");
+    // đã gõ tên truyện: Esc hỏi trước khi bỏ (UX-17)
+    await ask.getByRole("button", { name: "Bỏ thay đổi" }).click();
     await add.waitFor({ state: "detached" });
   });
 
@@ -138,6 +144,39 @@ try {
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached" });
     if (!(await page.evaluate(() => document.activeElement?.classList.contains("title")))) throw new Error("đóng hộp thoại nhưng tiêu điểm không về nút đã mở nó");
+  });
+
+  await check("Menu tiếng Việt và cửa sổ không điều hướng ra ngoài (UX-17)", async () => {
+    const labels = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map((i) => i.label));
+    if (JSON.stringify(labels) !== JSON.stringify(["Tệp", "Chỉnh sửa", "Xem", "Cửa sổ", "Trợ giúp"])) throw new Error(`menu: ${labels.join(", ")}`);
+    const url = page.url();
+    // will-navigate: a real `location.href` leaves Playwright waiting for a navigation that never happens, so ask the handler.
+    const blocked = await app.evaluate(({ BrowserWindow }, target) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents;
+      const ev = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+      wc.emit("will-navigate", ev, target);
+      return ev.defaultPrevented;
+    }, "file:///etc/hosts");
+    if (!blocked) throw new Error("will-navigate tới file:///etc/hosts không bị chặn");
+    if (page.url() !== url || (await page.locator(".app").count()) === 0) throw new Error(`cửa sổ đã điều hướng tới ${page.url()}`);
+    await page.evaluate(() => { window.open("https://example.com"); });
+    await page.waitForTimeout(500);
+    if (app.windows().length !== 1) throw new Error(`window.open tạo thêm ${app.windows().length - 1} cửa sổ`);
+    // thả một file lên chỗ ngoài ô nhận file: không điều hướng
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "x.txt", { type: "text/plain" }));
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await page.waitForTimeout(300);
+    if (page.url() !== url) throw new Error("thả file ra ngoài ô nhận làm cửa sổ điều hướng");
+  });
+
+  await check("Mở app lần hai: tiến trình mới thoát ngay, vẫn một cửa sổ", async () => {
+    const exe = await app.evaluate(({ app: a }) => a.getPath("exe"));
+    const r = spawnSync(exe, [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(dir, "userdata")}`, resolve(outRoot, "app", "main", "index.js")], { env, timeout: 30_000 });
+    if (r.error || r.status === null) throw new Error(`lần mở hai không thoát: ${r.error?.message ?? r.signal}`);
+    if (app.windows().length !== 1) throw new Error(`có ${app.windows().length} cửa sổ`);
   });
 
   await check("Toast có tên file rất dài không tràn khỏi cửa sổ", async () => {
@@ -238,6 +277,72 @@ try {
     if (withVideo.some((c) => c.reasons.join() !== "nen")) throw new Error(`lệch lý do khác ngoài nền: ${JSON.stringify(withVideo.map((c) => c.reasons))}`);
   });
 
+  // Hỏi khi đóng (UX-17): hộp sửa chương
+  await check("Sửa chương: Esc hỏi khi đã gõ, không hỏi khi chưa gõ", async () => {
+    await openStory();
+    await page.locator(".chapters .title").first().click();
+    const dlg = page.getByRole("dialog", { name: "Sửa chương 1" });
+    await dlg.waitFor();
+    await page.keyboard.press("Escape"); // chưa gõ gì: đóng ngay
+    await dlg.waitFor({ state: "detached" });
+    await page.locator(".chapters .title").first().click();
+    await dlg.waitFor();
+    await dlg.getByLabel("Nội dung").press("End");
+    await dlg.getByLabel("Nội dung").pressSequentially(" thêm chữ");
+    await page.keyboard.press("Escape");
+    const ask = page.getByRole("dialog", { name: "Xác nhận" });
+    await ask.getByRole("button", { name: "Bỏ thay đổi" }).waitFor();
+    await ask.getByRole("button", { name: "Huỷ" }).click();
+    if (!(await dlg.getByLabel("Nội dung").inputValue()).endsWith(" thêm chữ")) throw new Error("Huỷ ở hộp xác nhận làm mất chữ đã gõ");
+    await page.keyboard.press("Escape");
+    await ask.getByRole("button", { name: "Bỏ thay đổi" }).click();
+    await dlg.waitFor({ state: "detached" });
+  });
+
+  // Ảnh chọn không dùng được và nút Bỏ ảnh đã chọn (SD-08, SD-09)
+  await check("Sửa truyện: ảnh hỏng báo lỗi dưới ô, Bỏ ảnh đã chọn đưa ô về chưa chọn, Lưu hai lần chỉ một lần", async () => {
+    const fake = join(dir, "x.png");
+    writeFileSync(fake, "đây là chữ, không phải ảnh", "utf8");
+    await openStory();
+    await page.getByRole("button", { name: "Sửa truyện" }).click();
+    const edit = page.getByRole("dialog", { name: "Sửa truyện" });
+    await edit.waitFor();
+    await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, fake);
+    await edit.getByRole("button", { name: "Chọn ảnh…" }).first().click();
+    await edit.getByText(/không phải ảnh/).waitFor({ timeout: 10_000 });
+    if ((await edit.getByRole("img", { name: "Thumbnail", exact: true }).count()) !== 0) throw new Error("vẫn có ảnh xem trước cho file không phải ảnh");
+    await edit.getByRole("button", { name: "Bỏ ảnh đã chọn" }).first().click();
+    await edit.getByText(/chưa chọn/).first().waitFor();
+    if ((await edit.getByRole("button", { name: "Bỏ ảnh đã chọn" }).count()) !== 0) throw new Error("nút Bỏ ảnh đã chọn còn hiện khi chưa chọn gì");
+    // bấm Lưu hai lần liên tiếp: chỉ một lần gửi
+    await edit.getByLabel("Mô tả").fill("Mô tả để thử lưu hai lần.");
+    const savedBefore = await page.getByText("Đã lưu truyện.").count(); // không tự xoá toast: React giữ các nút đó
+    await edit.getByRole("button", { name: "Lưu", exact: true }).dblclick();
+    await page.waitForFunction((n) => [...document.querySelectorAll(".toast")].filter((t) => t.textContent.includes("Đã lưu truyện.")).length > n, savedBefore);
+    await edit.waitFor({ state: "detached" });
+    await page.waitForTimeout(500);
+    const n = (await page.getByText("Đã lưu truyện.").count()) - savedBefore;
+    if (n !== 1) throw new Error(`thấy ${n} thông báo đã lưu mới`);
+  });
+
+  // Bấm đôi "Nhập cài đặt" chỉ mở một hộp thoại gốc (IE-04)
+  await check("Cài đặt: bấm đôi Nhập cài đặt chỉ mở một hộp thoại chọn file", async () => {
+    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await page.getByRole("button", { name: "Nhập cài đặt..." }).waitFor();
+    await app.evaluate(({ dialog }) => {
+      globalThis.__pickCalls = 0;
+      dialog.showOpenDialog = async () => {
+        globalThis.__pickCalls++;
+        await new Promise((r) => setTimeout(r, 400));
+        return { canceled: true, filePaths: [] };
+      };
+    });
+    await page.getByRole("button", { name: "Nhập cài đặt..." }).dblclick();
+    await page.waitForTimeout(1200);
+    const calls = await app.evaluate(() => globalThis.__pickCalls);
+    if (calls !== 1) throw new Error(`hộp thoại gốc được gọi ${calls} lần`);
+  });
+
   // Provider custom (spec 2026-12-03-provider-custom). N2A_PROVIDER=fake đọc thay gateway, nhưng danh sách giọng vẫn là
   // giọng đã nhập (alloy, nova). Để cuối: kiểm tra này đổi giọng mặc định của thư viện.
   await check("Cài đặt: thêm provider TTS custom, kiểm tra, nghe thử và đặt làm giọng mặc định", async () => {
@@ -251,6 +356,7 @@ try {
     if ((await edge.getByRole("button", { name: /Xóa/ }).count()) !== 0) throw new Error("hàng Edge có nút Xóa");
     if (!(await edge.getByText("Sẵn sàng").count())) throw new Error("Edge không báo Sẵn sàng");
 
+    const rowsBefore = await page.locator("[data-provider]").count();
     await page.getByRole("button", { name: "Thêm provider TTS" }).click();
     const dlg = page.getByRole("dialog", { name: "Thêm provider TTS" });
     await dlg.waitFor();
@@ -279,6 +385,14 @@ try {
 
     // Đặt làm mặc định: lưu provider rồi hỏi truyện nào đi theo; bỏ tích thì truyện giữ giọng cũ.
     await dlg.getByRole("radio").first().check();
+    // PA-01: bấm rồi huỷ hai lần không được tạo bản trùng của provider mới
+    for (let i = 0; i < 2; i++) {
+      await dlg.getByRole("button", { name: "Đặt giọng đã chọn làm mặc định" }).click();
+      const again = page.getByRole("dialog", { name: "Đổi giọng mặc định" });
+      await again.waitFor();
+      await again.getByRole("button", { name: "Huỷ" }).click();
+      await again.waitFor({ state: "detached" });
+    }
     await dlg.getByRole("button", { name: "Đặt giọng đã chọn làm mặc định" }).click();
     const ask = page.getByRole("dialog", { name: "Đổi giọng mặc định" });
     await ask.waitFor();
@@ -290,6 +404,8 @@ try {
     await page.getByText("Gateway local · alloy").first().waitFor();
     const row = page.locator(".provider-row", { hasText: "Gateway local" });
     await row.getByText("Đã cấu hình").waitFor();
+    const rowsAfter = await page.locator("[data-provider]").count();
+    if (rowsAfter !== rowsBefore + 1) throw new Error(`thêm một provider mà có ${rowsAfter - rowsBefore} hàng mới`);
 
     await openStory();
     const chip = page.locator(".chip", { hasText: "Edge · vi-VN-HoaiMyNeural" });
@@ -377,6 +493,8 @@ try {
     await cover.waitFor({ state: "detached" });
     await edit.getByRole("img", { name: "Thumbnail", exact: true }).waitFor(); // ảnh xem trước của ô Thumbnail (StoryDialog.tsx)
     await edit.getByRole("button", { name: "Huỷ" }).click();
+    // có ảnh AI vừa tạo: hỏi trước khi bỏ
+    await page.getByRole("dialog", { name: "Xác nhận" }).getByRole("button", { name: "Bỏ thay đổi" }).click();
     await edit.waitFor({ state: "detached" });
   });
 

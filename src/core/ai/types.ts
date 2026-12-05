@@ -12,7 +12,7 @@ export interface TextProvider {
 
 export interface ImageProvider {
   /** `count` 16:9 images for `prompt`, as image bytes (PNG/JPEG). May return fewer than `count`. */
-  generate(prompt: string, opts: { count: number; signal?: AbortSignal }): Promise<Uint8Array[]>;
+  generate(prompt: string, opts: { count: number; signal?: AbortSignal; onPartial?: (reason: string) => void }): Promise<Uint8Array[]>;
 }
 
 /** No text or image provider is configured. The user's to fix, so an InputError (CLI exit 2). */

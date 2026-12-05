@@ -240,6 +240,25 @@ test("plan: a new id is add, equal content is same, differing content is update 
   expect(vi.mocked(updateUserConfig)).not.toHaveBeenCalled(); // planning writes nothing
 });
 
+test("plan: an update carries what the machine has now (before), an add and a same do not", async () => {
+  const env = cfgEnv();
+  await saveCustomProvider(tts("c-aaaaaa", { baseUrl: "http://old.example/v1", extra: { response_format: "mp3" } }), env);
+  await saveCustomProvider(tts("c-bbbbbb"), env);
+  const plan = planProviderImport(
+    fileWith({
+      "c-aaaaaa": ttsEntry({ baseUrl: "http://new.example/v1", extra: { response_format: "wav" } }),
+      "c-bbbbbb": ttsEntry(),
+      "c-cccccc": imgEntry(),
+    }),
+    env,
+  );
+  const by = Object.fromEntries(plan.providers.map((p) => [p.id, p]));
+  expect(by["c-aaaaaa"]!.before).toEqual({ baseUrl: "http://old.example/v1", extra: { response_format: "mp3" } });
+  expect(by["c-aaaaaa"]!.extra).toEqual({ response_format: "wav" });
+  if (by["c-bbbbbb"]!.action === "same") expect(by["c-bbbbbb"]!.before).toBeNull();
+  expect(by["c-cccccc"]!.before).toBeNull();
+});
+
 test("plan: the same id with another kind is skipped with a warning and left alone", async () => {
   const env = cfgEnv();
   await saveCustomProvider(image("c-aaaaaa", { apiKey: "KEEP" }), env);
@@ -357,6 +376,15 @@ test("a corrupt config.json is refused with UserConfigError and stays byte for b
   expect(readdirSync(env.N2A_CONFIG_DIR)).toEqual(["config.json"]);
 });
 
+test("planProviderImport stops at a corrupt config.json; a missing one plans everything as add (IE-05)", async () => {
+  const env = cfgEnv();
+  writeFileSync(configFile(env), "{ this is not json");
+  expect(() => planProviderImport(fileWith({ "c-aaaaaa": ttsEntry() }), env)).toThrow(UserConfigError);
+  expect(rawConfig(env)).toBe("{ this is not json");
+  const empty = cfgEnv();
+  expect(planProviderImport(fileWith({ "c-aaaaaa": ttsEntry() }), empty).providers.map((p) => p.action)).toEqual(["add"]);
+});
+
 test("round trip: export from A, import into an empty B gives the same providers (without keys) and ai", async () => {
   const a = cfgEnv();
   await saveCustomProvider(tts("c-aaaaaa", { apiKey: "SECRET", extra: { response_format: "mp3" } }), a);
@@ -447,6 +475,28 @@ test("parseSettingsFile refuses a provider whose baseUrl carries a login, withou
   }
   expect(err).toBeInstanceOf(InputError);
   expect(err!.message).not.toContain("SECRETPASS");
+});
+
+test("redactExport: a count key keeps its number, but secret_max_tokens, api_max_tokens and a string value do not slip through", () => {
+  const f = goodFile();
+  f.providers["c-aaaaaa"]!.extra = {
+    max_tokens: 100,
+    max_completion_tokens: 50,
+    secret_max_tokens: 9999,
+    api_max_tokens: "sk-LEAKED123",
+    max_output_tokens: "sk-LEAKED456",
+    input_tokens: "300",
+  };
+  const r = redactExport(f);
+  expect(r.file.providers["c-aaaaaa"]!.extra).toEqual({
+    max_tokens: 100,
+    max_completion_tokens: 50,
+    secret_max_tokens: "",
+    api_max_tokens: "",
+    max_output_tokens: "",
+    input_tokens: "300",
+  });
+  expect(JSON.stringify(r)).not.toContain("LEAKED");
 });
 
 test("redactExport blanks everything under a secret-looking key: nested objects, arrays and numbers", () => {

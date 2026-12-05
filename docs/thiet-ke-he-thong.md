@@ -48,6 +48,10 @@ Hướng phụ thuộc: `cli` → `core/pipeline` → (`core/text`, `core/provid
 | `src/core/providers/fake.ts` | Provider giả cho test |
 | `src/core/providers/contract.ts` | Bộ test chung cho mọi provider |
 | `src/core/media/ffmpeg.ts` | Tìm ffmpeg/ffprobe, đo thời lượng, ghép audio |
+| `src/main/window-policy.ts` | Cửa sổ chính chỉ được ở trang của chính nó (`isAllowedNavigation`), không mở cửa sổ mới |
+| `src/main/app-menu.ts` | Menu tiếng Việt dạng dữ liệu (`appMenu({ packaged })`; bản đóng gói không có Tải lại và DevTools) |
+| `src/main/queue-notify.ts` | Khi nào hiện thông báo hệ thống (chỉ khi cửa sổ ẩn hoặc thu nhỏ): hàng chờ dừng vì dịch vụ chặn, hàng chờ xong, tiến trình nền lỗi lặp |
+| `src/main/worker-exit.ts` | Phân loại lỗi của tiến trình nền: khoá bị CLI giữ là "busy", không tính vào `loi-worker` |
 | `src/core/limiter.ts` | Giới hạn số tác vụ chạy cùng lúc (chuyển slot trực tiếp cho tác vụ đang chờ) |
 | `src/core/num.ts` | `roundHalfEven` (làm tròn như `round()` của Python) |
 | `src/core/text/fixtures/golden/` | Văn bản mẫu và JSON golden sinh từ bản Python |
@@ -61,7 +65,7 @@ Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `
 ### 3.1 CLI (`cli/main.ts`)
 
 - `n2a convert INPUT [-o OUTPUT] [--provider edge] [--voice vi-VN-HoaiMyNeural] [--rate 1.0] [--concurrency 2] [--keep-work]`
-- `n2a voices [--provider edge] [--lang vi]`: in ra các dòng `id<TAB>giới tính<TAB>tên`. `--lang ""` thì không lọc.
+- `n2a voices [--provider ID] [--lang vi] [--json]`: không có `--provider` thì liệt kê giọng của mọi provider đọc (Edge và các provider custom), mỗi dòng bắt đầu bằng `provider<TAB>`; có `--provider` thì chỉ in `id<TAB>giới tính<TAB>tên`. `--lang ""` thì không lọc. `--json` xem `docs/cli-json.md`.
 - `n2a`, `n2a --help`: in hướng dẫn (mã 0). `n2a --version`: in phiên bản.
 - Parse tham số bằng `parseArgs` của Node. Lỗi parse (tuỳ chọn lạ, thiếu `INPUT`, `--rate abc`) in `Tham số không hợp lệ: <thông báo của parser>`, mã 2.
 - Kiểm tra theo thứ tự: `rate > 0`, `concurrency ≥ 1`, provider tồn tại, tìm ffmpeg, rồi mới chuyển.

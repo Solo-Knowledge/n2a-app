@@ -152,6 +152,23 @@ describe("generateCovers", () => {
     expect(await tmpFiles(ctx)).toHaveLength(1);
   });
 
+  test("fewer usable images than asked gives one warning with the reason; a full set gives none", async () => {
+    const bad = await setup({ imageProvider: () => new FakeImageProvider({ images: () => [new Uint8Array([1, 2, 3]), solidPng(16, 9), solidPng(16, 9)] }) });
+    const r = await bad.lib.generateCovers({ prompt: "p", count: 3 });
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toContain("Chỉ tạo được 2/3 ảnh");
+    await bad.cleanup();
+    c = undefined;
+    const partial = await setup({
+      imageProvider: () => ({ generate: async (_p, o) => (o.onPartial?.("503 quá tải"), [solidPng(16, 9)]) }),
+    });
+    expect((await partial.lib.generateCovers({ prompt: "p", count: 2 })).warnings).toEqual(["Chỉ tạo được 1/2 ảnh: 503 quá tải"]);
+    await partial.cleanup();
+    c = undefined;
+    const full = await setup({ imageProvider: () => new FakeImageProvider() });
+    expect((await full.lib.generateCovers({ prompt: "p", count: 2 })).warnings).toEqual([]);
+  });
+
   test("no usable image: ProcessingError and nothing left in .cover-tmp", async () => {
     const ctx = await setup({ imageProvider: () => new FakeImageProvider({ images: () => [new Uint8Array([1])] }) });
     await expect(ctx.lib.generateCovers({ prompt: "p" })).rejects.toThrow(new ProcessingError("AI không trả về ảnh dùng được."));

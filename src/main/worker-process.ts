@@ -3,6 +3,7 @@
 import { findFont } from "../cli/font";
 import { openLibrary, runQueue } from "../core/library/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
+import { classifyWorkerError } from "./worker-exit";
 import { getProvider } from "../core/providers/index";
 
 type Port = { postMessage(m: unknown): void; on(ev: "message", fn: (e: { data: any }) => void): void };
@@ -27,6 +28,11 @@ port.on("message", async ({ data }) => {
       lib.close();
     }
   } catch (e) {
+    // The CLI got the lock first: leave quietly, the controller tries again later and nothing counts as a failure.
+    if (classifyWorkerError(e) === "busy") {
+      port.postMessage({ type: "exit" });
+      process.exit(0);
+    }
     return fail(e);
   }
   port.postMessage({ type: "exit" });

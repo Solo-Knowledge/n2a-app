@@ -21,6 +21,7 @@ import {
   readCustomProviders,
   removeCustomProvider,
   saveCustomProvider,
+  sameAddress,
   setAiChoice,
   validateCustomProvider,
   withoutKey,
@@ -149,7 +150,9 @@ export function makeApi(c: Controller) {
     const d = isObj(draft) ? draft : {};
     const s = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
     const typed = s("apiKey").trim();
-    const apiKey = typed !== "" ? typed : d.clearKey === true ? "" : (saved?.apiKey ?? "");
+    // The saved key stays only for the same address: it must not go to one the form now names (as in an import).
+    const keptKey = saved && sameAddress(saved.baseUrl, s("baseUrl")) ? saved.apiKey : "";
+    const apiKey = typed !== "" ? typed : d.clearKey === true ? "" : keptKey;
     const extra = d.extra === undefined || d.extra === null ? {} : (d.extra as Record<string, unknown>);
     const common = { id, label: s("label"), baseUrl: s("baseUrl"), apiKey, model: s("model"), extra };
     if (kind === "image" || kind === "text") return validateCustomProvider({ ...common, kind });
@@ -295,12 +298,12 @@ export function makeApi(c: Controller) {
     generateCovers: (p: any, requestId: unknown) =>
       withAbort(requestId, async (signal) => {
         const count = p?.count === undefined ? undefined : int(p.count, "Số ảnh");
-        const { files } = await lib().generateCovers({ prompt: str(p?.prompt, "Yêu cầu gửi cho AI"), count, signal });
+        const { files, warnings } = await lib().generateCovers({ prompt: str(p?.prompt, "Yêu cầu gửi cho AI"), count, signal });
         const images = [];
         for (const path of files) {
           images.push({ path, dataUrl: await dataUrlOf(path) });
         }
-        return { images };
+        return { images, warning: warnings[0] ?? null };
       }),
     /** Aborts a running summarizeStory / generateCovers. An unknown id (already finished) is ignored. */
     cancelAi: (requestId: unknown) => {

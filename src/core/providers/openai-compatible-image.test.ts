@@ -134,3 +134,26 @@ test("FakeImageGenerator returns its fixed PNG", async () => {
   expect(await g.generate("x")).toEqual({ data: FAKE_PNG, format: "png" });
   expect(await g.testConnection()).toEqual({ note: null });
 });
+
+test("an image url that declares 150 MB is refused with the 20 MB limit and is not downloaded", async () => {
+  let pulled = 0;
+  const body = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          pulled++;
+          c.enqueue(new Uint8Array(1024));
+        },
+      }, { highWaterMark: 0 }),
+      { status: 200, headers: { "content-length": String(150 * 1024 * 1024) } },
+    );
+  const { fetch } = fakeFetch(json({ data: [{ url: "http://cdn/x" }] }), body);
+  await expect(new OpenAICompatibleImage(cfg(), { fetch }).generate("p")).rejects.toThrow(/20 MB/);
+  expect(pulled).toBe(0);
+});
+
+test("a b64_json answer larger than a 20 MB image in base64 is refused", async () => {
+  const huge = "A".repeat(Math.ceil((20 * 1024 * 1024 * 4) / 3) + 2048);
+  const { fetch } = fakeFetch(json({ data: [{ b64_json: huge }] }));
+  await expect(new OpenAICompatibleImage(cfg(), { fetch }).generate("p")).rejects.toThrow(/phản hồi lớn hơn/);
+});

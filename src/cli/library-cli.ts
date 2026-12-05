@@ -72,7 +72,7 @@ function yes(values: Values, what: string): void {
 
 const list = (xs: unknown[]) => xs.join(", ");
 
-type Handler = (lib: Library, v: Values, pos: string[], ctx: { path: (p: string) => string; signal?: AbortSignal }) => Promise<unknown> | unknown;
+type Handler = (lib: Library, v: Values, pos: string[], ctx: { path: (p: string) => string; signal?: AbortSignal; warn: (message: string) => void }) => Promise<unknown> | unknown;
 type Command = { options?: Opts; handler: Handler; format: (r: any) => string };
 
 const warn = (r: { warnings?: string[] }) => (r.warnings?.length ? `\n${r.warnings.map((w) => `Cảnh báo: ${w}`).join("\n")}` : "");
@@ -180,7 +180,8 @@ const COMMANDS: Record<string, Command> = {
       const prompt =
         typeof v.prompt === "string" ? v.prompt : coverPrompt({ name: story.name, description: story.description, style: v.style as string | undefined });
       const outDir = c.path(typeof v.out === "string" ? v.out : ".");
-      const { files: tmp } = await lib.generateCovers({ prompt, count, signal: c.signal });
+      const { files: tmp, warnings } = await lib.generateCovers({ prompt, count, signal: c.signal });
+      for (const w of warnings) c.warn(w); // stderr: the --json contract stays as it is
       try {
         await mkdir(outDir, { recursive: true });
         const files: string[] = [];
@@ -392,7 +393,7 @@ export async function runLibraryCommand(argv: string[], io: Io, o: LibraryRunOpt
     if (values.help) return io.out(LIBRARY_HELP), 0;
     const lib = open(values.library as string | undefined);
     try {
-      const result = await command.handler(lib, values as Values, positionals, { path: (p) => resolve(cwd, p), signal: o.signal });
+      const result = await command.handler(lib, values as Values, positionals, { path: (p) => resolve(cwd, p), signal: o.signal, warn: (m) => io.err(`${m}\n`) });
       emit(result, command.format(result));
       return 0;
     } finally {

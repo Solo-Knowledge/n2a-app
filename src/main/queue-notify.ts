@@ -1,0 +1,27 @@
+// When to tell the user something while the window is hidden (spec dot4 D4). Free of Electron so it can be tested.
+import type { QueueEvent } from "../core/library/index";
+
+export type Notice = { title: string; body: string };
+
+/** A system notification for a queue event, or null. Only when the window is hidden or minimized. */
+export function queueNotification(e: QueueEvent, o: { windowHidden: boolean; labelOf: (provider: string) => string }): Notice | null {
+  if (!o.windowHidden) return null;
+  if (e.event === "queue-paused") {
+    if (e.reason === "tay") return null;
+    return { title: "n2a: hàng chờ đã dừng", body: `Dịch vụ ${o.labelOf(e.reason)} có vẻ đang chặn hoặc lỗi. Mở n2a để xem và chạy tiếp.` };
+  }
+  if (e.event === "stopped") {
+    // After queue-paused (it already told), and while the app is quitting, there is nothing new to say.
+    if (e.paused || e.interrupted || e.lostLock || e.done + e.failed === 0) return null;
+    const parts = [`${e.done} chương đã xong`];
+    if (e.failed > 0) parts.push(`${e.failed} chương lỗi`);
+    return { title: "n2a: hàng chờ đã xong", body: `${parts.join(", ")}.` };
+  }
+  return null;
+}
+
+/** The background process failed again and again and the queue stopped itself (event `worker-error` with `paused`). */
+export function workerNotification(e: { message: string; paused: boolean }, o: { windowHidden: boolean }): Notice | null {
+  if (!o.windowHidden || !e.paused) return null;
+  return { title: "n2a: hàng chờ đã dừng", body: `Tiến trình nền lỗi nhiều lần: ${e.message}` };
+}

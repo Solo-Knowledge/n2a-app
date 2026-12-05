@@ -209,6 +209,19 @@ test("imageData refuses a WebP renamed .jpg and a file over the size cap without
   expect((await call("imageData", big)).startsWith("data:image/png;base64,")).toBe(true);
 });
 
+test("generateCovers hands the 'only k/n' sentence to the renderer as `warning`, and null when complete", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  const full = await call("generateCovers", { prompt: "p", count: 2 }, "w1");
+  expect(full.warning).toBeNull();
+  await call("discardCovers", full.images.map((i: any) => i.path));
+  // an image that cannot be read comes back as one fewer
+  (ctl.library as any).opts.imageProvider = () => new FakeImageProvider({ images: () => [new Uint8Array([1, 2, 3]), solidPng(16, 9)] });
+  const part = await call("generateCovers", { prompt: "p", count: 2 }, "w2");
+  expect(part.images).toHaveLength(1);
+  expect(part.warning).toContain("Chỉ tạo được 1/2 ảnh");
+  await call("discardCovers", part.images.map((i: any) => i.path));
+});
+
 test("cancelAi stops a cover call that is still running", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   let open!: () => void;
@@ -422,6 +435,18 @@ test("saveProvider: a blank key keeps the saved one, clearKey empties it, a type
   expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("");
   await call("saveProvider", id, ttsForm({ apiKey: " k2 ", clearKey: true }));
   expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("k2");
+});
+
+test("editing the baseUrl drops the saved key, in saveProvider and in the connection test (no key to a new address)", async () => {
+  const { id } = await call("createProvider", "tts", ttsForm({ baseUrl: "http://a.example/v1" }));
+  await call("saveProvider", id, ttsForm({ baseUrl: "http://a.example/v1/", apiKey: "" })); // same address (a trailing slash)
+  expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("sk-1");
+  await call("testProvider", id, "tts", ttsForm({ baseUrl: "http://b.example/v1", apiKey: "" }));
+  expect((created.at(-1)!.draft as { apiKey: string }).apiKey).toBe("");
+  await call("saveProvider", id, ttsForm({ baseUrl: "http://b.example/v1", apiKey: "" }));
+  expect(readCustomProvider(id, cfgEnv())).toMatchObject({ baseUrl: "http://b.example/v1", apiKey: "" });
+  await call("saveProvider", id, ttsForm({ baseUrl: "http://c.example/v1", apiKey: "fresh" })); // a typed key wins
+  expect(readCustomProvider(id, cfgEnv())!.apiKey).toBe("fresh");
 });
 
 test("a reserved extra key, a bad URL or a bad kind is an InputError and saves nothing", async () => {
@@ -685,6 +710,15 @@ test("previewImportSettings: a cancelled dialog gives null; a file over 1 MiB is
   const r = await ctl.invoke("previewImportSettings", []);
   expect(r.ok).toBe(false);
   if (!r.ok) expect(r.error).toMatchObject({ code: "InputError" });
+});
+
+test("previewImportSettings with a corrupt config.json is a ProcessingError with its message, not a plan that adds everything (IE-05)", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await writeFile(join(cfgEnv().N2A_CONFIG_DIR, "config.json"), "{ not json", "utf8");
+  settingsOpen = await settingsFile(settingsJson({ "c-aaaaaa": sttEntry() }));
+  const r = await ctl.invoke("previewImportSettings", []);
+  expect(r).toMatchObject({ ok: false, error: { code: "ProcessingError" } });
+  if (!r.ok) expect(r.error.message).toContain("không đọc được");
 });
 
 test("import: preview writes nothing and has no 'changed' event; apply imports, emits 'changed' and returns the report", async () => {
@@ -1058,6 +1092,36 @@ test("a Base URL with a login is refused when saving a provider, and an older en
   cfg.providers[id].baseUrl = "http://u:pw@localhost:20128/v1";
   await writeFile(cfgFile, JSON.stringify(cfg), "utf8");
   expect((await call("providers")).some((p: any) => p.id === id)).toBe(true);
+});
+
+test("a library that cannot be opened for an ordinary reason is 'failed' with the reason, not 'missing' (UX-06)", async () => {
+  const lib = join(dir, "bad");
+  await mkdir(lib, { recursive: true });
+  await writeFile(join(lib, "library.db"), "this is not a database, just junk text".repeat(50), "utf8");
+  await ctl.tryOpen(lib);
+  expect(ctl.state.kind).toBe("failed");
+  if (ctl.state.kind === "failed") {
+    expect(ctl.state.path).toBe(lib);
+    expect(ctl.state.message.length).toBeGreaterThan(0);
+  }
+  expect(ctl.library).toBeNull();
+  // retryOpen tries again from 'failed'; the file is still junk, so it stays failed
+  expect((await ctl.retryOpen()).kind).toBe("failed");
+  // a folder with no library.db is still 'missing'
+  await ctl.tryOpen(join(dir, "empty"));
+  expect(ctl.state.kind).toBe("missing");
+  // once the library is real, retry from 'failed' opens it
+  await ctl.tryOpen(lib);
+  await rm(join(lib, "library.db"));
+  await ctl.chooseLibrary(lib);
+  expect(ctl.state.kind).toBe("ready");
+});
+
+test("invoke only accepts the api's own commands, not what Object.prototype hands down (UX-05)", async () => {
+  for (const [name, args] of [["constructor", []], ["toString", []], ["hasOwnProperty", ["x"]], ["__proto__", []]] as const) {
+    expect(await ctl.invoke(name, [...args])).toEqual({ ok: false, error: { code: "InputError", message: `Lệnh không hợp lệ: ${name}` } });
+  }
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
 test("switching libraries never starts a worker on the old path while the new one is still being prepared", async () => {

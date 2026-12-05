@@ -8,7 +8,7 @@ import { openDb, SCHEMA_VERSION } from "../core/library/store";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { PermanentProviderError } from "../core/providers/base";
 import { FakeProvider } from "../core/providers/fake";
-import { FakeImageProvider, FakeTextProvider } from "../core/ai/index";
+import { FakeImageProvider, FakeTextProvider, solidPng } from "../core/ai/index";
 import { run, type RunOptions } from "./main";
 
 let dir: string;
@@ -316,6 +316,16 @@ describe("library commands", () => {
     const own = await call(["story", "cover", "kiem-lai", "--prompt", "tự viết", "--count", "1", "--out", "anh2"], ai);
     expect(own.out.trim()).toBe(join(dir, "anh2", "cover-kiem-lai-1.png"));
     expect(img.prompts.at(-1)).toBe("tự viết");
+  });
+
+  test("story cover with fewer images than asked warns on stderr and keeps the --json keys", async () => {
+    const img = new FakeImageProvider({ images: () => [new Uint8Array([1, 2, 3]), solidPng(16, 9)] });
+    await call(["library", "init", lib]);
+    await call(["story", "add", "--name", "Kiếm Lai"]);
+    const r = await call(["story", "cover", "kiem-lai", "--count", "2", "--out", "anh3", "--json"], { libraryOptions: { imageProvider: () => img } });
+    expect(r.code).toBe(0);
+    expect(Object.keys(r.json()).sort()).toEqual(["files", "prompt", "slug", "used"]);
+    expect(r.err).toContain("Chỉ tạo được 1/2 ảnh");
   });
 
   test("story cover --use out of range is a usage error before any AI call", async () => {

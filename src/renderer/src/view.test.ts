@@ -16,6 +16,16 @@ import {
   defaultVoiceBlock,
   importActionLabel,
   importChangeNote,
+  importDefaultsNote,
+  storyFormDirty,
+  closeMessage,
+  providerSaveMode,
+  summaryAction,
+  storyFormControls,
+  showClearImage,
+  imageDataError,
+  keyDroppedByAddress,
+  type StoryFormState,
   importDefaultChecked,
   importNeedKeyLabels,
   jobBadge,
@@ -260,6 +270,72 @@ test("lagReasons names why chapters go out of date", () => {
 test("isImagePath: only jpg, jpeg, png, gif by the last extension of the file name", () => {
   for (const ok of ["a.PNG", "C:\\x\\ảnh bìa.JPEG", "/t/a.gif", "/t/a.jpg"]) expect(isImagePath(ok)).toBe(true);
   for (const bad of ["a.txt", "a.docx", "a.png.txt", "png", "", "/t.png/a", "C:\\x.png\\a"]) expect(isImagePath(bad)).toBe(false);
+});
+
+const form0: StoryFormState = { name: "A", description: "d", sourceUrl: "", pick: "", customVoice: "", rate: "", thumb: undefined, bg: undefined, bgFromThumb: false, aiThumb: false };
+
+test("storyFormDirty: false until something differs from how the form opened", () => {
+  expect(storyFormDirty(form0, { ...form0 })).toBe(false);
+  expect(storyFormDirty(form0, { ...form0, rate: "  " })).toBe(false);
+  for (const change of [{ name: "B" }, { description: "x" }, { sourceUrl: "u" }, { pick: "edge/v" }, { rate: "1.2" }, { thumb: "/a.png" }, { bg: "/b.png" }, { bgFromThumb: true }, { aiThumb: true }])
+    expect(storyFormDirty(form0, { ...form0, ...change })).toBe(true);
+});
+
+test("closeMessage names what is lost", () => {
+  expect(closeMessage("cover", { images: 2 })).toMatch(/2 ảnh.*mất/);
+  expect(closeMessage("cover", { running: true })).toMatch(/huỷ/);
+  expect(closeMessage("story", { aiThumb: true })).toMatch(/Ảnh bìa AI/);
+  expect(closeMessage("chapter")).toMatch(/chương/);
+  expect(closeMessage("provider")).toMatch(/provider/);
+});
+
+test("providerSaveMode: a provider created in this box is updated by the next save", () => {
+  expect(providerSaveMode({ id: null, hadSaved: false })).toBe("create");
+  expect(providerSaveMode({ id: "c-abc123", hadSaved: false })).toBe("update");
+  expect(providerSaveMode({ id: "c-abc123", hadSaved: true })).toBe("update");
+});
+
+test("summaryAction never overwrites what was typed without asking", () => {
+  expect(summaryAction({ descAtStart: "", descNow: "" })).toBe("replace");
+  expect(summaryAction({ descAtStart: "", descNow: "abc" })).toBe("ask");
+  expect(summaryAction({ descAtStart: "x", descNow: "x" })).toBe("ask");
+  expect(summaryAction({ descAtStart: "x", descNow: "" })).toBe("replace");
+});
+
+test("story form while busy: Huỷ is locked, the form cannot close or send twice", () => {
+  expect(storyFormControls({ busy: true, name: "A" })).toEqual({ cancelDisabled: true, submitDisabled: true, closable: false });
+  expect(storyFormControls({ busy: false, name: "A" })).toEqual({ cancelDisabled: false, submitDisabled: false, closable: true });
+  expect(storyFormControls({ busy: false, name: "  " }).submitDisabled).toBe(true);
+});
+
+test("'Bỏ ảnh đã chọn' shows only while a file is picked", () => {
+  expect(showClearImage("/a.png", true)).toBe(true);
+  expect(showClearImage(undefined, true)).toBe(false);
+  expect(showClearImage("/a.png", false)).toBe(false);
+});
+
+test("importChangeNote also gives the old address and the new extra; importDefaultsNote says when auto job flips", () => {
+  const up = { action: "update" as const, changed: ["baseUrl", "extra"], keyDropped: false, cacheLost: false, before: { baseUrl: "http://old/v1", extra: {} }, extra: { a: 1 } };
+  expect(importChangeNote(up)).toEqual(["Địa chỉ cũ: http://old/v1", 'Tham số thêm đổi thành: {"a":1}']);
+  expect(importDefaultsNote({ autoJob: true, currentAutoJob: false })).toMatch(/bật tự tạo job/);
+  expect(importDefaultsNote({ autoJob: false, currentAutoJob: true })).toMatch(/tắt tự tạo job/);
+  expect(importDefaultsNote({ autoJob: true, currentAutoJob: true })).toBe("");
+});
+
+test("imageDataError passes main's message through and is null when there is none", () => {
+  expect(imageDataError(null)).toBeNull();
+  expect(imageDataError("")).toBeNull();
+  expect(imageDataError("Ảnh quá lớn (tối đa 25 MB).")).toBe("Ảnh quá lớn (tối đa 25 MB).");
+});
+
+test("keyDroppedByAddress: a saved key is dropped only when the address changes and no new key is typed", () => {
+  const base = { hasKey: true, clearKey: false, apiKey: "", savedBaseUrl: "http://a/v1", baseUrl: "http://a/v1/" };
+  expect(keyDroppedByAddress(base)).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1" })).toBe(true);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", apiKey: "new" })).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", clearKey: true })).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", hasKey: false })).toBe(false);
+  expect(keyDroppedByAddress({ ...base, baseUrl: "http://b/v1", savedBaseUrl: undefined })).toBe(false);
 });
 
 test("liveDelay: queue events wait 500 ms or are skipped, others 100 ms", () => {

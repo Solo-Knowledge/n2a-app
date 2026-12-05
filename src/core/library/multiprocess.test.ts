@@ -68,9 +68,8 @@ describe("two processes, one library", { timeout: 60_000 }, () => {
     expect(existsSync(join(path, ".work", "1"))).toBe(false);
   });
 
-  // CB-04: openDb reads user_version outside the transaction, so two processes can both run the same migration.
-  // test.fails documents the bug; when CB-04 is fixed this test starts to pass, vitest reports it red: change it to `test`.
-  test.fails("two processes migrating the same old library at once both succeed (CB-04)", async () => {
+  // CB-04: `migrate` reads user_version again inside the write transaction, so a second process skips what the first applied.
+  test("two processes migrating the same old library at once both succeed (CB-04)", async () => {
     for (let i = 0; i < 40; i++) {
       const path = join(root, `mig${i}`);
       const { library } = await initLibrary(path, { fontPath: FONT });

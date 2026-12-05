@@ -53,3 +53,18 @@ describe("deriveTitle", () => {
     expect(Array.from(deriveTitle("x".repeat(500))).length).toBeLessThanOrEqual(200);
   });
 });
+
+describe("tên thiết bị của Windows", () => {
+  test("slugify tránh tên thiết bị", () => {
+    for (const [n, want] of [["Con", "con-truyen"], ["NUL", "nul-truyen"], ["Aux", "aux-truyen"], ["COM1", "com1-truyen"], ["lpt9", "lpt9-truyen"]]) expect(slugify(n!)).toBe(want);
+    expect(slugify("Con Gái")).toBe("con-gai");
+    expect(slugify("Console")).toBe("console");
+  });
+  test("validateCustomSlug từ chối tên thiết bị", () => {
+    expect(() => validateCustomSlug("nul")).toThrow();
+    expect(() => validateCustomSlug("con-truyen")).not.toThrow();
+  });
+  test("uniqueSlug vẫn đúng quy tắc hậu tố", () => {
+    expect(uniqueSlug("con-truyen", (s) => s === "con-truyen")).toBe("con-truyen-2");
+  });
+});

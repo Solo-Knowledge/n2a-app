@@ -822,14 +822,15 @@ export class Library {
    * Never retried (an image call may be billed even when its answer is lost). Fewer images than asked is fine;
    * none at all is a ProcessingError. On any failure or cancel, this call's files are removed.
    */
-  async generateCovers(p: { prompt: string; count?: number; signal?: AbortSignal }): Promise<{ files: string[] }> {
+  async generateCovers(p: { prompt: string; count?: number; signal?: AbortSignal }): Promise<{ files: string[]; warnings: string[] }> {
     const count = p.count ?? 2;
     if (!Number.isInteger(count) || count < 1 || count > 4) throw new InputError("Số ảnh phải từ 1 đến 4.");
     const prompt = p.prompt.normalize("NFC").trim();
     if (prompt === "") throw new InputError("Yêu cầu gửi cho AI không được để trống.");
+    let partial: string | null = null;
     const images = await this.aiCall(async () => {
       const provider = (this.opts.imageProvider ?? (() => getImageProvider()))();
-      return provider.generate(prompt, { count, signal: p.signal });
+      return provider.generate(prompt, { count, signal: p.signal, onPartial: (reason) => (partial = reason) });
     }, p.signal);
     const dir = this.coverTmpDir();
     const written: string[] = [];
@@ -843,7 +844,13 @@ export class Library {
       if (p.signal?.aborted) throw new ProcessingError("Đã huỷ.");
       if (files.length === 0) throw new ProcessingError("AI không trả về ảnh dùng được.");
       for (const f of written) if (!files.includes(f)) await rm(f, { force: true });
-      return { files };
+      // The user asked (and paid) for `count`: say when fewer came back, and why when the provider said.
+      const warnings: string[] = [];
+      if (files.length < count) {
+        const why = partial ?? (images.length > files.length ? "một số ảnh không đọc được" : null);
+        warnings.push(`Chỉ tạo được ${files.length}/${count} ảnh${why ? `: ${why}` : ""}`);
+      }
+      return { files, warnings };
     } catch (e) {
       for (const f of written) await rm(f, { force: true }).catch(() => {});
       throw e;
@@ -1123,9 +1130,31 @@ export class Library {
     const rows = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND rename_pending = 1 AND video_file IS NOT NULL", story.id);
     if (rows.length === 0) return warnings;
     const out = this.outDir(story.slug);
+    // Step 0: a process that died between step 1 and step 2 left `.tmp-<id>.*` where `video_file` still points: put them back.
+    // Both names present is not ours to settle (a file got in the way): keep both and say so.
+    const conflicted = new Set<unknown>();
+    for (const r of rows) {
+      const tmp = join(out, `.tmp-${r.id}`);
+      for (const ext of ["mp4", "srt"]) {
+        const held = `${tmp}.${ext}`;
+        const home = join(out, `${r.video_file}.${ext}`);
+        if (!existsSync(held)) continue;
+        if (existsSync(home)) {
+          warnings.push(`Còn file tạm ${basename(held)} bên cạnh "${r.video_file}.${ext}": n2a giữ cả hai, hãy xoá bản không cần.`);
+          conflicted.add(r.id);
+          continue;
+        }
+        try {
+          await this.doRename(held, home);
+        } catch (e) {
+          warnings.push(`Chưa khôi phục được "${r.video_file}.${ext}" từ file tạm: ${(e as Error).message}`);
+        }
+      }
+    }
     const moved: Row[] = [];
     // Step 1: every file to a temporary name, so no target name collides with a source name.
     for (const r of rows) {
+      if (conflicted.has(r.id)) continue; // renaming over the kept temp file would destroy it
       const tmp = join(out, `.tmp-${r.id}`);
       try {
         await this.doRename(join(out, `${r.video_file}.mp4`), `${tmp}.mp4`);

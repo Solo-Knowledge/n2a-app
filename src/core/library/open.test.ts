@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, resolveLibraryPath, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew } from "./errors";
 import { initLibrary, openLibrary } from "./library";
-import { openDb, SCHEMA_VERSION } from "./store";
+import { migrate, openDb, SCHEMA_VERSION } from "./store";
 import { dropWorkColumns, FONT } from "./test-helpers";
 
 let dir: string;
@@ -215,4 +215,18 @@ test("opening a library from the previous schema adds the work columns and keeps
   } finally {
     lib.close();
   }
+});
+
+test("migrate skips steps another process already applied (CB-04)", async () => {
+  const path = join(dir, "m.db");
+  const first = openDb(path, true);
+  first.run("UPDATE settings SET voice = 'v-test' WHERE id = 1");
+  first.close();
+  const db = openDb(path, false);
+  // this process read version 0 (or the one before the last) before the other one finished
+  expect(() => migrate(db, 0)).not.toThrow();
+  expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(SCHEMA_VERSION);
+  expect(db.get("SELECT voice FROM settings WHERE id = 1")?.voice).toBe("v-test");
+  expect(() => migrate(db, SCHEMA_VERSION - 1)).not.toThrow();
+  db.close();
 });

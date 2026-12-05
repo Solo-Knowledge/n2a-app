@@ -37,7 +37,20 @@ export function redactSecrets(text: string, secrets: readonly string[]): string 
   return out
     .replace(/:\/\/[^/\s@]+@/g, "://***@")
     .replace(/([?&](?:api[_-]?key|key|token|access[_-]?token|secret)=)[^&\s"']+/gi, "$1***")
-    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 ***");
+    .replace(/\b(Bearer|Basic)(\s+)(\S+)/gi, (m, scheme: string, space: string, token: string) =>
+      looksLikeCredential(token) ? `${scheme}${space}***` : m,
+    );
+}
+
+/**
+ * A word after "Bearer"/"Basic" is a credential when it has a digit or symbol (`sk-x1`, base64's `=` and `+`), mixed case
+ * (`dXNlcjpwYXNz`) or is very long. A plain lower-case word ("Basic idea", "Bearer token missing") is just English.
+ */
+function looksLikeCredential(token: string): boolean {
+  const t = token.replace(/[.,;:!?)\]"']+$/, "");
+  if (/[^A-Za-z]/.test(t)) return true;
+  if (/[a-z]/.test(t) && /[A-Z]/.test(t)) return true;
+  return t.length >= 20;
 }
 
 /** What a request carries that must never be shown: the tokens in its headers and the login in its URL. */
@@ -106,11 +119,41 @@ export async function requestBytes(
   init: RequestInit,
   signal?: AbortSignal,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  /** Stop reading (and refuse) once the answer is bigger than this; unset = no limit. */
+  maxBytes?: number,
 ): Promise<Uint8Array> {
   const res = await send(fetchFn, label, url, init, signal, timeoutMs);
+  const tooBig = () => new PermanentProviderError(`${label}: phản hồi lớn hơn ${Math.round((maxBytes ?? 0) / (1024 * 1024))} MB`);
   try {
-    return new Uint8Array(await res.arrayBuffer());
+    if (maxBytes === undefined) return new Uint8Array(await res.arrayBuffer());
+    const declared = Number(res.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      void res.body?.cancel().catch(() => {});
+      throw tooBig();
+    }
+    if (!res.body) return new Uint8Array(await res.arrayBuffer());
+    const reader = res.body.getReader();
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw tooBig();
+      }
+      parts.push(value);
+    }
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.byteLength;
+    }
+    return out;
   } catch (e) {
+    if (e instanceof PermanentProviderError) throw e;
     if (signal?.aborted || isAbort(e)) throw e;
     throw new TransientProviderError(`${label}: bị ngắt khi nhận dữ liệu (${e instanceof Error ? e.message : String(e)})`);
   }
@@ -123,8 +166,9 @@ export async function requestJson<T>(
   init: RequestInit,
   signal?: AbortSignal,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  maxBytes?: number,
 ): Promise<T> {
-  const bytes = await requestBytes(fetchFn, label, url, init, signal, timeoutMs);
+  const bytes = await requestBytes(fetchFn, label, url, init, signal, timeoutMs, maxBytes);
   try {
     return JSON.parse(new TextDecoder().decode(bytes)) as T;
   } catch {
