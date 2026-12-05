@@ -37,9 +37,6 @@ export const PREVIEW_TEXT = "Xin chào, đây là giọng đọc thử của n2a
 const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif" };
 
-const dataUrlOf = async (file: string) =>
-  `data:${MIME[extname(file).toLowerCase()] ?? "image/png"};base64,${(await readFile(file)).toString("base64")}`;
-
 /** The biggest picked image the preview reads (the renderer gets it as a data URL held in memory). */
 export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
 
@@ -50,6 +47,33 @@ export function sniffImage(head: Uint8Array): "image/png" | "image/jpeg" | "imag
   if (is(0xff, 0xd8, 0xff)) return "image/jpeg";
   if (is(0x47, 0x49, 0x46, 0x38)) return "image/gif";
   return null;
+}
+
+/**
+ * An image file as a data URL (the renderer's CSP only allows data: images). Only a regular file of at most MAX_PREVIEW_BYTES
+ * whose first bytes say JPEG, PNG or GIF is read: a FIFO would hang the main process, a huge file would fill its memory.
+ */
+export async function readImageDataUrl(file: string): Promise<string> {
+  let st;
+  try {
+    st = await stat(file);
+  } catch {
+    throw new InputError("Không đọc được ảnh.");
+  }
+  if (!st.isFile()) throw new InputError("Không đọc được ảnh.");
+  if (st.size > MAX_PREVIEW_BYTES) throw new InputError("Ảnh quá lớn (tối đa 25 MB).");
+  let data: Buffer;
+  try {
+    data = await readFile(file);
+  } catch {
+    throw new InputError("Không đọc được ảnh.");
+  }
+  const type = sniffImage(data);
+  if (!type) {
+    const webp = data.length >= 12 && data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP";
+    throw new InputError(webp ? "WebP chưa được hỗ trợ, hãy đổi sang PNG hoặc JPG." : "File không phải ảnh JPG, PNG hoặc GIF.");
+  }
+  return `data:${type};base64,${data.toString("base64")}`;
 }
 
 const str = (v: unknown, what: string): string => {
@@ -203,7 +227,7 @@ export function makeApi(c: Controller) {
       const info = await l.showStory(str(slug, "Truyện"));
       const file = join(l.storyDir(info.slug), info.thumbnail);
       try {
-        return await dataUrlOf(file);
+        return await readImageDataUrl(file);
       } catch {
         return null;
       }
@@ -213,7 +237,7 @@ export function makeApi(c: Controller) {
       const l = lib();
       const info = await l.showStory(str(slug, "Truyện"));
       try {
-        return await dataUrlOf(join(l.storyDir(info.slug), info.background));
+        return await readImageDataUrl(join(l.storyDir(info.slug), info.background));
       } catch {
         return null;
       }
@@ -222,29 +246,7 @@ export function makeApi(c: Controller) {
     async imageData(path: unknown) {
       const file = str(path, "Ảnh");
       if (!MIME[extname(file).toLowerCase()]) throw new InputError("Ảnh phải là JPG, PNG hoặc GIF.");
-      let size: number;
-      let head = Buffer.alloc(12);
-      try {
-        size = (await stat(file)).size;
-        if (size <= MAX_PREVIEW_BYTES) {
-          const fh = await open(file, "r");
-          try {
-            await fh.read(head, 0, 12, 0);
-          } finally {
-            await fh.close();
-          }
-        }
-      } catch {
-        throw new InputError("Không đọc được ảnh.");
-      }
-      if (size > MAX_PREVIEW_BYTES) throw new InputError("Ảnh quá lớn (tối đa 25 MB).");
-      const type = sniffImage(head);
-      if (!type) throw new InputError("File không phải ảnh JPG, PNG hoặc GIF.");
-      try {
-        return `data:${type};base64,${(await readFile(file)).toString("base64")}`;
-      } catch {
-        throw new InputError("Không đọc được ảnh.");
-      }
+      return readImageDataUrl(file);
     },
     async story(slug: unknown) {
       const l = lib();
@@ -301,7 +303,7 @@ export function makeApi(c: Controller) {
         const { files, warnings } = await lib().generateCovers({ prompt: str(p?.prompt, "Yêu cầu gửi cho AI"), count, signal });
         const images = [];
         for (const path of files) {
-          images.push({ path, dataUrl: await dataUrlOf(path) });
+          images.push({ path, dataUrl: await readImageDataUrl(path) });
         }
         return { images, warning: warnings[0] ?? null };
       }),

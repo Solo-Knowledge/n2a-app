@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -13,7 +14,7 @@ import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { sniffImage } from "./api";
+import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
 import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 
 let dir: string;
@@ -183,6 +184,25 @@ test("imageData reads a picked image and refuses other files", async () => {
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
+test("imageData refuses a folder, a named WebP and an image over the cap; a library image obeys the same rules", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await mkdir(join(dir, "d.png"));
+  await expect(call("imageData", join(dir, "d.png"))).rejects.toThrow("Không đọc được ảnh");
+  await writeFile(join(dir, "w.jpg"), Buffer.concat([Buffer.from("RIFF\0\0\0\0WEBP"), Buffer.alloc(8)]));
+  await expect(call("imageData", join(dir, "w.jpg"))).rejects.toThrow("WebP chưa được hỗ trợ");
+  await writeFile(join(dir, "big.png"), Buffer.alloc(MAX_PREVIEW_BYTES + 1));
+  await expect(call("imageData", join(dir, "big.png"))).rejects.toThrow("tối đa 25 MB");
+  await expect(readImageDataUrl(join(dir, "big.png"))).rejects.toThrow("tối đa 25 MB");
+  await writeFile(join(dir, "ok.png"), solidPng(4, 4));
+  expect((await readImageDataUrl(join(dir, "ok.png"))).startsWith("data:image/png;base64,")).toBe(true);
+});
+
+test.skipIf(process.platform === "win32")("imageData does not hang on a FIFO named .png", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  execFileSync("mkfifo", [join(dir, "pipe.png")]);
+  await expect(call("imageData", join(dir, "pipe.png"))).rejects.toThrow("Không đọc được ảnh");
+}, 5000);
+
 test("sniffImage knows PNG, JPEG and GIF by their first bytes and nothing else", () => {
   expect(sniffImage(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d]))).toBe("image/png");
   expect(sniffImage(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
@@ -195,7 +215,7 @@ test("sniffImage knows PNG, JPEG and GIF by their first bytes and nothing else",
 test("imageData refuses a WebP renamed .jpg and a file over the size cap without reading it", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await writeFile(join(dir, "w.jpg"), Buffer.from("RIFF\0\0\0\0WEBPVP8 "));
-  await expect(call("imageData", join(dir, "w.jpg"))).rejects.toThrow("không phải ảnh JPG, PNG hoặc GIF");
+  await expect(call("imageData", join(dir, "w.jpg"))).rejects.toThrow("WebP chưa được hỗ trợ");
   await writeFile(join(dir, "ok.png"), solidPng(16, 9));
   expect((await call("imageData", join(dir, "ok.png"))).startsWith("data:image/png;base64,")).toBe(true);
   const big = join(dir, "big.png");

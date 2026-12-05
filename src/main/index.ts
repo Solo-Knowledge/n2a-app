@@ -12,7 +12,7 @@ import { COMMIT, VERSION } from "../cli/version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 import { appMenu, type MenuSpec } from "./app-menu";
 import { type Notice, queueNotification, workerNotification } from "./queue-notify";
-import { isAllowedNavigation, WINDOW_OPEN_RESULT } from "./window-policy";
+import { guardNavigation } from "./window-policy";
 
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
 const gotLock = app.requestSingleInstanceLock();
@@ -225,12 +225,7 @@ function createWindow(): void {
 }
 
 // The window shows only its own page: a dropped file or a link must never navigate away, and no window opens.
-app.on("web-contents-created", (_e, contents) => {
-  contents.on("will-navigate", (ev, url) => {
-    if (!isAllowedNavigation(url, contents.getURL())) ev.preventDefault();
-  });
-  contents.setWindowOpenHandler(() => WINDOW_OPEN_RESULT);
-});
+app.on("web-contents-created", (_e, contents) => guardNavigation(contents));
 
 ipcMain.handle("n2a:invoke", (_e, name: unknown, args: unknown) => controller.invoke(String(name), Array.isArray(args) ? args : []));
 

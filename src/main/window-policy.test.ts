@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedNavigation, WINDOW_OPEN_RESULT } from "./window-policy";
+import { guardNavigation, isAllowedNavigation, WINDOW_OPEN_RESULT, type GuardedContents } from "./window-policy";
 
 describe("isAllowedNavigation", () => {
   const file = "file:///app/renderer/index.html";
@@ -22,5 +22,39 @@ describe("isAllowedNavigation", () => {
   });
   it("không bao giờ mở cửa sổ mới", () => {
     expect(WINDOW_OPEN_RESULT).toEqual({ action: "deny" });
+  });
+});
+
+describe("guardNavigation", () => {
+  const page = "file:///app/renderer/index.html";
+  function fake() {
+    const handlers = new Map<string, (ev: { preventDefault(): void }, url: string) => void>();
+    let open: unknown;
+    const c: GuardedContents = {
+      on: (e, l) => void handlers.set(e, l),
+      getURL: () => page,
+      setWindowOpenHandler: (h) => void (open = h),
+    };
+    guardNavigation(c);
+    return { handlers, open: () => (open as () => unknown)() };
+  }
+  const fire = (h: ((ev: { preventDefault(): void }, url: string) => void) | undefined, url: string) => {
+    let prevented = false;
+    h?.({ preventDefault: () => (prevented = true) }, url);
+    return prevented;
+  };
+
+  it("huỷ điều hướng ra ngoài ở cả ba sự kiện, giữ điều hướng trong trang", () => {
+    const { handlers } = fake();
+    expect([...handlers.keys()].sort()).toEqual(["will-frame-navigate", "will-navigate", "will-redirect"]);
+    for (const h of handlers.values()) {
+      expect(fire(h, "https://example.com/")).toBe(true);
+      expect(fire(h, "file:///etc/passwd")).toBe(true);
+      expect(fire(h, `${page}#/x`)).toBe(false);
+    }
+  });
+
+  it("không mở cửa sổ mới", () => {
+    expect(fake().open()).toEqual(WINDOW_OPEN_RESULT);
   });
 });
