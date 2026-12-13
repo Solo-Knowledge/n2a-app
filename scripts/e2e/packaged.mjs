@@ -1,19 +1,20 @@
 // Packaged-build e2e (UX-17): runs a REAL packaged app (isPackaged = true), which `electron <file>` never is.
-//   Linux: npm run build:app && npm run build:cli && xvfb-run -a npm run test:e2e:packaged   (not part of CI: it is for when the packaging changes)
+//   Linux: npm run build:app && npm run build:e2e-tools && xvfb-run -a npm run test:e2e:packaged   (not part of CI: it is for when the packaging changes)
 // Checks what only a packaged build decides: no DevTools (F12 and Ctrl+Shift+I included), no Reload/DevTools menu items,
 // a Vietnamese menu with Trợ giúp, and an About box without a link.
-import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { _electron as electron } from "playwright-core";
-import { cliFile } from "../paths.mjs";
+import { libToolsFile } from "../paths.mjs";
 
 const exe = process.argv[2] ?? resolve("dist/packaged-linux/linux-unpacked/n2a");
 const dir = mkdtempSync(join(tmpdir(), "n2a-pk-"));
 const env = { ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake" };
 delete env.N2A_LIBRARY;
-execFileSync(process.execPath, [resolve(cliFile), "library", "init", join(dir, "lib"), "--json"], { env, cwd: dir });
+const t = await import(pathToFileURL(resolve(libToolsFile)).href);
+await t.initLibrary(join(dir, "lib"), env);
 
 let failed = 0;
 const ok = (c, m) => { console.log(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) failed++; };

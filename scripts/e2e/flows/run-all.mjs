@@ -1,5 +1,5 @@
 // Runs every e2e flow of this folder one after the other, each in its own process, and exits non-zero if any failed.
-// Needs `npm run build:cli && npm run build:app` and a display (`xvfb-run -a npm run test:e2e:flows` on Linux).
+// Needs `npm run build:e2e-tools && npm run build:app` and a display (`xvfb-run -a npm run test:e2e:flows` on Linux).
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
