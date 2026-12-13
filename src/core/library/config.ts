@@ -1,4 +1,4 @@
-// Which library is "current": --library, then N2A_LIBRARY, then the user config file (spec 3.1).
+// Which library is "current": N2A_LIBRARY, then the user config file (spec 3.1).
 import { configDir, configFile, readUserConfig, updateUserConfig, UserConfigError } from "../user-config";
 import { ProcessingError } from "./errors";
 
