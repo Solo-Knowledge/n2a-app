@@ -2,7 +2,7 @@
 
 Công cụ chuyển một file `.txt` tiếng Việt (UTF-8) thành một video đọc truyện: file `.mp4` (audio kèm ảnh) và file phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge (hoặc một gateway tương thích OpenAI bạn tự khai báo trong app, ví dụ `http://localhost:20128/v1`). Gồm một lệnh dòng lệnh và (sau này) một ứng dụng desktop (Electron).
 
-**Trạng thái:** giai đoạn 3c đã được viết theo [lộ trình](docs/superpowers/specs/2026-11-30-n2a-roadmap-design.md): bộ cài Windows, ứng dụng chạy ở khay hệ thống, lệnh `n2a` trong `PATH`. Chưa kiểm trên máy Windows thật (điều kiện 2–7 của spec cần người dùng thử). Bản Python cũ nằm ở nhánh `backup`.
+**Trạng thái:** xem [roadmap và tiến độ](docs/ROADMAP.md). Giai đoạn 3c (bộ cài Windows, khay hệ thống) đã được viết nhưng chưa kiểm trên máy Windows thật. **Định hướng mới (2026-12-13):** bỏ CLI, thêm tab Discover, mỗi chương ra `.mp3` + `.srt`, video ghép thành bước riêng; các phần về lệnh `n2a` bên dưới sẽ bị bỏ ở giai đoạn 4. Bản Python cũ nằm ở nhánh `backup`.
 
 **Nghe truyện:** n2a không có trình phát riêng. Ở màn hình truyện, bấm **Mở thư mục video** để mở thư mục `out/` của truyện rồi mở các file `.mp4` bằng trình phát bạn thích (VLC, MPC-HC…). Phụ đề `.srt` cùng tên nằm ngay cạnh, nên trình phát tự nạp.
 
@@ -97,7 +97,7 @@ n2a status                                               # chương nào có vid
 n2a job create --story dau-pha-thuong-khung --chapters 2 # tạo lại chương 2
 ```
 
-Mọi lệnh nhận `--json` (một đối tượng JSON trên stdout) và có mã thoát ổn định, để crawler gọi được; xem [hợp đồng JSON](docs/cli-json.md) hoặc chạy `n2a --help`.
+Mọi lệnh nhận `--json` (một đối tượng JSON trên stdout) và có mã thoát ổn định, ; chạy `n2a --help` để xem.
 
 ## Phát triển
 
@@ -116,4 +116,4 @@ Dựng bộ cài Windows: trên Windows `npm run package:installer` (cần Go; r
 
 Dựng gói zip Windows: trên Windows `npm run package:win`; từ WSL thêm `-- --node <node.exe> --ffmpeg <ffmpeg.exe>` của Windows (node.exe phải cùng phiên bản với `node` đang chạy).
 
-Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md) · [hợp đồng `--json`](docs/cli-json.md).
+Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md) · [roadmap](docs/ROADMAP.md).

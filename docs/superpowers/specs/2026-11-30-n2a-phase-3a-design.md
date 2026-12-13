@@ -1,7 +1,7 @@
 # n2a — Giai đoạn 3a: App — quản lý thư viện
 
 Ngày: 2026-11-30
-Liên quan: [Roadmap](2026-11-30-n2a-roadmap-design.md) (mục 5.1, 5.7) · Trước: [2](2026-11-30-n2a-phase-2-design.md) · Sau: [3b](2026-11-30-n2a-phase-3b-design.md)
+Liên quan: [Roadmap](../../ROADMAP.md) (mục 5.1, 5.7) · Trước: [2](2026-11-30-n2a-phase-2-design.md) · Sau: 3b
 
 Ký hiệu như [giai đoạn 2](2026-11-30-n2a-phase-2-design.md).
 

@@ -1,7 +1,9 @@
 # Tài liệu nghiệp vụ — n2a
 
 > Cập nhật: 2026-11-30 (bản TypeScript, giai đoạn 1a)
-> Xem thêm: [Tài liệu thiết kế hệ thống](thiet-ke-he-thong.md)
+> Xem thêm: [Tài liệu thiết kế hệ thống](thiet-ke-he-thong.md) · [Roadmap](ROADMAP.md)
+>
+> **[2026-12-13]** Quy tắc chuyển thể (mục 2–7) vẫn giữ. Theo roadmap, kết quả của một chương đổi từ `.mp4` thành `.mp3` + `.srt` (giai đoạn 5) và lệnh `n2a convert` bị bỏ cùng CLI (giai đoạn 4).
 
 ## 1. Bài toán
 

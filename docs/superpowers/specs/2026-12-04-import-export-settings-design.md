@@ -1,8 +1,8 @@
 # Xuất / nhập cài đặt (import/export settings)
 
-Ngày: 2026-12-04 · Nối với [provider custom](2026-12-03-provider-custom-design.md), [nối ảnh bìa AI](2026-12-03-noi-anh-bia-provider-custom-design.md) và [nhiều provider TTS](2026-12-01-nhieu-provider-tts-design.md) (giọng là cặp provider + giọng, giọng mặc định, hộp xác nhận).
+Ngày: 2026-12-04 · Nối với [provider custom](2026-12-03-provider-custom-design.md), [nối ảnh bìa AI](2026-12-03-noi-anh-bia-provider-custom-design.md) và nhiều provider TTS (giọng là cặp provider + giọng, giọng mặc định, hộp xác nhận).
 
-> Spec này do teammate `import-export` viết khi không có người dùng trả lời; ngày 2026-12-04 người dùng đã xác nhận cả 9 điểm còn mở, đúng như khuyến nghị (mục "Đã chốt" ở cuối). Kế hoạch triển khai: [import-export-settings](../plans/2026-12-04-import-export-settings.md).
+> Spec này do teammate `import-export` viết khi không có người dùng trả lời; ngày 2026-12-04 người dùng đã xác nhận cả 9 điểm còn mở, đúng như khuyến nghị (mục "Đã chốt" ở cuối). Kế hoạch triển khai: import-export-settings.
 
 ## Mục đích
 

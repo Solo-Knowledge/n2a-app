@@ -1,11 +1,11 @@
 # n2a — Định hướng mới: bỏ CLI, Discover, audio theo chương, video ghép
 
 Ngày: 2026-12-13
-Liên quan: [Roadmap](2026-11-30-n2a-roadmap-design.md) (đã cập nhật theo tài liệu này) · [Review tổng hợp 2026-12-04](../../reviews/2026-12-04-review-tong-hop.md)
+Liên quan: [Roadmap](../../ROADMAP.md) (roadmap chính, theo dõi tiến độ các giai đoạn ở mục 7 của tài liệu này)
 
 **Phạm vi tài liệu.** Đây là tài liệu định hướng: chốt mục tiêu, các hướng đã chọn và thứ tự giai đoạn. Mỗi giai đoạn ở mục 7 vẫn có spec và kế hoạch riêng; spec giai đoạn được phép chỉnh các *(quyết định của Claude)* ở đây nếu có lý do, và ghi lại lý do.
 
-Ký hiệu như roadmap: phần không ghi chú là **quyết định của người dùng**; phần ghi *(quyết định của Claude)* là đề xuất người dùng đã đồng ý ở mức tổng thể nhưng chưa chốt riêng, người xây dựng có thể điều chỉnh nếu có lý do.
+Ký hiệu: phần không ghi chú là **quyết định của người dùng**; phần ghi *(quyết định của Claude)* là đề xuất người dùng đã đồng ý ở mức tổng thể nhưng chưa chốt riêng, người xây dựng có thể điều chỉnh nếu có lý do.
 
 ## 1. Vì sao đổi
 

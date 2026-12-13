@@ -1,7 +1,7 @@
 # n2a — Giai đoạn 3c: Bộ cài Windows và dùng hằng ngày
 
 Ngày: 2026-11-30
-Liên quan: [Roadmap](2026-11-30-n2a-roadmap-design.md) (mục 5.6, 5.7, 5.8) · Trước: [3b](2026-11-30-n2a-phase-3b-design.md)
+Liên quan: [Roadmap](../../ROADMAP.md) (mục 5.6, 5.7, 5.8) · Trước: 3b
 
 > **[2026-12-13]** CLI bị bỏ: launcher `bin\n2a.exe`, `PATH` và điều kiện hoàn thành 3, 4, 4b không còn; điều kiện 6 bỏ phần `PATH`; README bỏ phần CLI/WSL/zip. Các điều kiện 1, 2, 5–8 còn lại là giai đoạn 3c' trong [định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md), mục 5.1 và 7.
 
@@ -82,7 +82,7 @@ Gõ `n2a` không có tham số thì in hướng dẫn của CLI, không mở app
 ### 3.3 Khay hệ thống và một bản app
 
 - Bấm nút đóng cửa sổ thì **ẩn xuống khay**. Hàng đợi vẫn chạy *(quyết định của Claude)*. Lần đầu ẩn thì có một thông báo ngắn "n2a vẫn chạy ở khay".
-- Menu khay gồm: Mở n2a; Tạm dừng/Tiếp tục hàng đợi; Thoát. (Mục Phát/Dừng đã bỏ cùng trình phát, xem [2026-12-01-bo-trinh-phat-design.md](2026-12-01-bo-trinh-phat-design.md).) Tooltip hiện việc đang làm (ví dụ "Truyện A · Chương 13 · đoạn 7/18").
+- Menu khay gồm: Mở n2a; Tạm dừng/Tiếp tục hàng đợi; Thoát. (Mục Phát/Dừng đã bỏ cùng trình phát, xem 2026-12-01-bo-trinh-phat-design.md.) Tooltip hiện việc đang làm (ví dụ "Truyện A · Chương 13 · đoạn 7/18").
 - Tạm dừng/Tiếp tục ở khay dùng chung trạng thái tạm dừng của hàng chờ (giai đoạn 2, mục 3.7): dừng ngay, được nhớ khi mở lại.
 - **Thoát** thì dừng worker sạch (như Ctrl+C ở CLI: chương đang làm trở về `cho`, job giữ đầu hàng chờ), nhả khoá.
 - **Tắt máy hoặc đăng xuất Windows** *(người dùng đồng ý)*: app bắt sự kiện kết thúc phiên và dừng sạch như **Thoát**. Nếu không kịp, lần mở sau lấy khoá ngay vì tiến trình cũ đã chết (giai đoạn 2, mục 3.7).
