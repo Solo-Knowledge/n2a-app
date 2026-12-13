@@ -49,7 +49,7 @@ export function removedVoicesWarning(saved: string[], next: string[], usage: { s
   return `Giọng ${used.join(", ")} bị bỏ khỏi danh sách nhưng ${who}. Các chương đọc bằng giọng đó sẽ lỗi nếu gateway không nhận nó. Vẫn lưu?`;
 }
 
-export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ", nen: "nền" };
+export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ" };
 export const JOB_STATUS: Record<string, string> = {
   cho: "chờ",
   "dang-chay": "đang chạy",
@@ -84,7 +84,7 @@ export function audioBadge(c: { audio: string; audioExpiresAt: number | null }, 
 export function videoBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
   const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
   switch (c.state) {
-    case "co-video":
+    case "co-audio":
       return { tone: "ok", text: `Có video${notes}` };
     case "lech":
       return { tone: "warn", text: `Lệch: ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}${notes}` };
@@ -110,8 +110,8 @@ export function storyStats(chapters: { state: string; job: { status: string } | 
   };
 }
 
-export function cardFacts(s: { slug: string; chapters: number; withVideo: number; outdated: number }, runningSlug: string | null) {
-  return { ratio: ratio(s.withVideo, s.chapters), full: s.chapters > 0 && s.withVideo === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
+export function cardFacts(s: { slug: string; chapters: number; withAudio: number; outdated: number }, runningSlug: string | null) {
+  return { ratio: ratio(s.withAudio, s.chapters), full: s.chapters > 0 && s.withAudio === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
 }
 
 export function jobsHeadline(jobs: { status: string }[]): string {

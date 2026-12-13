@@ -82,7 +82,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   const move = (id: number, to: number) => guard(async () => (await api.moveChapter(id, to), reload()));
   const remove = (c: Chapter) =>
     guard(async () => {
-      const msg = `Xoá chương ${c.position}: ${c.title}?` + (c.videoFile ? "\nVideo và phụ đề của chương cũng bị xoá." : "");
+      const msg = `Xoá chương ${c.position}: ${c.title}?` + (c.audioFile ? "\nVideo và phụ đề của chương cũng bị xoá." : "");
       if (await confirm(msg, "Xoá")) {
         await api.deleteChapter(c.id);
         notify("Đã xoá chương.");
@@ -91,8 +91,8 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   const removeStory = () =>
     guard(async () => {
       if (!s) return;
-      const withVideo = s.chapterList.filter((c) => c.videoFile).length;
-      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${s.chapterList.length} chương và ${withVideo} video, cùng thư mục của truyện.`, "Xoá truyện")) {
+      const withAudio = s.chapterList.filter((c) => c.audioFile).length;
+      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${s.chapterList.length} chương và ${withAudio} video, cùng thư mục của truyện.`, "Xoá truyện")) {
         await api.deleteStory(slug);
         back();
       }
@@ -135,7 +135,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
             <button className="ghost danger" onClick={removeStory}><Trash2 size={15} />Xoá</button>
           </div>
           <div className="story-stats muted">
-            <span>{s.chapterList.filter((c) => c.state === "co-video").length}/{s.chapterList.length} có video</span>
+            <span>{s.chapterList.filter((c) => c.state === "co-audio").length}/{s.chapterList.length} có video</span>
             {stats.outdated > 0 && <span className="warn-text">{stats.outdated} lệch</span>}
             {stats.failed > 0 && <span className="error">{stats.failed} lỗi</span>}
           </div>
@@ -204,7 +204,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
         <span><Upload size={13} /> thả file .txt vào để thêm chương</span>
       </p>
       {editing && <ChapterEditor chapter={editing} onClose={() => (setEditing(null), reload())} />}
-      {editStory && <StoryDialog story={{ ...s, videoCount: s.chapterList.filter((c) => c.videoFile).length }} onClose={() => (setEditStory(false), reload())} />}
+      {editStory && <StoryDialog story={{ ...s, audioCount: s.chapterList.filter((c) => c.audioFile).length }} onClose={() => (setEditStory(false), reload())} />}
     </main>
   );
 }

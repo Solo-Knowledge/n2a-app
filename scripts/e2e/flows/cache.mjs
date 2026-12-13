@@ -5,7 +5,7 @@ await run("d1-file-tam", async (h) => {
   const { page } = h;
   await nav(page, "Thư viện");
   await page.locator(".story-card").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 1, null, { timeout: 90_000 });
+  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 1, null, { timeout: 90_000 });
   await page.getByText(/Có âm thanh · còn ~48 giờ/).waitFor({ timeout: 15_000 });
   const id = h.db((d) => d.prepare("SELECT id FROM chapters").get().id);
   ok(h.existsSync(join(h.lib, ".work", String(id))), "badge 'còn ~48 giờ' và .work/<id> còn trên đĩa sau khi render");
@@ -34,7 +34,7 @@ await run("d1-file-tam", async (h) => {
   // "Dọn cache": a second chapter renders, then the manual clean
   await h.tools.addChapter(h.lib, "truyen-thu", h.chap(2), h.env);
   await nav(page, "Thư viện"); await page.locator(".story-card").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 2, null, { timeout: 90_000 });
+  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 2, null, { timeout: 90_000 });
   await nav(page, "Cài đặt");
   await page.getByRole("button", { name: "Dọn cache" }).click();
   const ask = page.getByRole("dialog", { name: "Xác nhận" });
@@ -43,6 +43,6 @@ await run("d1-file-tam", async (h) => {
   await page.getByText(/Đã dọn 1 chương/).waitFor();
   ok(!h.existsSync(join(h.lib, ".work", String(id + 1))), "Dọn cache xoá .work của chương 2");
   ok(await page.getByRole("button", { name: "Dọn cache" }).isDisabled(), "nút Dọn cache tắt khi hết gì để dọn");
-  const mp4s = h.db((d) => d.prepare("SELECT count(*) c FROM chapters WHERE video_file IS NOT NULL").get().c);
-  ok(mp4s === 2, "video của 2 chương vẫn còn (dọn không đụng out/)");
+  const mp3s = h.db((d) => d.prepare("SELECT count(*) c FROM chapters WHERE audio_file IS NOT NULL").get().c);
+  ok(mp3s === 2, "audio của 2 chương vẫn còn (dọn không đụng out/)");
 });

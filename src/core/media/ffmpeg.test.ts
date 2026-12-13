@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { FAKE_SAMPLE_RATE, silentWav } from "../providers/fake";
-import { decodeToPcm, encodeAudio, encodeVideo, FFmpegMissing, type FfmpegTools, probeDuration, probeImage, resolveFfmpeg } from "./ffmpeg";
+import { decodeToPcm, encodeAudio, FFmpegMissing, type FfmpegTools, probeDuration, probeImage, resolveFfmpeg } from "./ffmpeg";
 
 let tools: FfmpegTools;
 let dir: string;
@@ -50,7 +50,7 @@ test("PATH is the last resort", async () => {
 
 test("bundled ffmpeg has the encoders phases 1a and 1b need", () => {
   const out = execFileSync(tools.ffmpeg, ["-hide_banner", "-encoders"]).toString();
-  for (const enc of ["libmp3lame", "libx264", "aac"]) expect(out).toMatch(new RegExp(` ${enc} `));
+  for (const enc of ["libmp3lame", "aac"]) expect(out).toMatch(new RegExp(` ${enc} `));
 });
 
 test("decodeToPcm lays segments out sample-exactly, with pauses", async () => {
@@ -92,38 +92,6 @@ function makeImage(name: string, args: string[]): string {
   return path;
 }
 
-function probeStreams(path: string) {
-  const out = execFileSync(tools.ffprobe, [
-    "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,width,height,duration:format=duration", "-of", "json", path,
-  ]).toString();
-  return JSON.parse(out) as { streams: Record<string, string>[]; format: { duration: string } };
-}
-
-const images: [string, () => string | null][] = [
-  ["none", () => null],
-  ["jpg", () => makeImage("a.jpg", ["-frames:v", "1"])],
-  ["png with alpha", () => makeImage("a.png", ["-frames:v", "1", "-vf", "format=rgba,colorchannelmixer=aa=0.5"])],
-  ["animated gif", () => makeImage("a.gif", [])],
-  ["single-frame gif", () => makeImage("one.gif", ["-frames:v", "1"])],
-];
-
-test.each(images)("encodeVideo with %s gives a valid 1280x720 H.264+AAC mp4 of the PCM length", async (_name, make) => {
-  const file = make();
-  const image = file ? await probeImage(tools, file) : null;
-  if (file) expect(image).not.toBeNull();
-  const pcm = join(dir, "all.pcm");
-  const { totalMs } = await decodeToPcm(tools, [{ path: wav(join(dir, "a.wav"), 2.5), pauseMs: 0 }], pcm);
-  const out = join(dir, "out.part.mp4");
-  await encodeVideo(tools, { pcm, durationMs: totalMs, image, output: out });
-  const info = probeStreams(out);
-  const v = info.streams.find((s) => s.codec_type === "video")!;
-  const a = info.streams.find((s) => s.codec_type === "audio")!;
-  expect(v).toMatchObject({ codec_name: "h264", pix_fmt: "yuv420p", width: 1280, height: 720 });
-  expect(a.codec_name).toBe("aac");
-  expect(Math.abs(Number(info.format.duration) - totalMs / 1000)).toBeLessThan(0.1);
-  expect(Math.abs(Number(a.duration) - totalMs / 1000)).toBeLessThan(0.1);
-});
-
 test("probeImage accepts jpg, png, gif by content, even with a wrong extension", async () => {
   const jpg = makeImage("a.jpg", ["-frames:v", "1"]);
   const renamed = join(dir, "photo.txt");
@@ -153,8 +121,8 @@ test("paths with spaces and Vietnamese letters", async () => {
   const sub = join(dir, "thư mục có dấu cách");
   mkdirSync(sub);
   const { totalMs } = await decodeToPcm(tools, [{ path: wav(join(sub, "đoạn 1.wav"), 1), pauseMs: 0 }], join(sub, "all.pcm"));
-  const out = join(sub, "chương 1.part.mp4");
-  await encodeVideo(tools, { pcm: join(sub, "all.pcm"), durationMs: totalMs, image: null, output: out });
+  const out = join(sub, "chương 1.part.mp3");
+  await encodeAudio(tools, { pcm: join(sub, "all.pcm"), durationMs: totalMs, output: out });
   expect(existsSync(out)).toBe(true);
 });
 

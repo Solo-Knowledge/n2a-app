@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { decodeToPcm, encodeVideo, FfmpegError, type FfmpegTools, type ImageInfo, probeDuration, type Segment } from "./media/ffmpeg";
+import { decodeToPcm, encodeAudio, FfmpegError, type FfmpegTools, probeDuration, type Segment } from "./media/ffmpeg";
 import { publishPair, srtPath } from "./output-files";
 import { buildCues, formatSrt } from "./subtitles/srt";
 import { timeChunk, type TimedSentence } from "./subtitles/timeline";
@@ -80,9 +80,7 @@ export type ConvertOptions = {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   onProgress?: (done: number, total: number) => void;
   signal?: AbortSignal;
-  /** Picture for the video; null/absent = default dark background. Validate it with probeImage first. */
-  image?: ImageInfo | null;
-  /** Called before each of the 5 steps that write the mp4 + srt pair (tests inject failures). */
+  /** Called before each of the 5 steps that write the mp3 + srt pair (tests inject failures). */
   onPublishStep?: (step: number) => void | Promise<void>;
   /**
    * Outcome of every chunk that went to the provider (cache hits are not reported): "ok", "permanent"
@@ -263,7 +261,7 @@ export async function convert(
     await publishPair(
       outputPath,
       srt,
-      (partMp4) => encodeVideo(tools, { pcm, durationMs: totalMs, image: o.image ?? null, output: partMp4 }, signal),
+      (partMain) => encodeAudio(tools, { pcm, durationMs: totalMs, output: partMain }, signal),
       o.onPublishStep,
     );
   } finally {

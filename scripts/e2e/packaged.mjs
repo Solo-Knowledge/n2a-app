@@ -59,10 +59,10 @@ try {
   let state;
   while (Date.now() < deadline) {
     state = (await t.status(lib, undefined, env)).stories[0].chapters[0].state;
-    if (state === "co-video") break;
+    if (state === "co-audio") break;
     await new Promise((r) => setTimeout(r, 500));
   }
-  ok(state === "co-video", `tiến trình nền của bản đóng gói chạy xong một chương (runAsNode tắt): ${state}`);
+  ok(state === "co-audio", `tiến trình nền của bản đóng gói chạy xong một chương (runAsNode tắt): ${state}`);
   const thumb = (await t.showStory(lib, story.slug, env)).thumbnail;
   ok(existsSync(join(lib, story.slug, thumb)), "thumbnail tự tạo có file (truyện tạo bằng lib-tools ở tiến trình test)");
 

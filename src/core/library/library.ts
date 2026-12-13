@@ -53,8 +53,8 @@ export type LibraryOptions = {
   aiBackoffMs?: number;
 };
 
-export type ChapterState = "chua-co-video" | "co-video" | "lech" | "mat-file";
-export type OutdatedReason = "noi-dung" | "giong-toc-do" | "nen";
+export type ChapterState = "chua-co-audio" | "co-audio" | "lech" | "mat-file";
+export type OutdatedReason = "noi-dung" | "giong-toc-do";
 /** What is left of a chapter's voice: in a job, ready to re-render, partly there, or has to be made again. */
 export type AudioState = "dang-xu-ly" | "san-sang" | "mot-phan" | "can-tao";
 export type ChapterStatus = {
@@ -65,7 +65,7 @@ export type ChapterStatus = {
   state: ChapterState;
   reasons: OutdatedReason[];
   notes: string[];
-  videoFile: string | null;
+  audioFile: string | null;
   durationS: number | null;
   renamePending: boolean;
   audio: AudioState;
@@ -113,7 +113,7 @@ export class Library {
   outDir = (slug: string) => join(this.root, slug, "out");
   workDir = (chapterId: number) => join(this.root, ".work", String(chapterId));
 
-  /** The story's out/ folder (where its .mp4 and .srt live), created if missing. Throws NotFound for an unknown story. */
+  /** The story's out/ folder (where its .mp3 and .srt live), created if missing. Throws NotFound for an unknown story. */
   async ensureOutDir(slug: string): Promise<string> {
     const dir = this.outDir(this.storyRow(slug).slug as string);
     await mkdir(dir, { recursive: true });
@@ -159,15 +159,13 @@ export class Library {
     };
   }
 
-  /** Why the chapter's video differs from the current content and settings (empty = in sync). */
+  /** Why the chapter's audio differs from the current content and settings (empty = in sync). */
   reasonsFor(ch: Row, story: Row, defaults: Row): OutdatedReason[] {
-    if (ch.video_file === null) return [];
+    if (ch.audio_file === null) return [];
     const eff = this.effective(story, defaults);
     const reasons: OutdatedReason[] = [];
-    if (ch.text_hash !== ch.video_text_hash) reasons.push("noi-dung");
-    // A video that never recorded its provider was made by Edge, the only one there was.
-    if (eff.provider !== (ch.video_provider ?? "edge") || eff.voice !== ch.video_voice || eff.rate !== ch.video_rate) reasons.push("giong-toc-do");
-    if (story.bg_hash !== ch.video_bg_hash) reasons.push("nen");
+    if (ch.text_hash !== ch.audio_text_hash) reasons.push("noi-dung");
+    if (eff.provider !== ch.audio_provider || eff.voice !== ch.audio_voice || eff.rate !== ch.audio_rate) reasons.push("giong-toc-do");
     return reasons;
   }
 
@@ -176,11 +174,11 @@ export class Library {
     const reasons = this.reasonsFor(ch, story, defaults);
     const notes: string[] = [];
     let state: ChapterState;
-    if (ch.video_file === null) state = "chua-co-video";
-    else if (!existsSync(join(this.outDir(story.slug), `${ch.video_file}.mp4`))) state = "mat-file";
+    if (ch.audio_file === null) state = "chua-co-audio";
+    else if (!existsSync(join(this.outDir(story.slug), `${ch.audio_file}.mp3`))) state = "mat-file";
     else {
-      state = reasons.length > 0 ? "lech" : "co-video";
-      if (!existsSync(join(this.outDir(story.slug), `${ch.video_file}.srt`))) notes.push("thiếu phụ đề");
+      state = reasons.length > 0 ? "lech" : "co-audio";
+      if (!existsSync(join(this.outDir(story.slug), `${ch.audio_file}.srt`))) notes.push("thiếu phụ đề");
     }
     if (ch.rename_pending) notes.push("chờ đổi tên file");
     const { audio, audioExpiresAt } = this.audioOf(ch, story, defaults, active, keys);
@@ -192,8 +190,8 @@ export class Library {
       state,
       reasons: state === "lech" ? reasons : [],
       notes,
-      videoFile: ch.video_file,
-      durationS: ch.video_duration,
+      audioFile: ch.audio_file,
+      durationS: ch.audio_duration,
       renamePending: !!ch.rename_pending,
       audio,
       audioExpiresAt,
@@ -227,12 +225,12 @@ export class Library {
     };
   }
 
-  /** Number of chapters with a video that differ from the current content or settings. */
+  /** Number of chapters with audio that differ from the current content or settings. */
   outdatedCount(storyId?: number): number {
     const defaults = this.settingsRow();
     let n = 0;
     for (const s of storyId === undefined ? this.db.all("SELECT * FROM stories") : [this.storyById(storyId)]) {
-      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id)) {
         if (this.reasonsFor(ch, s, defaults).length > 0) n++;
       }
     }
@@ -382,7 +380,7 @@ export class Library {
     let stories = 0;
     for (const s of this.db.all("SELECT * FROM stories")) {
       let n = 0;
-      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id)) {
         if (this.reasonsFor(ch, s, defaults).length > 0) n++;
       }
       chapters += n;
@@ -402,14 +400,14 @@ export class Library {
 
   /**
    * What the confirmation box of a default-voice change shows: the stories that follow the default, and per story
-   * how many chapters with a video would newly go out of date if it followed the new pair.
+   * how many chapters with audio would newly go out of date if it followed the new pair.
    */
   previewDefaultVoice(p: { provider: string; voice: string }) {
     const cur = this.settingsRow();
     const next: Row = { ...cur, provider: p.provider, voice: p.voice };
     const stories = this.db.all("SELECT * FROM stories WHERE voice IS NULL ORDER BY sort_order, id").map((s) => {
       let n = 0;
-      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id)) {
         const was = this.reasonsFor(ch, s, cur);
         if (this.reasonsFor(ch, s, next).some((r) => !was.includes(r))) n++;
       }
@@ -427,7 +425,7 @@ export class Library {
     const stories = this.db.all("SELECT * FROM stories WHERE provider = ? ORDER BY sort_order, id", name).map((s) => {
       const next: Row = { ...s, provider: null, voice: null };
       let n = 0;
-      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id)) {
         const was = this.reasonsFor(ch, s, defaults);
         if (this.reasonsFor(ch, next, defaults).some((r) => !was.includes(r))) n++;
       }
@@ -445,7 +443,7 @@ export class Library {
     });
   }
 
-  /** How many chapters with a video `setStory` would newly mark out of date (`background`: the background image changes). */
+  /** How many chapters with audio `setStory` would newly mark out of date (`background` no longer matters: a chapter's audio has none). */
   previewStory(slug: string, p: { provider?: string | null; voice?: string | null; rate?: number | null; background?: boolean }) {
     const s = this.storyRow(slug);
     const defaults = this.settingsRow();
@@ -454,10 +452,9 @@ export class Library {
     if (pair) Object.assign(next, pair);
     if (p.rate !== undefined) next.rate = p.rate === null ? null : normalizeRate(p.rate);
     let n = 0;
-    for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id)) {
+    for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id)) {
       const was = this.reasonsFor(ch, s, defaults);
       const now = this.reasonsFor(ch, next, defaults);
-      if (p.background && !now.includes("nen")) now.push("nen");
       if (now.some((r) => !was.includes(r))) n++;
     }
     return { affectedChapters: n };
@@ -559,7 +556,7 @@ export class Library {
         description: (s.description ?? null) as string | null,
         sourceUrl: s.source_url as string | null,
         chapters: chapters.length,
-        withVideo: chapters.filter((c) => c.video_file !== null).length,
+        withAudio: chapters.filter((c) => c.audio_file !== null).length,
         outdated: chapters.filter((c) => this.reasonsFor(c, s, defaults).length > 0).length,
       };
     });
@@ -629,7 +626,7 @@ export class Library {
       /** `null` = inherit the library default. */
       voice?: string | null;
       rate?: number | null;
-      /** Blank = clear. Never makes a video out of date. */
+      /** Blank = clear. Never makes audio out of date. */
       description?: string;
     },
   ) {
@@ -641,7 +638,7 @@ export class Library {
     const rate = p.rate === undefined || p.rate === null ? p.rate : normalizeRate(p.rate);
     const before = this.outdatedCount(s.id);
     const dir = this.storyDir(slug);
-    const hasVideo = !!this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", s.id);
+    const hasAudio = !!this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id);
     // Check every image before anything is written: a bad one must leave files and database as they were.
     const thumbInfo = p.thumbnail !== undefined ? await this.checkImage(p.thumbnail, "--thumbnail") : undefined;
     const bgInfo = p.background !== undefined ? await this.checkImage(p.background, "--background") : undefined;
@@ -683,7 +680,7 @@ export class Library {
     if (rate !== undefined) set.rate = rate;
 
     // The background follows the thumbnail when asked, or when it is a copy of it and no video would go out of date.
-    const follow = p.backgroundFromThumbnail === true || (p.backgroundFromThumbnail === undefined && thumbChanged && s.bg_from_thumbnail && !hasVideo && p.background === undefined);
+    const follow = p.backgroundFromThumbnail === true || (p.backgroundFromThumbnail === undefined && thumbChanged && s.bg_from_thumbnail && !hasAudio && p.background === undefined);
     if (p.background !== undefined) {
       const b = await this.importImage(p.background, join(dir, "background"), "--background", bgInfo);
       if (join(dir, s.bg_file) !== b.file) stale.push(join(dir, s.bg_file));
@@ -709,9 +706,9 @@ export class Library {
 
   async deleteStory(slug: string) {
     const s = this.storyRow(slug);
-    const chapters = this.db.all("SELECT id, video_file FROM chapters WHERE story_id = ?", s.id);
+    const chapters = this.db.all("SELECT id, audio_file FROM chapters WHERE story_id = ?", s.id);
     const ids = chapters.map((c) => c.id as number);
-    const deletedVideos = chapters.filter((c) => c.video_file !== null).length;
+    const deletedAudios = chapters.filter((c) => c.audio_file !== null).length;
     this.db.tx(() => {
       for (const id of ids) this.db.run("DELETE FROM job_items WHERE chapter_id = ?", id);
       // A job left with no chapters held only this story's: cancel and remove it.
@@ -726,7 +723,7 @@ export class Library {
       warnings.push(`Không xoá được thư mục ${slug}: ${(e as Error).message}`);
       this.db.run("INSERT OR IGNORE INTO pending_deletes (path) VALUES (?)", slug);
     }
-    return { slug, deletedChapters: ids.length, deletedVideos, warnings };
+    return { slug, deletedChapters: ids.length, deletedAudios, warnings };
   }
 
   // ---- AI: summary and covers (spec 2026-12-03-anh-bia-ai). Nothing here writes to the database. ----
@@ -1009,11 +1006,11 @@ export class Library {
       this.db.run("UPDATE chapters SET position = position - 1 WHERE story_id = ? AND position > ?", story.id, ch.position);
     });
     const warnings: string[] = [];
-    if (ch.video_file !== null) await this.removeOutFiles(story.slug, ch.video_file, warnings);
+    if (ch.audio_file !== null) await this.removeOutFiles(story.slug, ch.audio_file, warnings);
     await this.doRm(this.textPath(story.slug, id)).catch(() => {});
     await this.doRm(this.workDir(id)).catch(() => {});
     warnings.push(...(await this.syncNames(story.id)));
-    return { id, deletedVideo: ch.video_file !== null, warnings };
+    return { id, deletedAudio: ch.audio_file !== null, warnings };
   }
 
   async showChapter(id: number, withText = false) {
@@ -1064,9 +1061,9 @@ export class Library {
   /** Records the file names the chapters of a story should have, then renames what can be renamed. */
   async syncNames(storyId: number): Promise<string[]> {
     this.db.tx(() => {
-      for (const c of this.db.all("SELECT id, position, title, video_file FROM chapters WHERE story_id = ? AND video_file IS NOT NULL", storyId)) {
+      for (const c of this.db.all("SELECT id, position, title, audio_file FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", storyId)) {
         const wanted = chapterFileName(c.position, c.title);
-        this.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = ? WHERE id = ?", wanted, wanted === c.video_file ? 0 : 1, c.id);
+        this.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = ? WHERE id = ?", wanted, wanted === c.audio_file ? 0 : 1, c.id);
       }
     });
     return [...(await this.retryPending(storyId))];
@@ -1074,7 +1071,7 @@ export class Library {
 
   /**
    * Is the folder or file a pending delete points at still in use? Only the three shapes this class writes are accepted:
-   * `<slug>`, `<slug>/out/<name>.mp4|srt` and `.work/.trash/<name>`. Anything else (`..`, an absolute path) is dropped, never deleted.
+   * `<slug>`, `<slug>/out/<name>.mp3|srt` and `.work/.trash/<name>`. Anything else (`..`, an absolute path) is dropped, never deleted.
    * "alive" means a story with that slug exists, or a chapter of the story has (or would get) that file name: the slug and
    * the name are rebuilt from the same inputs when a story or chapter is created again, so they can collide with an old pending row.
    */
@@ -1082,13 +1079,13 @@ export class Library {
     const parts = rel.split(/[\\/]+/).filter((x) => x !== "");
     const slugLike = (x: string | undefined) => x !== undefined && /^[a-z0-9-]{1,40}$/.test(x);
     if (parts.length === 1 && slugLike(parts[0])) return this.db.get("SELECT 1 FROM stories WHERE slug = ?", parts[0]) ? "alive" : "delete";
-    if (parts.length === 3 && slugLike(parts[0]) && parts[1] === "out" && /^[^\\/]+\.(mp4|srt)$/.test(parts[2]!)) {
+    if (parts.length === 3 && slugLike(parts[0]) && parts[1] === "out" && /^[^\\/]+\.(mp3|srt)$/.test(parts[2]!)) {
       const s = this.db.get("SELECT id FROM stories WHERE slug = ?", parts[0]);
       if (!s) return "delete";
-      const name = parts[2]!.replace(/\.(mp4|srt)$/, "");
+      const name = parts[2]!.replace(/\.(mp3|srt)$/, "");
       const mine = this.db
-        .all("SELECT position, title, video_file, wanted_file FROM chapters WHERE story_id = ?", s.id)
-        .some((ch) => ch.video_file === name || ch.wanted_file === name || chapterFileName(ch.position, ch.title) === name);
+        .all("SELECT position, title, audio_file, wanted_file FROM chapters WHERE story_id = ?", s.id)
+        .some((ch) => ch.audio_file === name || ch.wanted_file === name || chapterFileName(ch.position, ch.title) === name);
       return mine ? "alive" : "delete";
     }
     if (parts.length === 3 && parts[0] === ".work" && parts[1] === ".trash" && parts[2] !== ".." && parts[2] !== ".") return "delete";
@@ -1118,27 +1115,30 @@ export class Library {
 
   private async renamePendingOf(story: Row): Promise<string[]> {
     const warnings: string[] = [];
-    const rows = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND rename_pending = 1 AND video_file IS NOT NULL", story.id);
-    if (rows.length === 0) return warnings;
     const out = this.outDir(story.slug);
-    // Step 0: a process that died between step 1 and step 2 left `.tmp-<id>.*` where `video_file` still points: put them back.
+    // `.tmp-<id>.*` names in out/: one directory read, so a story without leftovers costs no per-chapter lookups.
+    const leftovers = new Set(await readdir(out).then((names) => names.filter((n) => n.startsWith(".tmp-")), () => [] as string[]));
+    const withAudio = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", story.id);
+    const rows = withAudio.filter((r) => r.rename_pending);
+    if (rows.length === 0 && leftovers.size === 0) return warnings;
+    // Step 0: a process that died between step 1 and step 2 left `.tmp-<id>.*` where `audio_file` still points: put them back.
+    // Every chapter with audio is checked, not only the pending ones: the chapter may have got its old name back since.
     // Both names present is not ours to settle (a file got in the way): keep both and say so.
     const conflicted = new Set<unknown>();
-    for (const r of rows) {
-      const tmp = join(out, `.tmp-${r.id}`);
-      for (const ext of ["mp4", "srt"]) {
-        const held = `${tmp}.${ext}`;
-        const home = join(out, `${r.video_file}.${ext}`);
-        if (!existsSync(held)) continue;
+    for (const r of withAudio) {
+      for (const ext of ["mp3", "srt"]) {
+        if (!leftovers.has(`.tmp-${r.id}.${ext}`)) continue;
+        const held = join(out, `.tmp-${r.id}.${ext}`);
+        const home = join(out, `${r.audio_file}.${ext}`);
         if (existsSync(home)) {
-          warnings.push(`Còn file tạm ${basename(held)} bên cạnh "${r.video_file}.${ext}": n2a giữ cả hai, hãy xoá bản không cần.`);
+          warnings.push(`Còn file tạm ${basename(held)} bên cạnh "${r.audio_file}.${ext}": n2a giữ cả hai, hãy xoá bản không cần.`);
           conflicted.add(r.id);
           continue;
         }
         try {
           await this.doRename(held, home);
         } catch (e) {
-          warnings.push(`Chưa khôi phục được "${r.video_file}.${ext}" từ file tạm: ${(e as Error).message}`);
+          warnings.push(`Chưa khôi phục được "${r.audio_file}.${ext}" từ file tạm: ${(e as Error).message}`);
         }
       }
     }
@@ -1148,17 +1148,17 @@ export class Library {
       if (conflicted.has(r.id)) continue; // renaming over the kept temp file would destroy it
       const tmp = join(out, `.tmp-${r.id}`);
       try {
-        await this.doRename(join(out, `${r.video_file}.mp4`), `${tmp}.mp4`);
+        await this.doRename(join(out, `${r.audio_file}.mp3`), `${tmp}.mp3`);
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") warnings.push(`Chưa đổi tên được "${r.video_file}": ${(e as Error).message}`);
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") warnings.push(`Chưa đổi tên được "${r.audio_file}": ${(e as Error).message}`);
         continue;
       }
       try {
-        await this.doRename(join(out, `${r.video_file}.srt`), `${tmp}.srt`);
+        await this.doRename(join(out, `${r.audio_file}.srt`), `${tmp}.srt`);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
-          await this.doRename(`${tmp}.mp4`, join(out, `${r.video_file}.mp4`)).catch(() => {});
-          warnings.push(`Chưa đổi tên được "${r.video_file}": ${(e as Error).message}`);
+          await this.doRename(`${tmp}.mp3`, join(out, `${r.audio_file}.mp3`)).catch(() => {});
+          warnings.push(`Chưa đổi tên được "${r.audio_file}": ${(e as Error).message}`);
           continue;
         }
       }
@@ -1169,21 +1169,21 @@ export class Library {
       const tmp = join(out, `.tmp-${r.id}`);
       const target = join(out, `${r.wanted_file}`);
       try {
-        if (existsSync(`${target}.mp4`) || existsSync(`${target}.srt`)) throw new Error("tên đích đang bị chiếm");
-        await this.doRename(`${tmp}.mp4`, `${target}.mp4`);
+        if (existsSync(`${target}.mp3`) || existsSync(`${target}.srt`)) throw new Error("tên đích đang bị chiếm");
+        await this.doRename(`${tmp}.mp3`, `${target}.mp3`);
         if (existsSync(`${tmp}.srt`)) await this.doRename(`${tmp}.srt`, `${target}.srt`);
-        this.db.run("UPDATE chapters SET video_file = ?, rename_pending = 0 WHERE id = ?", r.wanted_file, r.id);
+        this.db.run("UPDATE chapters SET audio_file = ?, rename_pending = 0 WHERE id = ?", r.wanted_file, r.id);
       } catch (e) {
-        warnings.push(`Chưa đổi tên được "${r.video_file}" thành "${r.wanted_file}": ${(e as Error).message}`);
-        await this.doRename(`${tmp}.mp4`, join(out, `${r.video_file}.mp4`)).catch(() => {});
-        if (existsSync(`${tmp}.srt`)) await this.doRename(`${tmp}.srt`, join(out, `${r.video_file}.srt`)).catch(() => {});
+        warnings.push(`Chưa đổi tên được "${r.audio_file}" thành "${r.wanted_file}": ${(e as Error).message}`);
+        await this.doRename(`${tmp}.mp3`, join(out, `${r.audio_file}.mp3`)).catch(() => {});
+        if (existsSync(`${tmp}.srt`)) await this.doRename(`${tmp}.srt`, join(out, `${r.audio_file}.srt`)).catch(() => {});
       }
     }
     return warnings;
   }
 
   async removeOutFiles(slug: string, name: string, warnings: string[]): Promise<void> {
-    for (const ext of ["mp4", "srt"]) {
+    for (const ext of ["mp3", "srt"]) {
       const rel = join(slug, "out", `${name}.${ext}`);
       try {
         await this.doRm(join(this.root, rel));
@@ -1487,16 +1487,16 @@ export class Library {
   createJob(p: { story?: string; chapters?: number[]; missing?: boolean }) {
     let ids: number[];
     if (p.missing) {
-      const sql = "SELECT c.id FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.video_file IS NULL";
+      const sql = "SELECT c.id FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.audio_file IS NULL";
       if (p.story !== undefined) {
         const s = this.storyRow(p.story);
         ids = this.db.all(`${sql}) AND s.id = ? ORDER BY c.position`, s.id).map((r) => r.id);
       } else ids = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`).map((r) => r.id);
-      // Chapters whose file vanished also have no video to play.
+      // Chapters whose file vanished also have no audio to play.
       const defaults = this.settingsRow();
       const active = this.cacheInUse();
       for (const s of p.story !== undefined ? [this.storyRow(p.story)] : this.db.all("SELECT * FROM stories ORDER BY sort_order")) {
-        for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND video_file IS NOT NULL ORDER BY position", s.id)) {
+        for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL ORDER BY position", s.id)) {
           if (this.chapterStatus(c, s, defaults, active).state === "mat-file") ids.push(c.id);
         }
       }

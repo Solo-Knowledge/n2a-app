@@ -52,7 +52,7 @@ try {
   if (JSON.stringify(norm(titles)) !== JSON.stringify(norm(want))) throw new Error(`thứ tự chương sai: ${titles.join(" | ")}`);
 
   // The auto job runs: every chapter ends up with a video.
-  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 6, null, { timeout: 120_000 });
+  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 6, null, { timeout: 120_000 });
 
   // No in-app player any more: the story screen offers its video folder instead (spec 2026-12-01-bo-trinh-phat).
   await page.getByRole("button", { name: "Mở thư mục video" }).waitFor();
@@ -260,8 +260,7 @@ try {
     await cover.waitFor({ state: "detached" });
     await edit.getByRole("img", { name: "Thumbnail", exact: true }).waitFor(); // ảnh xem trước của ô Thumbnail (StoryDialog.tsx)
     await edit.getByRole("button", { name: "Lưu", exact: true }).click();
-    // Truyện đã có video và ô nền theo thumbnail đang bật: popup hỏi xác nhận trước khi đánh dấu các video là cũ.
-    await page.getByRole("dialog", { name: "Xác nhận" }).getByRole("button", { name: "Lưu", exact: true }).click();
+    // Audio của chương không phụ thuộc ảnh bìa hay nền: không có gì bị đánh dấu cũ, nên không có popup xác nhận.
     await edit.waitFor({ state: "detached" });
     await page.waitForFunction((b) => document.querySelector(".story-head-thumb img")?.getAttribute("src") !== b, before, { timeout: 15_000 });
     // ảnh tạm được dọn (việc xoá chạy sau khi đóng hộp thoại)
@@ -270,12 +269,10 @@ try {
     if (existsSync(tmp) && readdirSync(tmp).length > 0) throw new Error(`.cover-tmp còn file: ${readdirSync(tmp).join(", ")}`);
     const desc = (await t.showStory(lib, "truyen-thu", env)).description;
     if (desc !== "Mô tả giả của truyện.") throw new Error(`mô tả chưa được lưu: ${desc}`);
-    // Ô "dùng thumbnail làm nền" mặc định bật (spec 2026-12-04-sua-truyen-preview-va-nen): đổi ảnh bìa ở truyện đã có
-    // video làm các video đó lệch đúng một lý do, "nen", và không lý do nào khác.
+    // Đổi ảnh bìa không làm chương nào lệch (giai đoạn 5: không còn lý do lệch "nen").
     const st = await t.status(lib, "truyen-thu", env);
-    const withVideo = st.stories[0].chapters.filter((c) => c.reasons.length > 0);
-    if (withVideo.length === 0) throw new Error("đổi ảnh bìa mà không video nào lệch nền (ô nền theo thumbnail đang bật)");
-    if (withVideo.some((c) => c.reasons.join() !== "nen")) throw new Error(`lệch lý do khác ngoài nền: ${JSON.stringify(withVideo.map((c) => c.reasons))}`);
+    const lech = st.stories[0].chapters.filter((c) => c.reasons.length > 0);
+    if (lech.length > 0) throw new Error(`đổi ảnh bìa làm chương lệch: ${JSON.stringify(lech.map((c) => c.reasons))}`);
   });
 
   // Hỏi khi đóng (UX-17): hộp sửa chương

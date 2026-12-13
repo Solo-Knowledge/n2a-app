@@ -334,12 +334,12 @@ test("auto job runs by itself; edit makes it outdated; redo creates a one-chapte
   await ctl.tick();
   while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
   let story = await call("story", "truyen-a");
-  if (story.chapterList.some((c: any) => c.state !== "co-video")) {
+  if (story.chapterList.some((c: any) => c.state !== "co-audio")) {
     await ctl.tick();
     while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
     story = await call("story", "truyen-a");
   }
-  expect(story.chapterList.map((c: any) => c.state)).toEqual(["co-video", "co-video"]);
+  expect(story.chapterList.map((c: any) => c.state)).toEqual(["co-audio", "co-audio"]);
 
   const id = story.chapterList[0].id;
   await call("updateChapterText", id, chapterText(1, "Thêm chữ mới. "));
@@ -1199,7 +1199,7 @@ test("cleanCache through the api removes unused caches, keeps the one in a job, 
   const { ids } = await libraryWithCaches();
   const lib = ctl.requireLibrary();
   lib.db.run("UPDATE chapters SET work_used_at = ?", Date.now()); // fresh: only "clean all" would remove it
-  const outFile = join(lib.outDir("truyen-a"), "keep.mp4");
+  const outFile = join(lib.outDir("truyen-a"), "keep.mp3");
   await mkdir(lib.outDir("truyen-a"), { recursive: true });
   await writeFile(outFile, "v");
   expect(await call("cleanCache")).toMatchObject({ removed: 1, active: 1 });

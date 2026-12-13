@@ -29,7 +29,7 @@ try {
   const done = await t.runFakeQueue(lib, env);
   expectThat("run", done.done === 1, "1 chương xong", done);
   const st = await t.status(lib, undefined, env);
-  expectThat("status", st.stories[0].chapters[0].state === "co-video", "co-video", st);
+  expectThat("status", st.stories[0].chapters[0].state === "co-audio", "co-audio", st);
   expectThat("thumbnail", existsSync(join(lib, story.slug, story.thumbnail)), "có file thumbnail", story.thumbnail);
 } catch (e) {
   failed = true;

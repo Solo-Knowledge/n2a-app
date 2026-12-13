@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { type FfmpegTools, FfmpegError, resolveFfmpeg } from "./media/ffmpeg";
-import { partMp4Path, partSrtPath, srtPath } from "./output-files";
+import { partMainPath, partSrtPath, srtPath } from "./output-files";
 import { cacheIdentity, ChunkFailed, convert, type ConvertOptions } from "./pipeline";
 import { PermanentProviderError, synthesisSettings, TransientProviderError, type SynthesisSettings } from "./providers/base";
 import { FAKE_CHARS_PER_SECOND, FakeProvider } from "./providers/fake";
@@ -30,10 +31,10 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const out = () => join(dir, "out.mp4");
+const out = () => join(dir, "out.mp3");
 
 function run(provider: FakeProvider, settings: SynthesisSettings = synthesisSettings("fake-vi"), o: Partial<ConvertOptions> = {}) {
-  return convert("c1.txt", "out.mp4", provider, settings, {
+  return convert("c1.txt", "out.mp3", provider, settings, {
     tools,
     cwd: dir,
     sleep: async (ms) => {
@@ -63,6 +64,22 @@ test("end to end with the fake provider", async () => {
   expect(Math.abs(result.durationS - expected)).toBeLessThan(0.5);
   expect(result.chunksTotal).toBe(chunks.length);
   expect(workFiles()).toEqual([]);
+  expect(result.output).toBe(out());
+  const info = JSON.parse(execFileSync(tools.ffprobe, ["-v", "error", "-show_streams", "-of", "json", out()], { encoding: "utf8" })) as { streams: { codec_name: string }[] };
+  expect(info.streams.map((s) => s.codec_name)).toEqual(["mp3"]);
+  expect(result.subtitles).toBe(join(dir, "out.srt"));
+  expect(readFileSync(srtPath(out()), "utf8")).toContain("-->");
+});
+
+test.each([2, 3, 4, 5])("a publish failure at step %i leaves no .part.mp3 or .part.srt", async (step) => {
+  const err = await run(fake(), undefined, {
+    onPublishStep: (n) => {
+      if (n === step) throw new Error(`bước ${n}`);
+    },
+  }).catch((e) => e);
+  expect(err).toBeInstanceOf(Error);
+  expect(existsSync(join(dir, "out.part.mp3"))).toBe(false);
+  expect(existsSync(join(dir, "out.part.srt"))).toBe(false);
 });
 
 test("transient errors are retried with backoff", async () => {
@@ -182,11 +199,11 @@ test(".part files are never used as cache", async () => {
   expect(result.chunksFromCache).toBe(result.chunksTotal - 1);
 });
 
-test("a stale out.part.mp4 is overwritten", async () => {
-  writeFileSync(partMp4Path(out()), "garbage");
+test("a stale out.part.mp3 is overwritten", async () => {
+  writeFileSync(partMainPath(out()), "garbage");
   await run(fake());
   expect(existsSync(out())).toBe(true);
-  expect(existsSync(partMp4Path(out()))).toBe(false);
+  expect(existsSync(partMainPath(out()))).toBe(false);
 });
 
 test("a merge failure leaves no output", async () => {
@@ -196,7 +213,7 @@ test("a merge failure leaves no output", async () => {
   rmSync(out());
   await expect(run(fake())).rejects.toBeInstanceOf(FfmpegError);
   expect(existsSync(out())).toBe(false);
-  expect(existsSync(partMp4Path(out()))).toBe(false);
+  expect(existsSync(partMainPath(out()))).toBe(false);
 });
 
 test("abort at merge time leaves no output", async () => {
@@ -207,7 +224,7 @@ test("abort at merge time leaves no output", async () => {
   }).catch((e) => e);
   expect(err.name).toBe("AbortError");
   expect(existsSync(out())).toBe(false);
-  expect(existsSync(partMp4Path(out()))).toBe(false);
+  expect(existsSync(partMainPath(out()))).toBe(false);
 });
 
 test("an unexpected error stops the remaining chunks", async () => {

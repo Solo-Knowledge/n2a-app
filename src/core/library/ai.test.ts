@@ -232,7 +232,7 @@ describe("generateCovers", () => {
     expect(r.affectedChapters).toBe(0);
     expect(r.thumbnailGenerated).toBe(false);
     expect(r.background).toBe(before.background);
-    expect((await ctx.lib.showStory(s.slug)).chapterList[0]!.state).toBe("co-video");
+    expect((await ctx.lib.showStory(s.slug)).chapterList[0]!.state).toBe("co-audio");
   });
 
   test("picking a cover for a story without videos: the background follows the thumbnail", async () => {

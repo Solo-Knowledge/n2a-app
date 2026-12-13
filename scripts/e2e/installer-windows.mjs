@@ -87,10 +87,10 @@ try {
   const deadline = Date.now() + 180_000;
   while (Date.now() < deadline) {
     state = await chapterState().catch(() => undefined);
-    if (state === "co-video") break;
+    if (state === "co-audio") break;
     await sleep(1000);
   }
-  ok(state === "co-video", `app đã cài tự chuyển xong một chương (ffmpeg trong resources\\tools, runAsNode tắt): ${state}`);
+  ok(state === "co-audio", `app đã cài tự chuyển xong một chương (ffmpeg trong resources\\tools, runAsNode tắt): ${state}`);
   ok(running(), "app vẫn chạy sau khi chuyển xong");
 
   // 3. Only one copy runs: a second launch quits at once.
@@ -104,7 +104,7 @@ try {
   install(newSetup);
   ok(displayVersion() === newVersion, `cài đè: số phiên bản tăng lên ${displayVersion()} (mong ${newVersion})`);
   ok(existsSync(configJson) && existsSync(join(lib, "library.db")), "cài đè giữ nguyên cấu hình và thư viện");
-  ok((await chapterState()) === "co-video", "cài đè giữ nguyên chương đã chuyển");
+  ok((await chapterState()) === "co-audio", "cài đè giữ nguyên chương đã chuyển");
   const again = spawn(exe, [], { env, detached: true, stdio: "ignore" });
   again.unref();
   await sleep(10_000);
@@ -117,7 +117,7 @@ try {
   for (let i = 0; i < 120 && (existsSync(exe) || existsSync(startMenu)); i++) await sleep(500);
   ok(!existsSync(exe), "gỡ cài đặt xoá app");
   ok(!existsSync(startMenu), "gỡ cài đặt xoá shortcut Start menu");
-  ok(existsSync(join(lib, "library.db")) && (await chapterState()) === "co-video", "gỡ cài đặt giữ thư viện");
+  ok(existsSync(join(lib, "library.db")) && (await chapterState()) === "co-audio", "gỡ cài đặt giữ thư viện");
   ok(existsSync(configJson), "gỡ cài đặt im lặng giữ %APPDATA%\\n2a");
   ok(userPath() === pathBefore, "PATH của người dùng không đổi sau khi gỡ");
 } finally {

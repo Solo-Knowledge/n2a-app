@@ -57,14 +57,14 @@ describe("story, chapters, auto job, run", () => {
     expect(summary).toMatchObject({ done: 3, failed: 0, jobs: 1, paused: false });
     const files = (await readdir(c.lib.outDir(s2.slug))).sort();
     expect(files).toEqual([
-      "00001 - Chương 1 Khởi đầu.mp4",
+      "00001 - Chương 1 Khởi đầu.mp3",
       "00001 - Chương 1 Khởi đầu.srt",
-      "00002 - Chương 2 Khởi đầu.mp4",
+      "00002 - Chương 2 Khởi đầu.mp3",
       "00002 - Chương 2 Khởi đầu.srt",
-      "00003 - Chương 3 Khởi đầu.mp4",
+      "00003 - Chương 3 Khởi đầu.mp3",
       "00003 - Chương 3 Khởi đầu.srt",
     ]);
-    expect((await stateOf()).map((x) => x.state)).toEqual(["co-video", "co-video", "co-video"]);
+    expect((await stateOf()).map((x) => x.state)).toEqual(["co-audio", "co-audio", "co-audio"]);
     expect(existsSync(c.lib.workDir(r1.id))).toBe(true);
     expect((await c.lib.getJob(r1.jobId!)).status).toBe("xong");
   });
@@ -95,6 +95,53 @@ describe("story, chapters, auto job, run", () => {
   });
 });
 
+describe("chapter audio", () => {
+  test("a rendered chapter is co-audio with out/00001 - <title>.mp3 and .srt", async () => {
+    const s = await addStory();
+    const [id] = await addChapters(s.slug, 1);
+    const { events } = await run(c.lib);
+    expect((await readdir(c.lib.outDir(s.slug))).sort()).toEqual(["00001 - Chương 1 Khởi đầu.mp3", "00001 - Chương 1 Khởi đầu.srt"]);
+    const st = (await stateOf(s.slug))[0]!;
+    expect(st).toMatchObject({ state: "co-audio", reasons: [], notes: [], audioFile: "00001 - Chương 1 Khởi đầu" });
+    expect(st.durationS).toBeGreaterThan(0);
+    expect(events.find((e) => e.event === "chapter-done")).toMatchObject({ chapterId: id, file: "00001 - Chương 1 Khởi đầu.mp3" });
+  });
+
+  test("changing voice or rate gives lech giong-toc-do, editing text gives noi-dung, and there is no nen reason", async () => {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    const ids = await addChapters(s.slug, 2);
+    await run(c.lib);
+    await c.lib.setStory(s.slug, { voice: "fake-en" });
+    expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["giong-toc-do"] });
+    await c.lib.setStory(s.slug, { voice: null, rate: 1.25 });
+    expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["giong-toc-do"] });
+    await c.lib.setStory(s.slug, { rate: null });
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
+    await c.lib.updateChapter(ids[1]!, await textFile(c.dir, "n.txt", chapterText(2, "Thêm câu mới. ")));
+    expect((await stateOf(s.slug))[1]).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+    // the story's background no longer has anything to do with a chapter's audio
+    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    const after = await stateOf(s.slug);
+    expect(after[0]).toMatchObject({ state: "co-audio", reasons: [] });
+    expect(after.flatMap((x) => x.reasons)).not.toContain("nen");
+  });
+
+  test("a leftover .tmp-<id>.mp3 is put back on the next sync", async () => {
+    const s = await addStory();
+    const [id] = await addChapters(s.slug, 1);
+    await run(c.lib);
+    const out = c.lib.outDir(s.slug);
+    const name = "00001 - Chương 1 Khởi đầu";
+    const { rename } = await import("node:fs/promises");
+    await rename(join(out, `${name}.mp3`), join(out, `.tmp-${id}.mp3`));
+    const warnings = await c.lib.syncNames(c.lib.db.get("SELECT id FROM stories WHERE slug = ?", s.slug)!.id as number);
+    expect(warnings).toEqual([]);
+    expect((await readdir(out)).sort()).toEqual([`${name}.mp3`, `${name}.srt`]);
+    expect((await stateOf(s.slug))[0]!.state).toBe("co-audio");
+  });
+});
+
 describe("outdated detection", () => {
   async function ready() {
     c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
@@ -116,7 +163,7 @@ describe("outdated detection", () => {
     expect(job.chapters).toEqual([ids[1]]);
     const second = await run(c.lib);
     expect(second.summary.done).toBe(1);
-    expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["co-video", "co-video", "co-video"]);
+    expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["co-audio", "co-audio", "co-audio"]);
   });
 
   test("voice, defaults, thumbnail and background changes", async () => {
@@ -125,25 +172,24 @@ describe("outdated detection", () => {
     expect(t.affectedChapters).toBe(3);
     expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["giong-toc-do"] });
     await c.lib.setStory(s.slug, { voice: null });
-    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
 
     const other = await c.lib.addStory({ name: "Truyện riêng", voice: "fake-vi" });
     await c.lib.addChapter(other.slug, { input: await textFile(c.dir, "o.txt", chapterText(1)) });
     await run(c.lib);
     const d = await c.lib.setDefaults({ voice: "fake-en" });
     expect(d).toMatchObject({ affectedStories: 1, affectedChapters: 3 });
-    expect((await stateOf(other.slug))[0]!.state).toBe("co-video");
+    expect((await stateOf(other.slug))[0]!.state).toBe("co-audio");
     expect((await stateOf(s.slug))[0]!.reasons).toEqual(["giong-toc-do"]);
     await c.lib.setDefaults({ voice: "fake-vi" });
 
-    // a new thumbnail keeps the background, so nothing goes out of date
+    // neither a new thumbnail nor another background makes audio go out of date
     const png = join(c.lib.storyDir(s.slug), s.thumbnail);
     await c.lib.setStory(s.slug, { thumbnail: png });
-    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
-    // another background does
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
     const jpg = await makeJpeg();
     await c.lib.setStory(s.slug, { background: jpg });
-    expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["nen"] });
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
   });
 
   test("backgroundFromThumbnail:false stops following: a new thumbnail leaves the background alone (no video)", async () => {
@@ -162,7 +208,7 @@ describe("outdated detection", () => {
     expect((await c.lib.storyView(s.slug)).backgroundFromThumbnail).toBe(false);
     const r2 = await c.lib.setStory(s.slug, { thumbnail: await makeJpeg() });
     expect(r2.affectedChapters).toBe(0);
-    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
   });
 
   test("backgroundFromThumbnail:false together with background is accepted; true together with background is refused", async () => {
@@ -183,7 +229,7 @@ describe("outdated detection", () => {
   test("a rate written two ways is one setting", async () => {
     const { s } = await ready();
     await c.lib.setStory(s.slug, { rate: 1.0 });
-    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
   });
 
   test("an unknown voice is refused; no network only warns", async () => {
@@ -199,13 +245,13 @@ describe("outdated detection", () => {
   test("missing files are reported", async () => {
     const { s } = await ready();
     const st = await stateOf(s.slug);
-    await writeFile(join(c.lib.outDir(s.slug), `${st[0]!.videoFile}.mp4`), "x");
+    await writeFile(join(c.lib.outDir(s.slug), `${st[0]!.audioFile}.mp3`), "x");
     const { rm } = await import("node:fs/promises");
-    await rm(join(c.lib.outDir(s.slug), `${st[0]!.videoFile}.mp4`));
-    await rm(join(c.lib.outDir(s.slug), `${st[1]!.videoFile}.srt`));
+    await rm(join(c.lib.outDir(s.slug), `${st[0]!.audioFile}.mp3`));
+    await rm(join(c.lib.outDir(s.slug), `${st[1]!.audioFile}.srt`));
     const after = await stateOf(s.slug);
     expect(after[0]!.state).toBe("mat-file");
-    expect(after[1]).toMatchObject({ state: "co-video", notes: ["thiếu phụ đề"] });
+    expect(after[1]).toMatchObject({ state: "co-audio", notes: ["thiếu phụ đề"] });
   });
 });
 
@@ -485,7 +531,7 @@ describe("story description", () => {
     await run(c.lib);
     const r = await c.lib.setStory(s.slug, { description: "Khác" });
     expect(r.affectedChapters).toBe(0);
-    expect((await stateOf(s.slug))[0]!.state).toBe("co-video");
+    expect((await stateOf(s.slug))[0]!.state).toBe("co-audio");
     expect((await c.lib.listStories())[0]!.description).toBe("Khác");
     expect((await c.lib.setStory(s.slug, { description: "   " })).description).toBeNull();
     expect((await c.lib.addStory({ name: "Không mô tả" })).description).toBeNull();
@@ -540,17 +586,17 @@ describe("move, retitle, delete", () => {
     await run(c.lib);
     return { s, ids };
   }
-  const names = async (slug: string) => (await readdir(c.lib.outDir(slug))).filter((n) => n.endsWith(".mp4")).sort();
+  const names = async (slug: string) => (await readdir(c.lib.outDir(slug))).filter((n) => n.endsWith(".mp3")).sort();
 
   test("move renames files without making anything outdated; retitle renames only", async () => {
     const { s, ids } = await ready();
     const r = await c.lib.moveChapter(ids[2]!, 1);
     expect(r.warnings).toEqual([]);
-    expect(await names(s.slug)).toEqual(["00001 - Chương 3 Khởi đầu.mp4", "00002 - Chương 1 Khởi đầu.mp4", "00003 - Chương 2 Khởi đầu.mp4"]);
-    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    expect(await names(s.slug)).toEqual(["00001 - Chương 3 Khởi đầu.mp3", "00002 - Chương 1 Khởi đầu.mp3", "00003 - Chương 2 Khởi đầu.mp3"]);
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
     await c.lib.setChapter(ids[2]!, { title: "Mới/Tinh*?" });
-    expect(await names(s.slug)).toContain("00001 - Mới Tinh.mp4");
-    expect((await stateOf(s.slug)).every((x) => x.state === "co-video")).toBe(true);
+    expect(await names(s.slug)).toContain("00001 - Mới Tinh.mp3");
+    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
     await expect(c.lib.moveChapter(ids[0]!, 9)).rejects.toBeInstanceOf(InputError);
   });
 
@@ -571,45 +617,45 @@ describe("move, retitle, delete", () => {
     expect(r.warnings.length).toBeGreaterThan(0);
     const st = await stateOf(s2.slug);
     expect(st.find((x) => x.id === ids2[0])!.renamePending).toBe(true);
-    expect(st.every((x) => x.state === "co-video")).toBe(true);
+    expect(st.every((x) => x.state === "co-audio")).toBe(true);
     blocked = false;
     const r2 = await c.lib.setChapter(ids2[1]!, { title: "Hai" });
     expect(r2.warnings).toEqual([]);
     expect((await stateOf(s2.slug)).every((x) => !x.renamePending)).toBe(true);
-    expect(await names(s2.slug)).toEqual(["00001 - Chương 3 Khởi đầu.mp4", "00002 - Chương 1 Khởi đầu.mp4", "00003 - Hai.mp4"]);
+    expect(await names(s2.slug)).toEqual(["00001 - Chương 3 Khởi đầu.mp3", "00002 - Chương 1 Khởi đầu.mp3", "00003 - Hai.mp3"]);
   });
 
   test("files left as .tmp-<id> by a rename that died half way are put back and the rename finishes (D3)", async () => {
     const { s, ids } = await ready();
     const { rename, readdir: ls } = await import("node:fs/promises");
     const out = c.lib.outDir(s.slug);
-    const row = c.lib.db.get("SELECT video_file FROM chapters WHERE id = ?", ids[0]!)!;
-    const home = String(row.video_file);
+    const row = c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[0]!)!;
+    const home = String(row.audio_file);
     c.lib.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = 1 WHERE id = ?", "00009 - Đã đổi", ids[0]!);
     // the process died after step 1: the files sit under the temporary name
-    await rename(join(out, `${home}.mp4`), join(out, `.tmp-${ids[0]}.mp4`));
+    await rename(join(out, `${home}.mp3`), join(out, `.tmp-${ids[0]}.mp3`));
     const hadSrt = existsSync(join(out, `${home}.srt`));
     if (hadSrt) await rename(join(out, `${home}.srt`), join(out, `.tmp-${ids[0]}.srt`));
     const warnings = await c.lib.retryPending();
     expect(warnings).toEqual([]);
     const left = await ls(out);
     expect(left.filter((n) => n.startsWith(".tmp-"))).toEqual([]);
-    expect(left).toContain("00009 - Đã đổi.mp4");
+    expect(left).toContain("00009 - Đã đổi.mp3");
     if (hadSrt) expect(left).toContain("00009 - Đã đổi.srt");
-    expect(c.lib.db.get("SELECT video_file, rename_pending FROM chapters WHERE id = ?", ids[0]!)).toMatchObject({ video_file: "00009 - Đã đổi", rename_pending: 0 });
+    expect(c.lib.db.get("SELECT audio_file, rename_pending FROM chapters WHERE id = ?", ids[0]!)).toMatchObject({ audio_file: "00009 - Đã đổi", rename_pending: 0 });
   });
 
   test("a .tmp-<id> file next to the real one is not overwritten: both stay and a warning says so (D3)", async () => {
     const { s, ids } = await ready();
     const { writeFile: wf, readFile: rf } = await import("node:fs/promises");
     const out = c.lib.outDir(s.slug);
-    const home = String(c.lib.db.get("SELECT video_file FROM chapters WHERE id = ?", ids[0]!)!.video_file);
+    const home = String(c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[0]!)!.audio_file);
     c.lib.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = 1 WHERE id = ?", "00009 - Đã đổi", ids[0]!);
-    await wf(join(out, `.tmp-${ids[0]}.mp4`), "giữ lại");
+    await wf(join(out, `.tmp-${ids[0]}.mp3`), "giữ lại");
     const warnings = await c.lib.retryPending();
-    expect(warnings.join("\n")).toContain(`.tmp-${ids[0]}.mp4`);
-    expect(await rf(join(out, `.tmp-${ids[0]}.mp4`), "utf8")).toBe("giữ lại");
-    expect(existsSync(join(out, `${home}.mp4`))).toBe(true);
+    expect(warnings.join("\n")).toContain(`.tmp-${ids[0]}.mp3`);
+    expect(await rf(join(out, `.tmp-${ids[0]}.mp3`), "utf8")).toBe("giữ lại");
+    expect(existsSync(join(out, `${home}.mp3`))).toBe(true);
   });
 
   test("deleting a chapter removes its files and cache, shifts positions, drops it from jobs", async () => {
@@ -620,7 +666,7 @@ describe("move, retitle, delete", () => {
     await c.lib.deleteChapter(ids[1]!);
     expect(existsSync(c.lib.textPath(s.slug, ids[1]!))).toBe(false);
     expect(existsSync(c.lib.workDir(ids[1]!))).toBe(false);
-    expect(await names(s.slug)).toEqual(["00001 - Chương 1 Khởi đầu.mp4", "00002 - Chương 3 Khởi đầu.mp4"]);
+    expect(await names(s.slug)).toEqual(["00001 - Chương 1 Khởi đầu.mp3", "00002 - Chương 3 Khởi đầu.mp3"]);
     const j = c.lib.getJob(job.jobId);
     expect(j.items.find((i) => i.status === "bo-qua")).toBeTruthy();
     expect((await stateOf(s.slug)).map((x) => x.position)).toEqual([1, 2]);
@@ -634,7 +680,7 @@ describe("move, retitle, delete", () => {
     await run(c.lib);
     const mixed = c.lib.createJob({ story: s.slug });
     const r = await c.lib.deleteStory(s.slug);
-    expect(r.deletedVideos).toBe(3);
+    expect(r.deletedAudios).toBe(3);
     expect(existsSync(c.lib.storyDir(s.slug))).toBe(false);
     expect(() => c.lib.getJob(mixed.jobId)).toThrow(NotFound);
     expect((await c.lib.showChapter(oc!)).story).toBe(other.slug);
@@ -657,7 +703,7 @@ describe("ensureOutDir", () => {
 });
 
 describe("a voice is a provider + voice pair", () => {
-  async function withVideos(n = 1) {
+  async function withAudio(n = 1) {
     c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
     const s = await addStory();
     await addChapters(s.slug, n);
@@ -670,9 +716,9 @@ describe("a voice is a provider + voice pair", () => {
     expect(await c.lib.showStory(s.slug)).toMatchObject({ provider: null, voice: null, effectiveProvider: "edge" });
   });
 
-  test("a video made through the fake provider records the effective provider, not 'fake'", async () => {
-    await withVideos();
-    expect(c.lib.db.get("SELECT video_provider AS p FROM chapters")!.p).toBe("edge");
+  test("audio made through the fake provider records the effective provider, not 'fake'", async () => {
+    await withAudio();
+    expect(c.lib.db.get("SELECT audio_provider AS p FROM chapters")!.p).toBe("edge");
   });
 
   test("story with voice but no provider takes the default provider, and keeps its own afterwards", async () => {
@@ -685,21 +731,13 @@ describe("a voice is a provider + voice pair", () => {
   });
 
   test("changing story provider marks outdated", async () => {
-    const s = await withVideos(1);
+    const s = await withAudio(1);
     expect(c.lib.previewStory(s.slug, { provider: "fake", voice: "fake-vi" }).affectedChapters).toBe(1);
     const r = await c.lib.setStory(s.slug, { provider: "fake", voice: "fake-vi" });
     expect(r.affectedChapters).toBe(1);
     expect((await stateOf(s.slug))[0]).toMatchObject({ state: "lech", reasons: ["giong-toc-do"] });
     await c.lib.setStory(s.slug, { voice: null });
-    expect((await stateOf(s.slug))[0]!.state).toBe("co-video");
-  });
-
-  test("a video with no recorded provider counts as Edge", async () => {
-    const s = await withVideos(1);
-    c.lib.db.run("UPDATE chapters SET video_provider = NULL");
-    expect((await stateOf(s.slug))[0]!.state).toBe("co-video");
-    c.lib.db.run("UPDATE settings SET provider = 'fake'");
-    expect((await stateOf(s.slug))[0]!.state).toBe("lech");
+    expect((await stateOf(s.slug))[0]!.state).toBe("co-audio");
   });
 
   test("a provider that does not exist, or is not a TTS provider, is InputError", async () => {
@@ -741,7 +779,7 @@ describe("a voice is a provider + voice pair", () => {
   });
 
   test("previewStory understands the pair too", async () => {
-    const s = await withVideos(1);
+    const s = await withAudio(1);
     expect(c.lib.previewStory(s.slug, { voice: "fake-vi" }).affectedChapters).toBe(0);
     expect(c.lib.previewStory(s.slug, { provider: "fake", voice: "fake-vi" }).affectedChapters).toBe(1);
     expect(c.lib.previewStory(s.slug, { provider: null }).affectedChapters).toBe(0);
@@ -757,7 +795,7 @@ describe("a voice is a provider + voice pair", () => {
   });
 
   test("changing the default provider marks the stories that follow it", async () => {
-    const s = await withVideos(2);
+    const s = await withAudio(2);
     const pre = c.lib.previewDefaults({ provider: "fake", voice: "fake-vi" });
     expect(pre).toMatchObject({ affectedChapters: 2, affectedStories: 1 });
     expect(await c.lib.setDefaults({ provider: "fake", voice: "fake-vi" })).toMatchObject({ affectedChapters: 2, affectedStories: 1 });
@@ -811,7 +849,7 @@ describe("changing the default voice with stories kept on the old one", () => {
     await run(c.lib);
     const r = await c.lib.setDefaults({ provider: "fake", voice: "fake-en", keep: ["b"] });
     expect(r).toMatchObject({ affectedChapters: 0, affectedStories: 0 });
-    expect((await stateOf("b"))[0]!.state).toBe("co-video");
+    expect((await stateOf("b"))[0]!.state).toBe("co-audio");
   });
 
   test("keep naming a pinned story or an unknown one is an InputError and changes nothing", async () => {

@@ -47,10 +47,10 @@ import {
 } from "./view";
 
 test("videoBadge", () => {
-  expect(videoBadge({ state: "co-video", reasons: [], notes: [] })).toEqual({ tone: "ok", text: "Có video" });
-  expect(videoBadge({ state: "lech", reasons: ["noi-dung", "nen"], notes: [] })).toEqual({ tone: "warn", text: "Lệch: nội dung, nền" });
+  expect(videoBadge({ state: "co-audio", reasons: [], notes: [] })).toEqual({ tone: "ok", text: "Có video" });
+  expect(videoBadge({ state: "lech", reasons: ["noi-dung", "giong-toc-do"], notes: [] })).toEqual({ tone: "warn", text: "Lệch: nội dung, giọng/tốc độ" });
   expect(videoBadge({ state: "mat-file", reasons: [], notes: ["x"] })).toEqual({ tone: "warn", text: "Mất file video (x)" });
-  expect(videoBadge({ state: "chua-co", reasons: [], notes: [] })).toEqual({ tone: "none", text: "Chưa có video" });
+  expect(videoBadge({ state: "chua-co-audio", reasons: [], notes: [] })).toEqual({ tone: "none", text: "Chưa có video" });
 });
 test("audioBadge", () => {
   const H = 3_600_000;
@@ -72,12 +72,12 @@ test("jobBadge", () => {
   expect(jobBadge({ jobId: 6, status: "loi", done: 0, total: 0, error: null })).toEqual({ tone: "err", text: "Lỗi ở job #6" });
 });
 test("storyStats đếm lệch (lech + mat-file) và lỗi", () => {
-  expect(storyStats([{ state: "lech", job: null }, { state: "mat-file", job: null }, { state: "chua-co", job: { status: "loi" } }, { state: "co-video", job: { status: "cho" } }])).toEqual({ outdated: 2, failed: 1 });
+  expect(storyStats([{ state: "lech", job: null }, { state: "mat-file", job: null }, { state: "chua-co-audio", job: { status: "loi" } }, { state: "co-audio", job: { status: "cho" } }])).toEqual({ outdated: 2, failed: 1 });
 });
 test("cardFacts", () => {
-  expect(cardFacts({ slug: "a", chapters: 58, withVideo: 42, outdated: 1 }, "a")).toEqual({ ratio: 42 / 58, full: false, running: true });
-  expect(cardFacts({ slug: "b", chapters: 30, withVideo: 30, outdated: 0 }, null)).toEqual({ ratio: 1, full: true, running: false });
-  expect(cardFacts({ slug: "c", chapters: 0, withVideo: 0, outdated: 0 }, "a")).toEqual({ ratio: 0, full: false, running: false });
+  expect(cardFacts({ slug: "a", chapters: 58, withAudio: 42, outdated: 1 }, "a")).toEqual({ ratio: 42 / 58, full: false, running: true });
+  expect(cardFacts({ slug: "b", chapters: 30, withAudio: 30, outdated: 0 }, null)).toEqual({ ratio: 1, full: true, running: false });
+  expect(cardFacts({ slug: "c", chapters: 0, withAudio: 0, outdated: 0 }, "a")).toEqual({ ratio: 0, full: false, running: false });
 });
 test("jobsHeadline", () => {
   expect(jobsHeadline([{ status: "dang-chay" }, { status: "cho" }, { status: "xong" }])).toBe("1 đang chạy, 1 đang chờ");

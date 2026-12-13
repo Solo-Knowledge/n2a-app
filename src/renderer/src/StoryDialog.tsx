@@ -50,7 +50,7 @@ export type StoryForEdit = {
   chapterList: unknown[];
   backgroundFromThumbnail: boolean;
   /** Chapters that already have a video: the hint under the background box counts them. */
-  videoCount: number;
+  audioCount: number;
 };
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
@@ -267,7 +267,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
   const labels = Object.fromEntries((groups ?? []).map((g) => [g.name, g.label]));
 
   const bgHintText = story
-    ? bgHint({ checked: bgFromThumb, thumbChanged: thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name }), videos: story.videoCount })
+    ? bgHint({ checked: bgFromThumb, thumbChanged: thumbWillChange({ picked: thumb !== undefined, generated: story.thumbnailGenerated, oldName: story.name, newName: name }), videos: story.audioCount })
     : null;
   // A picked file that cannot be shown (not an image, too big) counts as not picked: it is never sent to be saved.
   const thumbOk = thumbError ? undefined : thumb;

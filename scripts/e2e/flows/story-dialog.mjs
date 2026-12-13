@@ -5,9 +5,9 @@ import { nav, ok, run } from "../lib/harness.mjs";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 await run("d3-story-dialog", async (h) => {
   const { page } = h;
-  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 1 || true);
+  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 1 || true);
   await nav(page, "Thư viện"); await page.locator(".story-card").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 1, null, { timeout: 90_000 });
+  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 1, null, { timeout: 90_000 });
   const bgFlag = () => h.db((d) => d.prepare("SELECT bg_from_thumbnail v FROM stories").get().v);
   const reasons = async () => (await h.tools.status(h.lib, "truyen-thu", h.env)).stories[0].chapters.flatMap((c) => c.reasons);
   const open = async () => { await page.getByRole("button", { name: "Sửa truyện" }).click(); const e = page.getByRole("dialog", { name: "Sửa truyện" }); await e.waitFor(); return e; };
