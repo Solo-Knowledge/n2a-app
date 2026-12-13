@@ -1,5 +1,7 @@
 # CI cho e2e app (đợt 1, E2E-03)
 
+> **[2026-12-13]** Đã áp dụng: job `e2e-app` (có thêm bước `test:e2e:flows`) và `timeout-minutes` của `check` nằm trong `ci.yml`. Phần dưới giữ làm lịch sử.
+
 Bot không sửa được `.github/workflows/`, nên hai thay đổi dưới đây cần người có quyền ghi workflow dán vào `.github/workflows/ci.yml`. Test chạy `scripts/e2e/app.mjs` với Electron thật dưới Xvfb; một lần chạy khoảng một phút trên máy dev.
 
 ## Khối 1: job mới

@@ -1,6 +1,18 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".gitignore"
+      - ".gitattributes"
+      - ".github/workflows/claude-code.yml"
+      - ".github/workflows/network.yml"
+      - ".github/workflows/execute-plan.yml"
+      - ".github/workflows/installer.yml"
+      - ".github/actions/plan-runner-setup/**"
   pull_request:
     paths-ignore:
       - "docs/**"
@@ -10,12 +22,16 @@ on:
       - ".github/workflows/claude-code.yml"
       - ".github/workflows/network.yml"
       - ".github/workflows/execute-plan.yml"
+      - ".github/workflows/installer.yml"
       - ".github/actions/plan-runner-setup/**"
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -24,6 +40,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       # CI only builds the app, it never launches Electron.
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
@@ -37,3 +54,22 @@ jobs:
       # typecheck → test → build app → build e2e tools → smoke
       - run: npm run check
 
+  e2e-app:
+    # End-to-end with real Electron under Xvfb (scripts/e2e/app.mjs, worker-fail.mjs, flows/). Linux only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The app tests launch Electron, so (unlike `check`) the binary must be downloaded.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:e2e-tools
+      - run: npm run build:app
+      # N2A_PROVIDER=fake is set by the scripts themselves; --no-sandbox is added on Linux.
+      - run: xvfb-run -a npm run test:e2e:app
+      - run: xvfb-run -a npm run test:e2e:flows
