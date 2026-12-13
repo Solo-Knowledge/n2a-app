@@ -12,9 +12,6 @@ files:
   - "!node_modules/ffprobe-static/**"
 extraResources:
   - { from: dist/installer-stage/resources, to: . }
-extraFiles:
-  # Console launcher: only this folder goes into PATH.
-  - { from: dist/installer-stage/bin, to: bin }
 win:
   target: [{ target: nsis, arch: [x64] }]
   icon: assets/icon.ico
@@ -31,7 +28,6 @@ nsis:
   deleteAppDataOnUninstall: false
   include: installer/installer.nsh
   artifactName: n2a-setup-${version}-${env.N2A_COMMIT}.${ext}
-# The CLI needs runAsNode (ELECTRON_RUN_AS_NODE=1 from the launcher): never turn this fuse off.
 electronFuses:
-  runAsNode: true
+  runAsNode: false
   enableNodeCliInspectArguments: false

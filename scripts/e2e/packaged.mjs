@@ -2,19 +2,26 @@
 //   Linux: npm run build:app && npm run build:e2e-tools && xvfb-run -a npm run test:e2e:packaged   (not part of CI: it is for when the packaging changes)
 // Checks what only a packaged build decides: no DevTools (F12 and Ctrl+Shift+I included), no Reload/DevTools menu items,
 // a Vietnamese menu with Trợ giúp, and an About box without a link.
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import ffmpegStatic from "ffmpeg-static";
+import ffprobeStatic from "ffprobe-static";
 import { _electron as electron } from "playwright-core";
 import { libToolsFile } from "../paths.mjs";
 
 const exe = process.argv[2] ?? resolve("dist/packaged-linux/linux-unpacked/n2a");
 const dir = mkdtempSync(join(tmpdir(), "n2a-pk-"));
-const env = { ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake" };
+const env = { ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake", N2A_FFMPEG: ffmpegStatic, N2A_FFPROBE: ffprobeStatic.path };
 delete env.N2A_LIBRARY;
 const t = await import(pathToFileURL(resolve(libToolsFile)).href);
-await t.initLibrary(join(dir, "lib"), env);
+const lib = join(dir, "lib");
+await t.initLibrary(lib, env);
+const story = await t.addStory(lib, { name: "Truyện đóng gói" }, env);
+const chapterFile = join(dir, "1.txt");
+writeFileSync(chapterFile, "Chương 1: Tên\n\nĐây là chương thử. Trời hôm nay rất đẹp.\n", "utf8");
+await t.addChapter(lib, story.slug, chapterFile, env);
 
 let failed = 0;
 const ok = (c, m) => { console.log(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) failed++; };
@@ -47,6 +54,17 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.openDevTools({ mode: "detach" }));
   await page.waitForTimeout(2500);
   ok(!(await devtoolsOpen()), "DevTools không mở được (phím tắt và openDevTools() từ main)");
+
+  const deadline = Date.now() + 60_000;
+  let state;
+  while (Date.now() < deadline) {
+    state = (await t.status(lib, undefined, env)).stories[0].chapters[0].state;
+    if (state === "co-video") break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  ok(state === "co-video", `tiến trình nền của bản đóng gói chạy xong một chương (runAsNode tắt): ${state}`);
+  const thumb = (await t.showStory(lib, story.slug, env)).thumbnail;
+  ok(existsSync(join(lib, story.slug, thumb)), "thumbnail tự tạo có file (font tìm thấy trong bản đóng gói)");
 } finally {
   await app?.close().catch(() => {});
 }

@@ -12,3 +12,7 @@ files:
 linux:
   target: [{ target: dir, arch: [x64] }]
   executableName: n2a
+# Same fuses as electron-builder.yml, except enableNodeCliInspectArguments: Playwright launches Electron through --inspect, so it must stay on here.
+electronFuses:
+  runAsNode: false
+  enableNodeCliInspectArguments: true
