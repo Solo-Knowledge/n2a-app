@@ -28,6 +28,82 @@ async function story(n: number, auto = true, name = "Truyện thử", long = fal
   return { s, ids };
 }
 
+describe("range jobs", () => {
+  /** A 5-chapter story with no auto job where only chapter 3 has audio (`co-audio`). */
+  async function rangeStory() {
+    const { s, ids } = await story(5, false);
+    c.lib.createJob({ story: s.slug, chapters: [ids[2]!] });
+    await run(c.lib);
+    expect((await c.lib.showStory(s.slug)).chapterList.map((x) => x.state)).toEqual(["chua-co-audio", "chua-co-audio", "co-audio", "chua-co-audio", "chua-co-audio"]);
+    return { s, ids };
+  }
+
+  test("range job 2–5 takes 2, 4, 5 and reports alreadyDone 1", async () => {
+    const { s, ids } = await rangeStory();
+    const j = c.lib.createJob({ story: s.slug, range: { from: 2, to: 5 } });
+    expect(j.chapters).toEqual([ids[1], ids[3], ids[4]]);
+    expect(j.alreadyDone).toBe(1);
+    expect(j.skipped).toEqual([]);
+  });
+
+  test("range job includes lech and mat-file chapters in the range", async () => {
+    const { s, ids } = await story(3, false);
+    c.lib.createJob({ story: s.slug });
+    await run(c.lib);
+    await c.lib.updateChapter(ids[0]!, await textFile(c.dir, "moi.txt", chapterText(1, "Thêm chữ. ")));
+    const name = String(c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[1]!)!.audio_file);
+    const { rm } = await import("node:fs/promises");
+    await rm(join(c.lib.outDir(s.slug), `${name}.mp3`));
+    expect((await c.lib.showStory(s.slug)).chapterList.map((x) => x.state)).toEqual(["lech", "mat-file", "co-audio"]);
+    const j = c.lib.createJob({ story: s.slug, range: { from: 1, to: 3 } });
+    expect(j.chapters).toEqual([ids[0], ids[1]]);
+    expect(j.alreadyDone).toBe(1);
+  });
+
+  test("range job whose chapters all have audio is an InputError \"Các chương 3–3 đều đã có audio.\"", async () => {
+    const { s } = await rangeStory();
+    expect(() => c.lib.createJob({ story: s.slug, range: { from: 3, to: 3 } })).toThrow(new InputError("Các chương 3–3 đều đã có audio."));
+  });
+
+  test.each([[0, 2], [3, 2], [1, 6], [1.5, 2], [Number.NaN, 2]])("range job rejects bad ranges (%s–%s)", async (from, to) => {
+    const { s } = await story(5, false);
+    expect(() => c.lib.createJob({ story: s.slug, range: { from, to } })).toThrow(new InputError(`Khoảng chương không hợp lệ: ${from}–${to} (truyện có 5 chương).`));
+    expect(c.lib.listJobs()).toHaveLength(0);
+  });
+
+  test("range job needs a story", () => {
+    expect(() => c.lib.createJob({ range: { from: 1, to: 2 } })).toThrow(InputError);
+  });
+
+  test("range job skips chapters already in another unfinished job", async () => {
+    const { s, ids } = await rangeStory();
+    const j1 = c.lib.createJob({ story: s.slug, chapters: [ids[3]!] });
+    const j = c.lib.createJob({ story: s.slug, range: { from: 1, to: 5 } });
+    expect(j.chapters).toEqual([ids[0], ids[1], ids[4]]);
+    expect(j.skipped).toEqual([{ chapterId: ids[3], jobId: j1.jobId, reason: `chương ${ids[3]} đã có trong job #${j1.jobId}` }]);
+    expect(j.alreadyDone).toBe(1);
+  });
+
+  test("range job counts alreadyDone at creation time only", async () => {
+    const { s, ids } = await rangeStory();
+    const j = c.lib.createJob({ story: s.slug, range: { from: 1, to: 5 } });
+    expect(j.alreadyDone).toBe(1);
+    await c.lib.setStory(s.slug, { rate: 1.2 });
+    const fake = new FakeProvider();
+    const { summary } = await run(c.lib, fake);
+    expect(summary).toMatchObject({ done: 4, failed: 0 });
+    expect(c.lib.getJob(j.jobId).items.map((i) => i.chapterId)).toEqual([ids[0], ids[1], ids[3], ids[4]]);
+    expect(fake.calls.some((t) => t.includes("Mã3."))).toBe(false);
+    expect((await c.lib.showStory(s.slug)).chapterList.map((x) => x.state)).toEqual(["co-audio", "co-audio", "lech", "co-audio", "co-audio"]);
+  });
+
+  test("other createJob modes report alreadyDone 0", async () => {
+    const { s, ids } = await story(2, false);
+    expect(c.lib.createJob({ story: s.slug, chapters: [ids[0]!] }).alreadyDone).toBe(0);
+    expect(c.lib.createJob({ story: s.slug }).alreadyDone).toBe(0);
+  });
+});
+
 describe("job rules", () => {
   test("a chapter already in an unfinished job is skipped; nothing left = InputError", async () => {
     const { s, ids } = await story(3, false);

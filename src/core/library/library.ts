@@ -1446,7 +1446,31 @@ export class Library {
     });
   }
 
-  createJob(p: { story?: string; chapters?: number[]; missing?: boolean }) {
+  /**
+   * `range` (needs `story`): chapters at positions from..to that do not have up-to-date audio (`co-audio` ones are left out and
+   * counted in `alreadyDone`, at creation time only). `alreadyDone` is 0 in every other mode.
+   */
+  createJob(p: { story?: string; chapters?: number[]; missing?: boolean; range?: { from: number; to: number } }): {
+    jobId: number;
+    chapters: number[];
+    skipped: { chapterId: number; jobId: number; reason: string }[];
+    alreadyDone: number;
+  } {
+    if (p.range) {
+      if (p.story === undefined) throw new InputError("Cần chọn truyện để tạo job theo khoảng chương.");
+      const s = this.storyRow(p.story);
+      const { from, to } = p.range;
+      const n = this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", s.id)!.n as number;
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || from > to || to > n) {
+        throw new InputError(`Khoảng chương không hợp lệ: ${from}–${to} (truyện có ${n} chương).`);
+      }
+      const defaults = this.settingsRow();
+      const active = this.cacheInUse();
+      const rows = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND position BETWEEN ? AND ? ORDER BY position", s.id, from, to);
+      const ids = rows.filter((c) => this.chapterStatus(c, s, defaults, active).state !== "co-audio").map((c) => c.id as number);
+      if (ids.length === 0) throw new InputError(`Các chương ${from}–${to} đều đã có audio.`);
+      return { ...this.createJobFrom(ids), alreadyDone: rows.length - ids.length };
+    }
     let ids: number[];
     if (p.missing) {
       const sql = "SELECT c.id FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.audio_file IS NULL";
@@ -1471,7 +1495,7 @@ export class Library {
         ids = [...new Set(p.chapters)];
       } else ids = all;
     }
-    return this.createJobFrom(ids);
+    return { ...this.createJobFrom(ids), alreadyDone: 0 };
   }
 
   /** Puts failed chapters (or one chapter) back to `cho`; a finished job goes to the end of the queue. */

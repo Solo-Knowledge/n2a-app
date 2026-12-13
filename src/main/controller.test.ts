@@ -352,6 +352,21 @@ test("auto job runs by itself; edit makes it outdated; redo creates a one-chapte
   expect(await readdir(join(dir, "lib", "truyen-a", "out"))).toHaveLength(4);
 });
 
+test("createRangeJob goes through to the library", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt", "2.txt", "3.txt"));
+  const ids: number[] = (await call("story", "truyen-a")).chapterList.map((c: any) => c.id);
+  const job = await call("createRangeJob", "truyen-a", 2, 3);
+  expect(job).toMatchObject({ chapters: [ids[1], ids[2]], skipped: [], alreadyDone: 0 });
+  const bad = await ctl.invoke("createRangeJob", ["truyen-a", 0, 2]);
+  expect(bad.ok).toBe(false);
+  expect(!bad.ok && bad.error.message).toBe("Khoảng chương không hợp lệ: 0–2 (truyện có 3 chương).");
+  expect((await ctl.invoke("createRangeJob", ["truyen-a", "1", 2])).ok).toBe(false);
+  expect((await ctl.invoke("createRangeJob", [42, 1, 2])).ok).toBe(false);
+});
+
 test("previews warn before a change makes videos outdated", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện A" });

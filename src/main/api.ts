@@ -346,6 +346,7 @@ export function makeApi(c: Controller) {
 
     // ---- jobs ----
     createJob: (story: unknown, chapters: unknown) => lib().createJob({ story: str(story, "Truyện"), chapters: ints(chapters, "Chương") }),
+    createRangeJob: (story: unknown, from: unknown, to: unknown) => lib().createJob({ story: str(story, "Truyện"), range: { from: int(from, "Chương đầu"), to: int(to, "Chương cuối") } }),
     createMissingJob: (story: unknown) => lib().createJob({ story: optStr(story), missing: true }),
     jobs: () => lib().listJobs(),
     job: (id: unknown) => lib().getJob(int(id, "Job")),
