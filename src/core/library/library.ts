@@ -1316,22 +1316,46 @@ export class Library {
    * in one step, then deletes it. A rename that fails (Windows locking a file) leaves the folder alone: "skipped".
    * `expired` mode also needs the last use to be older than the keep hours; `all` does not.
    * "gone" = someone else removed it first (not counted).
-   * Two sweeps of this process never work on the same folder at once: on Windows a rename goes through an open
+   * Two sweeps (of this process or another) never work on the same folder at once: each first claims the name by
+   * creating `.work/.claims/<name>`, which only one can do. Without it, on Windows a rename goes through an open
    * handle, so a second rename started before the first one finished moves the folder again instead of failing
-   * with ENOENT, and both would count it.
+   * with ENOENT, and both sweeps would count it.
    */
   private async removeWorkEntry(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
-    if (this.removingWork.has(name)) return { outcome: "gone", bytes: 0 };
-    this.removingWork.add(name);
+    const claim = await this.claimWorkEntry(name);
+    if (!claim) return { outcome: "gone", bytes: 0 };
     try {
       return await this.removeWorkEntryNow(name, mode);
     } finally {
-      this.removingWork.delete(name);
+      await rm(claim, { force: true, recursive: true }).catch(() => {});
     }
   }
 
-  /** Cache folders a sweep or clean of this process is removing right now. */
-  private readonly removingWork = new Set<string>();
+  /**
+   * Claims a cache folder for removal: the claim folder's path, or null when another sweep holds it.
+   * A claim older than 10 minutes was left by a process that died: it is taken over.
+   */
+  private async claimWorkEntry(name: string): Promise<string | null> {
+    const claims = join(this.root, ".work", ".claims");
+    const claim = join(claims, name);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await mkdir(claims, { recursive: true });
+        await mkdir(claim);
+        return claim;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) return null;
+        try {
+          // File times are wall-clock time, not `this.now()`.
+          if (Date.now() - (await stat(claim)).mtimeMs < 10 * 60_000) return null;
+          await rm(claim, { force: true, recursive: true });
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
 
   private async removeWorkEntryNow(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
     const dir = join(this.root, ".work", name);

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { PermanentProviderError, ProviderNotConfigured, TransientProviderError } from "../providers/base";
 import { FakeProvider } from "../providers/fake";
 import { Busy, InputError } from "./errors";
-import type { LibraryOptions } from "./library";
+import { type LibraryOptions, openLibrary } from "./library";
 import { chapterText, type Ctx, makeLibrary, run, textFile } from "./test-helpers";
 import { runQueue } from "./worker";
 
@@ -334,12 +334,12 @@ describe("cache sweep and clean (spec 2026-12-04-file-tam-giu-lai)", () => {
     expect(a.freedBytes + b.freedBytes).toBe(300);
   });
 
-  test("two concurrent sweeps count a folder once even when rename follows the folder (Windows)", async () => {
+  test("two libraries sweeping at once count a folder once even when rename follows the folder (Windows)", async () => {
     // Windows renames through an open handle: a second rename of the same folder, opened before the first one
     // finished, moves it again from wherever it went instead of failing with ENOENT.
     const { rename } = await import("node:fs/promises");
     const handles = new Map<string, { at: string }>();
-    await clocked({
+    const fsOps: LibraryOptions["fsOps"] = {
       rename: async (from, to) => {
         // "Open" the folder when the call starts; the handle keeps pointing at it wherever it moves.
         const open = handles.get(from);
@@ -352,12 +352,20 @@ describe("cache sweep and clean (spec 2026-12-04-file-tam-giu-lai)", () => {
         await rename(h.at, to);
         h.at = to;
       },
-    });
+    };
+    await clocked(fsOps);
     const { ids } = await story(3, false);
     for (const id of ids) await mkWork(id, 500);
-    const [a, b] = await Promise.all([c.lib.sweepWork(), c.lib.sweepWork()]);
-    expect(a.removed + b.removed).toBe(3);
-    expect(a.freedBytes + b.freedBytes).toBe(300);
+    // A second Library on the same folder stands for another process: nothing in memory is shared.
+    const other = openLibrary(c.lib.root, { now: () => t, fsOps, processName: "other" });
+    try {
+      const [a, b] = await Promise.all([c.lib.sweepWork(), other.sweepWork()]);
+      expect(a.removed + b.removed).toBe(3);
+      expect(a.freedBytes + b.freedBytes).toBe(300);
+      expect(readdirSync(join(c.lib.root, ".work", ".claims"))).toEqual([]);
+    } finally {
+      other.close();
+    }
   });
 
   test("a clock going backwards does not expire a chapter", async () => {
