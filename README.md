@@ -10,7 +10,7 @@
 2. Chạy file đó. Không cần quyền admin; n2a cài vào `%LOCALAPPDATA%\Programs\n2a`, có lối tắt ở Start menu (và desktop). Không cần cài Node hay ffmpeg.
 3. Mở n2a từ Start menu, chọn thư mục thư viện. Thư viện tạo bằng bản trước giai đoạn 5 (khi chương còn ra `.mp4`) không mở được nữa: n2a báo "thư viện cũ" và để bạn chọn hoặc tạo thư mục khác; file cũ của bạn không bị sửa.
 
-Cài đè bản mới lên bản cũ không làm mất thư viện hay cấu hình.
+Cài đè bản mới lên bản cũ không làm mất cấu hình, và giữ được thư viện tạo từ giai đoạn 5 trở đi (thư viện cũ hơn xem bước 3).
 
 ## Dùng hằng ngày
 
