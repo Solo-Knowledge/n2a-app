@@ -1,0 +1,2 @@
+# Task 5 report
+Done per brief: removed EXIT_CODES, resolveLibraryPath (+ its test), processName now "app"|"other" (default "app"), queueView treats any runner.name !== "app" as another process (legacy "cli" row tested), CLI mentions removed from comments/messages in src. Fixed providers/index.ts:18 comment. N2A_FAKE_DELAY_MS is still used (index.ts and registry.test.ts), so kept. Full `npm run check` passed.
