@@ -198,7 +198,12 @@ export function openDb(path: string, create: boolean): Db {
   raw.exec("PRAGMA busy_timeout = 5000");
   enableWal(raw);
   raw.exec("PRAGMA foreign_keys = ON");
-  migrate(db, Number((db.get("PRAGMA user_version") as Row).user_version));
+  try {
+    migrate(db, Number((db.get("PRAGMA user_version") as Row).user_version));
+  } catch (e) {
+    db.close();
+    throw e;
+  }
   return db;
 }
 
@@ -206,11 +211,15 @@ export function openDb(path: string, create: boolean): Db {
  * Applies the migrations after `knownVersion`. Each step reads `user_version` again inside its write transaction:
  * another process may have applied it between our read and our lock (two first launches at once), and a second
  * `CREATE TABLE` would fail with a raw SQLite error. A new database (`knownVersion` 0) starts at the base step.
+ * A version from before phase 5 (1..8) is refused with `LibraryTooOld`, also when an older n2a migrated the file
+ * between `openDb`'s check and our lock.
  */
 export function migrate(db: Db, knownVersion: number): void {
+  if (knownVersion > 0 && knownVersion < BASE_VERSION) throw new LibraryTooOld();
   for (let v = Math.max(knownVersion, BASE_VERSION - 1); v < SCHEMA_VERSION; v++) {
     db.tx(() => {
       const now = Number((db.get("PRAGMA user_version") as Row).user_version);
+      if (now > 0 && now < BASE_VERSION) throw new LibraryTooOld();
       if (now >= v + 1) return; // already applied by someone else
       db.exec(MIGRATIONS[v - (BASE_VERSION - 1)]!);
       db.exec(`PRAGMA user_version = ${v + 1}`);

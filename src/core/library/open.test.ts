@@ -95,3 +95,16 @@ test("migrate skips steps another process already applied (CB-04)", async () => 
   expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(SCHEMA_VERSION);
   db.close();
 });
+
+test.each([0, 8])(
+  "migrate refuses a library an old n2a migrated to 1..8 after we read it (known %i), instead of a raw SQLite error",
+  async (known) => {
+    const path = join(dir, "race.db");
+    const db = openDb(path, true);
+    // an older build won the race: it created the tables and left user_version at 8 before we took the lock
+    db.run("PRAGMA user_version = 8");
+    expect(() => migrate(db, known)).toThrow(LibraryTooOld);
+    expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(8);
+    db.close();
+  },
+);
