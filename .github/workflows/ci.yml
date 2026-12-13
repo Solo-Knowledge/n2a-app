@@ -9,6 +9,8 @@ on:
       - ".gitattributes"
       - ".github/workflows/claude-code.yml"
       - ".github/workflows/network.yml"
+      - ".github/workflows/execute-plan.yml"
+      - ".github/actions/plan-runner-setup/**"
   workflow_dispatch:
 
 concurrency:

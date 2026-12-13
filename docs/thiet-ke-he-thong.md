@@ -1,7 +1,9 @@
 # Tài liệu thiết kế hệ thống — n2a
 
 > Phiên bản: 0.0.0 (giai đoạn 2) · Cập nhật: 2026-11-30
-> Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Spec giai đoạn 1a](superpowers/specs/2026-11-30-n2a-phase-1a-design.md) · [Lộ trình](superpowers/specs/2026-11-30-n2a-roadmap-design.md)
+> Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Roadmap](ROADMAP.md)
+>
+> **[2026-12-13]** Tài liệu mô tả code hiện tại. Theo [roadmap](ROADMAP.md): CLI (mục 3.1, mục 8) bị xoá ở giai đoạn 4; đầu ra `.mp4` theo chương đổi thành `.mp3` + `.srt` ở giai đoạn 5. Cập nhật tài liệu này khi làm các giai đoạn đó.
 
 ## 1. Mục đích
 
@@ -278,7 +280,7 @@ Mã ở `src/core/subtitles/` (`timeline.ts`, `srt.ts`) và `src/core/output-fil
 
 ## 8. Thư viện, job và CLI (giai đoạn 2)
 
-Spec: [giai đoạn 2](superpowers/specs/2026-11-30-n2a-phase-2-design.md). Định dạng `--json` và mã thoát: [cli-json.md](cli-json.md).
+Spec: [giai đoạn 2](superpowers/specs/2026-11-30-n2a-phase-2-design.md). (Hợp đồng `--json` của CLI, `cli-json.md`, đã xoá ngày 2026-12-13 vì CLI sẽ bỏ ở giai đoạn 4.)
 
 ```
 cli/library-cli.ts ─▶ core/library ─▶ core/pipeline ─▶ core/text, providers/base, media, subtitles

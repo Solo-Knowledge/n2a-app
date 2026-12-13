@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "965a58f5-fe64-4a06-8334-47316c77a3de",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/candidate.json",
+  "output": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/n2a-architecture.html",
+  "specification": {
+    "sha256": "325ee851d24ef4a1b801f77314fb83712dd2b3ca64d7d419fbc4a7df29b6ed7c",
+    "bytes": 8295
+  },
+  "artifact": {
+    "sha256": "ea822f915900ab2a3780b655756ddf0a712d7ff8185aad4ca5ba5743746daf52",
+    "bytes": 870691
+  }
+}

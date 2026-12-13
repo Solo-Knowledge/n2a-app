@@ -1,0 +1,93 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "n2a — luồng xử lý một chương: hàng chờ → video",
+    "locale": "vi",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+    "repository": {
+      "url": "https://github.com/Solo-Knowledge/n2a-cli.git",
+      "provider": "github",
+      "revision": "195df1d79e31a41935269e993e94f35b512cdb9e"
+    }
+  },
+  "lanes": [
+    { "id": "app", "label": "App · main process" },
+    { "id": "queue", "label": "runQueue · worker" },
+    { "id": "stop", "label": "Dừng / lỗi", "variant": "exception" },
+    { "id": "pipe", "label": "pipeline.convert" },
+    { "id": "ext", "label": "Dịch vụ ngoài" }
+  ],
+  "phases": [
+    { "id": "start", "label": "Khởi động", "fromCol": 0, "toCol": 1 },
+    { "id": "voice", "label": "Đọc giọng", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "output", "label": "Ghép & xuất", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["tick", "spawn", "lock", "pick", "chunk", "synth", "assemble", "encode", "publish"],
+  "nodes": [
+    { "id": "tick", "lane": "app", "col": 0, "type": "backend", "label": "Controller.tick", "sublabel": "mỗi 4 s: có job, khoá rảnh",
+      "sources": [ { "path": "src/main/controller.ts", "line": 265, "end_line": 285 } ] },
+    { "id": "spawn", "lane": "app", "col": 1, "type": "backend", "label": "Fork worker", "sublabel": "utilityProcess",
+      "sources": [ { "path": "src/main/index.ts", "line": 118, "end_line": 144 } ] },
+
+    { "id": "lock", "lane": "queue", "col": 1, "type": "security", "label": "Lấy khoá worker", "sublabel": "dòng worker · heartbeat",
+      "sources": [ { "path": "src/core/library/worker.ts", "line": 100, "end_line": 127 } ] },
+    { "id": "pick", "lane": "queue", "col": 2, "type": "messagebus", "label": "Chọn chương kế", "sublabel": "job đầu hàng chờ",
+      "sources": [ { "path": "src/core/library/worker.ts", "line": 142, "end_line": 169 }, { "path": "src/core/library/worker.ts", "line": 197, "end_line": 216, "label": "chụp truyện + giọng hiệu lực" } ] },
+    { "id": "publish", "lane": "queue", "col": 5, "type": "database", "label": "Đổi tên vào out/", "sublabel": "rồi ghi chapters",
+      "sources": [ { "path": "src/core/library/worker.ts", "line": 328, "end_line": 379 } ] },
+
+    { "id": "busy", "lane": "stop", "col": 1, "type": "security", "label": "Busy", "sublabel": "CLI giữ khoá: thoát êm",
+      "sources": [ { "path": "src/main/worker-process.ts", "line": 30, "end_line": 35 }, { "path": "src/core/library/worker.ts", "line": 103, "end_line": 108 } ] },
+    { "id": "paused", "lane": "stop", "col": 3, "type": "security", "label": "Tạm dừng hàng chờ", "sublabel": "pause_reason = provider",
+      "sources": [ { "path": "src/core/library/worker.ts", "line": 277, "end_line": 286 }, { "path": "src/core/library/worker.ts", "line": 297, "end_line": 301 } ] },
+    { "id": "failed", "lane": "stop", "col": 4, "type": "security", "label": "Chương lỗi", "sublabel": "job_items = loi",
+      "sources": [ { "path": "src/core/pipeline.ts", "line": 229, "end_line": 232 }, { "path": "src/core/library/worker.ts", "line": 310, "end_line": 320 } ] },
+
+    { "id": "chunk", "lane": "pipe", "col": 2, "type": "backend", "label": "Tách đoạn, chunk", "sublabel": "UTF-8 · NFC · code point",
+      "sources": [ { "path": "src/core/pipeline.ts", "line": 127, "end_line": 131 } ] },
+    { "id": "synth", "lane": "pipe", "col": 3, "type": "backend", "label": "Đọc từng chunk", "sublabel": "cache · retry · độ phủ", "tag": "song song 2",
+      "sources": [ { "path": "src/core/pipeline.ts", "line": 161, "end_line": 221 } ] },
+    { "id": "assemble", "lane": "pipe", "col": 4, "type": "backend", "label": "Ghép PCM, phụ đề", "sublabel": "timeChunk · buildCues",
+      "sources": [ { "path": "src/core/pipeline.ts", "line": 234, "end_line": 262 } ] },
+    { "id": "encode", "lane": "pipe", "col": 5, "type": "backend", "label": "publishPair", "sublabel": ".part.mp4 → đổi tên",
+      "sources": [ { "path": "src/core/pipeline.ts", "line": 263, "end_line": 268 } ] },
+
+    { "id": "tts", "lane": "ext", "col": 3, "type": "cloud", "label": "Dịch vụ TTS", "sublabel": "Edge · gateway",
+      "sources": [ { "path": "src/core/providers/index.ts", "line": 59, "end_line": 68 }, { "path": "src/core/library/worker.ts", "line": 249, "end_line": 249, "label": "provider theo từng chương" } ] },
+    { "id": "ffmpeg", "lane": "ext", "col": 4, "type": "external", "label": "ffmpeg", "sublabel": "decode · encode mp4",
+      "sources": [ { "path": "src/core/media/ffmpeg.ts", "line": 149, "end_line": 149, "label": "decodeToPcm" }, { "path": "src/core/media/ffmpeg.ts", "line": 259, "end_line": 259, "label": "encodeVideo" } ] }
+  ],
+  "edges": [
+    { "id": "t-spawn", "from": "tick", "to": "spawn", "variant": "emphasis" },
+    { "id": "t-start", "from": "spawn", "to": "lock", "label": "start", "variant": "emphasis" },
+    { "id": "t-busy", "from": "lock", "to": "busy", "label": "khoá còn sống", "variant": "security", "role": "error" },
+    { "id": "t-pick", "from": "lock", "to": "pick", "variant": "emphasis" },
+    { "id": "t-convert", "from": "pick", "to": "chunk", "label": "convert()", "variant": "emphasis" },
+    { "id": "t-synth", "from": "chunk", "to": "synth", "variant": "emphasis" },
+    { "id": "t-tts", "from": "synth", "to": "tts", "label": "synthesize", "variant": "default", "role": "branch" },
+    { "id": "t-paused", "from": "synth", "to": "paused", "label": "2 lỗi tạm thời", "variant": "security", "role": "error" },
+    { "id": "t-failed", "from": "synth", "to": "failed", "label": "ChunkFailed", "variant": "security", "role": "error" },
+    { "id": "t-assemble", "from": "synth", "to": "assemble", "label": "đủ audio", "variant": "emphasis" },
+    { "id": "t-decode", "from": "assemble", "to": "ffmpeg", "label": "PCM", "variant": "default", "role": "branch" },
+    { "id": "t-encode", "from": "assemble", "to": "encode", "variant": "emphasis" },
+    { "id": "t-mp4", "from": "encode", "to": "ffmpeg", "label": "mp4", "variant": "default", "role": "branch" },
+    { "id": "t-publish", "from": "encode", "to": "publish", "label": "mp4 + srt", "variant": "emphasis" },
+    { "id": "t-next", "from": "publish", "to": "pick", "label": "chương kế", "variant": "dashed", "role": "return" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Cache và chạy tiếp", "items": [
+      "Chunk đặt tên theo băm provider + giọng + văn bản trong .work/<id>/",
+      "Chạy lại sau lỗi hoặc tạm dừng thì dùng lại chunk đã đọc"
+    ] },
+    { "dot": "rose", "title": "Khi nào dừng", "items": [
+      "Lỗi tạm thời được thử lại 3 lần (1 s, 2 s, 4 s); lỗi cố định thì dừng chunk",
+      "Mỗi giây worker kiểm khoá, tạm dừng, huỷ job và chương bị xoá"
+    ] },
+    { "dot": "violet", "title": "CLI dùng cùng luồng", "items": [
+      "`n2a run` gọi đúng runQueue này, thay cho bước Controller.tick và fork",
+      "`n2a convert` gọi thẳng pipeline.convert, không qua thư viện"
+    ] }
+  ]
+}

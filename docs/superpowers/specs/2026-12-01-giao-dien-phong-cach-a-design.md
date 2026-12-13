@@ -1,6 +1,6 @@
 # Làm lại giao diện app theo phong cách A ("Đêm đọc truyện")
 
-Ngày: 2026-12-01 · Liên quan: [Roadmap §5.7](2026-11-30-n2a-roadmap-design.md) · [Giai đoạn 3a](2026-11-30-n2a-phase-3a-design.md) · [Bỏ trình phát](2026-12-01-bo-trinh-phat-design.md) · Mockup: [2026-12-01-giao-dien-phong-cach-a-mockup.html](2026-12-01-giao-dien-phong-cach-a-mockup.html) (mở bằng trình duyệt)
+Ngày: 2026-12-01 · Liên quan: [Roadmap §5.7](../../ROADMAP.md) · [Giai đoạn 3a](2026-11-30-n2a-phase-3a-design.md) · Bỏ trình phát · Mockup: [2026-12-01-giao-dien-phong-cach-a-mockup.html](2026-12-01-giao-dien-phong-cach-a-mockup.html) (mở bằng trình duyệt)
 
 Ký hiệu: phần không ghi chú là **quyết định của người dùng**; phần ghi *(quyết định của Claude)* là đề xuất người dùng chưa chốt riêng, người xây dựng có thể điều chỉnh nếu có lý do.
 

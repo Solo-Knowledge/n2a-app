@@ -1,9 +1,11 @@
 # n2a — Giai đoạn 2: Thư viện, job và CLI cho crawler
 
 Ngày: 2026-11-30
-Liên quan: [Roadmap](2026-11-30-n2a-roadmap-design.md) (mục 5.5, 5.6) · Trước: [1b](2026-11-30-n2a-phase-1b-design.md) · Sau: [3a](2026-11-30-n2a-phase-3a-design.md)
+Liên quan: [Roadmap](../../ROADMAP.md) (mục 5.5, 5.6) · Trước: [1b](2026-11-30-n2a-phase-1b-design.md) · Sau: [3a](2026-11-30-n2a-phase-3a-design.md)
 
-Ký hiệu như [giai đoạn 0](2026-11-30-n2a-phase-0-design.md). Phần ghi *(người dùng đồng ý)* là đề xuất của Claude đã được người dùng chốt trong buổi rà soát spec.
+> **[2026-12-13]** CLI và crawler bị bỏ; thư viện, job, khoá worker vẫn áp dụng cho app. Nền video của truyện và lý do lệch "nền" bỏ cùng `.mp4` theo chương. Chương từ nguồn (Discover) dùng lại `chapters.source_url`. Xem [định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md), mục 5.1, 5.2, 5.4.
+
+Ký hiệu như giai đoạn 0. Phần ghi *(người dùng đồng ý)* là đề xuất của Claude đã được người dùng chốt trong buổi rà soát spec.
 
 ## 1. Mục đích
 

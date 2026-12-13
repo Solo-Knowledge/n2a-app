@@ -1,0 +1,221 @@
+# n2a — Roadmap
+
+> Roadmap chính và nơi theo dõi tiến độ. Cập nhật lần cuối: **2026-12-13**.
+> Thiết kế chi tiết của các giai đoạn 4–7: [định hướng mới 2026-12-13](superpowers/specs/2026-12-13-dinh-huong-moi-design.md).
+
+**Cách dùng tài liệu này**
+- Mỗi giai đoạn có một danh sách việc. Xong việc nào thì đánh `[x]` và ghi ngày, commit hoặc PR bên cạnh nếu có.
+- Trước khi làm một giai đoạn: viết spec (`docs/superpowers/specs/`) và plan (`docs/superpowers/plans/`), rồi gắn link vào dòng "Spec / plan" của giai đoạn đó.
+- Đổi mục tiêu hay thứ tự giai đoạn thì sửa ở đây trước, rồi ghi một dòng vào [Nhật ký định hướng](#6-nhật-ký-định-hướng).
+
+## Đang ở đâu
+
+| | |
+|---|---|
+| **Giai đoạn đang làm** | 4 — Bỏ CLI (đã có spec và plan, chưa thi hành) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc |
+| **Đã viết, chưa kiểm** | 3c — bộ cài, khay hệ thống (chưa chạy trên Windows thật, chưa có workflow `Installer`) |
+| **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
+| **Chặn bởi người dùng** | Dán các thay đổi workflow ([ci-workflow-changes.md](ci-workflow-changes.md)); thử bộ cài trên Windows |
+
+## 1. Mục đích
+
+Người dùng nghe tiểu thuyết tiếng Việt **ở nền trên PC Windows**, thay cho việc đọc. n2a là **một app desktop cá nhân** quản lý một thư viện truyện:
+- Tìm truyện nổi bật từ vài nguồn trong **tab Discover** rồi lưu vào thư viện (hoặc thêm chương bằng file `.txt`).
+- Mỗi chương thành **audio** (`.mp3` + `.srt`).
+- Khi muốn thì ghép một khoảng chương thành **một video dài vài giờ**: hình từ video nguồn, âm thanh nền kiểu ASMR, giọng đọc.
+- Người dùng xem và nghe bằng **trình phát ngoài** (VLC, MPC-HC…).
+
+Sản phẩm chỉ phục vụ một người, trên một máy. Không chia sẻ, không phát hành.
+
+## 2. Mục tiêu, không làm, phản mục tiêu
+
+**Mục tiêu**
+- App desktop chạy native trên Windows, cài bằng bộ cài, chạy nền ở khay hệ thống. App là cách dùng duy nhất (không có CLI).
+- Thư viện nhiều truyện, nhiều chương. Thấy trạng thái từng chương: có chữ, đang tải, bị khoá, đang xử lý, có audio, lệch, lỗi.
+- **Discover:** đề xuất từ các nguồn đang bật, tìm kiếm trên mọi nguồn, bật/tắt từng nguồn. Lưu truyện thì tải chương ở nền. Có kiểm tra chương mới và đồng bộ nội dung với nguồn. Nguồn đầu tiên là webnovel.vn, chỉ lấy chương miễn phí.
+- **Audio theo chương:** `.mp3` + `.srt`. Chương bị sửa nội dung, hoặc truyện đổi giọng hay tốc độ, sau khi đã có audio thì hiện **cảnh báo lệch phiên bản**. Người dùng quyết định có tạo lại không.
+- **Video ghép:** chọn một khoảng chương. Lớp hình là danh sách video nguồn, lớp nền là danh sách âm thanh nền, cả hai lặp lại. Âm lượng chỉnh riêng cho giọng đọc, âm thanh nền và tiếng gốc của video. Kết quả là một `.mp4` có mốc chương và một `.srt` nối liền.
+
+**Không làm**
+- Upload YouTube, phát hành, chia sẻ. Bản web, đăng nhập, giao diện điện thoại. Bản macOS/Linux (lõi trung lập nền tảng, chỉ chạy test trên CI Linux).
+- CLI. Crawler quét cả website hay tự nạp truyện người dùng chưa chọn.
+- Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, vượt chặn bot, giả mạo user-agent.
+- Trình phát trong app.
+- Ký số bộ cài, tự cập nhật.
+- Mỗi nhân vật một giọng, nhạc nền trong audio chương, chuẩn hoá tiếng Việt chuyên sâu.
+
+**Phản mục tiêu** (chạy được vẫn tính là thất bại)
+- **Âm thầm thiếu hoặc lặp nội dung** trong audio của một chương. Audio chỉ được đánh dấu "xong" khi đủ nội dung.
+- **Âm thầm nhận chương thiếu nội dung từ nguồn:** chương khoá, trang lỗi, trang chặn hay trang đăng nhập bị lưu như văn bản rồi đem đọc.
+- **Mất công đã làm:** lỗi mạng, tắt app hay tắt máy giữa chừng thì lần sau làm tiếp, không làm lại từ đầu.
+- Lưu một truyện từ Discover mà tự sinh hàng chờ TTS hàng nghìn chương.
+- Tải dồn dập làm nguồn chặn.
+- Đồng bộ ghi đè chương người dùng đã sửa tay mà không hỏi.
+- Phụ đề lệch thời gian so với giọng đọc đến mức không dùng được.
+- Thư viện chỉ đọc được qua app: file audio, video, phụ đề phải nằm trong thư mục có tên dễ hiểu.
+- Tạo một video vài giờ mà mất hàng giờ và chiếm máy suốt thời gian đó.
+- App chỉ chạy được trong WSL mà không chạy được trên Windows thật.
+
+## 3. Ràng buộc và quyết định đã chốt
+
+Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, kèm phần thay đổi ngày 2026-12-13.
+
+**Môi trường**
+- Code trong **WSL2**, app phải **build và chạy trên Windows**. CI GitHub Actions test trên Linux và `windows-latest`, build bộ cài trên Windows. Người dùng tải bộ cài từ artifact CI. Cổng merge phải chờ CI Windows xanh.
+- Repo GitHub **private**.
+- Văn bản truyện có bản quyền: **không commit nội dung truyện thật**. Fixture HTML của nguồn phải thay phần nội dung chương bằng văn bản giả.
+
+**Kiến trúc**
+- **TypeScript + Electron.** Lõi `src/core` là TypeScript thuần, không import Electron. App gồm `src/main`, `src/preload`, `src/renderer`. Việc nặng (TTS, ffmpeg, tải chương) không chạy trong renderer.
+- **Thư viện = thư mục + SQLite.** Thư mục gốc do người dùng chọn. Nội dung nằm trên đĩa, đọc được bằng mắt. Trạng thái nằm trong `library.db` (`node:sqlite`, WAL, giao dịch ngắn). Mọi tiến trình mở DB chạy phía Windows.
+- **Một worker chuyển thể tại một thời điểm** trên toàn thư viện (khoá trong DB), vì edge-tts dễ bị chặn.
+- **Provider TTS:** Edge (mặc định `vi-VN-HoaiMyNeural`) cùng các provider custom tương thích OpenAI do người dùng khai báo (đọc, tạo ảnh, văn bản). Gọi REST bằng `fetch`, không dùng SDK. Key nằm trong `config.json` của người dùng, không nằm trong thư viện.
+- **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ, không lách. Bật/tắt nguồn lưu trong `config.json`.
+- **Video ghép:** video nguồn được chuẩn hoá một lần khi thêm vào kho, rồi lặp bằng chép thẳng luồng. Chỉ phần âm thanh được trộn và mã hoá lại.
+- `ffmpeg.exe` và `ffprobe.exe` đóng gói kèm app.
+
+**Quy tắc thư viện**
+- Thêm một file `.txt` vào truyện là thêm một chương mới ở cuối, với id cố định. Thứ tự là một trường riêng (kéo thả). Đổi thứ tự **không** làm audio lỗi thời; app chỉ đổi tên file trong `out/`.
+- **Lệch phiên bản:** văn bản, provider/giọng hay tốc độ khác lúc tạo audio thì hiện cảnh báo và nút tạo lại. **Không tự động tạo lại.** Đổi thumbnail không gây lệch. Video ghép không có cảnh báo lệch: video là bản xuất một lần.
+- Văn bản chương chỉ thay đổi qua app. Sửa tay file trong `text/` thì app không phát hiện.
+- Tên file an toàn trên Windows: bỏ ký tự cấm, tránh tên dành riêng, đường dẫn ngắn, NFC. Ghi ra file tạm rồi mới đổi tên.
+- Chương từ nguồn được nhận diện theo địa chỉ gốc (`chapters.source_url`, duy nhất trong mỗi truyện).
+- Bố cục thư viện (sau giai đoạn 5–7):
+
+```
+<thư mục thư viện>/
+  library.db
+  assets/video/ · assets/sound/        # kho video nguồn (đã chuẩn hoá) và âm thanh nền
+  <slug-truyện>/
+    thumbnail.*                        # ảnh hiện trong app
+    text/<id-chương>.txt
+    out/00001 - <tiêu đề>.mp3 / .srt   # audio từng chương
+    video/<khoảng chương>.mp4 / .srt   # video ghép
+  .work/                               # cache chunk, file tạm (giữ 48 giờ mặc định)
+```
+
+**Nghiệp vụ chuyển thể:** xem [nghiep-vu.md](nghiep-vu.md). Gồm làm sạch văn bản, chia đoạn, thử lại tối đa 4 lần với lỗi tạm thời, kiểm tra audio cụt, và không xuất file khi còn chunk lỗi.
+
+## 4. Các giai đoạn và tiến độ
+
+| # | Giai đoạn | Trạng thái |
+|---|---|---|
+| 0 | Khung dự án và CI | ✅ Xong |
+| 1a | Lõi TypeScript tương đương bản Python (Python chỉ còn ở nhánh `backup`) | ✅ Xong |
+| 1b | Phụ đề `.srt` (và video theo chương, sẽ thay ở giai đoạn 5) | ✅ Xong |
+| 2 | Thư viện, job, hàng chờ (CLI sẽ bỏ ở giai đoạn 4) | ✅ Xong |
+| 3a | App quản lý thư viện | ✅ Xong |
+| 3b | Trình phát trong app | ❌ Đã bỏ (thay bằng nút "Mở thư mục") |
+| — | Provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, giao diện phong cách A, sửa sau review (đợt 1–4) | ✅ Xong |
+| 4 | **Bỏ CLI** | ⬜ Chưa bắt đầu |
+| 3c' | Đóng 3c (rút gọn): bộ cài trên Windows thật | 🟡 Code xong, chưa kiểm |
+| 5 | Audio theo chương | ⬜ |
+| 6 | Discover + nguồn webnovel.vn | ⬜ |
+| 7 | Video ghép | ⬜ |
+
+**Thứ tự:**
+- Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng.
+- Audio theo chương là nền cho cả Discover lẫn video.
+- Discover đi trước video vì nó là đường đưa chương vào thư viện. Hai giai đoạn 6 và 7 đổi thứ tự cho nhau được.
+- 3c' làm song song được với giai đoạn 5. Điều kiện "dùng thật 3 ngày" nên chạy trên bản đã có giai đoạn 5.
+
+### Giai đoạn 4 — Bỏ CLI
+Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-4-bo-cli.md) · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+- [x] Viết spec và plan (2026-12-13)
+- [ ] E2e Electron (`app.mjs`, `worker-fail.mjs`, `packaged.mjs`, `lib/harness.mjs`) dựng dữ liệu và đọc trạng thái mà không qua CLI
+- [ ] Viết smoke mới thay cho smoke chạy CLI (`scripts/smoke.mjs`)
+- [ ] Xoá `src/cli`, `scripts/build-cli.mjs`, `build:cli`, `test:e2e`, `interrupt.mjs`, `ctrlc-helper.cs`
+- [ ] Xoá launcher Go (`tools/launcher`, `test:launcher`), phần `PATH` trong bộ cài (`installer/path.ps1`, `installer.nsh`, `electron-builder.yml`); tắt fuse `runAsNode`
+- [ ] Xoá gói zip SEA (`package:win`, `postject`, artifact `n2a-windows`)
+- [ ] Bỏ luật `cli` trong `src/boundaries/`; bỏ phần chỉ phục vụ CLI trong `Controller`
+- [ ] Sửa `ci.yml`, [ci-installer.md](ci-installer.md) (bỏ bước launcher), [ci-workflow-changes.md](ci-workflow-changes.md)
+- [ ] README cho người dùng cuối, AGENTS.md, [thiet-ke-he-thong.md](thiet-ke-he-thong.md), [nghiep-vu.md](nghiep-vu.md) bỏ phần CLI
+
+### Giai đoạn 3c' — Đóng giai đoạn 3c (rút gọn)
+Spec: [giai đoạn 3c](superpowers/specs/2026-11-30-n2a-phase-3c-design.md) (đã bỏ điều kiện 3, 4, 4b)
+- [ ] Áp dụng [ci-workflow-changes.md](ci-workflow-changes.md) mục A–C (người có quyền ghi workflow), đổi dòng "Trạng thái" thành `đã áp dụng`
+- [ ] Thêm `.github/workflows/installer.yml` từ [ci-installer.md](ci-installer.md)
+- [ ] Đk 1: CI tạo artifact bộ cài trên `windows-latest`
+- [ ] Đk 2: cài không cần quyền admin trên máy không có Node hay ffmpeg, mở từ Start menu, dùng được thư viện
+- [ ] Đk 5: khay hệ thống, thoát sạch, khởi động lại Windows giữa chừng rồi làm tiếp, chỉ chạy được một bản
+- [ ] Đk 6: cài đè giữ nguyên dữ liệu, số phiên bản tăng, gỡ cài đặt giữ thư viện
+- [ ] Đk 7: dùng thật 3 ngày liên tục
+- [ ] Đk 8: README cho người dùng cuối
+
+### Giai đoạn 5 — Audio theo chương
+Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.2](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+- [ ] Viết spec và plan
+- [ ] Pipeline ra `.mp3` + `.srt` (kiểm `ffmpeg-static` có libmp3lame trên Linux và Windows)
+- [ ] Đổi DB, lõi và UI từ "video của chương" sang "audio của chương"; bỏ lý do lệch "nền"
+- [ ] Bỏ nền video của truyện khỏi UI (`StoryDialog`, `thumbnail.ts`); thumbnail vẫn giữ
+- [ ] Migration schema (không chuyển thư viện cũ: chương có `.mp4` cũ được coi là chưa có audio)
+- [ ] Tạo job audio theo khoảng chương, bỏ qua chương không có nội dung và báo rõ
+- [ ] Lưu thời lượng audio của mỗi chương (dùng cho tạo video)
+
+### Giai đoạn 6 — Discover và nguồn webnovel.vn
+Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+- [ ] Viết spec và plan
+- [ ] `src/core/sources/`: giao diện nguồn, HTTP lịch sự (user-agent `n2a`, `robots.txt`, giới hạn số lượt cùng lúc, lùi lại khi bị từ chối)
+- [ ] Nguồn `webnovel-vn`: đề xuất, tìm kiếm, thông tin truyện, mục lục nhiều trang, nội dung chương, nhận diện chương khoá, lọc rác; fixture HTML đã thay nội dung
+- [ ] Tab Discover: các hàng đề xuất, tìm kiếm trên mọi nguồn, chi tiết truyện, lưu vào thư viện; bật/tắt nguồn trong Cài đặt
+- [ ] Hàng chờ tải chương (tách khỏi hàng chờ TTS, làm tiếp được, kiểm nội dung trước khi nhận)
+- [ ] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N chương mới", thông báo, tuỳ chọn "tự tạo audio chương mới"
+- [ ] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay")
+- [ ] Trạng thái chương mới: chưa tải, đang tải, bị khoá, lỗi tải, không còn ở nguồn
+
+### Giai đoạn 7 — Video ghép
+Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+- [ ] Viết spec và plan
+- [ ] Kho tài nguyên (`assets/`): thêm, chuẩn hoá ở nền, đổi tên, xoá video nguồn và âm thanh nền
+- [ ] Hộp "Tạo video": khoảng chương, danh sách hình và nền, ba thanh âm lượng, nghe thử 30 giây, nhớ bản trộn của từng truyện
+- [ ] Job video trong hàng chờ: nối và lặp lớp hình bằng chép thẳng luồng, trộn âm thanh, mốc chương, `.srt` nối liền, ghi file tạm rồi đổi tên
+- [ ] Danh sách video đã tạo trên màn hình truyện, nút mở thư mục `video/`
+- [ ] Kiểm hiệu năng (video 4 giờ tạo trong vài phút) và tua trên VLC, MPC-HC
+
+### Sau này
+- Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).
+- Thêm nguồn truyện khác.
+- Thêm provider TTS (FPT.AI, Vbee, ElevenLabs…).
+
+## 5. Việc tồn đọng và chưa kiểm
+
+Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần còn lại):
+- [ ] Chưa kiểm trên Windows thật: khoá file, đổi tên, đường dẫn dài, UNC (sẽ làm cùng 3c').
+- [ ] Hiệu năng với truyện hàng nghìn chương (quan trọng hơn từ khi có Discover: một truyện 2.000–3.600 chương).
+- [ ] Unit test cho renderer (`*.tsx` 0%); hiện chỉ có `view.ts` và e2e.
+- [ ] Đưa e2e app vào CI ([ci-e2e-app.md](ci-e2e-app.md), nằm trong mục A của ci-workflow-changes).
+- [ ] Ghim plugin trong `claude-code.yml` (CB-07, mục C của ci-workflow-changes).
+- [ ] Ffmpeg mồ côi khi main bị kill; kéo thả file bằng chuột thật.
+
+## 6. Nhật ký định hướng
+
+| Ngày | Thay đổi |
+|---|---|
+| 2026-11-30 | Roadmap gốc: app Electron và CLI cho crawler; mỗi chương ra một video `.mp4`; bỏ bản Python |
+| 2026-12-01 | Bỏ trình phát trong app (3b), nghe bằng trình phát ngoài. Thêm Azure, Google, OpenAI làm provider TTS dự phòng |
+| 2026-12-03 | Thay Azure/Google/OpenAI bằng provider custom tương thích OpenAI (đọc, tạo ảnh, văn bản); thêm ảnh bìa AI |
+| 2026-12-04 | Review tổng hợp, sửa trong 4 đợt; giữ cache giọng đọc; xuất/nhập cài đặt |
+| 2026-12-13 | **Bỏ CLI và crawler.** Thêm tab Discover (nguồn webnovel.vn, chỉ chương miễn phí). Mỗi chương ra `.mp3` + `.srt`. Video ghép thành bước riêng. Không chuyển đổi thư viện cũ ([định hướng mới](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)) |
+
+## 7. Tài liệu
+
+| Tài liệu | Nội dung |
+|---|---|
+| [nghiep-vu.md](nghiep-vu.md) | Quy tắc nghiệp vụ chuyển thể: làm sạch văn bản, chia đoạn, thử lại, kiểm độ phủ, cache |
+| [thiet-ke-he-thong.md](thiet-ke-he-thong.md) | Kiến trúc, bản đồ module, quyết định kỹ thuật của code hiện tại |
+| [ci-workflow-changes.md](ci-workflow-changes.md) · [ci-e2e-app.md](ci-e2e-app.md) · [ci-installer.md](ci-installer.md) | Thay đổi workflow CI phải làm tay (bot không sửa được `.github/workflows/`) |
+| [superpowers/specs/](superpowers/specs/) | Spec của từng tính năng còn chạy, và thiết kế định hướng mới |
+| `superpowers/plans/` | Plan của giai đoạn đang làm (plan đã chạy xong được xoá; xem lịch sử git) |
+
+Spec còn giữ:
+- [Định hướng mới 2026-12-13](superpowers/specs/2026-12-13-dinh-huong-moi-design.md): thiết kế các giai đoạn 4–7.
+- [Giai đoạn 1b](superpowers/specs/2026-11-30-n2a-phase-1b-design.md): phụ đề, ghi cặp file kết quả.
+- [Giai đoạn 2](superpowers/specs/2026-11-30-n2a-phase-2-design.md): thư viện, job, trạng thái chương.
+- [Giai đoạn 3a](superpowers/specs/2026-11-30-n2a-phase-3a-design.md): app quản lý thư viện.
+- [Giai đoạn 3c](superpowers/specs/2026-11-30-n2a-phase-3c-design.md): bộ cài, khay hệ thống.
+- [Giao diện phong cách A](superpowers/specs/2026-12-01-giao-dien-phong-cach-a-design.md).
+- [Provider custom](superpowers/specs/2026-12-03-provider-custom-design.md) · [Ảnh bìa AI](superpowers/specs/2026-12-03-anh-bia-ai-design.md) · [Nối ảnh bìa với provider custom](superpowers/specs/2026-12-03-noi-anh-bia-provider-custom-design.md).
+- [Xuất/nhập cài đặt](superpowers/specs/2026-12-04-import-export-settings-design.md) · [Giữ cache giọng đọc](superpowers/specs/2026-12-04-file-tam-giu-lai-design.md) · [Popup sửa truyện](superpowers/specs/2026-12-04-sua-truyen-preview-va-nen-design.md) (phần nền video sẽ bỏ ở giai đoạn 5).
+
+Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.
