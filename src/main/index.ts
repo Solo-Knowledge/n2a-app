@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell, Tray, utilityProcess } from "electron";
-import { findFont } from "../cli/font";
+import { findFont } from "./font";
 import { getImageProvider, getTextProvider } from "../core/ai/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { readCustomProvider } from "../core/providers/config";
@@ -8,7 +8,7 @@ import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
 import { Controller, type WorkerHandle } from "./controller";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
-import { COMMIT, VERSION } from "../cli/version";
+import { COMMIT, VERSION } from "./version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 import { appMenu, type MenuSpec } from "./app-menu";
 import { type Notice, queueNotification, workerNotification } from "./queue-notify";
