@@ -38,12 +38,15 @@ jobs:
       github.event.sender.type != 'Bot' &&
       github.actor != 'github-actions[bot]' &&
       github.actor != 'claude[bot]' &&
-      ((github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-       (github.event_name == 'issues' && contains(github.event.issue.body, '@claude')))
+      ((github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+       (github.event_name == 'issues' && contains(github.event.issue.body, '@claude') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)))
     concurrency:
       group: claude-${{ github.event.issue.number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: write
       pull-requests: write
