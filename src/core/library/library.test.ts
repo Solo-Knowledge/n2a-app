@@ -71,11 +71,9 @@ describe("story, chapters, auto job, run", () => {
     const names = await readdir(c.lib.storyDir(s.slug));
     expect(names).toContain(s.thumbnail);
     expect(names.filter((n) => n.startsWith("background"))).toEqual([]);
-    expect(s).not.toHaveProperty("background");
-    expect(s).not.toHaveProperty("backgroundFromThumbnail");
+    expect(Object.keys(s).filter((k) => k.startsWith("background"))).toEqual([]);
     const view = await c.lib.storyView(s.slug);
-    expect(view).not.toHaveProperty("background");
-    expect(view).not.toHaveProperty("backgroundFromThumbnail");
+    expect(Object.keys(view).filter((k) => k.startsWith("background"))).toEqual([]);
     // a new thumbnail does not bring a background file back either
     await c.lib.setStory(s.slug, { thumbnail: await makeJpeg() });
     expect((await readdir(c.lib.storyDir(s.slug))).filter((n) => n.startsWith("background"))).toEqual([]);

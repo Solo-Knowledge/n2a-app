@@ -1,5 +1,5 @@
 // Library round trip with the fake provider, calling core/library through the bundled lib-tools.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -30,6 +30,8 @@ try {
   expectThat("run", done.done === 1, "1 chương xong", done);
   const st = await t.status(lib, undefined, env);
   expectThat("status", st.stories[0].chapters[0].state === "co-audio", "co-audio", st);
+  const out = existsSync(join(lib, story.slug, "out")) ? readdirSync(join(lib, story.slug, "out")) : [];
+  expectThat("out", out.some((n) => n.endsWith(".mp3")) && out.some((n) => n.endsWith(".srt")), ".mp3 + .srt trong out/", out);
   expectThat("thumbnail", existsSync(join(lib, story.slug, story.thumbnail)), "có file thumbnail", story.thumbnail);
 } catch (e) {
   failed = true;

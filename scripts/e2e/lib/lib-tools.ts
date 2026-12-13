@@ -46,3 +46,11 @@ export function showStory(lib: string, slug: string, env: Env) {
 export function runFakeQueue(lib: string, env: Env): Promise<RunSummary> {
   return withLibrary(lib, env, async (l) => runQueue(l, { provider: getProvider("fake", env), tools: await resolveFfmpeg({ env }) }));
 }
+
+export function setSettings(lib: string, p: { autoJob?: boolean; workKeepHours?: number }, env: Env) {
+  return withLibrary(lib, env, (l) => l.setSettings(p));
+}
+
+export function createJob(lib: string, p: { story?: string; chapters?: number[]; missing?: boolean; range?: { from: number; to: number } }, env: Env) {
+  return withLibrary(lib, env, (l) => l.createJob(p));
+}

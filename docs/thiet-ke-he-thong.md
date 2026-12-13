@@ -3,11 +3,11 @@
 > Phiên bản: 0.0.0 (giai đoạn 2) · Cập nhật: 2026-11-30
 > Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Roadmap](ROADMAP.md)
 >
-> **[2026-12-13]** Tài liệu mô tả code hiện tại. CLI đã bị xoá ở giai đoạn 4 (mục 3.1 cũ về CLI đã bỏ, các mục 3.x đánh số lại). Theo [roadmap](ROADMAP.md), đầu ra `.mp4` theo chương đổi thành `.mp3` + `.srt` ở giai đoạn 5. Cập nhật tài liệu này khi làm các giai đoạn đó.
+> **[2026-12-13]** Tài liệu mô tả code hiện tại. CLI đã bị xoá ở giai đoạn 4 (mục 3.1 cũ về CLI đã bỏ, các mục 3.x đánh số lại). Từ giai đoạn 5 ([spec](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-design.md)) mỗi chương ra `.mp3` + `.srt` thay cho `.mp4`, truyện không còn nền video, và thư viện tạo trước giai đoạn 5 (schema 1–8) không mở được nữa.
 
 ## 1. Mục đích
 
-n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một video `.mp4` kèm phụ đề `.srt`, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts; ngoài ra các gateway tương thích OpenAI mà người dùng tự khai báo trong app). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giao diện là ứng dụng desktop (Electron); không còn lệnh dòng lệnh.
+n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một file audio `.mp3` kèm phụ đề `.srt`, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts; ngoài ra các gateway tương thích OpenAI mà người dùng tự khai báo trong app). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giao diện là ứng dụng desktop (Electron); không còn lệnh dòng lệnh.
 
 Bản Python (MVP) đã bị xoá khỏi `main`, code còn ở nhánh `backup`. Bản TS cho ra cùng danh sách chunk, cùng cách xử lý lỗi, trừ các điểm ở mục 7.
 
@@ -47,7 +47,7 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/providers/edge.ts` | Provider edge-tts (`@andresaya/edge-tts`) |
 | `src/core/providers/fake.ts` | Provider giả cho test |
 | `src/core/providers/contract.ts` | Bộ test chung cho mọi provider |
-| `src/core/media/ffmpeg.ts` | Tìm ffmpeg/ffprobe, đo thời lượng, ghép audio |
+| `src/core/media/ffmpeg.ts` | Tìm ffmpeg/ffprobe, đo thời lượng, ghép và mã hoá audio |
 | `src/main/window-policy.ts` | Cửa sổ chính chỉ được ở trang của chính nó (`isAllowedNavigation`), không mở cửa sổ mới |
 | `src/main/app-menu.ts` | Menu tiếng Việt dạng dữ liệu (`appMenu({ packaged })`; bản đóng gói không có Tải lại và DevTools) |
 | `src/main/queue-notify.ts` | Khi nào hiện thông báo hệ thống (chỉ khi cửa sổ ẩn hoặc thu nhỏ): hàng chờ dừng vì dịch vụ chặn, hàng chờ xong, tiến trình nền lỗi lặp |
@@ -145,7 +145,8 @@ Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`
 - `probeDuration(tools, path)`: đo bằng ffprobe.
 - `decodeToPcm(tools, segments, pcmPath)`: giải mã từng file sang PCM s16le, mono, 24 kHz, ghi nối vào `pcmPath`; chèn `pauseMs × 48` byte 0. Trả về `layout` (thời điểm bắt đầu và độ dài audio của từng đoạn, chính xác tới mẫu) và tổng độ dài.
 - `probeImage(tools, path)`: ảnh hợp lệ khi byte đầu file là JPEG/PNG/GIF (không dựa vào đuôi), ffprobe thấy đúng một stream `mjpeg`/`png`/`gif` (APNG, WebP, mp3 có ảnh bìa bị loại), và ffmpeg giải mã được khung đầu. Không hợp lệ thì trả `null`.
-- `encodeVideo(tools, { pcm, durationMs, image, output })`: một lượt ffmpeg, PCM + ảnh → mp4 (`libx264 yuv420p`, `-tune stillimage` cho ảnh tĩnh; AAC mono 80 kbps; `+faststart`; `-f mp4`). Ảnh đặt lên nền tối `0x101418` 1280×720 bằng `overlay` (xử lý kênh trong suốt). Nền mặc định là nguồn `color` của ffmpeg, không có file ảnh nào được đóng gói. Số khung hình là `ceil(thời lượng × fps danh nghĩa)` với tốc độ khung `khung/thời lượng`, nên các khung đều nhau và video dài đúng bằng audio (một khung cuối 1 giây sẽ làm video dài hơn audio gần 1 giây); `-t` đặt độ dài theo PCM.
+- `encodeAudio(tools, { pcm, durationMs, output })`: một lượt ffmpeg, PCM → mp3 (`libmp3lame`, mono 24 kHz, CBR 64 kbit/s, `-f mp3`); `-t` đặt độ dài theo PCM. Ghi vào tên `.part`, người gọi đổi tên.
+- `webpToPng(tools, src, dest)`: đổi ảnh WebP (ảnh bìa AI) sang PNG trước `probeImage`.
 - Tiến trình con chạy bằng `spawn` với mảng tham số (không qua shell), nhận `AbortSignal` để bị kill khi huỷ.
 - Lỗi của ffmpeg là `FfmpegError` kèm 500 ký tự cuối của stderr.
 
@@ -164,7 +165,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
   → có lỗi → ChunkFailed (chunk lỗi đầu tiên theo thứ tự)
   → segments (khoảng lặng của break cộng vào chunk đọc trước nó)
   → decodeToPcm (layout chính xác từng mẫu) → timeChunk (căn chỉnh hoặc tự chia) → buildCues → formatSrt
-  → publishPair: .part.srt → encodeVideo → .part.mp4 → xoá .srt cũ → đổi tên mp4 → đổi tên srt
+  → publishPair: .part.srt → encodeAudio → .part.mp3 → xoá .srt cũ → đổi tên mp3 → đổi tên srt
   → xoá work (trừ khi keepWork)
 ```
 
@@ -178,7 +179,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 
 | Nguyên tắc | Cách thực hiện |
 |---|---|
-| Không bao giờ xuất file thiếu | Có chunk lỗi là không ghép; kiểm tra độ phủ; mp4/srt ghi qua `.part.mp4`/`.part.srt` |
+| Không bao giờ xuất file thiếu | Có chunk lỗi là không ghép; kiểm tra độ phủ; mp3/srt ghi qua `.part.mp3`/`.part.srt` |
 | Chạy tiếp được sau lỗi hoặc khi huỷ | Cache theo nội dung; ghi `.part` rồi mới đổi tên; `AbortSignal` xuyên suốt |
 | Dễ thay provider | Interface + registry; hai loại lỗi; thư viện chỉ ở một file |
 | Test được khi không có mạng | `FakeProvider`, `EdgeTransport` thay được, `sleep` truyền vào được; test mạng tách riêng |
@@ -204,7 +205,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 
 | Điểm | Python | TS | Lý do |
 |---|---|---|---|
-| Ghi file kết quả | Ghi thẳng vào file đích | Qua `<tên>.part.mp4`/`.part.srt` rồi đổi tên theo 5 bước | BR-02: ngắt lúc mã hoá không để lại mp4 cụt, không có mp4 mới đi với srt cũ |
+| Ghi file kết quả | Ghi thẳng vào file đích | Qua `<tên>.part.mp3`/`.part.srt` rồi đổi tên theo 5 bước | BR-02: ngắt lúc mã hoá không để lại mp3 cụt, không có mp3 mới đi với srt cũ |
 | Thông báo `FFmpegMissing` | Gợi ý `sudo apt install ffmpeg` | Gợi ý biến môi trường và `PATH` | ffmpeg đã đi kèm |
 | Thông báo lỗi parse tham số | Của argparse | `Tham số không hợp lệ: <thông báo của parseArgs>` (vẫn mã 2) | Không cần giống từng chữ |
 | `n2a` không tham số | Lỗi argparse, mã 2 | In hướng dẫn, mã 0 | Giữ hành vi giai đoạn 0 |
@@ -238,7 +239,7 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 
 | Package | Phiên bản package | ffmpeg/ffprobe bên trong |
 |---|---|---|
-| `ffmpeg-static` | 5.3.0 (binary tag `b6.1.1`) | Linux: ffmpeg 7.0.2 (johnvansickle); Windows: ffmpeg 6.1.1 essentials (gyan.dev). Cả hai có `libmp3lame`, `libx264`, `aac`; test `ffmpeg.test.ts` kiểm tra trên cả hai OS |
+| `ffmpeg-static` | 5.3.0 (binary tag `b6.1.1`) | Linux: ffmpeg 7.0.2 (johnvansickle); Windows: ffmpeg 6.1.1 essentials (gyan.dev). Cả hai có `libmp3lame` (bộ mã hoá duy nhất app dùng, từ giai đoạn 5); test `ffmpeg.test.ts` kiểm tra trên cả hai OS |
 | `ffprobe-static` | 3.1.0 | ffprobe 4.0.2 (binary có sẵn trong package, cho cả Windows) |
 
 `ffmpeg-static` tải binary ở bước cài (`allowScripts` trong `package.json`), nên `npm ci` cần mạng.
@@ -266,26 +267,27 @@ Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới khôn
 | Đường dẫn | Vai trò |
 |---|---|
 | `core/library/library.ts` | Lớp `Library`: mọi thao tác (truyện, chương, job, trạng thái, đổi tên file, dọn cache). Kết quả trả về là đối tượng app hiển thị |
-| `core/library/worker.ts` | `runQueue`: khoá worker, hàng chờ, tạm dừng, đếm lỗi liên tiếp của dịch vụ đọc (theo provider của chương), ghi video vào `out/`, sự kiện tiến độ |
-| `core/library/store.ts` | Mở `library.db`, nâng schema theo `PRAGMA user_version`, từ chối DB mới hơn |
+| `core/library/worker.ts` | `runQueue`: khoá worker, hàng chờ, tạm dừng, đếm lỗi liên tiếp của dịch vụ đọc (theo provider của chương), ghi `.mp3` + `.srt` vào `out/`, sự kiện tiến độ |
+| `core/library/store.ts` | Mở `library.db`, nâng schema theo `PRAGMA user_version`, từ chối DB mới hơn (`LibraryTooNew`) và DB trước giai đoạn 5 (`LibraryTooOld`) |
 | `core/library/naming.ts` | Slug, tên file hợp lệ trên Windows, tiêu đề chương |
 | `core/library/thumbnail.ts` | Vẽ thumbnail tự tạo thành PNG |
 | `core/library/config.ts` | Thư viện hiện tại: `N2A_LIBRARY` → file cấu hình (đọc/ghi qua `core/user-config.ts`) |
-| `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew` (kèm mã lỗi `code` để app đổi thành thông điệp) |
+| `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew`, `LibraryTooOld` (kèm mã lỗi `code` để app đổi thành thông điệp) |
 | `main/font.ts` | Tìm font đóng gói kèm theo vị trí của app (`assets/fonts/`, hoặc thư mục tài nguyên khi đã đóng gói). Font dự phòng (`DejaVuSans.ttf`) nằm trong `src/main/index.ts`, không phải `main/font.ts` |
 | `main/version.ts` | Chuỗi phiên bản của app (`major.minor` + số build) |
 
 ### Các quyết định của người xây dựng (mục 6 của spec)
 
 - **SQLite: `node:sqlite`.** Có sẵn trong Node 24 và trong Node của Electron 45, không cần cờ thử nghiệm, không có module native phải build lại. Không dùng `better-sqlite3`. Chế độ WAL, `busy_timeout` 5 giây, giao dịch ngắn `BEGIN IMMEDIATE`, không giữ giao dịch lúc chờ TTS.
-- **Giọng là cặp provider + giọng** (spec 2026-12-01-nhieu-provider-tts): `settings.provider` (mặc định `edge`) và `stories.provider`, cùng `voice`; truyện theo mặc định thì cả hai null (bất biến: cùng null hoặc cùng có giá trị). Bước nâng cấp mới thêm hai cột và đặt `provider = 'edge'` cho truyện đã ghim giọng; chương cũ không có `video_provider` coi là `edge`, nên không video nào bị lệch oan. `effective(story)` trả `{ provider, voice, rate }`; `reasonsFor` so thêm provider với `video_provider`.
-- **Worker chọn provider theo từng chương:** `runQueue` nhận `provider` (đóng vai mọi provider: test, `N2A_PROVIDER=fake`) hoặc `providerFor(name)` (mặc định `getProvider`, gọi **mỗi chương**, nên đọc lại `config.json`). Chương ghi `video_provider` bằng provider *hiệu lực*, không phải tên `fake`. Tạo provider nằm trong khối `try` của chương: provider chưa có key chỉ làm lỗi chương của nó, hàng chờ không dừng. Bộ đếm lỗi liên tiếp (`EDGE_LIMIT` = 2) về 0 khi provider hiệu lực đổi giữa hai chương; chạm ngưỡng thì dừng hàng chờ với `pause_reason` là tên provider đó (`tay` là dừng bằng tay). Giao diện ghi "Không gửi được tới <Nhãn>".
+- **Giọng là cặp provider + giọng** (spec 2026-12-01-nhieu-provider-tts): `settings.provider` (mặc định `edge`) và `stories.provider`, cùng `voice`; truyện theo mặc định thì cả hai null (bất biến: cùng null hoặc cùng có giá trị). `effective(story)` trả `{ provider, voice, rate }`; `reasonsFor` so cặp provider + giọng và tốc độ với `audio_provider`/`audio_voice`/`audio_rate` (lý do `giong-toc-do`) và băm văn bản với `audio_text_hash` (`noi-dung`). Không còn lý do lệch theo nền.
+- **Worker chọn provider theo từng chương:** `runQueue` nhận `provider` (đóng vai mọi provider: test, `N2A_PROVIDER=fake`) hoặc `providerFor(name)` (mặc định `getProvider`, gọi **mỗi chương**, nên đọc lại `config.json`). Chương ghi `audio_provider` bằng provider *hiệu lực*, không phải tên `fake`. Tạo provider nằm trong khối `try` của chương: provider chưa có key chỉ làm lỗi chương của nó, hàng chờ không dừng. Bộ đếm lỗi liên tiếp (`EDGE_LIMIT` = 2) về 0 khi provider hiệu lực đổi giữa hai chương; chạm ngưỡng thì dừng hàng chờ với `pause_reason` là tên provider đó (`tay` là dừng bằng tay). Giao diện ghi "Không gửi được tới <Nhãn>".
 - **Đổi giọng mặc định** (`setDefaults`, `previewDefaultVoice`): `keep` ghim các truyện đang theo mặc định vào cặp cũ, trong cùng một giao dịch với việc đổi `settings`. **Gỡ provider** (`previewRemoveProvider`, `moveStoriesToDefault`): chặn khi giọng mặc định dùng nó; chuyển các truyện ghim về mặc định (giữ tốc độ riêng) trong một giao dịch, rồi `api.removeProvider` mới xoá mục trong `config.json`.
-- **Schema:** `settings` (một dòng), `stories`, `chapters` (kèm cột video đã tạo và `wanted_file`/`rename_pending`), `jobs`, `job_items`, `worker` (một dòng), `pending_deletes`. Các bước nâng cấp là mảng `MIGRATIONS` trong `store.ts`; giai đoạn 3b thêm bảng vị trí nghe `listen_positions` bằng một bước mới, một bước sau đó xoá bảng này khi trình phát bị gỡ (spec 2026-12-01-bo-trinh-phat), và bước thứ tư thêm cột `provider`. Bước kế tiếp (spec 2026-12-03-provider-custom) đưa truyện dùng `azure`/`google`/`openai` về mặc định (giữ tốc độ riêng), đổi giọng mặc định dùng chúng về `edge` + `vi-VN-HoaiMyNeural`, và ghi câu báo vào cột mới `settings.notice` (tính bằng SQL ngay trong bước đó). `Library.takeNotice()` đọc rồi xoá câu này: app hiện nó một lần bằng toast cảnh báo (`api.takeNotice` khi thư viện sẵn sàng). Tiến trình worker không đọc nó.
+- **Schema** (phiên bản 9, giai đoạn 5): `settings` (một dòng), `stories`, `chapters` (kèm các cột `audio_*` của audio đã tạo, `work_*` của cache giọng và `wanted_file`/`rename_pending`), `jobs`, `job_items`, `worker` (một dòng), `pending_deletes`. Truyện không còn cột nền (`bg_*`). Các bước nâng cấp là mảng `MIGRATIONS` trong `store.ts`: phần tử đầu dựng toàn bộ schema của `BASE_VERSION` (= 9) cho thư viện mới; bước `i` nâng `user_version` lên `BASE_VERSION + i` (chưa có bước nào sau 9). Mỗi bước đọc lại `user_version` trong giao dịch ghi (hai tiến trình mở lần đầu cùng lúc). Thư viện có `user_version` 1–8 (tạo trước giai đoạn 5) bị từ chối bằng `LibraryTooOld` trước khi ghi gì vào file; app hiện màn "thư viện cũ" (`AppState` `too-old`) và cho chọn thư mục khác. Không còn `settings.notice`/`takeNotice`.
 - **Tốc độ** lưu dạng hệ số số thực làm tròn 2 chữ số thập phân (`1.0` và `1` là một), cùng dạng với `--rate` của `convert`.
 - **Thumbnail tự tạo** (khác spec, vì `ffmpeg-static` không có bộ lọc `drawtext`/freetype): vẽ bằng `opentype.js` từ `assets/fonts/DejaVuSans.ttf` (đủ dấu tiếng Việt, giấy phép tự do), rasterize 4× theo chiều dọc, ra PNG xám 1280×720: nền trắng, chữ đen ở giữa, tự xuống dòng và thu nhỏ khi tên dài. Không phụ thuộc bản ffmpeg nên app và CI Windows cho cùng một ảnh. Không áp dụng kerning/ghép chữ, tiếng Việt dựng sẵn (NFC) không cần.
 - **Khoá worker:** dòng `worker` có pid, mã khởi động tiến trình (Linux: `/proc/<pid>/stat`; nơi khác chỉ kiểm tra pid còn sống), tên và heartbeat. Heartbeat 10 giây, khoá bỏ sau 60 giây; pid chết thì lấy ngay. Worker kiểm tra khoá mỗi giây và trước khi ghi kết quả.
 - **Tiến độ** ghi vào DB tối đa mỗi giây; sự kiện `progress` phát cho mỗi đoạn.
-- **Chương mất file** (`mat-file`) cũng được `job create --missing` chọn, vì không còn video để phát.
+- **Chương mất file** (`mat-file`) cũng được "Tạo audio chương chưa có" (`createJob({ missing })`) chọn, vì không còn audio để nghe.
+- **Khoảng chương** (`createJob({ story, range: { from, to } })`, app `createRangeJob`): lấy chương ở vị trí `from..to` mà chưa ở trạng thái `co-audio`; chương đã có audio đúng không vào job và được đếm ở `alreadyDone`. Khoảng sai (không nguyên, `from > to`, ngoài số chương) hoặc mọi chương đã có audio → `InputError`.
 - `pipeline.convert` có thêm callback `onChunkResult` ("ok", "permanent", "transient") để worker đếm đoạn thất bại liên tiếp (dấu hiệu edge bị chặn). Không có thay đổi nào khác ở pipeline.
-- Chương được làm trong `.work/<id>/` (cache chunk ở thư mục con theo hash, kết quả tạm ở `video.mp4`/`.srt`), rồi chuyển vào `out/` với tên tính tại thời điểm xong. Sau khi xong, `.work/<id>/` **được giữ lại** (chỉ còn cache chunk) để render lại mà không phải đọc lại giọng, trừ khi `settings.work_keep_hours = 0` (spec 2026-12-04-file-tam-giu-lai). Hạn mặc định 48 giờ tính từ lần cuối chương được dùng đến (`chapters.work_used_at`); `Library.sweepWork()` dọn quá hạn khi mở thư viện và khi hàng đợi chạy xong, `cleanCache()` dọn tất cả. Cả hai chỉ đụng `.work/`, bỏ qua chương trong job `cho`/`dang-chay`/`tam-dung`, kiểm tra lại ngay trước khi dọn từng chương và đổi tên vào `.work/.trash/` trước khi xoá (xoá dở thì ghi `pending_deletes`). Các cột `chapters.work_*` là ảnh chụp văn bản/giọng/tốc độ mà cache đang giữ; `chapterStatus` dùng nó và một lần `existsSync` để trả `voiceCache`. `pipeline.convert` có thêm `onVoiceReady` (gọi một lần khi mọi chunk đã có audio) để worker ghi `work_complete`.
+- Chương được làm trong `.work/<id>/` (cache chunk ở thư mục con theo hash, kết quả tạm ở `audio.mp3`/`.srt`), rồi chuyển vào `out/` với tên tính tại thời điểm xong. Sau khi xong, `.work/<id>/` **được giữ lại** (chỉ còn cache chunk) để render lại mà không phải đọc lại giọng, trừ khi `settings.work_keep_hours = 0` (spec 2026-12-04-file-tam-giu-lai). Hạn mặc định 48 giờ tính từ lần cuối chương được dùng đến (`chapters.work_used_at`); `Library.sweepWork()` dọn quá hạn khi mở thư viện và khi hàng đợi chạy xong, `cleanCache()` dọn tất cả. Cả hai chỉ đụng `.work/`, bỏ qua chương trong job `cho`/`dang-chay`/`tam-dung`, kiểm tra lại ngay trước khi dọn từng chương và đổi tên vào `.work/.trash/` trước khi xoá (xoá dở thì ghi `pending_deletes`). Các cột `chapters.work_*` là ảnh chụp văn bản/giọng/tốc độ mà cache đang giữ; `chapterStatus` dùng nó và một lần `existsSync` để trả `voiceCache`. `pipeline.convert` có thêm `onVoiceReady` (gọi một lần khi mọi chunk đã có audio) để worker ghi `work_complete`.

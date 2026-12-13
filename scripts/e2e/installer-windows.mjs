@@ -2,11 +2,11 @@
 //   node scripts/e2e/installer-windows.mjs <old-setup.exe> <old-version> <new-setup.exe> <new-version>
 // Needs `npm run build:e2e-tools` first (the library is set up through lib-tools, like a user would through the app).
 // Steps: silent per-user install of the old build → layout, shortcuts, PATH, version → the installed app runs one chapter
-// by itself (fake voice, ffmpeg from resources\tools, runAsNode off) → a second copy exits → install the new build over it
+// by itself into out\ as .mp3 + .srt (fake voice, ffmpeg from resources\tools, runAsNode off) → a second copy exits → install the new build over it
 // (data kept, version goes up) → silent uninstall (app gone, library and %APPDATA%\n2a kept, PATH untouched).
 // Not covered here (no desktop session to drive): the tray, the "delete settings?" box (silent uninstall skips it), a reboot mid-run.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { libToolsFile } from "../paths.mjs";
@@ -91,6 +91,8 @@ try {
     await sleep(1000);
   }
   ok(state === "co-audio", `app đã cài tự chuyển xong một chương (ffmpeg trong resources\\tools, runAsNode tắt): ${state}`);
+  const outFiles = existsSync(join(lib, story.slug, "out")) ? readdirSync(join(lib, story.slug, "out")) : [];
+  ok(outFiles.some((n) => n.endsWith(".mp3")) && outFiles.some((n) => n.endsWith(".srt")), `chương ra .mp3 + .srt trong out\\: ${outFiles.join(", ")}`);
   ok(running(), "app vẫn chạy sau khi chuyển xong");
 
   // 3. Only one copy runs: a second launch quits at once.

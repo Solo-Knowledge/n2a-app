@@ -162,8 +162,7 @@ test("storyBackground is no longer a call, and a story has no background fields"
   await call("addStory", { name: "Kiếm Lai" });
   await expect(call("storyBackground", "kiem-lai")).rejects.toThrow("Lệnh không hợp lệ: storyBackground");
   const story = await call("story", "kiem-lai");
-  expect(story).not.toHaveProperty("background");
-  expect(story).not.toHaveProperty("backgroundFromThumbnail");
+  expect(Object.keys(story).filter((k) => k.startsWith("background"))).toEqual([]);
   const lib = openLibrary(join(dir, "lib"), { processName: "other" });
   try {
     expect(await readdir(lib.storyDir("kiem-lai"))).not.toContain("background.png");

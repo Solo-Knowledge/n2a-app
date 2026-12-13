@@ -3,15 +3,15 @@
 > Cập nhật: 2026-11-30 (bản TypeScript, giai đoạn 1a)
 > Xem thêm: [Tài liệu thiết kế hệ thống](thiet-ke-he-thong.md) · [Roadmap](ROADMAP.md)
 >
-> **[2026-12-13]** Quy tắc chuyển thể (mục 2–7) vẫn giữ. Theo roadmap, kết quả của một chương đổi từ `.mp4` thành `.mp3` + `.srt` (giai đoạn 5). CLI (các lệnh và mã thoát) đã bị bỏ ở giai đoạn 4: mọi thứ chạy trong app, quy tắc bên dưới không đổi.
+> **[2026-12-13]** Quy tắc chuyển thể (mục 2–7) vẫn giữ. Từ giai đoạn 5, kết quả của một chương là `.mp3` + `.srt` (không còn `.mp4` và nền video của truyện); thư viện tạo bằng bản trước giai đoạn 5 không mở được nữa (mục 6). CLI (các lệnh và mã thoát) đã bị bỏ ở giai đoạn 4: mọi thứ chạy trong app.
 
 ## 1. Bài toán
 
-Người đọc có các chương truyện dạng chữ (`.txt`) và muốn **nghe** chúng như sách nói. Kết quả mong muốn là một video `.mp4` liền mạch kèm phụ đề `.srt`, có chỗ ngừng tự nhiên giữa các đoạn và các chương.
+Người đọc có các chương truyện dạng chữ (`.txt`) và muốn **nghe** chúng như sách nói. Kết quả mong muốn là một file audio `.mp3` liền mạch kèm phụ đề `.srt`, có chỗ ngừng tự nhiên giữa các đoạn và các chương.
 
 ## 2. Cam kết với người dùng
 
-1. **Không thiếu nội dung.** File mp4 hoặc có đủ toàn bộ truyện, hoặc không được tạo ra. Công cụ không bao giờ trả về một file bị mất đoạn.
+1. **Không thiếu nội dung.** File mp3 hoặc có đủ toàn bộ truyện, hoặc không được tạo ra. Công cụ không bao giờ trả về một file bị mất đoạn.
 2. **Không mất công đã làm.** Nếu bị lỗi mạng hoặc người dùng tự dừng giữa chừng, làm lại chương thì phần đã đọc xong được giữ lại.
 3. **Đọc tự nhiên.** Văn bản được dọn sạch trước khi đọc, ngừng ngắn giữa các đoạn và ngừng dài sau tiêu đề chương hoặc dấu ngắt cảnh.
 
@@ -26,16 +26,16 @@ Mặc định, n2a dùng giọng đọc miễn phí của Microsoft Edge:
 
 Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị giới hạn bất cứ lúc nào. Phần lớn các quy tắc an toàn trong tài liệu này có là vì lý do đó.
 
-**Dịch vụ đọc khác (provider custom).** Trong app (Cài đặt › Provider đọc (TTS)) người dùng tự khai báo bao nhiêu provider cũng được, mỗi cái là một gateway tương thích OpenAI (ví dụ `http://localhost:20128/v1`): tên, base URL, API key (để trống được), model, danh sách giọng (để trống = giọng mặc định của model) và tham số thêm dạng JSON gộp vào yêu cầu. Edge luôn có, không cần key và không xoá được. Cấu hình lưu trong file cấu hình của người dùng (không nằm trong thư mục thư viện) và app dùng chung với tiến trình nền. Có thêm nhóm **Provider tạo ảnh** (cùng cách khai báo, có nút Tạo ảnh thử) và nhóm **Provider văn bản (tóm tắt)** (gateway chat `/chat/completions`, có nút Hỏi thử), dùng cho ảnh bìa và tóm tắt truyện (xem dưới). Azure, Google và OpenAI làm sẵn đã bị bỏ: truyện đang dùng chúng chuyển về giọng mặc định, giọng mặc định dùng chúng đổi về Edge · vi-VN-HoaiMyNeural, và lần mở thư viện đầu tiên báo một lần chuyện này.
+**Dịch vụ đọc khác (provider custom).** Trong app (Cài đặt › Provider đọc (TTS)) người dùng tự khai báo bao nhiêu provider cũng được, mỗi cái là một gateway tương thích OpenAI (ví dụ `http://localhost:20128/v1`): tên, base URL, API key (để trống được), model, danh sách giọng (để trống = giọng mặc định của model) và tham số thêm dạng JSON gộp vào yêu cầu. Edge luôn có, không cần key và không xoá được. Cấu hình lưu trong file cấu hình của người dùng (không nằm trong thư mục thư viện) và app dùng chung với tiến trình nền. Có thêm nhóm **Provider tạo ảnh** (cùng cách khai báo, có nút Tạo ảnh thử) và nhóm **Provider văn bản (tóm tắt)** (gateway chat `/chat/completions`, có nút Hỏi thử), dùng cho ảnh bìa và tóm tắt truyện (xem dưới). Azure, Google và OpenAI làm sẵn đã bị bỏ.
 
 **Ảnh bìa và tóm tắt bằng AI (provider custom).** Nút "Tạo bằng AI" dùng một provider tạo ảnh, nút "Tóm tắt từ các chương" dùng một provider văn bản. Provider được dùng là cái người dùng đánh dấu "Dùng cho ảnh bìa" / "Dùng để tóm tắt" trong Cài đặt; nhóm chỉ có một provider thì tự dùng cái đó; có từ hai cái mà chưa đánh dấu thì nút báo lỗi và nhắc vào Cài đặt chọn. Xoá provider đang được đánh dấu thì bỏ luôn lựa chọn. Mỗi ảnh là một yêu cầu riêng (`n` = 1), gửi lần lượt, nên huỷ giữa chừng không bị tính tiền các ảnh chưa gửi; tạo ảnh **không bao giờ tự thử lại**, ảnh hỏng sau ảnh đầu thì giữ các ảnh đã có. Ảnh WebP được đổi sang PNG trước khi kiểm tra; thumbnail vẫn chỉ là JPG/PNG/GIF. Tóm tắt chỉ tự thử lại khi chắc chưa tốn tiền (429, hoặc chưa kết nối được), và chỉ gửi một tin nhắn người dùng, không có system prompt.
 
-**Sửa provider custom.** Đổi model hoặc tham số chỉ áp dụng cho chương làm sau: kết quả đã đọc (cache) không được dùng lại với cấu hình mới, nhưng video đã có **không** bị đánh dấu lệch (lệch chỉ theo cặp provider + giọng và tốc độ). Muốn làm lại cả truyện bằng cấu hình mới thì tạo provider mới rồi đổi giọng truyện. Bỏ một giọng đang được dùng khỏi danh sách vẫn lưu được, sau một cảnh báo.
+**Sửa provider custom.** Đổi model hoặc tham số chỉ áp dụng cho chương làm sau: kết quả đã đọc (cache) không được dùng lại với cấu hình mới, nhưng audio đã có **không** bị đánh dấu lệch (lệch chỉ theo cặp provider + giọng và tốc độ). Muốn làm lại cả truyện bằng cấu hình mới thì tạo provider mới rồi đổi giọng truyện. Bỏ một giọng đang được dùng khỏi danh sách vẫn lưu được, sau một cảnh báo.
 
-**Giọng là một cặp: provider + giọng.** Có một giọng mặc định cho cả thư viện, và mỗi truyện có thể chọn giọng riêng thuộc bất kỳ provider nào đã cấu hình, hoặc theo mặc định. Đổi provider hay đổi giọng đều làm video đã có của truyện bị coi là **lệch**.
+**Giọng là một cặp: provider + giọng.** Có một giọng mặc định cho cả thư viện, và mỗi truyện có thể chọn giọng riêng thuộc bất kỳ provider nào đã cấu hình, hoặc theo mặc định. Đổi provider, đổi giọng hay đổi tốc độ đều làm audio đã có của truyện bị coi là **lệch** (lý do "giọng/tốc độ"); sửa nội dung chương thì lệch vì "nội dung". Ảnh bìa không làm chương nào lệch.
 
 - **Đổi giọng mặc định.** App hỏi trước: liệt kê các truyện đang theo mặc định, kèm số chương sẽ phải làm lại. Truyện được tích đi theo giọng mới; truyện bỏ tích được **ghim** vào giọng cũ (cả provider lẫn giọng) và không còn theo mặc định.
-- **Xoá một provider.** Không xoá được khi giọng mặc định đang thuộc provider đó (hãy chọn giọng mặc định khác trước). Truyện đang ghim giọng của provider bị xoá được chuyển về giọng mặc định (tốc độ riêng giữ nguyên) và video của chúng bị coi là lệch; app báo số chương trước khi xoá.
+- **Xoá một provider.** Không xoá được khi giọng mặc định đang thuộc provider đó (hãy chọn giọng mặc định khác trước). Truyện đang ghim giọng của provider bị xoá được chuyển về giọng mặc định (tốc độ riêng giữ nguyên) và audio của chúng bị coi là lệch; app báo số chương trước khi xoá.
 - **Provider không còn.** Chương của truyện dùng provider đã bị xoá báo lỗi "Provider '<id>' không còn tồn tại. Hãy chọn giọng khác cho truyện."; hàng chờ không dừng và các truyện dùng provider khác vẫn chạy.
 - **Dịch vụ không trả lời.** Hai lượt gửi liên tiếp thất bại hẳn (sau khi thử lại) với cùng một provider thì hàng chờ tạm dừng và nói rõ provider nào; đổi sang provider khác giữa hai chương thì tính lại từ đầu.
 
@@ -44,6 +44,8 @@ Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị 
 | Chức năng | Cách làm trong app |
 |---|---|
 | Chuyển một chương thành audio | Thêm chương vào truyện rồi cho vào hàng chờ (job); chương mới có thể tự vào hàng chờ nếu bật job tự động |
+| Tạo audio theo khoảng chương | Ở màn hình truyện nhập "Từ chương … đến …" (theo thứ tự đang hiện, bắt đầu từ 1): job gồm các chương trong khoảng chưa có audio đúng; chương đã có audio đúng được bỏ qua và nút ghi rõ số chương bỏ qua |
+| Chọn nhiều chương liền nhau | Tích một chương, giữ Shift rồi tích chương khác: chọn (hoặc bỏ chọn) cả dải ở giữa |
 | Chọn giọng | Giọng mặc định trong Cài đặt, hoặc giọng riêng của từng truyện (cặp provider + giọng; provider custom do người dùng khai báo) |
 | Đổi tốc độ đọc | Hệ số tốc độ mặc định hoặc riêng của truyện (1,2 = nhanh hơn 20%) |
 | Số lượt gửi cùng lúc | Mặc định 2; nhiều hơn dễ bị dịch vụ chặn hơn |
@@ -56,8 +58,7 @@ Dịch vụ này không chính thức, nên có thể chập chờn hoặc bị 
 - Tốc độ đọc phải lớn hơn 0, số lượt gửi cùng lúc phải từ 1 trở lên.
 - Dịch vụ đọc được chọn phải tồn tại.
 - Phải tìm được `ffmpeg`/`ffprobe`, công cụ dùng để ghép âm thanh. n2a có kèm sẵn; có thể chỉ định bằng biến `N2A_FFMPEG`/`N2A_FFPROBE`.
-- File ra là `.mp4` trong thư mục `out/` của truyện, tên theo chương. File `.srt` có cùng tên gốc, đặt cạnh.
-- Nếu chọn ảnh, ảnh phải là JPG, PNG hoặc GIF đọc được (kiểm tra theo nội dung file, không theo đuôi). Ảnh sai là lỗi đầu vào, được báo ở bước này, trước khi đọc truyện.
+- File ra là `.mp3` trong thư mục `out/` của truyện, tên `<số thứ tự 5 chữ số> - <tiêu đề>` (ví dụ `00001 - Chương 1 Mở đầu.mp3`). File `.srt` có cùng tên gốc, đặt cạnh; đổi thứ tự chương thì cả hai đổi tên.
 
 ➜ Sai ở bước này thì n2a báo lỗi ngay và chưa gửi gì đi.
 
@@ -106,7 +107,7 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 - Chỉ những lượt đạt yêu cầu mới được lưu vào ngăn chứa. Vì vậy phần lưu lại để chạy tiếp không bao giờ chứa audio hỏng.
 
 ### Bước 9. Quyết định có xuất file hay không
-- Nếu **dù chỉ một lượt** vẫn lỗi sau 4 lần thử, công cụ **dừng và không tạo mp4/srt**. Thông báo có dạng: *"Đoạn 17/40 thất bại: …"*; làm lại chương thì tiếp tục từ đoạn đã xong.
+- Nếu **dù chỉ một lượt** vẫn lỗi sau 4 lần thử, công cụ **dừng và không tạo mp3/srt**. Thông báo có dạng: *"Đoạn 17/40 thất bại: …"*; làm lại chương thì tiếp tục từ đoạn đã xong.
 - Các lượt đã xong vẫn được giữ lại cho lần chạy sau.
 
 ### Bước 10. Ghép thành sách nói
@@ -114,12 +115,12 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 - Audio ghép được giữ dưới dạng PCM 24 kHz mono. Vị trí bắt đầu của từng đoạn đọc được tính chính xác từ số byte PCM đã ghi (1 ms = 48 byte), không đo bằng ffprobe.
 - **Phụ đề:** mỗi chunk đọc được chia thành câu. Nếu provider trả mốc thời gian theo câu và chữ-số của chúng khớp với văn bản của chunk thì dùng mốc đó (mỗi câu của provider "ăn" đúng số chữ-số của nó trong văn bản chunk). Ngược lại (không có mốc, hoặc edge đổi số thành chữ...) thì **tự chia**: tách văn bản chunk bằng regex ranh giới câu của chunker, chia thời lượng audio thật của chunk theo số code point từng câu. Văn bản hiển thị luôn là văn bản chunk, không phải văn bản provider trả về.
 - Mỗi câu thành một hoặc nhiều cue; một cue không chứa hai câu, tối đa 2 dòng × 42 code point (câu dài hơn 84 được tách tại `, ; :` rồi tại khoảng trắng). Cue kết thúc lúc câu đọc xong, hiện ít nhất 1 giây nhưng không chồng cue sau và không quá hết audio. Tiêu đề chương là một cue riêng; dấu `***` không có phụ đề.
-- Mp4 được ghép trong một lượt ffmpeg từ PCM: H.264 `yuv420p` 1280×720, audio AAC mono. Ảnh tĩnh và nền tối mặc định chạy khoảng 1 hình/giây; GIF lặp suốt video, tối đa 5 hình/giây. Độ dài video bằng đúng độ dài PCM.
-- Ghi file kết quả theo thứ tự: ghi `<tên>.part.srt` → ffmpeg ghi `<tên>.part.mp4` → xoá `.srt` cũ → đổi tên `.part.mp4` → đổi tên `.part.srt`. Không bao giờ có mp4 mới đi cùng srt cũ; ngắt rất hẹp giữa hai lần đổi tên có thể chỉ còn mp4 (làm lại chương sẽ làm lại cả hai từ cache).
+- Mp3 được mã hoá trong một lượt ffmpeg từ PCM: MP3 mono 24 kHz, 64 kbit/s. Độ dài bằng đúng độ dài PCM.
+- Ghi file kết quả theo thứ tự: ghi `<tên>.part.srt` → ffmpeg ghi `<tên>.part.mp3` → xoá `.srt` cũ → đổi tên `.part.mp3` → đổi tên `.part.srt`. Không bao giờ có mp3 mới đi cùng srt cũ; ngắt rất hẹp giữa hai lần đổi tên có thể chỉ còn mp3 (làm lại chương sẽ làm lại cả hai từ cache).
 
 ### Bước 11. Hoàn tất
 - Ngăn lưu tạm được giữ theo thời hạn giữ cache giọng (0 giờ = xoá ngay).
-- Chương chuyển sang trạng thái đã có video; app hiện `.mp4` + `.srt` đã tạo.
+- Chương chuyển sang trạng thái "Có audio"; `.mp3` + `.srt` nằm trong `out/` của truyện (nút "Mở thư mục audio").
 
 ## 6. Các tình huống ngoại lệ
 
@@ -132,13 +133,14 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 | Lỗi khi ghi file hoặc ghép audio | Báo lỗi, giữ phần đã đọc xong |
 | Người dùng tạm dừng hoặc thoát app | Dừng, giữ phần đã xong |
 | Làm lại chương sau khi bị lỗi | Chỉ đọc những lượt còn thiếu |
+| Mở thư viện tạo bằng bản trước giai đoạn 5 | Báo "thư viện cũ", không ghi gì vào `library.db`, cho chọn hoặc tạo thư mục thư viện khác |
 
 ## 7. Quy tắc nghiệp vụ
 
 | Mã | Quy tắc |
 |---|---|
 | BR-01 | Chỉ nhận file văn bản UTF-8 |
-| BR-02 | Không bao giờ xuất file mp4/srt thiếu nội dung |
+| BR-02 | Không bao giờ xuất file mp3/srt thiếu nội dung |
 | BR-03 | Mỗi lượt gửi được thử tối đa 4 lần với lỗi tạm thời; lỗi cố định thì không thử lại |
 | BR-04 | Audio ngắn hơn 40% mức ước tính thì coi là hỏng (chỉ áp dụng với lượt có từ 20 chữ trở lên) |
 | BR-05 | Ngừng 0,6 giây sau đoạn văn; ngừng 1,5 giây sau tiêu đề và ngắt cảnh |

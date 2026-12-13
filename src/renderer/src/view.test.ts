@@ -313,8 +313,7 @@ describe("storyPatch and previewArgs", () => {
   const f = { name: "A", url: "", desc: "", thumb: undefined, pair: null, rate: null };
   test("no background field is sent any more", () => {
     const p = storyPatch(f);
-    expect(p).not.toHaveProperty("background");
-    expect(p).not.toHaveProperty("backgroundFromThumbnail");
+    expect(Object.keys(p).filter((k) => k.startsWith("background"))).toEqual([]);
   });
   test("the voice pair goes whole; no pair means both null", () => {
     expect(storyPatch(f)).toMatchObject({ provider: null, voice: null, rate: null });

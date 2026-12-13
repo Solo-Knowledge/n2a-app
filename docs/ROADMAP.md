@@ -12,8 +12,8 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 5 (audio theo chương: chưa có spec) |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`) |
+| **Giai đoạn đang làm** | 6 (Discover + nguồn webnovel.vn: chưa có spec) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; dùng thật nên chạy trên bản đã có giai đoạn 5) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Không có |
@@ -103,14 +103,14 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 |---|---|---|
 | 0 | Khung dự án và CI | ✅ Xong |
 | 1a | Lõi TypeScript tương đương bản Python (Python chỉ còn ở nhánh `backup`) | ✅ Xong |
-| 1b | Phụ đề `.srt` (và video theo chương, sẽ thay ở giai đoạn 5) | ✅ Xong |
+| 1b | Phụ đề `.srt` (và video theo chương, đã thay bằng `.mp3` ở giai đoạn 5) | ✅ Xong |
 | 2 | Thư viện, job, hàng chờ (CLI đã bỏ ở giai đoạn 4) | ✅ Xong |
 | 3a | App quản lý thư viện | ✅ Xong |
 | 3b | Trình phát trong app | ❌ Đã bỏ (thay bằng nút "Mở thư mục") |
 | — | Provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, giao diện phong cách A, sửa sau review (đợt 1–4) | ✅ Xong |
 | 4 | **Bỏ CLI** | ✅ Xong |
 | 3c' | Đóng 3c (rút gọn): bộ cài trên Windows | ✅ Xong (kiểm bằng CI `windows-latest`) |
-| 5 | Audio theo chương | ⬜ |
+| 5 | Audio theo chương | ✅ Xong |
 | 6 | Discover + nguồn webnovel.vn | ⬜ |
 | 7 | Video ghép | ⬜ |
 
@@ -118,7 +118,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 - Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng (đã xong 4 và 3c').
 - Audio theo chương là nền cho cả Discover lẫn video.
 - Discover đi trước video vì nó là đường đưa chương vào thư viện. Hai giai đoạn 6 và 7 đổi thứ tự cho nhau được.
-- 3c' đã đóng bằng CI. Việc dùng thật nhiều ngày (chưa làm) nên chạy trên bản đã có giai đoạn 5.
+- 3c' đã đóng bằng CI. Việc dùng thật nhiều ngày (chưa làm) nên chạy trên bản đã có giai đoạn 5 (đã xong).
 
 ### Giai đoạn 4 — Bỏ CLI
 Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-4-bo-cli.md) · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
@@ -146,14 +146,15 @@ Spec: [giai đoạn 3c](superpowers/specs/2026-11-30-n2a-phase-3c-design.md) (đ
 - [x] Đk 8: README cho người dùng cuối (2026-12-13)
 
 ### Giai đoạn 5 — Audio theo chương
-Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.2](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
-- [ ] Viết spec và plan
-- [ ] Pipeline ra `.mp3` + `.srt` (kiểm `ffmpeg-static` có libmp3lame trên Linux và Windows)
-- [ ] Đổi DB, lõi và UI từ "video của chương" sang "audio của chương"; bỏ lý do lệch "nền"
-- [ ] Bỏ nền video của truyện khỏi UI (`StoryDialog`, `thumbnail.ts`); thumbnail vẫn giữ
-- [ ] Migration schema (không chuyển thư viện cũ: chương có `.mp4` cũ được coi là chưa có audio)
-- [ ] Tạo job audio theo khoảng chương, bỏ qua chương không có nội dung và báo rõ
-- [ ] Lưu thời lượng audio của mỗi chương (dùng cho tạo video)
+Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-5-audio-theo-chuong.md) · Thiết kế: [định hướng mới §5.2](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+- [x] Viết spec và plan (2026-12-13)
+- [x] Pipeline ra `.mp3` + `.srt` (`encodeAudio`; test `ffmpeg.test.ts` kiểm `ffmpeg-static` có libmp3lame trên Linux và Windows) (2026-12-13)
+- [x] Đổi DB, lõi và UI từ "video của chương" sang "audio của chương"; bỏ lý do lệch "nền" (2026-12-13)
+- [x] Bỏ nền video của truyện khỏi lõi, IPC và UI (`StoryDialog`, `thumbnail.ts`); thumbnail và ảnh bìa AI vẫn giữ (2026-12-13)
+- [x] Schema gộp thành phiên bản 9 (`BASE_VERSION`); không chuyển thư viện cũ: thư viện có schema 1–8 bị từ chối bằng `LibraryTooOld`, app báo "thư viện cũ" và cho chọn thư mục khác, file không bị đổi (2026-12-13)
+- [x] Tạo job audio theo khoảng chương ("Từ chương … đến …"), bỏ qua chương đã có audio và báo rõ; shift+click chọn liền một dải. Bỏ qua chương không có nội dung để lại cho giai đoạn 6 (2026-12-13)
+- [x] Lưu thời lượng audio của mỗi chương (`audio_duration`, dùng cho tạo video) (2026-12-13)
+- [x] E2e: flow khoảng chương (`scripts/e2e/flows/range-job.mjs`), smoke và e2e kiểm `.mp3` + `.srt`; tài liệu cập nhật (2026-12-13)
 
 ### Giai đoạn 6 — Discover và nguồn webnovel.vn
 Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
@@ -218,6 +219,7 @@ Spec còn giữ:
 - [Giai đoạn 3c](superpowers/specs/2026-11-30-n2a-phase-3c-design.md): bộ cài, khay hệ thống.
 - [Giao diện phong cách A](superpowers/specs/2026-12-01-giao-dien-phong-cach-a-design.md).
 - [Provider custom](superpowers/specs/2026-12-03-provider-custom-design.md) · [Ảnh bìa AI](superpowers/specs/2026-12-03-anh-bia-ai-design.md) · [Nối ảnh bìa với provider custom](superpowers/specs/2026-12-03-noi-anh-bia-provider-custom-design.md).
-- [Xuất/nhập cài đặt](superpowers/specs/2026-12-04-import-export-settings-design.md) · [Giữ cache giọng đọc](superpowers/specs/2026-12-04-file-tam-giu-lai-design.md) · [Popup sửa truyện](superpowers/specs/2026-12-04-sua-truyen-preview-va-nen-design.md) (phần nền video sẽ bỏ ở giai đoạn 5).
+- [Xuất/nhập cài đặt](superpowers/specs/2026-12-04-import-export-settings-design.md) · [Giữ cache giọng đọc](superpowers/specs/2026-12-04-file-tam-giu-lai-design.md) · [Popup sửa truyện](superpowers/specs/2026-12-04-sua-truyen-preview-va-nen-design.md) (phần nền video đã bỏ ở giai đoạn 5).
+- [Giai đoạn 5](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-design.md): audio `.mp3` + `.srt` theo chương, schema 9, khoảng chương.
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.
