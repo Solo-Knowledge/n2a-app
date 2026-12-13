@@ -636,6 +636,39 @@ describe("move, retitle, delete", () => {
     expect(c.lib.db.get("SELECT audio_file, rename_pending FROM chapters WHERE id = ?", ids[0]!)).toMatchObject({ audio_file: "00009 - Đã đổi", rename_pending: 0 });
   });
 
+  test("a rename that died after the .mp3 reached its new name finishes on the next sync instead of losing the audio", async () => {
+    const { s, ids } = await ready();
+    const { rename, writeFile: wf, readdir: ls } = await import("node:fs/promises");
+    const out = c.lib.outDir(s.slug);
+    const home = String(c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[0]!)!.audio_file);
+    if (!existsSync(join(out, `${home}.srt`))) await wf(join(out, `${home}.srt`), "1\n");
+    c.lib.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = 1 WHERE id = ?", "00009 - Đã đổi", ids[0]!);
+    // step 1 moved both files to .tmp-<id>, step 2 moved the .mp3 to the new name, then the process died
+    await rename(join(out, `${home}.mp3`), join(out, "00009 - Đã đổi.mp3"));
+    await rename(join(out, `${home}.srt`), join(out, `.tmp-${ids[0]}.srt`));
+    const warnings = await c.lib.retryPending();
+    expect(warnings).toEqual([]);
+    const left = await ls(out);
+    expect(left.filter((n) => n.startsWith(".tmp-"))).toEqual([]);
+    expect(left).toEqual(expect.arrayContaining(["00009 - Đã đổi.mp3", "00009 - Đã đổi.srt"]));
+    expect(left).not.toContain(`${home}.srt`);
+    expect(c.lib.db.get("SELECT audio_file, rename_pending FROM chapters WHERE id = ?", ids[0]!)).toMatchObject({ audio_file: "00009 - Đã đổi", rename_pending: 0 });
+    expect((await stateOf(s.slug)).find((x) => x.id === ids[0])!.state).toBe("co-audio");
+  });
+
+  test("a missing .mp3 does not take over another chapter's file that already has the wanted name", async () => {
+    const { s, ids } = await ready();
+    const { rm: del } = await import("node:fs/promises");
+    const out = c.lib.outDir(s.slug);
+    const home = String(c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[0]!)!.audio_file);
+    const other = String(c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[1]!)!.audio_file);
+    c.lib.db.run("UPDATE chapters SET wanted_file = ?, rename_pending = 1 WHERE id = ?", other, ids[0]!);
+    await del(join(out, `${home}.mp3`));
+    await c.lib.retryPending();
+    expect(c.lib.db.get("SELECT audio_file, rename_pending FROM chapters WHERE id = ?", ids[0]!)).toMatchObject({ audio_file: home, rename_pending: 1 });
+    expect(existsSync(join(out, `${other}.mp3`))).toBe(true);
+  });
+
   test("a .tmp-<id> file next to the real one is not overwritten: both stay and a warning says so (D3)", async () => {
     const { s, ids } = await ready();
     const { writeFile: wf, readFile: rf } = await import("node:fs/promises");

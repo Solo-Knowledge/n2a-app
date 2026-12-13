@@ -1113,6 +1113,7 @@ export class Library {
         await this.doRename(join(out, `${r.audio_file}.mp3`), `${tmp}.mp3`);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") warnings.push(`Chưa đổi tên được "${r.audio_file}": ${(e as Error).message}`);
+        else await this.finishHalfDoneRename(r, out, withAudio, warnings);
         continue;
       }
       try {
@@ -1142,6 +1143,27 @@ export class Library {
       }
     }
     return warnings;
+  }
+
+  /**
+   * A process that died in step 2 after `.tmp-<id>.mp3` became `<wanted_file>.mp3` but before the `.srt` followed leaves the
+   * .mp3 under the new name while `audio_file` still names the old one (step 0 has put the `.srt` back there). Finish the
+   * rename. A `<wanted_file>.mp3` that is another chapter's current file is not ours: leave the chapter pending.
+   */
+  private async finishHalfDoneRename(r: Row, out: string, withAudio: Row[], warnings: string[]): Promise<void> {
+    const target = join(out, `${r.wanted_file}`);
+    if (!existsSync(`${target}.mp3`)) return;
+    if (withAudio.some((o) => o.id !== r.id && o.audio_file === r.wanted_file)) return;
+    const oldSrt = join(out, `${r.audio_file}.srt`);
+    try {
+      if (existsSync(oldSrt)) {
+        if (existsSync(`${target}.srt`)) throw new Error("tên đích đang bị chiếm");
+        await this.doRename(oldSrt, `${target}.srt`);
+      }
+      this.db.run("UPDATE chapters SET audio_file = ?, rename_pending = 0 WHERE id = ?", r.wanted_file, r.id);
+    } catch (e) {
+      warnings.push(`Chưa đổi tên được "${r.audio_file}" thành "${r.wanted_file}": ${(e as Error).message}`);
+    }
   }
 
   async removeOutFiles(slug: string, name: string, warnings: string[]): Promise<void> {
