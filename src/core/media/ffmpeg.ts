@@ -246,56 +246,24 @@ export async function webpToPng(tools: FfmpegTools, src: string, dest: string, s
   await run("ffmpeg", tools.ffmpeg, ["-v", "error", "-y", "-f", "webp_pipe", "-i", src, "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", dest], signal);
 }
 
-export const VIDEO_WIDTH = 1280;
-export const VIDEO_HEIGHT = 720;
-const BACKGROUND = "0x101418";
-export const MAX_GIF_FPS = 5;
-
 /**
- * One ffmpeg pass: PCM + picture → H.264/AAC mp4 written to `output` (use a `.part` name; the caller renames).
- * Still pictures and the default background run at 1 frame/s; a GIF loops at its own rate, at most 5/s.
- * The length is set with `-t` from the PCM length, so it does not depend on the 1 fps video.
+ * PCM → mono 24 kHz CBR 64 kbit/s MP3 written to `output` (use a `.part` name; the caller renames).
+ * The length is set with `-t` from the PCM length.
  */
-export async function encodeVideo(
+export async function encodeAudio(
   tools: FfmpegTools,
-  o: { pcm: string; durationMs: number; image: ImageInfo | null; output: string },
+  o: { pcm: string; durationMs: number; output: string },
   signal?: AbortSignal,
 ): Promise<void> {
-  const gif = o.image?.codec === "gif";
-  const nominal = gif ? Math.min(MAX_GIF_FPS, o.image!.fps > 0 ? o.image!.fps : MAX_GIF_FPS) : 1;
-  // Whole frames of equal length that add up to exactly the audio length (a last 1 s frame would run up to
-  // almost 1 s past the audio). The rate stays within one frame of the nominal one.
-  const seconds = o.durationMs / 1000;
-  const frames = Math.max(1, Math.ceil(seconds * nominal - 1e-6));
-  const fps = `${frames}/${seconds.toFixed(6)}`;
-  const bg = `color=c=${BACKGROUND}:s=${VIDEO_WIDTH}x${VIDEO_HEIGHT}:r=${fps}`;
-  const inputs: string[] = [];
-  let filter: string;
-  if (!o.image) {
-    filter = `${bg},format=yuv420p[v]`;
-  } else {
-    inputs.push("-f", o.image.format, ...(gif ? [] : ["-framerate", fps]), "-stream_loop", "-1", "-i", o.image.path);
-    const prep = gif ? `fps=${fps},` : "";
-    filter =
-      `${bg}[bg];[0:v]${prep}scale=${VIDEO_WIDTH}:${VIDEO_HEIGHT}:force_original_aspect_ratio=decrease[fg];` +
-      `[bg][fg]overlay=(W-w)/2:(H-h)/2:format=auto,format=yuv420p[v]`;
-  }
-  const pcmIndex = o.image ? 1 : 0;
   await run(
     "ffmpeg",
     tools.ffmpeg,
     [
       "-v", "error", "-y",
-      ...inputs,
       "-f", "s16le", "-ar", String(SAMPLE_RATE), "-ac", "1", "-i", o.pcm,
-      "-filter_complex", filter,
-      "-map", "[v]", "-map", `${pcmIndex}:a`,
-      "-r", fps, "-frames:v", String(frames),
-      "-c:v", "libx264", ...(gif ? [] : ["-tune", "stillimage"]), "-pix_fmt", "yuv420p", "-preset", "veryfast",
-      "-c:a", "aac", "-b:a", "80k", "-ac", "1",
-      "-t", seconds.toFixed(6),
-      "-movflags", "+faststart",
-      "-f", "mp4", o.output,
+      "-c:a", "libmp3lame", "-b:a", "64k", "-ac", "1", "-ar", "24000",
+      "-t", (o.durationMs / 1000).toFixed(6),
+      "-f", "mp3", o.output,
     ],
     signal,
   );

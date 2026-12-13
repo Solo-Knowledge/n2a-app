@@ -1,15 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
-  audioBadge,
-  backgroundPreview,
-  backgroundShown,
+  voiceCacheBadge,
   liveDelay,
   previewArgs,
   storyPatch,
-  bgFromThumbSend,
-  bgHint,
   lagReasons,
-  thumbWillChange,
   cardFacts,
   isImagePath,
   dataUrlBytes,
@@ -42,27 +37,29 @@ import {
   queueView,
   selectAllState,
   storyStats,
-  videoBadge,
+  chapterBadge,
   voiceLabel,
+  rangeToggle,
+  rangeJobPreview,
 } from "./view";
 
-test("videoBadge", () => {
-  expect(videoBadge({ state: "co-video", reasons: [], notes: [] })).toEqual({ tone: "ok", text: "Có video" });
-  expect(videoBadge({ state: "lech", reasons: ["noi-dung", "nen"], notes: [] })).toEqual({ tone: "warn", text: "Lệch: nội dung, nền" });
-  expect(videoBadge({ state: "mat-file", reasons: [], notes: ["x"] })).toEqual({ tone: "warn", text: "Mất file video (x)" });
-  expect(videoBadge({ state: "chua-co", reasons: [], notes: [] })).toEqual({ tone: "none", text: "Chưa có video" });
+test("chapterBadge", () => {
+  expect(chapterBadge({ state: "co-audio", reasons: [], notes: [] })).toEqual({ tone: "ok", text: "Có audio" });
+  expect(chapterBadge({ state: "lech", reasons: ["noi-dung", "giong-toc-do"], notes: [] })).toEqual({ tone: "warn", text: "Lệch: nội dung, giọng/tốc độ" });
+  expect(chapterBadge({ state: "mat-file", reasons: [], notes: ["x"] })).toEqual({ tone: "warn", text: "Mất file audio (x)" });
+  expect(chapterBadge({ state: "chua-co-audio", reasons: [], notes: [] })).toEqual({ tone: "none", text: "Chưa có audio" });
 });
-test("audioBadge", () => {
+test("voiceCacheBadge", () => {
   const H = 3_600_000;
   const now = 1_000_000_000;
-  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now + 30.5 * H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · còn ~31 giờ" });
-  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now + 31 * H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · còn ~31 giờ" });
-  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now + 0.5 * H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · sắp hết hạn" });
-  expect(audioBadge({ audio: "san-sang", audioExpiresAt: now - H }, now)).toEqual({ tone: "ok", text: "Có âm thanh · sắp hết hạn" });
-  expect(audioBadge({ audio: "san-sang", audioExpiresAt: null }, now)).toEqual({ tone: "ok", text: "Có âm thanh" });
-  expect(audioBadge({ audio: "mot-phan", audioExpiresAt: now + H }, now)).toEqual({ tone: "warn", text: "Âm thanh chưa đủ" });
-  expect(audioBadge({ audio: "can-tao", audioExpiresAt: null }, now)).toEqual({ tone: "none", text: "Cần tạo TTS mới" });
-  expect(audioBadge({ audio: "dang-xu-ly", audioExpiresAt: null }, now)).toEqual({ tone: "run", text: "Đang xử lý" });
+  expect(voiceCacheBadge({ voiceCache: "san-sang", voiceCacheExpiresAt: now + 30.5 * H }, now)).toEqual({ tone: "ok", text: "Đã lưu giọng đọc · còn ~31 giờ" });
+  expect(voiceCacheBadge({ voiceCache: "san-sang", voiceCacheExpiresAt: now + 31 * H }, now)).toEqual({ tone: "ok", text: "Đã lưu giọng đọc · còn ~31 giờ" });
+  expect(voiceCacheBadge({ voiceCache: "san-sang", voiceCacheExpiresAt: now + 0.5 * H }, now)).toEqual({ tone: "ok", text: "Đã lưu giọng đọc · sắp hết hạn" });
+  expect(voiceCacheBadge({ voiceCache: "san-sang", voiceCacheExpiresAt: now - H }, now)).toEqual({ tone: "ok", text: "Đã lưu giọng đọc · sắp hết hạn" });
+  expect(voiceCacheBadge({ voiceCache: "san-sang", voiceCacheExpiresAt: null }, now)).toEqual({ tone: "ok", text: "Đã lưu giọng đọc" });
+  expect(voiceCacheBadge({ voiceCache: "mot-phan", voiceCacheExpiresAt: now + H }, now)).toEqual({ tone: "warn", text: "Giọng đọc lưu chưa đủ" });
+  expect(voiceCacheBadge({ voiceCache: "can-tao", voiceCacheExpiresAt: null }, now)).toEqual({ tone: "none", text: "Cần tạo TTS mới" });
+  expect(voiceCacheBadge({ voiceCache: "dang-xu-ly", voiceCacheExpiresAt: null }, now)).toEqual({ tone: "run", text: "Đang xử lý" });
 });
 test("jobBadge", () => {
   expect(jobBadge(null)).toBeNull();
@@ -72,12 +69,12 @@ test("jobBadge", () => {
   expect(jobBadge({ jobId: 6, status: "loi", done: 0, total: 0, error: null })).toEqual({ tone: "err", text: "Lỗi ở job #6" });
 });
 test("storyStats đếm lệch (lech + mat-file) và lỗi", () => {
-  expect(storyStats([{ state: "lech", job: null }, { state: "mat-file", job: null }, { state: "chua-co", job: { status: "loi" } }, { state: "co-video", job: { status: "cho" } }])).toEqual({ outdated: 2, failed: 1 });
+  expect(storyStats([{ state: "lech", job: null }, { state: "mat-file", job: null }, { state: "chua-co-audio", job: { status: "loi" } }, { state: "co-audio", job: { status: "cho" } }])).toEqual({ outdated: 2, failed: 1 });
 });
 test("cardFacts", () => {
-  expect(cardFacts({ slug: "a", chapters: 58, withVideo: 42, outdated: 1 }, "a")).toEqual({ ratio: 42 / 58, full: false, running: true });
-  expect(cardFacts({ slug: "b", chapters: 30, withVideo: 30, outdated: 0 }, null)).toEqual({ ratio: 1, full: true, running: false });
-  expect(cardFacts({ slug: "c", chapters: 0, withVideo: 0, outdated: 0 }, "a")).toEqual({ ratio: 0, full: false, running: false });
+  expect(cardFacts({ slug: "a", chapters: 58, withAudio: 42, outdated: 1 }, "a")).toEqual({ ratio: 42 / 58, full: false, running: true });
+  expect(cardFacts({ slug: "b", chapters: 30, withAudio: 30, outdated: 0 }, null)).toEqual({ ratio: 1, full: true, running: false });
+  expect(cardFacts({ slug: "c", chapters: 0, withAudio: 0, outdated: 0 }, "a")).toEqual({ ratio: 0, full: false, running: false });
 });
 test("jobsHeadline", () => {
   expect(jobsHeadline([{ status: "dang-chay" }, { status: "cho" }, { status: "xong" }])).toBe("1 đang chạy, 1 đang chờ");
@@ -229,44 +226,9 @@ test("importChangeNote:what the user must know before an update is applied", () 
   expect(importChangeNote({ ...base, action: "update", changed: ["model"], cacheLost: true })).toEqual(["Audio đã cache của provider này sẽ không dùng lại"]);
 });
 
-test("backgroundPreview: the picked file wins, then the thumbnail when it is followed, then the saved background", () => {
-  expect(backgroundPreview({ picked: "P", fromThumb: true, thumb: "T", saved: "S" })).toBe("P");
-  expect(backgroundPreview({ picked: null, fromThumb: true, thumb: "T", saved: "S" })).toBe("T");
-  expect(backgroundPreview({ picked: null, fromThumb: false, thumb: "T", saved: "S" })).toBe("S");
-  expect(backgroundPreview({ picked: null, fromThumb: true, thumb: null, saved: "S" })).toBe("S");
-  expect(backgroundPreview({ picked: null, fromThumb: false, thumb: null, saved: null })).toBeNull();
-});
-
-test("bgFromThumbSend: true when newly checked or the thumbnail changes under a checked box, false when unticked on a saved follower", () => {
-  expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: false })).toBeUndefined();
-  expect(bgFromThumbSend({ saved: false, checked: true, thumbChanged: false })).toBe(true);
-  expect(bgFromThumbSend({ saved: true, checked: true, thumbChanged: true })).toBe(true);
-  expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: false })).toBe(false);
-  expect(bgFromThumbSend({ saved: true, checked: false, thumbChanged: true })).toBe(false);
-  expect(bgFromThumbSend({ saved: false, checked: false, thumbChanged: true })).toBeUndefined();
-  expect(bgFromThumbSend({ saved: false, checked: false, thumbChanged: false })).toBeUndefined();
-});
-
-test("thumbWillChange: a picked file, or a rename of a story whose thumbnail is generated", () => {
-  expect(thumbWillChange({ picked: false, generated: true, oldName: "Đấu Phá", newName: "  Đấu Phá  " })).toBe(false);
-  expect(thumbWillChange({ picked: false, generated: true, oldName: "Đấu Phá", newName: "Đấu Phá 2" })).toBe(true);
-  expect(thumbWillChange({ picked: false, generated: false, oldName: "Đấu Phá", newName: "Đấu Phá 2" })).toBe(false);
-  expect(thumbWillChange({ picked: true, generated: false, oldName: "A", newName: "A" })).toBe(true);
-  expect(thumbWillChange({ picked: false, generated: true, oldName: "\u00e9", newName: "e\u0301" })).toBe(false);
-});
-
-test("bgHint: only when ticked, the thumbnail will change and videos exist", () => {
-  expect(bgHint({ checked: true, thumbChanged: true, videos: 3 })).toContain("3 chương");
-  expect(bgHint({ checked: true, thumbChanged: true, videos: 0 })).toBeNull();
-  expect(bgHint({ checked: false, thumbChanged: true, videos: 3 })).toBeNull();
-  expect(bgHint({ checked: true, thumbChanged: false, videos: 3 })).toBeNull();
-});
-
-test("lagReasons names why chapters go out of date", () => {
-  expect(lagReasons({ voice: true, background: true })).toBe("vì đổi giọng hoặc tốc độ và đổi nền");
-  expect(lagReasons({ voice: true, background: false })).toBe("vì đổi giọng hoặc tốc độ");
-  expect(lagReasons({ voice: false, background: true })).toBe("vì đổi nền");
-  expect(lagReasons({ voice: false, background: false })).toBe("");
+test("lagReasons names why chapters go out of date: only a voice or rate change", () => {
+  expect(lagReasons({ voice: true })).toBe("vì đổi giọng hoặc tốc độ");
+  expect(lagReasons({ voice: false })).toBe("");
 });
 
 test("isImagePath: only jpg, jpeg, png, gif by the last extension of the file name", () => {
@@ -274,12 +236,12 @@ test("isImagePath: only jpg, jpeg, png, gif by the last extension of the file na
   for (const bad of ["a.txt", "a.docx", "a.png.txt", "png", "", "/t.png/a", "C:\\x.png\\a"]) expect(isImagePath(bad)).toBe(false);
 });
 
-const form0: StoryFormState = { name: "A", description: "d", sourceUrl: "", pick: "", customVoice: "", rate: "", thumb: undefined, bg: undefined, bgFromThumb: false, aiThumb: false };
+const form0: StoryFormState = { name: "A", description: "d", sourceUrl: "", pick: "", customVoice: "", rate: "", thumb: undefined, aiThumb: false };
 
 test("storyFormDirty: false until something differs from how the form opened", () => {
   expect(storyFormDirty(form0, { ...form0 })).toBe(false);
   expect(storyFormDirty(form0, { ...form0, rate: "  " })).toBe(false);
-  for (const change of [{ name: "B" }, { description: "x" }, { sourceUrl: "u" }, { pick: "edge/v" }, { rate: "1.2" }, { thumb: "/a.png" }, { bg: "/b.png" }, { bgFromThumb: true }, { aiThumb: true }])
+  for (const change of [{ name: "B" }, { description: "x" }, { sourceUrl: "u" }, { pick: "edge/v" }, { rate: "1.2" }, { thumb: "/a.png" }, { aiThumb: true }])
     expect(storyFormDirty(form0, { ...form0, ...change })).toBe(true);
 });
 
@@ -347,51 +309,61 @@ test("liveDelay: queue events wait 500 ms or are skipped, others 100 ms", () => 
   expect(liveDelay({ type: "state" })).toBe(100);
 });
 
-describe("backgroundShown", () => {
-  const base = { story: true, bg: undefined as string | undefined, thumb: undefined as string | undefined, bgFromThumb: false, pickedBg: null as string | null, thumbShown: null as string | null, savedBg: "SAVED" as string | null };
-  test("main rows", () => {
-    // new story, nothing picked, thumbnail ready: follows the thumbnail
-    expect(backgroundShown({ ...base, story: false, thumb: "t.png", thumbShown: "THUMB", savedBg: null })).toBe("THUMB");
-    // edit, ticked, thumbnail still loading: nothing, not the saved background
-    expect(backgroundShown({ ...base, bgFromThumb: true, thumb: "t.png", thumbShown: null })).toBeNull();
-    // a picked background wins whatever the box says
-    expect(backgroundShown({ ...base, bg: "b.png", pickedBg: "PICKED", bgFromThumb: true, thumb: "t.png", thumbShown: "THUMB" })).toBe("PICKED");
-    // edit, not ticked, nothing picked: the saved background
-    expect(backgroundShown(base)).toBe("SAVED");
-    // ticked, no new thumbnail: the saved thumbnail
-    expect(backgroundShown({ ...base, bgFromThumb: true, thumbShown: "SAVEDTHUMB" })).toBe("SAVEDTHUMB");
-  });
-  test("a picked background that cannot be read shows nothing, never the saved one", () => {
-    expect(backgroundShown({ ...base, bg: "bad.png", pickedBg: null })).toBeNull();
-  });
-  test("never the saved background while a file is picked (full table)", () => {
-    for (const story of [true, false])
-      for (const bgFromThumb of [true, false])
-        for (const thumb of [undefined, "t.png"])
-          for (const thumbShown of [null, "THUMB"])
-            expect(backgroundShown({ story, bg: "b.png", pickedBg: "PICKED", thumb, bgFromThumb, thumbShown, savedBg: "SAVED" })).not.toBe("SAVED");
-  });
-});
-
 describe("storyPatch and previewArgs", () => {
-  const f = { name: "A", url: "", desc: "", thumb: undefined, bg: undefined, bgFromThumb: false, savedBgFromThumb: false, thumbChanged: false, pair: null, rate: null };
-  test("backgroundFromThumbnail is sent only when it changes", () => {
-    expect(storyPatch({ ...f, bgFromThumb: true, savedBgFromThumb: true }).backgroundFromThumbnail).toBeUndefined();
-    expect(storyPatch({ ...f, bgFromThumb: true, savedBgFromThumb: true, thumbChanged: true }).backgroundFromThumbnail).toBe(true);
-    expect(storyPatch({ ...f, bgFromThumb: true }).backgroundFromThumbnail).toBe(true);
-    expect(storyPatch({ ...f, savedBgFromThumb: true }).backgroundFromThumbnail).toBe(false);
+  const f = { name: "A", url: "", desc: "", thumb: undefined, pair: null, rate: null };
+  test("no background field is sent any more", () => {
+    const p = storyPatch(f);
+    expect(Object.keys(p).filter((k) => k.startsWith("background"))).toEqual([]);
   });
   test("the voice pair goes whole; no pair means both null", () => {
     expect(storyPatch(f)).toMatchObject({ provider: null, voice: null, rate: null });
     expect(storyPatch({ ...f, pair: { provider: "edge", voice: "v" }, rate: 1.2 })).toMatchObject({ provider: "edge", voice: "v", rate: 1.2 });
   });
-  test("previewArgs: voice only when different, background when picked or following", () => {
+  test("previewArgs: the voice triple only when different", () => {
     const saved = { provider: "edge", voice: "v", rate: 1 };
-    const same = { ...saved, backgroundFromThumbnail: undefined };
-    expect(previewArgs(same, saved, undefined)).toEqual({ background: false });
-    expect(previewArgs({ ...same, voice: "w" }, saved, undefined)).toEqual({ provider: "edge", voice: "w", rate: 1, background: false });
-    expect(previewArgs(same, saved, "b.png")).toEqual({ background: true });
-    expect(previewArgs({ ...same, backgroundFromThumbnail: true }, saved, undefined)).toEqual({ background: true });
-    expect(previewArgs({ ...same, backgroundFromThumbnail: false }, saved, undefined)).toEqual({ background: false });
+    expect(previewArgs(saved, saved)).toEqual({});
+    expect(previewArgs({ ...saved, voice: "w" }, saved)).toEqual({ provider: "edge", voice: "w", rate: 1 });
+    expect(previewArgs({ ...saved, rate: null }, saved)).toEqual({ provider: "edge", voice: "v", rate: null });
+  });
+});
+
+describe("rangeToggle", () => {
+  test("rangeToggle selects the run from anchor to clicked when clicked becomes selected", () => {
+    expect(rangeToggle(new Set([2]), [1, 2, 3, 4, 5], 2, 5)).toEqual(new Set([2, 3, 4, 5]));
+  });
+  test("rangeToggle clears the run when clicked becomes unselected", () => {
+    expect(rangeToggle(new Set([1, 2, 3, 4]), [1, 2, 3, 4], 1, 4)).toEqual(new Set());
+  });
+  test("rangeToggle works upward", () => {
+    expect(rangeToggle(new Set([4]), [1, 2, 3, 4, 5], 4, 2)).toEqual(new Set([2, 3, 4]));
+    expect(rangeToggle(new Set([1, 2, 3, 4, 5]), [1, 2, 3, 4, 5], 4, 2)).toEqual(new Set([1, 5]));
+  });
+  test("rangeToggle follows the order shown, not the ids", () => {
+    expect(rangeToggle(new Set([30]), [10, 30, 20, 40], 30, 40)).toEqual(new Set([30, 20, 40]));
+  });
+  test("rangeToggle: a vanished anchor acts like a plain click", () => {
+    expect(rangeToggle(new Set([1]), [1, 2, 3], 9, 3)).toEqual(new Set([1, 3]));
+    expect(rangeToggle(new Set([1, 3]), [1, 2, 3], 9, 3)).toEqual(new Set([1]));
+    expect(rangeToggle(new Set([1]), [1, 2, 3], null, 3)).toEqual(new Set([1, 3]));
+  });
+  test("rangeToggle does not change its input", () => {
+    const sel = new Set([2]);
+    rangeToggle(sel, [1, 2, 3], 2, 3);
+    expect(sel).toEqual(new Set([2]));
+  });
+});
+
+describe("rangeJobPreview", () => {
+  const five = [1, 2, 3, 4, 5].map((position) => ({ position, state: position === 3 ? "co-audio" : "chua-co-audio" }));
+  test("counts chapters to make and chapters already done", () => {
+    expect(rangeJobPreview(five, "2", "5")).toEqual({ ok: true, todo: 3, done: 1 });
+    expect(rangeJobPreview(five, "3", "3")).toEqual({ ok: true, todo: 0, done: 1 });
+    expect(rangeJobPreview(five, "1", "5")).toEqual({ ok: true, todo: 4, done: 1 });
+  });
+  test("an empty, reversed, out of range or non-integer range is not ok", () => {
+    for (const [from, to] of [["", "5"], ["0", "2"], ["3", "2"], ["1", "6"], ["1.5", "2"], ["1", ""], ["-1", "2"], ["1e0", "2"]]) {
+      expect(rangeJobPreview(five, from, to), `${from}-${to}`).toEqual({ ok: false });
+    }
+    expect(rangeJobPreview([], "1", "1")).toEqual({ ok: false });
   });
 });

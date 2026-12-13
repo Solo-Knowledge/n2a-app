@@ -28,6 +28,82 @@ async function story(n: number, auto = true, name = "Truyện thử", long = fal
   return { s, ids };
 }
 
+describe("range jobs", () => {
+  /** A 5-chapter story with no auto job where only chapter 3 has audio (`co-audio`). */
+  async function rangeStory() {
+    const { s, ids } = await story(5, false);
+    c.lib.createJob({ story: s.slug, chapters: [ids[2]!] });
+    await run(c.lib);
+    expect((await c.lib.showStory(s.slug)).chapterList.map((x) => x.state)).toEqual(["chua-co-audio", "chua-co-audio", "co-audio", "chua-co-audio", "chua-co-audio"]);
+    return { s, ids };
+  }
+
+  test("range job 2–5 takes 2, 4, 5 and reports alreadyDone 1", async () => {
+    const { s, ids } = await rangeStory();
+    const j = c.lib.createJob({ story: s.slug, range: { from: 2, to: 5 } });
+    expect(j.chapters).toEqual([ids[1], ids[3], ids[4]]);
+    expect(j.alreadyDone).toBe(1);
+    expect(j.skipped).toEqual([]);
+  });
+
+  test("range job includes lech and mat-file chapters in the range", async () => {
+    const { s, ids } = await story(3, false);
+    c.lib.createJob({ story: s.slug });
+    await run(c.lib);
+    await c.lib.updateChapter(ids[0]!, await textFile(c.dir, "moi.txt", chapterText(1, "Thêm chữ. ")));
+    const name = String(c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[1]!)!.audio_file);
+    const { rm } = await import("node:fs/promises");
+    await rm(join(c.lib.outDir(s.slug), `${name}.mp3`));
+    expect((await c.lib.showStory(s.slug)).chapterList.map((x) => x.state)).toEqual(["lech", "mat-file", "co-audio"]);
+    const j = c.lib.createJob({ story: s.slug, range: { from: 1, to: 3 } });
+    expect(j.chapters).toEqual([ids[0], ids[1]]);
+    expect(j.alreadyDone).toBe(1);
+  });
+
+  test("range job whose chapters all have audio is an InputError \"Các chương 3–3 đều đã có audio.\"", async () => {
+    const { s } = await rangeStory();
+    expect(() => c.lib.createJob({ story: s.slug, range: { from: 3, to: 3 } })).toThrow(new InputError("Các chương 3–3 đều đã có audio."));
+  });
+
+  test.each([[0, 2], [3, 2], [1, 6], [1.5, 2], [Number.NaN, 2]])("range job rejects bad ranges (%s–%s)", async (from, to) => {
+    const { s } = await story(5, false);
+    expect(() => c.lib.createJob({ story: s.slug, range: { from, to } })).toThrow(new InputError(`Khoảng chương không hợp lệ: ${from}–${to} (truyện có 5 chương).`));
+    expect(c.lib.listJobs()).toHaveLength(0);
+  });
+
+  test("range job needs a story", () => {
+    expect(() => c.lib.createJob({ range: { from: 1, to: 2 } })).toThrow(InputError);
+  });
+
+  test("range job skips chapters already in another unfinished job", async () => {
+    const { s, ids } = await rangeStory();
+    const j1 = c.lib.createJob({ story: s.slug, chapters: [ids[3]!] });
+    const j = c.lib.createJob({ story: s.slug, range: { from: 1, to: 5 } });
+    expect(j.chapters).toEqual([ids[0], ids[1], ids[4]]);
+    expect(j.skipped).toEqual([{ chapterId: ids[3], jobId: j1.jobId, reason: `chương ${ids[3]} đã có trong job #${j1.jobId}` }]);
+    expect(j.alreadyDone).toBe(1);
+  });
+
+  test("range job counts alreadyDone at creation time only", async () => {
+    const { s, ids } = await rangeStory();
+    const j = c.lib.createJob({ story: s.slug, range: { from: 1, to: 5 } });
+    expect(j.alreadyDone).toBe(1);
+    await c.lib.setStory(s.slug, { rate: 1.2 });
+    const fake = new FakeProvider();
+    const { summary } = await run(c.lib, fake);
+    expect(summary).toMatchObject({ done: 4, failed: 0 });
+    expect(c.lib.getJob(j.jobId).items.map((i) => i.chapterId)).toEqual([ids[0], ids[1], ids[3], ids[4]]);
+    expect(fake.calls.some((t) => t.includes("Mã3."))).toBe(false);
+    expect((await c.lib.showStory(s.slug)).chapterList.map((x) => x.state)).toEqual(["co-audio", "co-audio", "lech", "co-audio", "co-audio"]);
+  });
+
+  test("other createJob modes report alreadyDone 0", async () => {
+    const { s, ids } = await story(2, false);
+    expect(c.lib.createJob({ story: s.slug, chapters: [ids[0]!] }).alreadyDone).toBe(0);
+    expect(c.lib.createJob({ story: s.slug }).alreadyDone).toBe(0);
+  });
+});
+
 describe("job rules", () => {
   test("a chapter already in an unfinished job is skipped; nothing left = InputError", async () => {
     const { s, ids } = await story(3, false);
@@ -43,6 +119,20 @@ describe("job rules", () => {
     const b = await story(1, false, "Hai");
     const j = c.lib.createJob({ missing: true });
     expect(j.chapters.sort()).toEqual([...a.ids, ...b.ids].sort());
+  });
+
+  test("createJob missing picks chua-co-audio and mat-file (.mp3 deleted)", async () => {
+    const { s, ids } = await story(3);
+    await run(c.lib);
+    c.lib.setSettings({ autoJob: false });
+    const [fresh] = (await Promise.all([c.lib.addChapter(s.slug, { input: await textFile(c.dir, "c4.txt", chapterText(4, "Mã4. ")) })])).map((r) => r.id);
+    const name = String(c.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ids[1]!)!.audio_file);
+    const { rm } = await import("node:fs/promises");
+    await rm(join(c.lib.outDir(s.slug), `${name}.mp3`));
+    const states = (await c.lib.showStory(s.slug)).chapterList.map((x) => x.state);
+    expect(states).toEqual(["co-audio", "mat-file", "co-audio", "chua-co-audio"]);
+    const j = c.lib.createJob({ missing: true });
+    expect([...j.chapters].sort()).toEqual([ids[1]!, fresh!].sort());
   });
 
   test("failure of one chapter: the job goes on, ends xong-co-loi; retry redoes only it; retry-failed makes a new job", async () => {
@@ -548,8 +638,8 @@ describe("the provider is chosen per chapter", () => {
     const job = c.lib.getJob(events.find((e) => e.event === "job-started")!.jobId);
     expect(job.items.map((i) => [i.status, i.error ?? null])).toEqual([["loi", NOT_CONFIGURED], ["xong", null]]);
     expect(events.find((e) => e.event === "chapter-failed")).toMatchObject({ error: NOT_CONFIGURED });
-    expect((await c.lib.showStory(b.slug)).chapterList[0]!.state).toBe("chua-co-video");
-    expect((await c.lib.showStory(a.slug)).chapterList[0]!.state).toBe("co-video");
+    expect((await c.lib.showStory(b.slug)).chapterList[0]!.state).toBe("chua-co-audio");
+    expect((await c.lib.showStory(a.slug)).chapterList[0]!.state).toBe("co-audio");
     expect(c.lib.queueInfo().paused).toBe(false);
   });
 
@@ -568,11 +658,11 @@ describe("the provider is chosen per chapter", () => {
     expect(summary).toMatchObject({ done: 1, failed: 1 });
   });
 
-  test("override records effective provider: a video made through the fake provider is still the story's pair", async () => {
+  test("override records effective provider: audio made through the fake provider is still the story's pair", async () => {
     const s = await oneChapter("A", { provider: "azure", voice: "fake-vi" });
     await run(c.lib, new FakeProvider());
-    expect(c.lib.db.get("SELECT video_provider AS p, video_voice AS v FROM chapters")).toEqual({ p: "azure", v: "fake-vi" });
-    expect((await c.lib.showStory(s.slug)).chapterList[0]).toMatchObject({ state: "co-video", reasons: [] });
+    expect(c.lib.db.get("SELECT audio_provider AS p, audio_voice AS v FROM chapters")).toEqual({ p: "azure", v: "fake-vi" });
+    expect((await c.lib.showStory(s.slug)).chapterList[0]).toMatchObject({ state: "co-audio", reasons: [] });
   });
 
   test("pause reason is provider name", async () => {
@@ -670,13 +760,13 @@ describe("cache leftovers after renders (spec dot3 F5, F6)", () => {
     await writeFile(c.lib.outDir(slug), "not a folder");
   }
 
-  test("a publish that fails removes video.mp4/.srt but keeps the chunks (keep hours 48)", async () => {
+  test("a publish that fails removes audio.mp3/.srt but keeps the chunks (keep hours 48)", async () => {
     const { s, ids } = await story(1);
     await breakOut(s.slug);
     const { summary } = await run(c.lib);
     expect(summary).toMatchObject({ done: 0, failed: 1 });
-    expect(existsSync(join(c.lib.workDir(ids[0]!), "video.mp4"))).toBe(false);
-    expect(existsSync(join(c.lib.workDir(ids[0]!), "video.srt"))).toBe(false);
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "audio.mp3"))).toBe(false);
+    expect(existsSync(join(c.lib.workDir(ids[0]!), "audio.srt"))).toBe(false);
     expect(await hashDirs(ids[0]!)).toHaveLength(1);
   });
 

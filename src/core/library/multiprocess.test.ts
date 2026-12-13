@@ -71,17 +71,20 @@ describe("two processes, one library", { timeout: 60_000 }, () => {
   });
 
   // CB-04: `migrate` reads user_version again inside the write transaction, so a second process skips what the first applied.
-  test("two processes migrating the same old library at once both succeed (CB-04)", async () => {
+  // A library from before phase 5 is refused, so the race is two processes building the schema of an empty library.db.
+  test("two processes migrating the same empty library at once both succeed (CB-04)", async () => {
     for (let i = 0; i < 40; i++) {
       const path = join(root, `mig${i}`);
       const { library } = await initLibrary(path, { fontPath: FONT });
       library.close();
-      const db = openDb(join(path, "library.db"), false);
-      db.run("ALTER TABLE chapters DROP COLUMN work_cache_key");
-      db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
-      db.close();
+      const dbPath = join(path, "library.db");
+      for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) rmSync(f, { force: true });
+      writeFileSync(dbPath, "");
       const [a, b] = await Promise.all([child("open", path), child("open", path)]);
       expect([a.error, b.error]).toEqual([undefined, undefined]);
+      const db = openDb(dbPath, false);
+      expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(SCHEMA_VERSION);
+      db.close();
     }
   });
 });

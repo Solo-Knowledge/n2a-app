@@ -3,7 +3,7 @@ import type { AppState } from "../../shared/ipc";
 import { api, errorText } from "./api";
 import { useUi } from "./ui";
 
-/** Shown when no library is open: first run, folder gone, or a library from a newer n2a (spec 3.4). */
+/** Shown when no library is open: first run, folder gone, a library from a newer n2a (spec 3.4) or from before phase 5. */
 export function Setup({ state, onChange }: { state: AppState; onChange: () => void }) {
   const { notify } = useUi();
   const [busy, setBusy] = useState(false);
@@ -39,6 +39,12 @@ export function Setup({ state, onChange }: { state: AppState; onChange: () => vo
       {state.kind === "too-new" && (
         <>
           <h2>Thư viện được tạo bởi phiên bản n2a mới hơn, hãy cập nhật.</h2>
+          <p>{state.path}</p>
+        </>
+      )}
+      {state.kind === "too-old" && (
+        <>
+          <h2>Thư viện này được tạo bởi bản n2a cũ và không mở được bằng bản này. Hãy chọn hoặc tạo một thư mục thư viện mới.</h2>
           <p>{state.path}</p>
         </>
       )}

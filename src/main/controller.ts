@@ -10,6 +10,7 @@ import {
   type Library,
   type LibraryOptions,
   LibraryTooNew,
+  LibraryTooOld,
   openLibrary,
   type QueueEvent,
   readConfiguredLibrary,
@@ -139,7 +140,12 @@ export class Controller {
         // already closed
       }
       this.library = null;
-      this.state = e instanceof LibraryTooNew ? { kind: "too-new", path } : { kind: "failed", path, message: (e as Error)?.message ?? String(e) };
+      this.state =
+        e instanceof LibraryTooNew
+          ? { kind: "too-new", path }
+          : e instanceof LibraryTooOld
+            ? { kind: "too-old", path }
+            : { kind: "failed", path, message: (e as Error)?.message ?? String(e) };
     }
     this.deps.emit({ type: "state" });
     void this.tick();
@@ -175,7 +181,7 @@ export class Controller {
   }
 
   async retryOpen(): Promise<AppState> {
-    if (this.state.kind === "missing" || this.state.kind === "too-new" || this.state.kind === "failed") await this.tryOpen(this.state.path);
+    if (this.state.kind === "missing" || this.state.kind === "too-new" || this.state.kind === "too-old" || this.state.kind === "failed") await this.tryOpen(this.state.path);
     return this.state;
   }
 
@@ -322,7 +328,7 @@ export class Controller {
 
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
-  "appState", "overview", "story", "chapterText", "thumbnail", "storyBackground", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
+  "appState", "overview", "story", "chapterText", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings",

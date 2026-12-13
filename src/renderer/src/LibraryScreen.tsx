@@ -26,7 +26,7 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
         <h1>Thư viện</h1>
         {data && <span className="muted">· {data.stories.length} truyện</span>}
         <span className="grow" />
-        <button onClick={convertAll}><Wand2 size={15} />Convert chương chưa có video</button>
+        <button onClick={convertAll}><Wand2 size={15} />Tạo audio chương chưa có</button>
         <button className="primary" onClick={() => setAdding(true)}><Plus size={15} />Truyện</button>
       </div>
       {error && <p className="error">{error}</p>}
@@ -53,7 +53,7 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
                 </span>
                 <span className="story-name" title={s.name}>{s.name}</span>
                 <span className="story-facts">
-                  <span className="muted">{s.withVideo}/{s.chapters} chương có video</span>
+                  <span className="muted">{s.withAudio}/{s.chapters} chương có audio</span>
                   <span className="grow" />
                   {s.outdated > 0 ? <span className="warn-text">{s.outdated} lệch</span> : f.full && <span className="ok-text">Đủ</span>}
                 </span>

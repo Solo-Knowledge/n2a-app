@@ -9,7 +9,7 @@ test("tooltip follows the worker", () => {
   a.apply({ event: "progress", jobId: 1, chapterId: 2, done: 7, total: 18 });
   expect(a.tooltip(false)).toBe("n2a · Chương 13 · đoạn 7/18");
   expect(a.tooltip(true)).toBe("n2a · Hàng chờ đang tạm dừng");
-  a.apply({ event: "chapter-done", jobId: 1, chapterId: 2, file: "x.mp4", durationS: 1 });
+  a.apply({ event: "chapter-done", jobId: 1, chapterId: 2, file: "x.mp3", durationS: 1 });
   expect(a.tooltip(false)).toBe("n2a");
 });
 

@@ -1,12 +1,12 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, writeConfiguredLibrary } from "./config";
-import { InputError, LibraryTooNew } from "./errors";
+import { InputError, LibraryTooNew, LibraryTooOld } from "./errors";
 import { initLibrary, openLibrary } from "./library";
-import { migrate, openDb, SCHEMA_VERSION } from "./store";
-import { dropWorkColumns, FONT } from "./test-helpers";
+import { BASE_VERSION, migrate, openDb, SCHEMA_VERSION } from "./store";
 
 let dir: string;
 beforeEach(async () => {
@@ -39,168 +39,46 @@ test("init on a folder that already has library.db just opens it; a non-empty fo
   expect(() => openLibrary(join(dir, "nothing"))).toThrow(InputError);
 });
 
-test("a library from before the player was removed loses listen_positions and keeps its other data", async () => {
+test("a new library is created at schema 9 without listen_positions or settings.notice", async () => {
   const { library } = await initLibrary(join(dir, "l"));
-  library.setSettings({ autoJob: false });
-  library.close();
-  // rebuild the state of the previous schema version: the table exists and holds a spot
-  const db = openDb(join(dir, "l", "library.db"), false);
-  db.run("DROP TABLE IF EXISTS listen_positions");
-  db.run("CREATE TABLE listen_positions (story_id INTEGER PRIMARY KEY, chapter_id INTEGER NOT NULL, seconds REAL NOT NULL, updated_at INTEGER NOT NULL)");
-  db.run("INSERT INTO listen_positions VALUES (1, 1, 12.5, 0)");
-  // schema version 2: before the provider columns (migration 4) existed
-  db.run("ALTER TABLE settings DROP COLUMN provider");
-  db.run("ALTER TABLE stories DROP COLUMN provider");
-  db.run("ALTER TABLE stories DROP COLUMN description");
-  db.run("ALTER TABLE settings DROP COLUMN notice");
-  dropWorkColumns(db);
-  db.run("PRAGMA user_version = 2");
-  db.close();
-  const lib = openLibrary(join(dir, "l"));
-  expect(lib.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
-  expect(lib.getDefaults().autoJob).toBe(false);
-  lib.close();
-});
-
-test("a library from before story descriptions opens with every description null", async () => {
-  const { library } = await initLibrary(join(dir, "l"), { fontPath: FONT });
-  const s = await library.addStory({ name: "Truyện cũ" });
-  library.close();
-  const db = openDb(join(dir, "l", "library.db"), false);
-  db.run("ALTER TABLE stories DROP COLUMN description");
-  db.run("ALTER TABLE settings DROP COLUMN notice");
-  dropWorkColumns(db);
-  db.run("PRAGMA user_version = 4");
-  db.close();
-  const lib = openLibrary(join(dir, "l"));
   try {
-    expect(await lib.showStory(s.slug)).toMatchObject({ name: "Truyện cũ", description: null });
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
+    expect(BASE_VERSION).toBe(9);
+    expect(SCHEMA_VERSION).toBe(9);
+    expect(Number(library.db.get("PRAGMA user_version")!.user_version)).toBe(9);
+    expect(library.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
+    expect(library.db.all("PRAGMA table_info(settings)").map((c) => c.name)).not.toContain("notice");
   } finally {
-    lib.close();
+    library.close();
   }
 });
 
-/** A library as n2a left it before the Azure/Google/OpenAI removal (schema version 5), with `sql` run on it. */
-async function legacyLibrary(sql: string[]): Promise<string> {
+test.each([1, 5, 8])("a pre-phase-5 library (user_version %i) is refused before anything is written", async (v) => {
   const root = join(dir, "old");
-  const { library } = await initLibrary(root);
-  library.close();
-  const db = openDb(join(root, "library.db"), false);
-  db.run("ALTER TABLE settings DROP COLUMN notice");
-  dropWorkColumns(db);
-  db.run("PRAGMA user_version = 5");
-  const at = Date.now();
-  for (const [i, s] of ["a", "b", "c", "d"].entries()) {
-    db.run(
-      "INSERT INTO stories (slug, name, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, sort_order, created_at) VALUES (?, ?, 't.png', 1, 'b.png', 'h', 1, ?, ?)",
-      s,
-      s.toUpperCase(),
-      i,
-      at,
-    );
-  }
-  for (const s of sql) db.run(s);
-  db.close();
-  return root;
-}
-
-test("stories on azure/google/openai go back to the default, keep their rate, and leave a notice", async () => {
-  const root = await legacyLibrary([
-    "UPDATE stories SET provider = 'azure', voice = 'vi-VN-HoaiMyNeural', rate = 1.3 WHERE slug = 'a'",
-    "UPDATE stories SET provider = 'openai', voice = 'tts-1-hd/nova' WHERE slug = 'b'",
-    "UPDATE stories SET provider = 'edge', voice = 'vi-VN-NamMinhNeural' WHERE slug = 'c'",
-  ]);
-  const lib = openLibrary(root);
+  await mkdir(root);
+  const path = join(root, "library.db");
+  // node:sqlite may only be imported in store.ts: build the file through openDb, back to a rollback journal (no -wal),
+  // with an old user_version. The same connection then holds the write lock (BEGIN IMMEDIATE): the refusal must not
+  // need it nor wait for it.
+  const other = openDb(path, true);
+  other.exec("PRAGMA journal_mode = DELETE");
+  other.exec(`PRAGMA user_version = ${v}`);
+  other.exec("BEGIN IMMEDIATE");
   try {
-    const rows = lib.db.all("SELECT slug, provider, voice, rate FROM stories ORDER BY slug");
-    expect(rows).toEqual([
-      { slug: "a", provider: null, voice: null, rate: 1.3 },
-      { slug: "b", provider: null, voice: null, rate: null },
-      { slug: "c", provider: "edge", voice: "vi-VN-NamMinhNeural", rate: null },
-      { slug: "d", provider: null, voice: null, rate: null },
-    ]);
-    expect(lib.getDefaults()).toMatchObject({ provider: "edge", voice: "vi-VN-HoaiMyNeural" });
-    expect(lib.takeNotice()).toBe("2 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.");
-    expect(lib.takeNotice()).toBeNull();
+    const before = await readFile(path);
+    expect(() => openLibrary(root)).toThrow(LibraryTooOld);
+    await expect(initLibrary(root)).rejects.toBeInstanceOf(LibraryTooOld);
+    expect((await readFile(path)).equals(before)).toBe(true);
+    expect(existsSync(`${path}-wal`)).toBe(false);
   } finally {
-    lib.close();
+    other.exec("ROLLBACK");
+    other.close();
   }
 });
 
-test("a default on openai becomes Edge HoaiMy and the notice counts the stories on the default", async () => {
-  const root = await legacyLibrary([
-    "UPDATE settings SET provider = 'openai', voice = 'gpt-4o-mini-tts/nova'",
-    "UPDATE stories SET provider = 'google', voice = 'vi-VN-Neural2-A' WHERE slug = 'a'",
-    "UPDATE stories SET provider = 'edge', voice = 'vi-VN-NamMinhNeural' WHERE slug = 'b'",
-  ]);
-  const lib = openLibrary(root);
-  try {
-    expect(lib.getDefaults()).toMatchObject({ provider: "edge", voice: "vi-VN-HoaiMyNeural" });
-    expect(lib.takeNotice()).toBe(
-      "1 truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định. Giọng mặc định (Azure/Google/OpenAI) đã đổi về Edge · vi-VN-HoaiMyNeural; 3 truyện theo mặc định sẽ đọc bằng giọng này.",
-    );
-  } finally {
-    lib.close();
-  }
-});
-
-test("only the default moved: the notice is that one sentence", async () => {
-  const root = await legacyLibrary(["UPDATE settings SET provider = 'azure', voice = 'x'"]);
-  const lib = openLibrary(root);
-  expect(lib.takeNotice()).toBe("Giọng mặc định (Azure/Google/OpenAI) đã đổi về Edge · vi-VN-HoaiMyNeural; 4 truyện theo mặc định sẽ đọc bằng giọng này.");
-  lib.close();
-});
-
-test("nothing to move leaves no notice, and a new library has none", async () => {
-  const lib = openLibrary(await legacyLibrary([]));
-  expect(lib.takeNotice()).toBeNull();
-  lib.close();
-  const { library } = await initLibrary(join(dir, "new"));
-  expect(library.takeNotice()).toBeNull();
-  library.close();
-});
-
-test("a new library has no listen_positions table", async () => {
-  const { library } = await initLibrary(join(dir, "l"));
-  expect(library.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
-  library.close();
-});
-
-test("opening a library one schema back adds work_cache_key and keeps the data", async () => {
-  const { library } = await initLibrary(join(dir, "k"), { fontPath: FONT });
-  const s = await library.addStory({ name: "Truyện cũ" });
-  library.close();
-  const db = openDb(join(dir, "k", "library.db"), false);
-  db.run("ALTER TABLE chapters DROP COLUMN work_cache_key");
-  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
-  db.close();
-  const lib = openLibrary(join(dir, "k"));
-  try {
-    expect(lib.db.all("PRAGMA table_info(chapters)").map((c) => c.name)).toContain("work_cache_key");
-    expect(await lib.showStory(s.slug)).toMatchObject({ name: "Truyện cũ" });
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
-  } finally {
-    lib.close();
-  }
-});
-
-test("opening a library from the previous schema adds the work columns and keeps the data", async () => {
-  const { library } = await initLibrary(join(dir, "w"), { fontPath: FONT });
-  const s = await library.addStory({ name: "Truyện cũ" });
-  library.close();
-  const db = openDb(join(dir, "w", "library.db"), false);
-  dropWorkColumns(db);
-  db.run(`PRAGMA user_version = ${SCHEMA_VERSION - 2}`);
-  db.close();
-  const lib = openLibrary(join(dir, "w"));
-  try {
-    expect(lib.getDefaults().workKeepHours).toBe(48);
-    expect(await lib.showStory(s.slug)).toMatchObject({ name: "Truyện cũ" });
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
-  } finally {
-    lib.close();
-  }
+test("LibraryTooOld says the library is from an old n2a and asks for a new folder", () => {
+  const e = new LibraryTooOld();
+  expect(e.code).toBe("LibraryTooOld");
+  expect(e.message).toBe("Thư viện này được tạo bởi bản n2a cũ và không mở được bằng bản này. Hãy chọn hoặc tạo một thư mục thư viện mới.");
 });
 
 test("migrate skips steps another process already applied (CB-04)", async () => {
@@ -209,10 +87,24 @@ test("migrate skips steps another process already applied (CB-04)", async () => 
   first.run("UPDATE settings SET voice = 'v-test' WHERE id = 1");
   first.close();
   const db = openDb(path, false);
-  // this process read version 0 (or the one before the last) before the other one finished
+  // this process read version 0 before the other one finished
   expect(() => migrate(db, 0)).not.toThrow();
   expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(SCHEMA_VERSION);
   expect(db.get("SELECT voice FROM settings WHERE id = 1")?.voice).toBe("v-test");
-  expect(() => migrate(db, SCHEMA_VERSION - 1)).not.toThrow();
+  expect(() => migrate(db, SCHEMA_VERSION)).not.toThrow();
+  expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(SCHEMA_VERSION);
   db.close();
 });
+
+test.each([0, 8])(
+  "migrate refuses a library an old n2a migrated to 1..8 after we read it (known %i), instead of a raw SQLite error",
+  async (known) => {
+    const path = join(dir, "race.db");
+    const db = openDb(path, true);
+    // an older build won the race: it created the tables and left user_version at 8 before we took the lock
+    db.run("PRAGMA user_version = 8");
+    expect(() => migrate(db, known)).toThrow(LibraryTooOld);
+    expect(Number(db.get("PRAGMA user_version")?.user_version)).toBe(8);
+    db.close();
+  },
+);

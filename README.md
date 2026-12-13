@@ -1,6 +1,6 @@
 # n2a — chuyển tiểu thuyết thành audio
 
-Ứng dụng desktop (Electron) chuyển các file `.txt` tiếng Việt (UTF-8) thành video đọc truyện: file `.mp4` (audio kèm ảnh) và phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge hoặc một gateway tương thích OpenAI bạn tự khai báo trong app (ví dụ `http://localhost:20128/v1`).
+Ứng dụng desktop (Electron) chuyển các file `.txt` tiếng Việt (UTF-8) thành audio đọc truyện: mỗi chương một file `.mp3` và phụ đề `.srt` đặt cạnh, bằng giọng đọc miễn phí của Microsoft Edge hoặc một gateway tương thích OpenAI bạn tự khai báo trong app (ví dụ `http://localhost:20128/v1`).
 
 **Trạng thái:** xem [roadmap và tiến độ](docs/ROADMAP.md). Giai đoạn 3c (bộ cài Windows, khay hệ thống) đã được viết nhưng chưa kiểm trên máy Windows thật. Bản dòng lệnh đã được bỏ ở giai đoạn 4; bản Python cũ nằm ở nhánh `backup`.
 
@@ -8,17 +8,18 @@
 
 1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`, chạy mỗi lần push vào `main`).
 2. Chạy file đó. Không cần quyền admin; n2a cài vào `%LOCALAPPDATA%\Programs\n2a`, có lối tắt ở Start menu (và desktop). Không cần cài Node hay ffmpeg.
-3. Mở n2a từ Start menu, chọn thư mục thư viện (hoặc dùng thư viện cũ).
+3. Mở n2a từ Start menu, chọn thư mục thư viện. Thư viện tạo bằng bản trước giai đoạn 5 (khi chương còn ra `.mp4`) không mở được nữa: n2a báo "thư viện cũ" và để bạn chọn hoặc tạo thư mục khác; file cũ của bạn không bị sửa.
 
-Cài đè bản mới lên bản cũ không làm mất thư viện hay cấu hình.
+Cài đè bản mới lên bản cũ không làm mất cấu hình, và giữ được thư viện tạo từ giai đoạn 5 trở đi (thư viện cũ hơn xem bước 3).
 
 ## Dùng hằng ngày
 
-- **Thư viện:** chọn một thư mục làm thư viện; mỗi truyện có thư mục riêng (`text/`, `out/`, ảnh bìa, nền video).
+- **Thư viện:** chọn một thư mục làm thư viện; mỗi truyện có thư mục riêng (`text/`, `out/`, ảnh bìa).
 - **Thêm truyện và chương:** tạo truyện, rồi thêm chương từ file `.txt` hoặc dán văn bản.
 - **Hàng chờ:** chương mới vào hàng chờ và được làm lần lượt; có thể tạm dừng, tiếp tục, làm lại một chương.
-- **Nghe truyện:** n2a không có trình phát riêng. Ở màn hình truyện, bấm **Mở thư mục video** để mở thư mục `out/` rồi mở các file `.mp4` bằng trình phát bạn thích (VLC, MPC-HC…). Phụ đề `.srt` cùng tên nằm cạnh nên trình phát tự nạp.
-- **Giữ cache giọng:** giọng đã đọc được giữ lại sau khi render (mặc định 48 giờ kể từ lần cuối dùng) để render lại, ví dụ khi đổi ảnh bìa, mà không phải đọc lại. Chỉnh số giờ (0 = không giữ) hoặc dọn tay trong Cài đặt.
+- **Tạo audio theo khoảng chương:** ở màn hình truyện nhập "Từ chương … đến …" rồi bấm **Tạo audio**; chương đã có audio đúng được bỏ qua. Giữ Shift khi tích ô chương để chọn liền một dải.
+- **Nghe truyện:** n2a không có trình phát riêng. Ở màn hình truyện, bấm **Mở thư mục audio** để mở thư mục `out/` rồi mở các file `.mp3` (tên `00001 - <tiêu đề>.mp3`…) bằng trình phát bạn thích (VLC, MPC-HC…). Phụ đề `.srt` cùng tên nằm cạnh nên trình phát tự nạp.
+- **Giữ cache giọng:** giọng đã đọc được giữ lại sau khi render (mặc định 48 giờ kể từ lần cuối dùng) để render lại (ví dụ khi file trong `out/` bị mất) mà không phải đọc lại. Chỉnh số giờ (0 = không giữ) hoặc dọn tay trong Cài đặt.
 - **Provider:** thêm gateway đọc, tạo ảnh hoặc tạo văn bản trong Cài đặt; xuất và nhập cài đặt (không kèm khoá API).
 
 **Khay hệ thống.** Đóng cửa sổ thì n2a ẩn xuống khay: hàng chờ vẫn chạy. Bấm phải vào biểu tượng khay: Mở n2a · Tạm dừng/Tiếp tục hàng chờ · Thoát. **Thoát** dừng sạch (chương đang làm quay về hàng chờ, lần sau làm tiếp từ cache). Tắt máy hoặc đăng xuất cũng dừng sạch. Chỉ chạy được một bản n2a; mở lần hai thì hiện cửa sổ đang chạy.
@@ -46,7 +47,7 @@ Test e2e với Electron thật (cần màn hình, trên Linux dùng `xvfb-run -a
 ```bash
 npm run build:app && npm run build:e2e-tools
 npm run test:e2e:app           # luồng chính và lỗi worker
-npm run test:e2e:flows         # cache, xuất/nhập cài đặt, hộp thoại truyện
+npm run test:e2e:flows         # cache, xuất/nhập cài đặt, hộp thoại truyện, khoảng chương
 npm run test:e2e:packaged      # bản đóng gói (--dir)
 ```
 

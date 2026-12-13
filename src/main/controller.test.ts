@@ -157,20 +157,18 @@ test("AI calls: summary, prompt, covers as data URLs, discard; none of them emit
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
-test("storyBackground returns the saved background as a data URL, null when the file is gone", async () => {
+test("storyBackground is no longer a call, and a story has no background fields", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Kiếm Lai" });
-  events.length = 0;
-  expect((await call("storyBackground", "kiem-lai")).startsWith("data:image/png;base64,")).toBe(true);
+  await expect(call("storyBackground", "kiem-lai")).rejects.toThrow("Lệnh không hợp lệ: storyBackground");
   const story = await call("story", "kiem-lai");
+  expect(Object.keys(story).filter((k) => k.startsWith("background"))).toEqual([]);
   const lib = openLibrary(join(dir, "lib"), { processName: "other" });
   try {
-    await rm(join(lib.storyDir("kiem-lai"), story.background));
+    expect(await readdir(lib.storyDir("kiem-lai"))).not.toContain("background.png");
   } finally {
     lib.close();
   }
-  expect(await call("storyBackground", "kiem-lai")).toBeNull();
-  expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
 test("imageData reads a picked image and refuses other files", async () => {
@@ -301,6 +299,14 @@ test("a library written by a newer n2a is refused without writing", async () => 
   expect((await call("appState")).kind).toBe("too-new");
 });
 
+test("a pre-phase-5 library gives appState too-old", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  ctl.requireLibrary().db.run("PRAGMA user_version = 8");
+  await ctl.shutdown();
+  await ctl.start();
+  expect(await call("appState")).toEqual({ kind: "too-old", path: join(dir, "lib") });
+});
+
 test("chapters added in natural file order; bad files are reported and the rest still go in", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("setAutoJob", false);
@@ -326,12 +332,12 @@ test("auto job runs by itself; edit makes it outdated; redo creates a one-chapte
   await ctl.tick();
   while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
   let story = await call("story", "truyen-a");
-  if (story.chapterList.some((c: any) => c.state !== "co-video")) {
+  if (story.chapterList.some((c: any) => c.state !== "co-audio")) {
     await ctl.tick();
     while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
     story = await call("story", "truyen-a");
   }
-  expect(story.chapterList.map((c: any) => c.state)).toEqual(["co-video", "co-video"]);
+  expect(story.chapterList.map((c: any) => c.state)).toEqual(["co-audio", "co-audio"]);
 
   const id = story.chapterList[0].id;
   await call("updateChapterText", id, chapterText(1, "Thêm chữ mới. "));
@@ -345,7 +351,22 @@ test("auto job runs by itself; edit makes it outdated; redo creates a one-chapte
   expect(await readdir(join(dir, "lib", "truyen-a", "out"))).toHaveLength(4);
 });
 
-test("previews warn before a change makes videos outdated", async () => {
+test("createRangeJob goes through to the library", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt", "2.txt", "3.txt"));
+  const ids: number[] = (await call("story", "truyen-a")).chapterList.map((c: any) => c.id);
+  const job = await call("createRangeJob", "truyen-a", 2, 3);
+  expect(job).toMatchObject({ chapters: [ids[1], ids[2]], skipped: [], alreadyDone: 0 });
+  const bad = await ctl.invoke("createRangeJob", ["truyen-a", 0, 2]);
+  expect(bad.ok).toBe(false);
+  expect(!bad.ok && bad.error.message).toBe("Khoảng chương không hợp lệ: 0–2 (truyện có 3 chương).");
+  expect((await ctl.invoke("createRangeJob", ["truyen-a", "1", 2])).ok).toBe(false);
+  expect((await ctl.invoke("createRangeJob", [42, 1, 2])).ok).toBe(false);
+});
+
+test("previews warn before a change makes audio outdated", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện A" });
   await call("addChapters", "truyen-a", await files("1.txt"));
@@ -375,7 +396,7 @@ test("pause stops the worker and survives reopening", async () => {
   expect(launches).toBe(1);
 });
 
-test("openStoryFolder opens the story's out folder, even before any video", async () => {
+test("openStoryFolder opens the story's out folder, even before any audio", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện A" });
   const p = await call("openStoryFolder", "truyen-a");
@@ -597,14 +618,6 @@ test("when the entry cannot be removed, the stories stay moved and the error say
   expect(await call("story", "truyen-a")).toMatchObject({ provider: null, voice: null });
 });
 
-test("takeNotice returns the library notice once", async () => {
-  expect(await call("takeNotice")).toBeNull();
-  await call("chooseLibrary", join(dir, "lib"));
-  ctl.library!.db.run("UPDATE settings SET notice = 'Thông báo'");
-  expect(await call("takeNotice")).toBe("Thông báo");
-  expect(await call("takeNotice")).toBeNull();
-});
-
 test("changing the default voice asks first, and keep pins the stories left unticked", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "A" });
@@ -626,14 +639,6 @@ test("a story can pin a provider and voice through the app calls", async () => {
   expect((await call("previewStory", "a", { provider: null, voice: null })).affectedChapters).toBe(0);
   await call("setStory", "a", { provider: null, voice: null });
   expect(await call("story", "a")).toMatchObject({ provider: null, voice: null });
-});
-
-test("setStory passes backgroundFromThumbnail:false through", async () => {
-  await call("chooseLibrary", join(dir, "lib"));
-  await call("addStory", { name: "A" });
-  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: true });
-  await call("setStory", "a", { backgroundFromThumbnail: false });
-  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: false });
 });
 
 test("a config.json that cannot be parsed is never overwritten: saving a key and choosing a library both refuse", async () => {
@@ -1199,7 +1204,7 @@ test("cleanCache through the api removes unused caches, keeps the one in a job, 
   const { ids } = await libraryWithCaches();
   const lib = ctl.requireLibrary();
   lib.db.run("UPDATE chapters SET work_used_at = ?", Date.now()); // fresh: only "clean all" would remove it
-  const outFile = join(lib.outDir("truyen-a"), "keep.mp4");
+  const outFile = join(lib.outDir("truyen-a"), "keep.mp3");
   await mkdir(lib.outDir("truyen-a"), { recursive: true });
   await writeFile(outFile, "v");
   expect(await call("cleanCache")).toMatchObject({ removed: 1, active: 1 });
@@ -1209,18 +1214,3 @@ test("cleanCache through the api removes unused caches, keeps the one in a job, 
   expect(await call("cacheInfo")).toMatchObject({ removable: 0, active: 1 });
 });
 
-test("setStory passes backgroundFromThumbnail through; absent leaves the flag alone", async () => {
-  await call("chooseLibrary", join(dir, "lib"));
-  await writeFile(join(dir, "bg.png"), solidPng(16, 9));
-  await call("addStory", { name: "Truyện N", background: join(dir, "bg.png") });
-  const flag = () => ctl.requireLibrary().db.get("SELECT bg_from_thumbnail FROM stories WHERE slug = 'truyen-n'")!.bg_from_thumbnail;
-  expect(flag()).toBe(0);
-  await call("setStory", "truyen-n", { description: "x" });
-  expect(flag()).toBe(0);
-  await call("setStory", "truyen-n", { backgroundFromThumbnail: true });
-  expect(flag()).toBe(1);
-  await call("setStory", "truyen-n", { description: "y" });
-  expect(flag()).toBe(1);
-  await call("setStory", "truyen-n", { backgroundFromThumbnail: false });
-  expect(flag()).toBe(0);
-});

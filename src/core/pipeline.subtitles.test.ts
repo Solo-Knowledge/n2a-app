@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { type FfmpegTools, resolveFfmpeg } from "./media/ffmpeg";
-import { partMp4Path, partSrtPath } from "./output-files";
+import { partMainPath, partSrtPath } from "./output-files";
 import { convert, type ConvertOptions } from "./pipeline";
 import { synthesisSettings } from "./providers/base";
 import { FakeProvider } from "./providers/fake";
@@ -33,11 +33,11 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const mp4 = () => join(dir, "out.mp4");
+const mp3 = () => join(dir, "out.mp3");
 const srtFile = () => join(dir, "out.srt");
 const fake = (o: ConstructorParameters<typeof FakeProvider>[0] = {}) => new FakeProvider({ maxChunkChars: 200, ...o });
 const run = (p: FakeProvider, o: Partial<ConvertOptions> = {}) =>
-  convert("c1.txt", "out.mp4", p, synthesisSettings("fake-vi"), { tools, cwd: dir, sleep: async () => {}, ...o });
+  convert("c1.txt", "out.mp3", p, synthesisSettings("fake-vi"), { tools, cwd: dir, sleep: async () => {}, ...o });
 const chunks = () => chunkParagraphs(splitParagraphs(cleanText(STORY)), 200);
 const workFiles = () => (existsSync(join(dir, ".n2a")) ? readdirSync(join(dir, ".n2a"), { recursive: true, encoding: "utf8" }) : []);
 
@@ -114,7 +114,7 @@ describe("resume", () => {
     await run(fake());
     const straight = readFileSync(srtFile());
     rmSync(srtFile());
-    rmSync(mp4());
+    rmSync(mp3());
     const c = new AbortController();
     let n = 0;
     await expect(run(fake({ onCall: () => ++n === 4 && c.abort() }), { signal: c.signal })).rejects.toMatchObject({ name: "AbortError" });
@@ -165,10 +165,10 @@ describe("resume", () => {
   });
 });
 
-describe("writing the mp4 + srt pair", () => {
+describe("writing the mp3 + srt pair", () => {
   const OLD = "OLD";
-  test.each([1, 2, 3, 4, 5])("a failure at step %i never leaves a new mp4 beside an old srt", async (step) => {
-    writeFileSync(mp4(), OLD);
+  test.each([1, 2, 3, 4, 5])("a failure at step %i never leaves a new mp3 beside an old srt", async (step) => {
+    writeFileSync(mp3(), OLD);
     writeFileSync(srtFile(), OLD);
     await expect(
       run(fake(), {
@@ -177,26 +177,26 @@ describe("writing the mp4 + srt pair", () => {
         },
       }),
     ).rejects.toThrow(`lỗi ở bước ${step}`);
-    const mp4Old = readFileSync(mp4(), "utf8") === OLD;
+    const mp3Old = readFileSync(mp3(), "utf8") === OLD;
     const srtOld = existsSync(srtFile()) && readFileSync(srtFile(), "utf8") === OLD;
-    expect(!mp4Old && srtOld).toBe(false);
+    expect(!mp3Old && srtOld).toBe(false);
     if (step <= 3) {
-      expect([mp4Old, srtOld]).toEqual([true, true]);
+      expect([mp3Old, srtOld]).toEqual([true, true]);
     }
-    expect(existsSync(partMp4Path(mp4()))).toBe(false);
-    expect(existsSync(partSrtPath(mp4()))).toBe(false);
+    expect(existsSync(partMainPath(mp3()))).toBe(false);
+    expect(existsSync(partSrtPath(mp3()))).toBe(false);
     // Rerunning the same command rebuilds both from the cache.
     const again = await run(fake());
     expect(again.chunksFromCache).toBe(again.chunksTotal);
     expect(readFileSync(srtFile(), "utf8")).toContain("-->");
-    expect(readFileSync(mp4()).length).toBeGreaterThan(OLD.length);
+    expect(readFileSync(mp3()).length).toBeGreaterThan(OLD.length);
   });
 
   test("stale .part files are removed", async () => {
-    writeFileSync(partMp4Path(mp4()), "x");
-    writeFileSync(partSrtPath(mp4()), "x");
+    writeFileSync(partMainPath(mp3()), "x");
+    writeFileSync(partSrtPath(mp3()), "x");
     await run(fake());
-    expect(existsSync(partMp4Path(mp4()))).toBe(false);
-    expect(existsSync(partSrtPath(mp4()))).toBe(false);
+    expect(existsSync(partMainPath(mp3()))).toBe(false);
+    expect(existsSync(partSrtPath(mp3()))).toBe(false);
   });
 });

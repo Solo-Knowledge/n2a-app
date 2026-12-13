@@ -1,12 +1,18 @@
 // The only module that imports the SQLite package (node:sqlite, stable in the Node 24 used by Electron 45).
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { existsSync } from "node:fs";
-import { InputError, LibraryTooNew } from "./errors";
+import { InputError, LibraryTooNew, LibraryTooOld } from "./errors";
 
 export type Param = SQLInputValue;
 export type Row = Record<string, any>;
 
-/** Each entry upgrades the schema by one version (`PRAGMA user_version` = index + 1). Never edit an old entry. */
+/**
+ * Libraries made before phase 5 (`user_version` 1..8) are refused (`LibraryTooOld`); their steps were merged into the
+ * first entry below, which builds the whole schema of version `BASE_VERSION`. Step `i` lifts `user_version` to
+ * `BASE_VERSION + i`. Never edit an old entry.
+ */
+export const BASE_VERSION = 9;
+
 const MIGRATIONS: string[] = [
   `
   CREATE TABLE settings (
@@ -15,7 +21,9 @@ const MIGRATIONS: string[] = [
     rate REAL NOT NULL,
     auto_job INTEGER NOT NULL DEFAULT 1,
     queue_paused INTEGER NOT NULL DEFAULT 0,
-    pause_reason TEXT
+    pause_reason TEXT,
+    provider TEXT NOT NULL DEFAULT 'edge',
+    work_keep_hours INTEGER NOT NULL DEFAULT 48
   );
   INSERT INTO settings (id, voice, rate) VALUES (1, 'vi-VN-HoaiMyNeural', 1);
   CREATE TABLE stories (
@@ -25,13 +33,12 @@ const MIGRATIONS: string[] = [
     source_url TEXT,
     thumbnail_file TEXT NOT NULL,
     thumbnail_auto INTEGER NOT NULL,
-    bg_file TEXT NOT NULL,
-    bg_hash TEXT NOT NULL,
-    bg_from_thumbnail INTEGER NOT NULL,
     voice TEXT,
     rate REAL,
     sort_order INTEGER NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    provider TEXT,
+    description TEXT
   );
   CREATE TABLE chapters (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,16 +49,22 @@ const MIGRATIONS: string[] = [
     text_hash TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    video_file TEXT,
-    video_text_hash TEXT,
-    video_provider TEXT,
-    video_voice TEXT,
-    video_rate REAL,
-    video_bg_hash TEXT,
-    video_duration REAL,
-    video_at INTEGER,
+    audio_file TEXT,
+    audio_text_hash TEXT,
+    audio_provider TEXT,
+    audio_voice TEXT,
+    audio_rate REAL,
+    audio_duration REAL,
+    audio_at INTEGER,
     wanted_file TEXT,
-    rename_pending INTEGER NOT NULL DEFAULT 0
+    rename_pending INTEGER NOT NULL DEFAULT 0,
+    work_text_hash TEXT,
+    work_provider TEXT,
+    work_voice TEXT,
+    work_rate REAL,
+    work_complete INTEGER NOT NULL DEFAULT 0,
+    work_used_at INTEGER,
+    work_cache_key TEXT
   );
   CREATE INDEX chapters_story ON chapters(story_id, position);
   CREATE UNIQUE INDEX chapters_url ON chapters(story_id, source_url) WHERE source_url IS NOT NULL;
@@ -91,65 +104,9 @@ const MIGRATIONS: string[] = [
     path TEXT NOT NULL UNIQUE
   );
   `,
-  // Phase 3b: where each story was last listened to. No foreign key on chapter_id: deleting a chapter moves it (Library.deleteChapter).
-  `
-  CREATE TABLE listen_positions (
-    story_id INTEGER PRIMARY KEY REFERENCES stories(id) ON DELETE CASCADE,
-    chapter_id INTEGER NOT NULL,
-    seconds REAL NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-  `,
-  // The in-app player was removed (spec 2026-12-01-bo-trinh-phat): its listening spots go too.
-  `
-  DROP TABLE IF EXISTS listen_positions;
-  `,
-  // A voice is a (provider, voice) pair. Old pinned voices were all Edge's. Both story columns are null or neither is.
-  `
-  ALTER TABLE settings ADD COLUMN provider TEXT NOT NULL DEFAULT 'edge';
-  ALTER TABLE stories ADD COLUMN provider TEXT;
-  UPDATE stories SET provider = 'edge' WHERE voice IS NOT NULL;
-  `,
-  // A story's description (spec 2026-12-03-anh-bia-ai): written by the user or summarised by AI. Null = none.
-  `
-  ALTER TABLE stories ADD COLUMN description TEXT;
-  `,
-  // Azure, Google and OpenAI were removed (spec 2026-12-03-provider-custom): their stories follow the default again
-  // (own rate kept), a default on them becomes Edge's first voice. settings.notice tells the user once (Library.takeNotice).
-  `
-  ALTER TABLE settings ADD COLUMN notice TEXT;
-  UPDATE settings SET notice = NULLIF(TRIM(
-    CASE WHEN (SELECT COUNT(*) FROM stories WHERE provider IN ('azure', 'google', 'openai')) > 0
-      THEN (SELECT COUNT(*) FROM stories WHERE provider IN ('azure', 'google', 'openai')) || ' truyện dùng Azure/Google/OpenAI đã chuyển về giọng mặc định.'
-      ELSE '' END
-    || ' ' ||
-    CASE WHEN provider IN ('azure', 'google', 'openai')
-      THEN 'Giọng mặc định (Azure/Google/OpenAI) đã đổi về Edge · vi-VN-HoaiMyNeural; '
-        || (SELECT COUNT(*) FROM stories WHERE provider IS NULL OR provider IN ('azure', 'google', 'openai'))
-        || ' truyện theo mặc định sẽ đọc bằng giọng này.'
-      ELSE '' END
-  ), '') WHERE id = 1;
-  UPDATE stories SET provider = NULL, voice = NULL WHERE provider IN ('azure', 'google', 'openai');
-  UPDATE settings SET provider = 'edge', voice = 'vi-VN-HoaiMyNeural' WHERE provider IN ('azure', 'google', 'openai');
-  `,
-  // Keep a chapter's voice (chunk cache) after rendering so it can be re-rendered (spec 2026-12-04-file-tam-giu-lai).
-  // work_keep_hours: 0 = do not keep. chapters.work_*: snapshot of what the cache holds; NULL on old data.
-  `
-  ALTER TABLE settings ADD COLUMN work_keep_hours INTEGER NOT NULL DEFAULT 48;
-  ALTER TABLE chapters ADD COLUMN work_text_hash TEXT;
-  ALTER TABLE chapters ADD COLUMN work_provider TEXT;
-  ALTER TABLE chapters ADD COLUMN work_voice TEXT;
-  ALTER TABLE chapters ADD COLUMN work_rate REAL;
-  ALTER TABLE chapters ADD COLUMN work_complete INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE chapters ADD COLUMN work_used_at INTEGER;
-  `,
-  // Hash of what else decides whether cached chunks are reused (maxChunkChars, cacheTag, chunker version). NULL = old data, unknown: the label is not lowered.
-  `
-  ALTER TABLE chapters ADD COLUMN work_cache_key TEXT;
-  `,
 ];
 
-export const SCHEMA_VERSION = MIGRATIONS.length;
+export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;
 
 export class Db {
   constructor(private readonly db: DatabaseSync) {}
@@ -207,33 +164,64 @@ function readVersion(path: string): number {
 }
 
 /**
- * Opens `<path>`; `create` makes it when missing. A database written by a newer n2a is refused before
- * anything is written to it.
+ * Switches to WAL. Two processes doing it at once on a new library.db can get SQLITE_BUSY without the busy handler
+ * being called (SQLite avoids the deadlock), so retry for up to 5 s like `busy_timeout` would.
+ */
+function enableWal(raw: DatabaseSync): void {
+  const until = Date.now() + 5000;
+  for (;;) {
+    try {
+      raw.exec("PRAGMA journal_mode = WAL");
+      return;
+    } catch (e) {
+      const busy = (e as { errcode?: number }).errcode === 5 || /database is locked/.test((e as Error)?.message ?? "");
+      if (!busy || Date.now() >= until) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
+/**
+ * Opens `<path>`; `create` makes it when missing. A database written by a newer n2a (`LibraryTooNew`) or by one
+ * from before phase 5 (`LibraryTooOld`) is refused before anything is written to it.
  */
 export function openDb(path: string, create: boolean): Db {
   const exists = existsSync(path);
   if (!exists && !create) throw new InputError(`Không tìm thấy library.db: ${path}`);
-  if (exists && readVersion(path) > SCHEMA_VERSION) throw new LibraryTooNew();
+  if (exists) {
+    const v = readVersion(path);
+    if (v > SCHEMA_VERSION) throw new LibraryTooNew();
+    if (v > 0 && v < BASE_VERSION) throw new LibraryTooOld();
+  }
   const raw = new DatabaseSync(path);
   const db = new Db(raw);
   raw.exec("PRAGMA busy_timeout = 5000");
-  raw.exec("PRAGMA journal_mode = WAL");
+  enableWal(raw);
   raw.exec("PRAGMA foreign_keys = ON");
-  migrate(db, Number((db.get("PRAGMA user_version") as Row).user_version));
+  try {
+    migrate(db, Number((db.get("PRAGMA user_version") as Row).user_version));
+  } catch (e) {
+    db.close();
+    throw e;
+  }
   return db;
 }
 
 /**
  * Applies the migrations after `knownVersion`. Each step reads `user_version` again inside its write transaction:
  * another process may have applied it between our read and our lock (two first launches at once), and a second
- * `CREATE TABLE` would fail with a raw SQLite error.
+ * `CREATE TABLE` would fail with a raw SQLite error. A new database (`knownVersion` 0) starts at the base step.
+ * A version from before phase 5 (1..8) is refused with `LibraryTooOld`, also when an older n2a migrated the file
+ * between `openDb`'s check and our lock.
  */
 export function migrate(db: Db, knownVersion: number): void {
-  for (let v = knownVersion; v < MIGRATIONS.length; v++) {
+  if (knownVersion > 0 && knownVersion < BASE_VERSION) throw new LibraryTooOld();
+  for (let v = Math.max(knownVersion, BASE_VERSION - 1); v < SCHEMA_VERSION; v++) {
     db.tx(() => {
       const now = Number((db.get("PRAGMA user_version") as Row).user_version);
+      if (now > 0 && now < BASE_VERSION) throw new LibraryTooOld();
       if (now >= v + 1) return; // already applied by someone else
-      db.exec(MIGRATIONS[v]!);
+      db.exec(MIGRATIONS[v - (BASE_VERSION - 1)]!);
       db.exec(`PRAGMA user_version = ${v + 1}`);
     });
   }

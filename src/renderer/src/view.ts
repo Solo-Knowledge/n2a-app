@@ -49,7 +49,7 @@ export function removedVoicesWarning(saved: string[], next: string[], usage: { s
   return `Giọng ${used.join(", ")} bị bỏ khỏi danh sách nhưng ${who}. Các chương đọc bằng giọng đó sẽ lỗi nếu gateway không nhận nó. Vẫn lưu?`;
 }
 
-export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ", nen: "nền" };
+export const REASON: Record<string, string> = { "noi-dung": "nội dung", "giong-toc-do": "giọng/tốc độ" };
 export const JOB_STATUS: Record<string, string> = {
   cho: "chờ",
   "dang-chay": "đang chạy",
@@ -64,16 +64,16 @@ export const ITEM_TONE: Record<string, Tone> = { cho: "none", "dang-lam": "run",
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
 
-/** The badge for a chapter's kept voice (spec 2026-12-04-file-tam-giu-lai 5.8), shown beside the video badge. */
-export function audioBadge(c: { audio: string; audioExpiresAt: number | null }, now: number): Badge {
-  switch (c.audio) {
+/** The badge for a chapter's kept voice (spec 2026-12-04-file-tam-giu-lai 5.8), shown beside the chapter badge. */
+export function voiceCacheBadge(c: { voiceCache: string; voiceCacheExpiresAt: number | null }, now: number): Badge {
+  switch (c.voiceCache) {
     case "san-sang": {
-      if (c.audioExpiresAt === null) return { tone: "ok", text: "Có âm thanh" };
-      const hours = (c.audioExpiresAt - now) / 3_600_000;
-      return { tone: "ok", text: hours < 1 ? "Có âm thanh · sắp hết hạn" : `Có âm thanh · còn ~${Math.ceil(hours)} giờ` };
+      if (c.voiceCacheExpiresAt === null) return { tone: "ok", text: "Đã lưu giọng đọc" };
+      const hours = (c.voiceCacheExpiresAt - now) / 3_600_000;
+      return { tone: "ok", text: hours < 1 ? "Đã lưu giọng đọc · sắp hết hạn" : `Đã lưu giọng đọc · còn ~${Math.ceil(hours)} giờ` };
     }
     case "mot-phan":
-      return { tone: "warn", text: "Âm thanh chưa đủ" };
+      return { tone: "warn", text: "Giọng đọc lưu chưa đủ" };
     case "dang-xu-ly":
       return { tone: "run", text: "Đang xử lý" };
     default:
@@ -81,17 +81,17 @@ export function audioBadge(c: { audio: string; audioExpiresAt: number | null }, 
   }
 }
 
-export function videoBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
+export function chapterBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
   const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
   switch (c.state) {
-    case "co-video":
-      return { tone: "ok", text: `Có video${notes}` };
+    case "co-audio":
+      return { tone: "ok", text: `Có audio${notes}` };
     case "lech":
       return { tone: "warn", text: `Lệch: ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}${notes}` };
     case "mat-file":
-      return { tone: "warn", text: `Mất file video${notes}` };
+      return { tone: "warn", text: `Mất file audio${notes}` };
     default:
-      return { tone: "none", text: `Chưa có video${notes}` };
+      return { tone: "none", text: `Chưa có audio${notes}` };
   }
 }
 
@@ -110,8 +110,8 @@ export function storyStats(chapters: { state: string; job: { status: string } | 
   };
 }
 
-export function cardFacts(s: { slug: string; chapters: number; withVideo: number; outdated: number }, runningSlug: string | null) {
-  return { ratio: ratio(s.withVideo, s.chapters), full: s.chapters > 0 && s.withVideo === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
+export function cardFacts(s: { slug: string; chapters: number; withAudio: number; outdated: number }, runningSlug: string | null) {
+  return { ratio: ratio(s.withAudio, s.chapters), full: s.chapters > 0 && s.withAudio === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
 }
 
 export function jobsHeadline(jobs: { status: string }[]): string {
@@ -166,6 +166,35 @@ export function queueView(q: QueueStatus, nameOf: (slug: string) => string, cloc
 export function selectAllState(checked: number, total: number): "all" | "none" | "some" {
   if (total === 0 || checked <= 0) return "none";
   return checked >= total ? "all" : "some";
+}
+
+/**
+ * A chapter checkbox click. With an `anchor` (chapter id) still in `order` (ids as shown), every chapter from
+ * the anchor to `clicked` takes the state `clicked` moves to; otherwise only `clicked` is toggled.
+ */
+export function rangeToggle(selected: Set<number>, order: number[], anchor: number | null, clicked: number): Set<number> {
+  const next = new Set(selected);
+  const on = !selected.has(clicked);
+  const a = anchor === null ? -1 : order.indexOf(anchor);
+  const b = order.indexOf(clicked);
+  const run = a < 0 || b < 0 ? [clicked] : order.slice(Math.min(a, b), Math.max(a, b) + 1);
+  for (const id of run) on ? next.add(id) : next.delete(id);
+  return next;
+}
+
+/**
+ * The count on the "Tạo audio (N chương)" button for the range typed in the two boxes (positions from 1,
+ * both ends included). Not ok when a box is empty or not a whole number, or the range is reversed or outside
+ * 1..number of chapters. The core decides the exact list when the job is made.
+ */
+export function rangeJobPreview(chapters: { position: number; state: string }[], from: string, to: string): { ok: false } | { ok: true; todo: number; done: number } {
+  const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+  const f = whole(from);
+  const t = whole(to);
+  if (!(f >= 1 && t >= f && t <= chapters.length)) return { ok: false };
+  const inRange = chapters.filter((c) => c.position >= f && c.position <= t);
+  const done = inRange.filter((c) => c.state === "co-audio").length;
+  return { ok: true, todo: inRange.length - done, done };
 }
 
 /** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
@@ -252,66 +281,26 @@ export function importDefaultsNote(d: { autoJob: boolean; currentAutoJob?: boole
 export const importNeedKeyLabels = (ps: { id: string; label: string; needKey: boolean }[], on: Record<string, boolean>): string[] =>
   ps.filter((p) => p.needKey && on[p.id]).map((p) => p.label);
 
-/** The image shown under "Nền video": a file just picked, else the thumbnail when the background follows it, else the saved background. */
-export function backgroundPreview(o: { picked: string | null; fromThumb: boolean; thumb: string | null; saved: string | null }): string | null {
-  return o.picked ?? (o.fromThumb ? o.thumb : null) ?? o.saved;
-}
-
-/**
- * The background preview of the story dialog, from its raw state. The background follows the thumbnail when the box is
- * ticked, or when a new story has no background of its own. A thumbnail that is picked but cannot be read shows nothing
- * (never the old image); a picked background shows its own preview whatever the box says.
- */
-export function backgroundShown(o: {
-  story: boolean;
-  bg: string | undefined;
-  thumb: string | undefined;
-  bgFromThumb: boolean;
-  pickedBg: string | null;
-  thumbShown: string | null;
-  savedBg: string | null;
-}): string | null {
-  const follows = o.bgFromThumb || (!o.story && !o.bg);
-  if (o.bg) return o.pickedBg;
-  if (follows && o.thumb && !o.thumbShown) return null;
-  return backgroundPreview({ picked: o.pickedBg, fromThumb: follows, thumb: o.thumbShown, saved: o.savedBg });
-}
-
 /** The fields the story dialog sends when saving an existing story (the voice pair goes whole: null = follow the default). */
-export function storyPatch(f: {
-  name: string;
-  url: string;
-  desc: string;
-  thumb: string | undefined;
-  bg: string | undefined;
-  bgFromThumb: boolean;
-  savedBgFromThumb: boolean;
-  thumbChanged: boolean;
-  pair: { provider: string; voice: string } | null;
-  rate: number | null;
-}) {
+export function storyPatch(f: { name: string; url: string; desc: string; thumb: string | undefined; pair: { provider: string; voice: string } | null; rate: number | null }) {
   return {
     name: f.name,
     sourceUrl: f.url,
     description: f.desc,
     thumbnail: f.thumb,
-    background: f.bg,
-    backgroundFromThumbnail: bgFromThumbSend({ saved: f.savedBgFromThumb, checked: f.bgFromThumb, thumbChanged: f.thumbChanged }),
     provider: f.pair?.provider ?? null,
     voice: f.pair?.voice ?? null,
     rate: f.rate,
   };
 }
 
-/** The arguments of `previewStory`: the voice triple only when it differs from the saved one; `background` when a file is picked or the story starts following its thumbnail. */
+/** The arguments of `previewStory`: the voice triple only when it differs from the saved one. */
 export function previewArgs(
-  patch: { provider: string | null; voice: string | null; rate: number | null; backgroundFromThumbnail: boolean | undefined },
+  patch: { provider: string | null; voice: string | null; rate: number | null },
   saved: { provider: string | null; voice: string | null; rate: number | null },
-  bg: string | undefined,
-): { provider?: string | null; voice?: string | null; rate?: number | null; background: boolean } {
+): { provider?: string | null; voice?: string | null; rate?: number | null } {
   const same = patch.provider === saved.provider && patch.voice === saved.voice && patch.rate === saved.rate;
-  const background = !!bg || patch.backgroundFromThumbnail === true;
-  return same ? { background } : { provider: patch.provider, voice: patch.voice, rate: patch.rate, background };
+  return same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate };
 }
 
 /** How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be skipped by a screen that does not show them. */
@@ -320,34 +309,9 @@ export function liveDelay(e: { type: string }, o: { queue?: boolean } = {}): num
   return o.queue === false ? null : 500;
 }
 
-/**
- * What to send as `backgroundFromThumbnail`. Opening and saving a story that already follows its thumbnail sends nothing
- * (it would mark chapters out of date for no reason). A changed thumbnail under a checked box is sent explicitly: the background
- * only follows a new thumbnail by itself while the story has no video, so this keeps the result equal to the preview.
- * Unticking a box that was saved ticked sends `false` so the story stops following its thumbnail.
- */
-export function bgFromThumbSend(o: { saved: boolean; checked: boolean; thumbChanged: boolean }): boolean | undefined {
-  if (o.checked) return !o.saved || o.thumbChanged ? true : undefined;
-  return o.saved ? false : undefined;
-}
-
-/** Whether saving will give the story a new thumbnail: a picked file, or a rename of a story whose thumbnail is drawn from its name. */
-export function thumbWillChange(o: { picked: boolean; generated: boolean; oldName: string; newName: string }): boolean {
-  return o.picked || (o.generated && o.newName.normalize("NFC").trim() !== o.oldName.normalize("NFC"));
-}
-
-/** The line under the "background follows the thumbnail" box when changing the thumbnail would also move the background of videos. */
-export function bgHint(o: { checked: boolean; thumbChanged: boolean; videos: number }): string | null {
-  if (!o.checked || !o.thumbChanged || o.videos <= 0) return null;
-  return `Nền đang theo thumbnail nên đổi thumbnail cũng đổi nền và đánh dấu ${o.videos} chương lệch. Bỏ tick để giữ nền hiện tại.`;
-}
-
 /** Why the chapters in the save confirmation go out of date. */
-export function lagReasons(o: { voice: boolean; background: boolean }): string {
-  if (o.voice && o.background) return "vì đổi giọng hoặc tốc độ và đổi nền";
-  if (o.voice) return "vì đổi giọng hoặc tốc độ";
-  if (o.background) return "vì đổi nền";
-  return "";
+export function lagReasons(o: { voice: boolean }): string {
+  return o.voice ? "vì đổi giọng hoặc tốc độ" : "";
 }
 
 /** Whether a picked or dropped path looks like an image the app reads (by the extension of its file name only; the content is checked when it is read and saved). */
@@ -367,8 +331,6 @@ export type StoryFormState = {
   customVoice: string;
   rate: string;
   thumb: string | undefined;
-  bg: string | undefined;
-  bgFromThumb: boolean;
   aiThumb: boolean;
 };
 
@@ -383,8 +345,6 @@ export function storyFormDirty(a: StoryFormState, b: StoryFormState): boolean {
     a.customVoice !== b.customVoice ||
     rate(a.rate) !== rate(b.rate) ||
     a.thumb !== b.thumb ||
-    a.bg !== b.bg ||
-    a.bgFromThumb !== b.bgFromThumb ||
     a.aiThumb !== b.aiThumb
   );
 }

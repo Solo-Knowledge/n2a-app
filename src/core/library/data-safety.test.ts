@@ -35,7 +35,7 @@ const pendingRows = () => c.lib.db.all("SELECT path FROM pending_deletes").map((
 async function addChapter(slug: string, n = 1) {
   return (await c.lib.addChapter(slug, { input: await textFile(c.dir, `c${n}-${Math.random()}.txt`, chapterText(n)) })).id;
 }
-const videoOf = (storyId: number) => c.lib.db.get("SELECT video_file FROM chapters WHERE story_id = ?", storyId)?.video_file as string;
+const videoOf = (storyId: number) => c.lib.db.get("SELECT audio_file FROM chapters WHERE story_id = ?", storyId)?.audio_file as string;
 
 describe("pending_deletes never removes something alive (FT-08/CB-01)", () => {
   test("a story deleted while locked, then created again with the same name: the new one survives retryPending", async () => {
@@ -57,7 +57,7 @@ describe("pending_deletes never removes something alive (FT-08/CB-01)", () => {
     expect(existsSync(oldDir)).toBe(false); // the old leftovers are cleaned
     expect(pendingRows()).toEqual([]);
     const fd = c.lib.storyDir(fresh.slug);
-    expect(existsSync(join(fd, "out", `${videoOf(freshId)}.mp4`))).toBe(true);
+    expect(existsSync(join(fd, "out", `${videoOf(freshId)}.mp3`))).toBe(true);
     expect(readdirSync(join(fd, "text"))).toHaveLength(1);
   });
 
@@ -76,12 +76,12 @@ describe("pending_deletes never removes something alive (FT-08/CB-01)", () => {
     const vf = videoOf(sid);
     const outside = join(c.dir, "outside.txt"); // the library root is <dir>/lib, so "../outside.txt" is this file
     writeFileSync(outside, "keep", "utf8");
-    for (const p of [s.slug, join(s.slug, "out", `${vf}.mp4`), join(s.slug, "out", `${vf}.srt`), join("..", "outside.txt")]) {
+    for (const p of [s.slug, join(s.slug, "out", `${vf}.mp3`), join(s.slug, "out", `${vf}.srt`), join("..", "outside.txt")]) {
       c.lib.db.run("INSERT INTO pending_deletes (path) VALUES (?)", p);
     }
     expect(await c.lib.retryPending()).toEqual([]);
     expect(existsSync(c.lib.storyDir(s.slug))).toBe(true);
-    expect(existsSync(join(c.lib.outDir(s.slug), `${vf}.mp4`))).toBe(true);
+    expect(existsSync(join(c.lib.outDir(s.slug), `${vf}.mp3`))).toBe(true);
     expect(existsSync(join(c.lib.outDir(s.slug), `${vf}.srt`))).toBe(true);
     expect(existsSync(outside)).toBe(true);
     expect(pendingRows()).toEqual([]);
@@ -93,7 +93,7 @@ describe("pending_deletes never removes something alive (FT-08/CB-01)", () => {
     const id1 = await addChapter(s.slug);
     await run(c.lib);
     const vf = videoOf(sid);
-    const mp4 = join(c.lib.outDir(s.slug), `${vf}.mp4`);
+    const mp4 = join(c.lib.outDir(s.slug), `${vf}.mp3`);
     lockedRm.add(mp4);
     lockedRm.add(join(c.lib.outDir(s.slug), `${vf}.srt`));
     await c.lib.deleteChapter(id1);
@@ -146,10 +146,10 @@ async function makeJpeg(name = "anh.jpg"): Promise<string> {
 const storyRow = (slug: string) => c.lib.db.get("SELECT * FROM stories WHERE slug = ?", slug)!;
 
 describe("setStory writes the database before it deletes old files (CB-03)", () => {
-  test("a valid --thumbnail with a broken --background changes nothing", async () => {
+  test("a broken --thumbnail together with other changes changes nothing", async () => {
     const s = await c.lib.addStory({ name: "Truyện E" }); // generated thumbnail.png
-    const jpg = await makeJpeg();
-    await expect(c.lib.setStory(s.slug, { thumbnail: jpg, background: join(c.dir, "khong-co.png") })).rejects.toThrow();
+    await expect(c.lib.setStory(s.slug, { name: "Tên mới", thumbnail: join(c.dir, "khong-co.png") })).rejects.toThrow();
+    expect(storyRow(s.slug).name).toBe("Truyện E");
     const dir = c.lib.storyDir(s.slug);
     expect(storyRow(s.slug).thumbnail_file).toBe("thumbnail.png");
     expect(existsSync(join(dir, "thumbnail.png"))).toBe(true); // the old file is still there

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { type FfmpegTools, probeImage } from "../media/ffmpeg";
+import type { FfmpegTools } from "../media/ffmpeg";
 import { cacheIdentity, convert, type ConvertOptions } from "../pipeline";
 import { synthesisSettings, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
@@ -247,25 +247,21 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     try {
       // Inside the try on purpose: a provider with no key fails this chapter, not the queue.
       const provider = o.provider ?? (o.providerFor ?? ((name: string) => getProvider(name)))(eff.provider);
-      const bgPath = join(lib.storyDir(story.slug), story.bg_file);
-      const image = await probeImage(o.tools, bgPath, ctl.signal);
-      if (!image) throw new Error(`Nền video không đọc được: ${story.bg_file}`);
       await mkdir(work, { recursive: true });
       lib.noteWorkStart(chapterId, { textHash: ch.text_hash as string, ...eff, cacheKey: cacheIdentity(provider) });
       const result = await convert(
         lib.textPath(story.slug, chapterId),
-        join(work, "video.mp4"),
+        join(work, "audio.mp3"),
         provider,
         synthesisSettings(eff.voice, { rate: eff.rate }),
         {
           maxRetries: 3,
           keepWork: true,
-          onAudioReady: () => lib.noteAudioReady(chapterId),
+          onVoiceReady: () => lib.noteVoiceReady(chapterId),
           ...o.convert,
           tools: o.tools,
           cwd: lib.root,
           workRoot: work,
-          image,
           signal: ctl.signal,
           onProgress: (d, t) => {
             emit({ event: "progress", jobId, chapterId, done: d, total: t });
@@ -308,9 +304,9 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
         return reason;
       }
       const message = (e as Error).message || String(e);
-      // A publish that threw leaves the finished video in .work: it is large and useless, the chunks are what is worth keeping.
-      await rm(join(work, "video.mp4"), { force: true }).catch(() => {});
-      await rm(join(work, "video.srt"), { force: true }).catch(() => {});
+      // A publish that threw leaves the finished audio in .work: it is useless, the chunks are what is worth keeping.
+      await rm(join(work, "audio.mp3"), { force: true }).catch(() => {});
+      await rm(join(work, "audio.srt"), { force: true }).catch(() => {});
       if (lib.getDefaults().workKeepHours === 0) {
         db.run("UPDATE chapters SET work_complete = 0, work_used_at = NULL WHERE id = ?", chapterId);
         await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
@@ -330,7 +326,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     chSnap: Row,
     itemId: number,
     jobId: number,
-    mp4: string,
+    mp3: string,
     srt: string,
     eff: { provider: string; voice: string; rate: number },
     durationS: number,
@@ -344,20 +340,20 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     }
     const name = chapterFileName(cur.position, cur.title);
     const out = lib.outDir(story.slug);
-    const target = join(out, `${name}.mp4`);
+    const target = join(out, `${name}.mp3`);
     if (process.platform === "win32" && target.length >= 260) throw new Error(`Đường dẫn quá dài (${target.length} ký tự), hãy chọn thư viện ở thư mục ngắn hơn: ${target}`);
     if (!owns()) return "lost";
     await mkdir(out, { recursive: true });
     await rm(join(out, `${name}.srt`), { force: true });
-    await rename(mp4, target);
+    await rename(mp3, target);
     await rename(srt, join(out, `${name}.srt`));
-    const old = cur.video_file as string | null;
+    const old = cur.audio_file as string | null;
     const committed = db.tx(() => {
       if (!owns()) return false;
       db.run(
-        `UPDATE chapters SET video_file = ?, video_text_hash = ?, video_provider = ?, video_voice = ?, video_rate = ?, video_bg_hash = ?,
-           video_duration = ?, video_at = ?, wanted_file = ?, rename_pending = 0, work_used_at = ? WHERE id = ?`,
-        name, chSnap.text_hash, eff.provider, eff.voice, eff.rate, story.bg_hash, durationS, lib.now(), name, lib.now(), chapterId,
+        `UPDATE chapters SET audio_file = ?, audio_text_hash = ?, audio_provider = ?, audio_voice = ?, audio_rate = ?,
+           audio_duration = ?, audio_at = ?, wanted_file = ?, rename_pending = 0, work_used_at = ? WHERE id = ?`,
+        name, chSnap.text_hash, eff.provider, eff.voice, eff.rate, durationS, lib.now(), name, lib.now(), chapterId,
       );
       db.run("UPDATE job_items SET status = 'xong', progress_done = progress_total WHERE id = ?", itemId);
       return true;
@@ -373,7 +369,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       // Hash folders of earlier texts are dead weight once this render is published.
       await lib.pruneStaleHashDirs(chapterId, workDir);
     }
-    emit({ event: "chapter-done", jobId, chapterId, file: `${name}.mp4`, durationS });
+    emit({ event: "chapter-done", jobId, chapterId, file: `${name}.mp3`, durationS });
     // A move or retitle during the run is caught up now.
     await lib.syncNames(story.id as number);
     return "ok";

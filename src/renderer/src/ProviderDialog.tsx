@@ -11,7 +11,7 @@ export type ProviderInfo = Awaited<ReturnType<typeof api.providers>>[number];
 type Voice = Awaited<ReturnType<typeof api.providerVoices>>[number];
 type Test = { state: "idle" } | { state: "busy" } | { state: "ok"; count: number } | { state: "fail"; message: string };
 
-export const EDIT_NOTE = "Đổi model hoặc tham số chỉ áp dụng cho chương làm sau; video đã có không bị đánh dấu làm lại.";
+export const EDIT_NOTE = "Đổi model hoặc tham số chỉ áp dụng cho chương làm sau; audio đã có không bị đánh dấu làm lại.";
 
 /**
  * A TTS provider: Edge (voices only) or a custom one (its form, a connection test on what is typed, the voices to

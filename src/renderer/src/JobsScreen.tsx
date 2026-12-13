@@ -87,7 +87,7 @@ export function JobsScreen({ selected, select }: { selected: number | null; sele
         {headline && <span className="muted">· {headline}</span>}
       </div>
       {error && <p className="error">{error}</p>}
-      {jobs && jobs.length === 0 && <Empty>Chưa có job. Thêm chương hoặc bấm “Convert chương chưa có video” để tạo job.</Empty>}
+      {jobs && jobs.length === 0 && <Empty>Chưa có job. Thêm chương hoặc bấm “Tạo audio chương chưa có” để tạo job.</Empty>}
       {jobs && jobs.length > 0 && (
         <div className="jobs-layout">
           <ul className="job-list">
