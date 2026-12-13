@@ -1316,8 +1316,24 @@ export class Library {
    * in one step, then deletes it. A rename that fails (Windows locking a file) leaves the folder alone: "skipped".
    * `expired` mode also needs the last use to be older than the keep hours; `all` does not.
    * "gone" = someone else removed it first (not counted).
+   * Two sweeps of this process never work on the same folder at once: on Windows a rename goes through an open
+   * handle, so a second rename started before the first one finished moves the folder again instead of failing
+   * with ENOENT, and both would count it.
    */
   private async removeWorkEntry(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
+    if (this.removingWork.has(name)) return { outcome: "gone", bytes: 0 };
+    this.removingWork.add(name);
+    try {
+      return await this.removeWorkEntryNow(name, mode);
+    } finally {
+      this.removingWork.delete(name);
+    }
+  }
+
+  /** Cache folders a sweep or clean of this process is removing right now. */
+  private readonly removingWork = new Set<string>();
+
+  private async removeWorkEntryNow(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
     const dir = join(this.root, ".work", name);
     if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
     if (mode === "expired") {

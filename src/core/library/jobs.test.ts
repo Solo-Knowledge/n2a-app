@@ -334,6 +334,32 @@ describe("cache sweep and clean (spec 2026-12-04-file-tam-giu-lai)", () => {
     expect(a.freedBytes + b.freedBytes).toBe(300);
   });
 
+  test("two concurrent sweeps count a folder once even when rename follows the folder (Windows)", async () => {
+    // Windows renames through an open handle: a second rename of the same folder, opened before the first one
+    // finished, moves it again from wherever it went instead of failing with ENOENT.
+    const { rename } = await import("node:fs/promises");
+    const handles = new Map<string, { at: string }>();
+    await clocked({
+      rename: async (from, to) => {
+        // "Open" the folder when the call starts; the handle keeps pointing at it wherever it moves.
+        const open = handles.get(from);
+        const h = open ?? { at: from };
+        if (!open) {
+          if (!existsSync(from)) await rename(from, to); // ENOENT, as Windows would say
+          handles.set(from, h);
+        }
+        await new Promise((r) => setTimeout(r, 5));
+        await rename(h.at, to);
+        h.at = to;
+      },
+    });
+    const { ids } = await story(3, false);
+    for (const id of ids) await mkWork(id, 500);
+    const [a, b] = await Promise.all([c.lib.sweepWork(), c.lib.sweepWork()]);
+    expect(a.removed + b.removed).toBe(3);
+    expect(a.freedBytes + b.freedBytes).toBe(300);
+  });
+
   test("a clock going backwards does not expire a chapter", async () => {
     await clocked();
     const { ids } = await story(1, false);
