@@ -51,6 +51,6 @@ Chép khối YAML trong `docs/ci-installer.md` (đã có `permissions` và `time
 
 - Xoá bốn bước: "Build Ctrl+C helper", `- run: npm run test:e2e`, "Build Windows package", "Upload Windows package".
 - Đổi chú thích bước `npm run check` thành `# typecheck → test → build app → build e2e tools → smoke`.
-- Làm xong thì xoá script `test:e2e` (lệnh rỗng chỉ để workflow cũ không đỏ) khỏi `package.json`.
+- Làm xong thì xoá `scripts/e2e/ctrlc-helper.cs` (file giữ chỗ cho bước "Build Ctrl+C helper") và script `test:e2e` (lệnh rỗng chỉ để workflow cũ không đỏ) khỏi `package.json`.
 - Job `e2e-app` (`docs/ci-e2e-app.md`) dùng `npm run build:e2e-tools` thay `build:cli`; job `Installer` (`docs/ci-installer.md`) bỏ `actions/setup-go` và `npm run test:launcher`.
-- Cảnh báo: chạy tay workflow CI (`workflow_dispatch`) trước khi áp dụng mục D sẽ đỏ ở bước "Build Windows package", vì `package:win` không còn.
+- Cảnh báo: chạy tay workflow CI (`workflow_dispatch`) trước khi áp dụng mục D sẽ đỏ ở bước "Build Windows package", vì `package:win` không còn. Job `check` trên Windows cần file giữ chỗ `scripts/e2e/ctrlc-helper.cs` (hoặc mục D đã áp dụng), nếu không bước "Build Ctrl+C helper" sẽ đỏ.

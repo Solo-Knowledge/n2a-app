@@ -1,5 +1,5 @@
-// End-to-end: opens the built Electron app (fake TTS provider), adds a story in the UI, adds a chapter from
-// the CLI while the app is open (the app must notice it), and waits until the chapter shows "có video".
+// End-to-end: opens the built Electron app (fake TTS provider), adds a story in the UI, adds a chapter through
+// lib-tools (outside the app) while the app is open (the app must notice it), and waits until the chapter shows "có video".
 // Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:e2e-tools`.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

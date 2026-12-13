@@ -64,7 +64,7 @@ try {
   }
   ok(state === "co-video", `tiến trình nền của bản đóng gói chạy xong một chương (runAsNode tắt): ${state}`);
   const thumb = (await t.showStory(lib, story.slug, env)).thumbnail;
-  ok(existsSync(join(lib, story.slug, thumb)), "thumbnail tự tạo có file (font tìm thấy trong bản đóng gói)");
+  ok(existsSync(join(lib, story.slug, thumb)), "thumbnail tự tạo có file (truyện tạo bằng lib-tools ở tiến trình test, không kiểm font của app đóng gói)");
 } finally {
   await app?.close().catch(() => {});
 }

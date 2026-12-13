@@ -12,14 +12,14 @@ import { outRoot, libToolsFile } from "../paths.mjs";
 const dir = mkdtempSync(join(tmpdir(), "n2a-e2e-wf-"));
 const cfg = join(dir, "cfg");
 const lib = join(dir, "lib");
-const cliEnv = { ...process.env, N2A_CONFIG_DIR: cfg, N2A_PROVIDER: "fake" };
-delete cliEnv.N2A_LIBRARY;
-const appEnv = { ...cliEnv, N2A_PROVIDER: "khong-co-provider-nay" };
+const toolEnv = { ...process.env, N2A_CONFIG_DIR: cfg, N2A_PROVIDER: "fake" };
+delete toolEnv.N2A_LIBRARY;
+const appEnv = { ...toolEnv, N2A_PROVIDER: "khong-co-provider-nay" };
 const t = await import(pathToFileURL(resolve(libToolsFile)).href);
 
 let app;
 try {
-  await t.initLibrary(lib, cliEnv);
+  await t.initLibrary(lib, toolEnv);
   app = await electron.launch({
     args: [
       ...(process.platform === "linux" ? ["--no-sandbox"] : []),
@@ -36,20 +36,20 @@ try {
   await page.getByRole("heading", { name: "Truyện thử" }).waitFor();
 
   writeFileSync(join(dir, "1.txt"), "Chương 1: Tên\n\nĐây là chương số 1. Trời hôm nay rất đẹp.\n", "utf8");
-  await t.addChapter(lib, "truyen-thu", join(dir, "1.txt"), cliEnv);
+  await t.addChapter(lib, "truyen-thu", join(dir, "1.txt"), toolEnv);
 
   // The worker polls every 4 s: three failures take about 12 s.
   await page.getByText(/Hàng chờ đã tự dừng sau 3 lần lỗi/).waitFor({ timeout: 60_000 });
   // The error text the worker sent (it names the unknown provider) reached the toast: the message was not lost on exit.
   const toast = (await page.locator(".toast.error").allTextContents()).join(" | ");
   if (!toast.includes("khong-co-provider-nay")) throw new Error(`thông báo lỗi không mang nội dung lỗi của worker: ${toast}`);
-  const reason = (await t.status(lib, undefined, cliEnv)).queue.pauseReason;
+  const reason = (await t.status(lib, undefined, toolEnv)).queue.pauseReason;
   if (reason !== "loi-worker") throw new Error(`pauseReason = ${reason}, mong đợi loi-worker`);
   await page.getByText("Hàng chờ đã dừng").first().waitFor({ timeout: 10_000 });
 
   // No relaunch while paused: the count stays at three.
   await page.waitForTimeout(6_000);
-  const status = (await t.status(lib, undefined, cliEnv)).queue;
+  const status = (await t.status(lib, undefined, toolEnv)).queue;
   if (!status.paused || status.worker) throw new Error(`hàng chờ phải đứng yên, có: ${JSON.stringify(status)}`);
   console.log("worker-fail e2e OK");
 } catch (e) {

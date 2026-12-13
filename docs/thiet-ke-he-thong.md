@@ -272,7 +272,7 @@ Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới khôn
 | `core/library/thumbnail.ts` | Vẽ thumbnail tự tạo thành PNG |
 | `core/library/config.ts` | Thư viện hiện tại: `N2A_LIBRARY` → file cấu hình (đọc/ghi qua `core/user-config.ts`) |
 | `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew` (kèm mã lỗi `code` để app đổi thành thông điệp) |
-| `main/font.ts` | Tìm font đóng gói kèm theo vị trí của app (`assets/fonts/`, hoặc thư mục tài nguyên khi đã đóng gói) |
+| `main/font.ts` | Tìm font đóng gói kèm theo vị trí của app (`assets/fonts/`, hoặc thư mục tài nguyên khi đã đóng gói). Font dự phòng (`DejaVuSans.ttf`) nằm trong `src/main/index.ts`, không phải `main/font.ts` |
 | `main/version.ts` | Chuỗi phiên bản của app (`major.minor` + số build) |
 
 ### Các quyết định của người xây dựng (mục 6 của spec)

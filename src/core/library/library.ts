@@ -1,5 +1,5 @@
 // The one operation layer used by the app (spec 3.0). Each method is a complete call:
-// dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
+// dedupe, auto job, file renames included. Results are plain objects (the app sends them to the renderer).
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";

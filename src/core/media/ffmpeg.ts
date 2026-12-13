@@ -33,7 +33,7 @@ function isFile(p: string): boolean {
   }
 }
 
-/** Paths from the ffmpeg-static / ffprobe-static packages; {} when they are not installed (e.g. the Windows zip). */
+/** Paths from the ffmpeg-static / ffprobe-static packages; {} when they are not installed (e.g. a trimmed install). */
 async function bundledTools(): Promise<Partial<FfmpegTools>> {
   const found: Partial<FfmpegTools> = {};
   try {

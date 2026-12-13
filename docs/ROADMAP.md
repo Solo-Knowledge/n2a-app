@@ -108,7 +108,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 3a | App quản lý thư viện | ✅ Xong |
 | 3b | Trình phát trong app | ❌ Đã bỏ (thay bằng nút "Mở thư mục") |
 | — | Provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, giao diện phong cách A, sửa sau review (đợt 1–4) | ✅ Xong |
-| 4 | **Bỏ CLI** | ✅ Xong |
+| 4 | **Bỏ CLI** | ✅ Xong (còn chờ: điều kiện 7 trên Windows thật và áp dụng mục D) |
 | 3c' | Đóng 3c (rút gọn): bộ cài trên Windows thật | 🟡 Code xong, chưa kiểm |
 | 5 | Audio theo chương | ⬜ |
 | 6 | Discover + nguồn webnovel.vn | ⬜ |
@@ -125,7 +125,8 @@ Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) �
 - [x] Viết spec và plan (2026-12-13)
 - [x] E2e Electron (`app.mjs`, `worker-fail.mjs`, `packaged.mjs`, `lib/harness.mjs`) dựng dữ liệu và đọc trạng thái mà không qua CLI (2026-12-13)
 - [x] Viết smoke mới thay cho smoke chạy CLI (`scripts/smoke.mjs`) (2026-12-13)
-- [x] Xoá `src/cli`, `scripts/build-cli.mjs`, `build:cli`, `test:e2e`, `interrupt.mjs`, `ctrlc-helper.cs` (2026-12-13)
+- [ ] Xoá hẳn script `test:e2e` (hiện là lệnh rỗng) sau khi áp dụng mục D của `docs/ci-workflow-changes.md`
+- [x] Xoá `src/cli`, `scripts/build-cli.mjs`, `build:cli`, `interrupt.mjs`, `ctrlc-helper.cs` (2026-12-13)
 - [x] Xoá launcher Go (`tools/launcher`, `test:launcher`), phần `PATH` trong bộ cài (`installer/path.ps1`, `installer.nsh`, `electron-builder.yml`); tắt fuse `runAsNode` (2026-12-13)
 - [x] Xoá gói zip SEA (`package:win`, `postject`, artifact `n2a-windows`) (2026-12-13)
 - [x] Bỏ luật `cli` trong `src/boundaries/`; bỏ phần chỉ phục vụ CLI trong `Controller` (2026-12-13)

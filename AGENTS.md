@@ -3,7 +3,7 @@
 `n2a` turns a Vietnamese `.txt` novel (UTF-8) into audio. It is an Electron
 desktop app written in TypeScript (the CLI was removed in phase 4; see
 `docs/ROADMAP.md`: goals, phases and progress; keep its checklists up to date).
-Phases 0, 1a, 1b, 2, 3a, 3b and 4 are done; 3c (installer, tray) is implemented
+Phases 0, 1a, 1b, 2, 3a and 4 are done (3b was dropped); 3c (installer, tray) is implemented
 but not yet verified on a real Windows machine (3c'). The app manages many
 stories and chapters in a library; 3b's in-app player was later removed: videos are watched in an external player, and the story screen's "Mở thư mục video" opens the story's `out/` folder (`openStoryFolder` → `Library.ensureOutDir` + `shell.openPath`). The earlier Python MVP is only on the `backup` branch.
 **New direction (2026-12-13, `docs/superpowers/specs/2026-12-13-dinh-huong-moi-design.md`):** the CLI and the crawler plan are dropped (phase 4 removed `src/cli`, the Go launcher, the `PATH` entry and the zip package); chapters will produce `.mp3` + `.srt` instead of `.mp4`; a Discover tab (story sources in `src/core/sources/`, first webnovel.vn, free chapters only) and a separate multi-chapter video composer come next. There is no CLI: do not add one. The notes below describe the code as it is today.
