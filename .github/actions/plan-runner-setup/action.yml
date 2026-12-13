@@ -1,0 +1,14 @@
+# Toolchain for plan-runner (Solo-Knowledge/plan-runner) before Claude runs a plan.
+# Runs before the work branch is checked out, so dependencies come from the dispatching ref;
+# Claude re-runs npm ci itself if the plan changes package.json.
+name: Plan runner setup
+description: Node 24 and npm dependencies for n2a-cli plan runs
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+    - shell: bash
+      run: npm ci --no-audit --no-fund

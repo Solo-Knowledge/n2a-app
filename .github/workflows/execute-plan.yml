@@ -1,0 +1,47 @@
+# Runs a superpowers plan unattended via Solo-Knowledge/plan-runner. Secrets: see that repo's README.
+name: Execute plan
+run-name: "Execute plan · ${{ inputs.branch }} · ${{ inputs.plan }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Path to the plan file, e.g. docs/superpowers/plans/<file>.md
+        type: string
+        required: true
+      branch:
+        description: Branch to work on (created from base if missing)
+        type: string
+        required: true
+      base:
+        description: Base branch for the pull request
+        type: string
+        default: main
+      max_iterations:
+        description: Maximum number of iterations (each up to about 5.5 hours)
+        type: choice
+        options: ['1', '2', '3', '4']
+        default: '4'
+      stop_after_minutes:
+        description: Minutes after which an iteration stops cleanly
+        type: number
+        default: 270
+
+permissions:
+  contents: read
+
+concurrency:
+  group: execute-plan-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    uses: Solo-Knowledge/plan-runner/.github/workflows/execute-plan.yml@v1
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      max_iterations: ${{ fromJSON(inputs.max_iterations) }}
+      stop_after_minutes: ${{ fromJSON(inputs.stop_after_minutes) }}
+      # Optional: model, protected_branch (default main), prompt_file
