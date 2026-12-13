@@ -13,10 +13,10 @@
 | | |
 |---|---|
 | **Giai đoạn đang làm** | 5 (audio theo chương: chưa có spec) |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI) |
-| **Đã viết, chưa kiểm** | 3c — bộ cài, khay hệ thống (chưa chạy trên Windows thật, chưa có workflow `Installer`) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`) |
+| **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; dùng thật nên chạy trên bản đã có giai đoạn 5) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
-| **Chặn bởi người dùng** | Dán các thay đổi workflow ([ci-workflow-changes.md](ci-workflow-changes.md)); thử bộ cài trên Windows |
+| **Chặn bởi người dùng** | Không có |
 
 ## 1. Mục đích
 
@@ -62,7 +62,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, kèm phần thay đổi ngày 2026-12-13.
 
 **Môi trường**
-- Code trong **WSL2**, app phải **build và chạy trên Windows**. CI GitHub Actions test trên Linux và `windows-latest`, build bộ cài trên Windows. Người dùng tải bộ cài từ artifact CI. Cổng merge phải chờ CI Windows xanh.
+- Code trong **WSL2**, app phải **build và chạy trên Windows**. CI GitHub Actions test trên Linux và `windows-latest`, build bộ cài trên Windows. Người dùng tải bộ cài từ artifact CI. Cổng merge phải chờ CI Windows xanh (gồm job `installer`). Đây là quy ước tự giữ: repo private của org ở gói GitHub Free nên không bật được branch protection hay ruleset (API trả 403, kiểm 2026-12-13); muốn ép bằng GitHub thì phải lên gói Team hoặc chuyển repo public.
 - Repo GitHub **private**.
 - Văn bản truyện có bản quyền: **không commit nội dung truyện thật**. Fixture HTML của nguồn phải thay phần nội dung chương bằng văn bản giả.
 
@@ -115,10 +115,10 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 7 | Video ghép | ⬜ |
 
 **Thứ tự:**
-- Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng.
+- Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng (đã xong 4 và 3c').
 - Audio theo chương là nền cho cả Discover lẫn video.
 - Discover đi trước video vì nó là đường đưa chương vào thư viện. Hai giai đoạn 6 và 7 đổi thứ tự cho nhau được.
-- 3c' làm song song được với giai đoạn 5. Điều kiện "dùng thật 3 ngày" nên chạy trên bản đã có giai đoạn 5.
+- 3c' đã đóng bằng CI. Việc dùng thật nhiều ngày (chưa làm) nên chạy trên bản đã có giai đoạn 5.
 
 ### Giai đoạn 4 — Bỏ CLI
 Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-4-bo-cli.md) · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
@@ -183,11 +183,11 @@ Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.3](superpo
 ## 5. Việc tồn đọng và chưa kiểm
 
 Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần còn lại):
-- [ ] Chưa kiểm trên Windows thật: khoá file, đổi tên, đường dẫn dài, UNC (sẽ làm cùng 3c').
+- [ ] Chưa kiểm trên Windows thật: đường dẫn dài, UNC. Khoá file và đổi tên đã được CI `windows-latest` kiểm một phần (lỗi dọn cache đếm trùng tìm ra ở đó, sửa trong PR #17).
 - [ ] Hiệu năng với truyện hàng nghìn chương (quan trọng hơn từ khi có Discover: một truyện 2.000–3.600 chương).
 - [ ] Unit test cho renderer (`*.tsx` 0%); hiện chỉ có `view.ts` và e2e.
-- [ ] Đưa e2e app vào CI ([ci-e2e-app.md](ci-e2e-app.md), nằm trong mục A của ci-workflow-changes).
-- [ ] Ghim plugin trong `claude-code.yml` (CB-07, mục C của ci-workflow-changes).
+- [x] Đưa e2e app vào CI: job `e2e-app` trong `ci.yml` ([ci-e2e-app.md](ci-e2e-app.md)) (2026-12-13, PR #17).
+- [ ] Ghim plugin trong `claude-code.yml` (CB-07). `plugin_marketplaces` chỉ nhận URL `.git`, không ghim được SHA; cách còn lại là checkout `obra/superpowers` ở một SHA rồi truyền đường dẫn cục bộ. Tạm chấp nhận vì repo private ([ci-workflow-changes.md](ci-workflow-changes.md) mục C).
 - [ ] Ffmpeg mồ côi khi main bị kill; kéo thả file bằng chuột thật.
 
 ## 6. Nhật ký định hướng
