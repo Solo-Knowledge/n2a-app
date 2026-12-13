@@ -3,7 +3,7 @@
 // Version = package.json major.minor + N2A_BUILD_NUMBER (CI run number); N2A_COMMIT = commit sha.
 // Output must stay under dist/: electron-builder.yml reads dist/app and dist/installer-stage.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import ffmpegStatic from "ffmpeg-static";
@@ -27,26 +27,18 @@ for (const p of [ffmpegExe, ffprobeExe]) {
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: "inherit", shell: onWindows && cmd === "npx", ...opts });
 const env = { ...process.env, N2A_VERSION: version, N2A_COMMIT: commit || "local" };
 
-run(process.execPath, ["scripts/build-cli.mjs"], { env });
 run("npx", ["electron-vite", "build"], { env });
 
 const stage = join("dist", "installer-stage");
 rmSync(stage, { recursive: true, force: true });
 const res = join(stage, "resources");
 mkdirSync(join(res, "tools"), { recursive: true });
-mkdirSync(join(stage, "bin"), { recursive: true });
-// cli.js is ESM; this package.json makes Node read it as such.
-copyFileSync(join("dist", "cli", "n2a.js"), join(res, "cli.js"));
-writeFileSync(join(res, "package.json"), JSON.stringify({ type: "module" }));
 cpSync("assets/fonts", join(res, "fonts"), { recursive: true });
 copyFileSync(ffmpegExe, join(res, "tools", "ffmpeg.exe"));
 copyFileSync(ffprobeExe, join(res, "tools", "ffprobe.exe"));
 copyFileSync("assets/icon.png", join(res, "icon.png"));
-copyFileSync("installer/path.ps1", join(res, "path.ps1"));
-run("go", ["build", "-trimpath", "-ldflags", "-s -w", "-o", join("..", "..", stage, "bin", "n2a.exe"), "."], {
-  cwd: "tools/launcher",
-  env: { ...process.env, GOOS: "windows", GOARCH: "amd64", CGO_ENABLED: "0" },
-});
 
-run("npx", ["electron-builder", "--win", "nsis", "--x64", "--publish", "never", `-c.extraMetadata.version=${version}`], { env });
+// The commit goes into the file name here: electron-builder's macros allow no digit in a name, so ${env.N2A_COMMIT} cannot.
+const artifactName = `n2a-setup-${version}-${commit || "local"}.exe`;
+run("npx", ["electron-builder", "--win", "nsis", "--x64", "--publish", "never", `-c.extraMetadata.version=${version}`, `-c.nsis.artifactName=${artifactName}`], { env });
 console.log(`Installer ${version} (${commit || "local"}): dist/installer`);

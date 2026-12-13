@@ -10,7 +10,7 @@ export function findFont(env: Record<string, string | undefined> = process.env):
     env.N2A_FONT,
     process.argv[1] && join(dirname(process.argv[1]), FONT_FILE),
     join(dirname(process.execPath), FONT_FILE),
-    // Installed app: the installer copies fonts to <resources>\fonts (also next to cli.js).
+    // Installed app: the installer copies fonts to <resources>\fonts.
     resources && join(resources, FONT_FILE),
   ];
   return candidates.find((p): p is string => !!p && existsSync(p));

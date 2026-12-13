@@ -1,6 +1,6 @@
 // Runs inside an Electron utilityProcess: takes the worker lock and works the queue (spec 3.1).
 // Parent → worker: { type: "start", library, provider? } (a provider name plays every provider: tests only) and { type: "stop" }. Worker → parent: { type: "event" | "error" | "exit" }.
-import { findFont } from "../cli/font";
+import { findFont } from "./font";
 import { openLibrary, runQueue } from "../core/library/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { classifyWorkerError } from "./worker-exit";
@@ -28,7 +28,7 @@ port.on("message", async ({ data }) => {
       lib.close();
     }
   } catch (e) {
-    // The CLI got the lock first: leave quietly, the controller tries again later and nothing counts as a failure.
+    // Another process got the lock first: leave quietly, the controller tries again later and nothing counts as a failure.
     if (classifyWorkerError(e) === "busy") {
       port.postMessage({ type: "exit" });
       process.exit(0);

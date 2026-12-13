@@ -25,8 +25,7 @@ export const SQLITE_PACKAGES = ["node:sqlite", "sqlite", "sqlite3", "better-sqli
 type Rule = { from: string; forbiddenDirs: string[]; forbiddenPackages: string[] };
 
 const RULES: Rule[] = [
-  { from: "core", forbiddenDirs: ["main", "preload", "renderer", "cli"], forbiddenPackages: ["electron"] },
-  { from: "cli", forbiddenDirs: ["main", "preload", "renderer"], forbiddenPackages: ["electron"] },
+  { from: "core", forbiddenDirs: ["main", "preload", "renderer"], forbiddenPackages: ["electron"] },
 ];
 
 const PATTERNS = [

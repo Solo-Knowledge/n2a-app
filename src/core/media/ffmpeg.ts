@@ -33,7 +33,7 @@ function isFile(p: string): boolean {
   }
 }
 
-/** Paths from the ffmpeg-static / ffprobe-static packages; {} when they are not installed (e.g. the Windows zip). */
+/** Paths from the ffmpeg-static / ffprobe-static packages; {} when they are not installed (e.g. a trimmed install). */
 async function bundledTools(): Promise<Partial<FfmpegTools>> {
   const found: Partial<FfmpegTools> = {};
   try {
@@ -63,7 +63,7 @@ function whichOnPath(name: string): string | null {
   return null;
 }
 
-/** `<resources>/tools` of an installed Electron app (also set when the CLI runs through ELECTRON_RUN_AS_NODE). */
+/** `<resources>/tools` of an installed Electron app. */
 function installedToolsDir(): string | undefined {
   const r = (process as unknown as { resourcesPath?: string }).resourcesPath;
   return r ? join(r, "tools") : undefined;

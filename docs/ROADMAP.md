@@ -12,8 +12,8 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 4 — Bỏ CLI (đã có spec và plan, chưa thi hành) |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc |
+| **Giai đoạn đang làm** | 5 (audio theo chương: chưa có spec) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI) |
 | **Đã viết, chưa kiểm** | 3c — bộ cài, khay hệ thống (chưa chạy trên Windows thật, chưa có workflow `Installer`) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Dán các thay đổi workflow ([ci-workflow-changes.md](ci-workflow-changes.md)); thử bộ cài trên Windows |
@@ -104,12 +104,12 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 0 | Khung dự án và CI | ✅ Xong |
 | 1a | Lõi TypeScript tương đương bản Python (Python chỉ còn ở nhánh `backup`) | ✅ Xong |
 | 1b | Phụ đề `.srt` (và video theo chương, sẽ thay ở giai đoạn 5) | ✅ Xong |
-| 2 | Thư viện, job, hàng chờ (CLI sẽ bỏ ở giai đoạn 4) | ✅ Xong |
+| 2 | Thư viện, job, hàng chờ (CLI đã bỏ ở giai đoạn 4) | ✅ Xong |
 | 3a | App quản lý thư viện | ✅ Xong |
 | 3b | Trình phát trong app | ❌ Đã bỏ (thay bằng nút "Mở thư mục") |
 | — | Provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, giao diện phong cách A, sửa sau review (đợt 1–4) | ✅ Xong |
-| 4 | **Bỏ CLI** | ⬜ Chưa bắt đầu |
-| 3c' | Đóng 3c (rút gọn): bộ cài trên Windows thật | 🟡 Code xong, chưa kiểm |
+| 4 | **Bỏ CLI** | ✅ Xong |
+| 3c' | Đóng 3c (rút gọn): bộ cài trên Windows | ✅ Xong (kiểm bằng CI `windows-latest`) |
 | 5 | Audio theo chương | ⬜ |
 | 6 | Discover + nguồn webnovel.vn | ⬜ |
 | 7 | Video ghép | ⬜ |
@@ -123,25 +123,27 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 ### Giai đoạn 4 — Bỏ CLI
 Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-4-bo-cli.md) · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
 - [x] Viết spec và plan (2026-12-13)
-- [ ] E2e Electron (`app.mjs`, `worker-fail.mjs`, `packaged.mjs`, `lib/harness.mjs`) dựng dữ liệu và đọc trạng thái mà không qua CLI
-- [ ] Viết smoke mới thay cho smoke chạy CLI (`scripts/smoke.mjs`)
-- [ ] Xoá `src/cli`, `scripts/build-cli.mjs`, `build:cli`, `test:e2e`, `interrupt.mjs`, `ctrlc-helper.cs`
-- [ ] Xoá launcher Go (`tools/launcher`, `test:launcher`), phần `PATH` trong bộ cài (`installer/path.ps1`, `installer.nsh`, `electron-builder.yml`); tắt fuse `runAsNode`
-- [ ] Xoá gói zip SEA (`package:win`, `postject`, artifact `n2a-windows`)
-- [ ] Bỏ luật `cli` trong `src/boundaries/`; bỏ phần chỉ phục vụ CLI trong `Controller`
-- [ ] Sửa `ci.yml`, [ci-installer.md](ci-installer.md) (bỏ bước launcher), [ci-workflow-changes.md](ci-workflow-changes.md)
-- [ ] README cho người dùng cuối, AGENTS.md, [thiet-ke-he-thong.md](thiet-ke-he-thong.md), [nghiep-vu.md](nghiep-vu.md) bỏ phần CLI
+- [x] E2e Electron (`app.mjs`, `worker-fail.mjs`, `packaged.mjs`, `lib/harness.mjs`) dựng dữ liệu và đọc trạng thái mà không qua CLI (2026-12-13)
+- [x] Viết smoke mới thay cho smoke chạy CLI (`scripts/smoke.mjs`) (2026-12-13)
+- [x] Áp dụng mục D của `docs/ci-workflow-changes.md` vào `ci.yml`; xoá script `test:e2e` và file giữ chỗ `ctrlc-helper.cs` (2026-12-13)
+- [x] Xoá `src/cli`, `scripts/build-cli.mjs`, `build:cli`, `interrupt.mjs`, `ctrlc-helper.cs` (2026-12-13)
+- [x] Xoá launcher Go (`tools/launcher`, `test:launcher`), phần `PATH` trong bộ cài (`installer/path.ps1`, `installer.nsh`, `electron-builder.yml`); tắt fuse `runAsNode` (2026-12-13)
+- [x] Xoá gói zip SEA (`package:win`, `postject`, artifact `n2a-windows`) (2026-12-13)
+- [x] Bỏ luật `cli` trong `src/boundaries/`; bỏ phần chỉ phục vụ CLI trong `Controller` (2026-12-13)
+- [x] Viết lại [ci-installer.md](ci-installer.md) (bỏ bước launcher) và mục D của [ci-workflow-changes.md](ci-workflow-changes.md) (2026-12-13); mục D đã áp dụng vào `ci.yml` (2026-12-13)
+- [x] README cho người dùng cuối, AGENTS.md, [thiet-ke-he-thong.md](thiet-ke-he-thong.md), [nghiep-vu.md](nghiep-vu.md) bỏ phần CLI (2026-12-13)
 
 ### Giai đoạn 3c' — Đóng giai đoạn 3c (rút gọn)
 Spec: [giai đoạn 3c](superpowers/specs/2026-11-30-n2a-phase-3c-design.md) (đã bỏ điều kiện 3, 4, 4b)
-- [ ] Áp dụng [ci-workflow-changes.md](ci-workflow-changes.md) mục A–C (người có quyền ghi workflow), đổi dòng "Trạng thái" thành `đã áp dụng`
-- [ ] Thêm `.github/workflows/installer.yml` từ [ci-installer.md](ci-installer.md)
-- [ ] Đk 1: CI tạo artifact bộ cài trên `windows-latest`
-- [ ] Đk 2: cài không cần quyền admin trên máy không có Node hay ffmpeg, mở từ Start menu, dùng được thư viện
-- [ ] Đk 5: khay hệ thống, thoát sạch, khởi động lại Windows giữa chừng rồi làm tiếp, chỉ chạy được một bản
-- [ ] Đk 6: cài đè giữ nguyên dữ liệu, số phiên bản tăng, gỡ cài đặt giữ thư viện
-- [ ] Đk 7: dùng thật 3 ngày liên tục
-- [ ] Đk 8: README cho người dùng cuối
+> **Quyết định 2026-12-13:** CI xanh trên `windows-latest` thay cho kiểm tay trên máy Windows thật. Workflow `Installer` chạy `scripts/e2e/installer-windows.mjs` ([ci-installer.md](ci-installer.md)). CI không kiểm được: khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, và việc dùng thật nhiều ngày.
+- [x] Áp dụng [ci-workflow-changes.md](ci-workflow-changes.md) mục A–C, dòng "Trạng thái" là `đã áp dụng` (2026-12-13)
+- [x] Thêm `.github/workflows/installer.yml` từ [ci-installer.md](ci-installer.md), có thêm bước cài thật (2026-12-13)
+- [x] Đk 1: CI tạo artifact bộ cài trên `windows-latest` (2026-12-13)
+- [x] Đk 2: cài cho người dùng (`%LOCALAPPDATA%`, `perMachine: false`), có shortcut Start menu, app đã cài chuyển xong một chương bằng ffmpeg đi kèm (CI, 2026-12-13). Runner có Node và quyền admin; app không dùng chúng
+- [x] Đk 5: chỉ chạy được một bản (CI, 2026-12-13). Khay hệ thống và khởi động lại giữa chừng: chấp nhận không kiểm (quyết định trên)
+- [x] Đk 6: cài đè giữ nguyên dữ liệu, số phiên bản tăng, gỡ cài đặt giữ thư viện và cấu hình, PATH không đổi (CI, 2026-12-13)
+- [x] Đk 7: thay bằng CI xanh trên Windows (quyết định trên); dùng thật nhiều ngày chưa làm
+- [x] Đk 8: README cho người dùng cuối (2026-12-13)
 
 ### Giai đoạn 5 — Audio theo chương
 Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.2](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)

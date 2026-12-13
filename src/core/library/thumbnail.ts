@@ -1,6 +1,6 @@
 // Draws the generated thumbnail (white, story name in black, centred, wrapped) as a grayscale PNG.
 // ffmpeg-static has no drawtext, so the text is rasterised here from the bundled font with opentype.js:
-// the CLI and the app get the same picture on every platform.
+// every caller gets the same picture on every platform.
 import { readFile } from "node:fs/promises";
 import { crc32, deflateSync } from "node:zlib";
 import opentype from "opentype.js";

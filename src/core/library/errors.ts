@@ -1,4 +1,4 @@
-// Coded errors of the library layer. The CLI maps `code` to an exit code, the app to a Vietnamese message.
+// Coded errors of the library layer. The app maps `code` to a Vietnamese message.
 import { InputError } from "../text/loader";
 
 export { InputError };
@@ -37,12 +37,3 @@ export function errorCode(e: unknown): ErrorCode | undefined {
   if (e instanceof NotFound || e instanceof Busy || e instanceof ProcessingError || e instanceof LibraryTooNew) return e.code;
   return undefined;
 }
-
-/** CLI exit code per error code (spec 3.0). */
-export const EXIT_CODES: Record<ErrorCode, number> = {
-  InputError: 2,
-  NotFound: 2,
-  Busy: 3,
-  ProcessingError: 1,
-  LibraryTooNew: 2,
-};

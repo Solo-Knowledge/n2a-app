@@ -1,4 +1,4 @@
-export { configDir, configFile, readConfiguredLibrary, resolveLibraryPath, writeConfiguredLibrary } from "./config";
+export { configDir, configFile, readConfiguredLibrary, writeConfiguredLibrary } from "./config";
 export * from "./errors";
 export { DEFAULT_VOICE, initLibrary, Library, registerLibrary, type LibraryOptions, openLibrary, normalizeRate } from "./library";
 export type { AudioState, ChapterState, ChapterStatus, OutdatedReason } from "./library";

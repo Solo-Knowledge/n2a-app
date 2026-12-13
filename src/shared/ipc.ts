@@ -5,7 +5,7 @@ export type Envelope<T = unknown> = { ok: true; value: T } | { ok: false; error:
 
 /** Pushed from main to the renderer. */
 export type AppEvent =
-  | { type: "changed" } // library data changed (by the app, the worker or another process such as the CLI)
+  | { type: "changed" } // library data changed (by the app, the worker or another process)
   | { type: "state" } // which library is open changed
   | { type: "queue"; event: QueueEvent }
   // The background process failed (`failures` in a row); `paused` = the queue stopped itself with reason "loi-worker"

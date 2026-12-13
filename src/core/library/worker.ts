@@ -46,7 +46,7 @@ export type RunOptions = {
   tools: FfmpegTools;
   signal?: AbortSignal;
   onEvent?: (e: QueueEvent) => void;
-  processName?: "cli" | "app";
+  processName?: "app" | "other";
   /** Defaults: heartbeat 10 s, lock stale after 60 s, state poll 1 s. Tests shorten them. */
   heartbeatMs?: number;
   staleMs?: number;
@@ -110,7 +110,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     db.run("DELETE FROM worker WHERE id = 1");
     db.run(
       "INSERT INTO worker (id, token, pid, start_id, name, started_at, heartbeat_at) VALUES (1, ?, ?, ?, ?, ?, ?)",
-      token, process.pid, processStartId(process.pid), o.processName ?? lib.opts.processName ?? "cli", lib.now(), lib.now(),
+      token, process.pid, processStartId(process.pid), o.processName ?? lib.opts.processName ?? "app", lib.now(), lib.now(),
     );
   });
   let counter = 0; // consecutive chunks that failed for good after all retries, across chapters of one provider

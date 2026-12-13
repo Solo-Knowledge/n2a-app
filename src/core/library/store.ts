@@ -1,4 +1,4 @@
-// The only module that imports the SQLite package (node:sqlite, stable in the Node 24 used by the CLI and Electron 45).
+// The only module that imports the SQLite package (node:sqlite, stable in the Node 24 used by Electron 45).
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { InputError, LibraryTooNew } from "./errors";

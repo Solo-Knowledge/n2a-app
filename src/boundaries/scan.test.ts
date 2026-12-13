@@ -41,25 +41,18 @@ describe("findViolations", () => {
     expect(check("core/a.ts", `import { app } from "electron/main";`)).toHaveLength(1);
   });
 
-  test("core may not import main/preload/renderer/cli", () => {
+  test("core may not import main/preload/renderer", () => {
     expect(check("core/a.ts", `import x from "../main/x";`)).toEqual([
       { file: "core/a.ts", specifier: "../main/x", reason: "core/ không được import main/" },
     ]);
     expect(check("core/a.ts", `import x from "../core/../main/x";`)).toHaveLength(1);
     expect(check("core/a.ts", `import x from "../preload";`)).toHaveLength(1);
     expect(check("core/sub/a.ts", `import x from "../../renderer/App";`)).toHaveLength(1);
-    expect(check("core/a.ts", `import x from "../cli/main";`)).toHaveLength(1);
   });
 
   test("look-alike directories are not flagged", () => {
     expect(check("core/a.ts", `import x from "../mainx/y";`)).toEqual([]);
     expect(check("core/a.ts", `import x from "./main/x";`)).toEqual([]);
-  });
-
-  test("cli may not import electron or app dirs, but may import core", () => {
-    expect(check("cli/a.ts", `import "electron";`)).toHaveLength(1);
-    expect(check("cli/a.ts", `import x from "../renderer/x";`)).toHaveLength(1);
-    expect(check("cli/a.ts", `import x from "../core/x";`)).toEqual([]);
   });
 
   test("main may import electron", () => {
@@ -69,14 +62,14 @@ describe("findViolations", () => {
   test("edge-tts libraries only inside core/providers/edge.ts", () => {
     expect(check("core/text.ts", `import t from "msedge-tts";`)).toHaveLength(1);
     expect(check("core/providers/edge.ts", `import t from "msedge-tts";`)).toEqual([]);
-    expect(check("cli/a.ts", `import t from "@andresaya/edge-tts/sub";`)).toHaveLength(1);
+    expect(check("main/a.ts", `import t from "@andresaya/edge-tts/sub";`)).toHaveLength(1);
   });
 
   test("lower core modules may not import core/library", () => {
     expect(check("core/pipeline.ts", `import { x } from "./library/library";`)).toHaveLength(1);
     expect(check("core/text/loader.ts", `import { x } from "../library";`)).toHaveLength(1);
     expect(check("core/library/library.ts", `import { x } from "../pipeline";`)).toHaveLength(0);
-    expect(check("cli/main.ts", `import { x } from "../core/library";`)).toHaveLength(0);
+    expect(check("main/main.ts", `import { x } from "../core/library";`)).toHaveLength(0);
   });
 
   test("core/providers may not import core/ai (core/ai wraps the providers, never the other way)", () => {
@@ -89,7 +82,7 @@ describe("findViolations", () => {
     expect(check("core/library/store.ts", `import { DatabaseSync } from "node:sqlite";`)).toHaveLength(0);
     expect(check("core/library/library.ts", `import { DatabaseSync } from "node:sqlite";`)).toHaveLength(1);
     expect(check("core/pipeline.ts", `import Database from "better-sqlite3";`)).toHaveLength(1);
-    expect(check("cli/main.ts", `import initSqlJs from "sql.js";`)).toHaveLength(1);
+    expect(check("main/main.ts", `import initSqlJs from "sql.js";`)).toHaveLength(1);
   });
 
   test("reported paths use forward slashes", () => {

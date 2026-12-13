@@ -3,19 +3,19 @@
 > Phiên bản: 0.0.0 (giai đoạn 2) · Cập nhật: 2026-11-30
 > Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Roadmap](ROADMAP.md)
 >
-> **[2026-12-13]** Tài liệu mô tả code hiện tại. Theo [roadmap](ROADMAP.md): CLI (mục 3.1, mục 8) bị xoá ở giai đoạn 4; đầu ra `.mp4` theo chương đổi thành `.mp3` + `.srt` ở giai đoạn 5. Cập nhật tài liệu này khi làm các giai đoạn đó.
+> **[2026-12-13]** Tài liệu mô tả code hiện tại. CLI đã bị xoá ở giai đoạn 4 (mục 3.1 cũ về CLI đã bỏ, các mục 3.x đánh số lại). Theo [roadmap](ROADMAP.md), đầu ra `.mp4` theo chương đổi thành `.mp3` + `.srt` ở giai đoạn 5. Cập nhật tài liệu này khi làm các giai đoạn đó.
 
 ## 1. Mục đích
 
-n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một video `.mp4` kèm phụ đề `.srt`, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts; ngoài ra các gateway tương thích OpenAI mà người dùng tự khai báo trong app). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giai đoạn 1b có lệnh dòng lệnh `n2a`; ứng dụng desktop (Electron) chưa có chức năng.
+n2a chuyển một file `.txt` tiếng Việt (UTF-8) thành một video `.mp4` kèm phụ đề `.srt`, đọc liền mạch, bằng dịch vụ TTS bên ngoài (mặc định: edge-tts; ngoài ra các gateway tương thích OpenAI mà người dùng tự khai báo trong app). Viết bằng TypeScript, chạy trên Node 24, trên Linux và Windows. Giao diện là ứng dụng desktop (Electron); không còn lệnh dòng lệnh.
 
-Bản Python (MVP) đã bị xoá khỏi `main`, code còn ở nhánh `backup`. Bản TS cho ra cùng danh sách chunk, cùng cách xử lý lỗi và cùng mã thoát, trừ các điểm ở mục 7.
+Bản Python (MVP) đã bị xoá khỏi `main`, code còn ở nhánh `backup`. Bản TS cho ra cùng danh sách chunk, cùng cách xử lý lỗi, trừ các điểm ở mục 7.
 
 ## 2. Kiến trúc tổng quan
 
 ```
              ┌──────────────┐
-  argv ────▶ │ cli/main.ts  │  parse tham số, đổi lỗi thành mã thoát; cli/index.ts bắt Ctrl+C
+  app ─────▶ │ core/library │  thư viện, job, hàng chờ (mục 8)
              └──────┬───────┘
                     │ convert(...)
              ┌──────▼────────────┐
@@ -30,16 +30,14 @@ Bản Python (MVP) đã bị xoá khỏi `main`, code còn ở nhánh `backup`. 
 └──────────┘   └────────────┘
 ```
 
-Hướng phụ thuộc: `cli` → `core/pipeline` → (`core/text`, `core/providers/base`, `core/media`).
+Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `core/providers/base`, `core/media`).
 
-**Quy tắc ranh giới** (kiểm tra tự động bởi `src/boundaries/repo.test.ts`): `core` không import `electron` hay các thư mục khác; `cli` không import `electron` hay thư mục của app; thư viện edge-tts chỉ được import trong `src/core/providers/edge.ts`.
+**Quy tắc ranh giới** (kiểm tra tự động bởi `src/boundaries/repo.test.ts`): `core` không import `electron` hay các thư mục khác; thư viện edge-tts chỉ được import trong `src/core/providers/edge.ts`.
 
 ### Cấu trúc thư mục
 
 | Đường dẫn | Vai trò |
 |---|---|
-| `src/cli/main.ts` | `run(argv, io, options)`: lệnh `convert`, `voices`, `--help`, `--version` |
-| `src/cli/index.ts` | Điểm vào; Ctrl+C → `AbortController` |
 | `src/core/pipeline.ts` | `convert()`: cache, chạy song song, retry, kiểm tra độ phủ, ghép |
 | `src/core/text/loader.ts` | Đọc file, UTF-8 chặt, bỏ BOM |
 | `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
@@ -53,41 +51,19 @@ Hướng phụ thuộc: `cli` → `core/pipeline` → (`core/text`, `core/provid
 | `src/main/window-policy.ts` | Cửa sổ chính chỉ được ở trang của chính nó (`isAllowedNavigation`), không mở cửa sổ mới |
 | `src/main/app-menu.ts` | Menu tiếng Việt dạng dữ liệu (`appMenu({ packaged })`; bản đóng gói không có Tải lại và DevTools) |
 | `src/main/queue-notify.ts` | Khi nào hiện thông báo hệ thống (chỉ khi cửa sổ ẩn hoặc thu nhỏ): hàng chờ dừng vì dịch vụ chặn, hàng chờ xong, tiến trình nền lỗi lặp |
-| `src/main/worker-exit.ts` | Phân loại lỗi của tiến trình nền: khoá bị CLI giữ là "busy", không tính vào `loi-worker` |
+| `src/main/worker-exit.ts` | Phân loại lỗi của tiến trình nền: khoá bị tiến trình khác giữ là "busy", không tính vào `loi-worker` |
 | `src/core/limiter.ts` | Giới hạn số tác vụ chạy cùng lúc (chuyển slot trực tiếp cho tác vụ đang chờ) |
 | `src/core/num.ts` | `roundHalfEven` (làm tròn như `round()` của Python) |
 | `src/core/text/fixtures/golden/` | Văn bản mẫu và JSON golden sinh từ bản Python |
 | `scripts/golden_from_python.py` | Sinh JSON golden; chỉ chạy được trên worktree của nhánh `backup` |
-| `scripts/package-win.mjs` | Dựng thư mục chạy thử cho Windows |
+| `scripts/package-installer.mjs` | Dựng bộ cài Windows (electron-builder) |
+| `scripts/build-e2e-tools.mjs` | Gộp `scripts/e2e/lib/lib-tools.ts` (module test gọi thẳng `core/library`, không phải CLI) cho smoke và e2e |
 
 Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `*.network.test.ts`.
 
 ## 3. Thành phần
 
-### 3.1 CLI (`cli/main.ts`)
-
-- `n2a convert INPUT [-o OUTPUT] [--provider edge] [--voice vi-VN-HoaiMyNeural] [--rate 1.0] [--concurrency 2] [--keep-work]`
-- `n2a voices [--provider ID] [--lang vi] [--json]`: không có `--provider` thì liệt kê giọng của mọi provider đọc (Edge và các provider custom), mỗi dòng bắt đầu bằng `provider<TAB>`; có `--provider` thì chỉ in `id<TAB>giới tính<TAB>tên`. `--lang ""` thì không lọc. `--json` xem `docs/cli-json.md`.
-- `n2a`, `n2a --help`: in hướng dẫn (mã 0). `n2a --version`: in phiên bản.
-- Parse tham số bằng `parseArgs` của Node. Lỗi parse (tuỳ chọn lạ, thiếu `INPUT`, `--rate abc`) in `Tham số không hợp lệ: <thông báo của parser>`, mã 2.
-- Kiểm tra theo thứ tự: `rate > 0`, `concurrency ≥ 1`, provider tồn tại, tìm ffmpeg, rồi mới chuyển.
-- Tiến độ trên stderr: `đoạn i/N`.
-- Đường dẫn tương đối tính từ thư mục đang chạy lệnh. Dòng "Đã xong:" in đường dẫn đã chuẩn hoá như `Path` của Python (`./c1.mp4` → `c1.mp4`).
-
-**Mã thoát:**
-
-| Mã | Ý nghĩa | Lỗi tương ứng |
-|---|---|---|
-| 0 | Thành công | — |
-| 1 | Lỗi khi đọc hoặc ghép audio | `ChunkFailed`, `ProviderError`, `FfmpegError`, lỗi hệ thống file |
-| 2 | Lỗi đầu vào hoặc môi trường | `InputError` (cả `NothingToSpeak`), `FFmpegMissing`, tham số sai, provider không tồn tại |
-| 130 | Người dùng ngắt (Ctrl+C) | Luôn là 130 khi đã ngắt, kể cả khi sau đó có lỗi khác |
-
-Với mã 1 và 130, CLI in thêm "Chạy lại cùng lệnh để tiếp tục từ đoạn đã xong."
-
-**Ctrl+C** (`cli/index.ts`): lần đầu huỷ `AbortSignal`: các lời gọi provider bị huỷ, tiến trình ffmpeg/ffprobe con bị kill, chương trình in "Đã dừng." và thoát 130. Lần thứ hai thoát ngay (130). Chạy được trong `cmd` và PowerShell.
-
-### 3.2 Xử lý văn bản (`core/text/`)
+### 3.1 Xử lý văn bản (`core/text/`)
 
 **loader.** Đọc bytes, giải mã UTF-8 chặt (`TextDecoder` với `fatal: true`; byte sai là lỗi, không thay bằng `�`), bỏ một BOM ở đầu. Lỗi đổi thành `InputError` tiếng Việt.
 
@@ -105,7 +81,7 @@ Với mã 1 và 130, CLI in thêm "Chạy lại cùng lệnh để tiếp tục 
 | Mảnh giữa của một đoạn bị cắt | 0 |
 | `break` (`speak=false`) | 1500 |
 
-### 3.3 Provider (`core/providers/`)
+### 3.2 Provider (`core/providers/`)
 
 ```ts
 interface TTSProvider {
@@ -127,7 +103,7 @@ interface TTSProvider {
 - `maxChunkChars = 1000`; trả về mp3 24 kHz kèm `sentences` lấy từ `SentenceBoundary` (đổi đơn vị 100 ns sang ms) (`audio-24khz-48kbitrate-mono-mp3`).
 - `rate`/`volume` → `±N%`, `pitch` → `±NHz` (làm tròn như Python).
 - Thư viện được bọc sau `EdgeTransport` (`stream` trả sự kiện `audio` và `sentence` với offset/duration theo ms), nên test thay được transport mà không cần mạng.
-- **Hạn chót tổng 60 giây cho mỗi lời gọi** (`timeoutMs` đổi được). Hết hạn thì kết nối bị huỷ và ra `TransientProviderError`. Người dùng huỷ (Ctrl+C) thì ra `AbortError`, không phải lỗi tạm thời.
+- **Hạn chót tổng 60 giây cho mỗi lời gọi** (`timeoutMs` đổi được). Hết hạn thì kết nối bị huỷ và ra `TransientProviderError`. Người dùng huỷ thì ra `AbortError`, không phải lỗi tạm thời.
 - Đổi lỗi:
   - Cố định: giọng sai định dạng (kiểm tra trước khi gửi), lỗi `EdgeTTSError` mã `REFUSED`, `INVALID_OPTION`, `EdgeProtocolError`, `RangeError`.
   - Tạm thời: mọi lỗi khác (mạng, `HANDSHAKE`, `TIMEOUT`, `NO_AUDIO`, HTTP 429…), và trường hợp không nhận được byte audio nào.
@@ -159,11 +135,11 @@ interface TTSProvider {
   "ai": { "coverImage": "c-p91xz0", "summaryText": "c-t02kd9" } }
 ```
 
-Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`: ghi gộp, ghi file tạm rồi đổi tên, quyền `0600` ngoài Windows, các lần ghi trong cùng tiến trình xếp hàng) và `core/providers/config.ts` (`readCustomProviders`, `readCustomProvider`, `listCustomProviders` không trả key, `validateCustomProvider`, `saveCustomProvider`, `removeCustomProvider`, `newProviderId`, `CUSTOM_KINDS`). `extra` không được chứa khoá app tự đặt (TTS: `model`, `input`, `voice`, `speed`; ảnh: `model`, `prompt`, `n`): `InputError` khi lưu. Mục không có `kind` (key Azure/Google/OpenAI cũ) bị bỏ qua khi đọc và xoá ở lần ghi kế tiếp; mục có `kind` lạ bị bỏ qua khi đọc nhưng giữ nguyên khi ghi. Lần ghi chỉ đụng khoá `providers`. Đổi thư viện không làm mất provider và lưu provider không làm mất thư viện. File có mà không đọc được hoặc không phải JSON thì **mọi lần ghi bị từ chối** (`UserConfigError`, ra ngoài thành `ProcessingError` với thông điệp nêu đường dẫn file) và file giữ nguyên. Key lưu dạng chữ thường (không mã hoá), vì CLI chạy ngoài Electron cũng phải đọc được.
+Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`: ghi gộp, ghi file tạm rồi đổi tên, quyền `0600` ngoài Windows, các lần ghi trong cùng tiến trình xếp hàng) và `core/providers/config.ts` (`readCustomProviders`, `readCustomProvider`, `listCustomProviders` không trả key, `validateCustomProvider`, `saveCustomProvider`, `removeCustomProvider`, `newProviderId`, `CUSTOM_KINDS`). `extra` không được chứa khoá app tự đặt (TTS: `model`, `input`, `voice`, `speed`; ảnh: `model`, `prompt`, `n`): `InputError` khi lưu. Mục không có `kind` (key Azure/Google/OpenAI cũ) bị bỏ qua khi đọc và xoá ở lần ghi kế tiếp; mục có `kind` lạ bị bỏ qua khi đọc nhưng giữ nguyên khi ghi. Lần ghi chỉ đụng khoá `providers`. Đổi thư viện không làm mất provider và lưu provider không làm mất thư viện. File có mà không đọc được hoặc không phải JSON thì **mọi lần ghi bị từ chối** (`UserConfigError`, ra ngoài thành `ProcessingError` với thông điệp nêu đường dẫn file) và file giữ nguyên. Key lưu dạng chữ thường (không mã hoá), vì tiến trình nền (utilityProcess) cũng phải đọc được.
 
 **Thêm loại provider:** thêm vào `CUSTOM_KINDS` (một chỗ duy nhất), một module gọi REST qua `http.ts`, và một `*.network.test.ts` đọc cấu hình từ biến môi trường. Nếu bắt buộc dùng SDK thì thêm tên package vào `src/boundaries/scan.ts` để giữ nó trong một file.
 
-### 3.4 Audio (`core/media/ffmpeg.ts`)
+### 3.3 Audio (`core/media/ffmpeg.ts`)
 
 - `resolveFfmpeg()`: với mỗi công cụ, thứ tự tìm là biến môi trường `N2A_FFMPEG`/`N2A_FFPROBE` (phải tồn tại) → cạnh file chạy (gói Windows) → binary đi kèm từ `ffmpeg-static`/`ffprobe-static` → `PATH`. Không có thì `FFmpegMissing`.
 - `probeDuration(tools, path)`: đo bằng ffprobe.
@@ -173,7 +149,7 @@ Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`
 - Tiến trình con chạy bằng `spawn` với mảng tham số (không qua shell), nhận `AbortSignal` để bị kill khi huỷ.
 - Lỗi của ffmpeg là `FfmpegError` kèm 500 ký tự cuối của stderr.
 
-### 3.5 Pipeline (`core/pipeline.ts`)
+### 3.4 Pipeline (`core/pipeline.ts`)
 
 `convert(input, output, provider, settings, options)` là hàm async. Tuỳ chọn: `tools`, `cwd`, `workRoot`, `keepWork`, `concurrency` (2), `maxRetries` (3), `backoffMs` (1000), `sleep`, `onProgress`, `signal`.
 
@@ -203,17 +179,17 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 | Nguyên tắc | Cách thực hiện |
 |---|---|
 | Không bao giờ xuất file thiếu | Có chunk lỗi là không ghép; kiểm tra độ phủ; mp4/srt ghi qua `.part.mp4`/`.part.srt` |
-| Chạy tiếp được sau lỗi hoặc Ctrl+C | Cache theo nội dung; ghi `.part` rồi mới đổi tên; `AbortSignal` xuyên suốt |
+| Chạy tiếp được sau lỗi hoặc khi huỷ | Cache theo nội dung; ghi `.part` rồi mới đổi tên; `AbortSignal` xuyên suốt |
 | Dễ thay provider | Interface + registry; hai loại lỗi; thư viện chỉ ở một file |
 | Test được khi không có mạng | `FakeProvider`, `EdgeTransport` thay được, `sleep` truyền vào được; test mạng tách riêng |
-| Lỗi thân thiện | Thông báo tiếng Việt, mã thoát rõ ràng |
+| Lỗi thân thiện | Thông báo tiếng Việt |
 
 ## 5. Phụ thuộc, build và vận hành
 
 - Runtime: `@andresaya/edge-tts`, `ffmpeg-static`, `ffprobe-static`. `ffmpeg-static` tải binary khi cài, nên `npm ci` cần mạng.
-- Build CLI: esbuild gộp thành một file ESM `dist/cli/n2a.js` (có shebang; `package.json` khai báo `bin: n2a`). `ffmpeg-static`/`ffprobe-static` không bị gộp, được tìm lúc chạy.
+- Build: `npm run build:app` (electron-vite) ra `dist/app/`; `npm run build:e2e-tools` gộp module test `lib-tools` bằng esbuild. `ffmpeg-static`/`ffprobe-static` không bị gộp, được tìm lúc chạy.
 - Test: `npm test` (offline, gồm golden và test ranh giới); `npm run test:network` (gọi edge-tts thật; workflow chạy tay `Network tests` trên Linux và Windows). Kiểm tra đầy đủ: `npm run check`.
-- Windows: `npm run package:win` dựng `dist/n2a-windows/` gồm `n2a.exe`, `ffmpeg.exe`, `ffprobe.exe`. `n2a.exe` là Node SEA: `node.exe` của Windows với bundle CommonJS của CLI được nhúng bằng `postject`, nên người dùng không cần cài Node. CLI tìm `ffmpeg.exe`/`ffprobe.exe` cạnh file chạy (`resolveFfmpeg({ exeDir })`, sau biến môi trường, trước bản `ffmpeg-static`). CI dựng và thử gói này khi push vào `main` hoặc chạy tay (artifact `n2a-windows`). Từ WSL: `npm run package:win -- --node <node.exe> --ffmpeg <ffmpeg.exe>`. File chưa được ký số (Authenticode của `node.exe` bị mất khi nhúng), nên SmartScreen có thể cảnh báo.
+- Windows: `npm run package:installer` dựng bộ cài NSIS per-user (electron-builder, `electron-builder.yml`); không có bước thêm vào `PATH`. Bộ cài chưa được ký số nên SmartScreen có thể cảnh báo. Xem [ci-installer.md](ci-installer.md).
 - Parity với Python: `scripts/golden_from_python.py` chạy trên worktree của `backup` để sinh JSON golden; test TS so khớp tuyệt đối. Đặt `N2A_GOLDEN_DIR` để so một thư mục khác (ví dụ chương thật không commit).
 
 ## 6. Giới hạn đã biết
@@ -221,8 +197,8 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 - edge-tts không phải API chính thức: cần mạng, có thể bị giới hạn (HTTP 429) hoặc ngừng hoạt động.
 - Chỉ nhận `.txt` UTF-8. Tiêu đề chỉ nhận theo mẫu "Chương N" hoặc đoạn đầu tiên.
 - Hằng số 11,5 ký tự/giây hiệu chỉnh cho edge.
-- Thư mục `.n2a/` nằm trong thư mục đang chạy lệnh.
-- `n2a.exe` chưa ký số: SmartScreen có thể cảnh báo lần chạy đầu.
+- Cache giọng nằm trong `.work/` của thư viện.
+- Bộ cài chưa ký số: SmartScreen có thể cảnh báo lần chạy đầu.
 
 ## 7. Điểm khác bản Python có chủ ý
 
@@ -233,7 +209,6 @@ loadText → cleanText → splitParagraphs → chunkParagraphs
 | Thông báo lỗi parse tham số | Của argparse | `Tham số không hợp lệ: <thông báo của parseArgs>` (vẫn mã 2) | Không cần giống từng chữ |
 | `n2a` không tham số | Lỗi argparse, mã 2 | In hướng dẫn, mã 0 | Giữ hành vi giai đoạn 0 |
 | Timeout lời gọi edge | Do thư viện Python | Hạn chót tổng 60 s mỗi lời gọi | Bản port TS không có sẵn |
-| Ctrl+C trùng lúc ffmpeg lỗi | Có thể ra 1 | Luôn ra 130 | Hành vi rõ ràng |
 | Định dạng khoá cache | `repr(float)` | JSON `[voice, rate, volume, pitch]` | Không cần tương thích cache |
 
 ## Phụ lục: Chọn bản port edge-tts (giai đoạn 1a, 2026-11-30)
@@ -278,37 +253,37 @@ Mã ở `src/core/subtitles/` (`timeline.ts`, `srt.ts`) và `src/core/output-fil
 - **`.srt`**: UTF-8 NFC, không BOM, `\r\n` kể cả cuối file.
 - **Ghi cặp file** (`publishPair`): xem mục 3.5 của spec 1b; `onPublishStep` cho test chèn lỗi trước từng bước.
 
-## 8. Thư viện, job và CLI (giai đoạn 2)
+## 8. Thư viện và job (giai đoạn 2)
 
-Spec: [giai đoạn 2](superpowers/specs/2026-11-30-n2a-phase-2-design.md). (Hợp đồng `--json` của CLI, `cli-json.md`, đã xoá ngày 2026-12-13 vì CLI sẽ bỏ ở giai đoạn 4.)
+Spec: [giai đoạn 2](superpowers/specs/2026-11-30-n2a-phase-2-design.md). (CLI và hợp đồng `--json` đã bị bỏ ở giai đoạn 4.)
 
 ```
-cli/library-cli.ts ─▶ core/library ─▶ core/pipeline ─▶ core/text, providers/base, media, subtitles
+main/ (app) ─▶ core/library ─▶ core/pipeline ─▶ core/text, providers/base, media, subtitles
 ```
 
 Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới không import `core/library`; chỉ `core/library/store.ts` import SQLite. Cả hai luật nằm trong `src/boundaries/scan.ts`.
 
 | Đường dẫn | Vai trò |
 |---|---|
-| `core/library/library.ts` | Lớp `Library`: mọi thao tác (truyện, chương, job, trạng thái, đổi tên file, dọn cache). Kết quả trả về là đối tượng được in ở `--json` |
+| `core/library/library.ts` | Lớp `Library`: mọi thao tác (truyện, chương, job, trạng thái, đổi tên file, dọn cache). Kết quả trả về là đối tượng app hiển thị |
 | `core/library/worker.ts` | `runQueue`: khoá worker, hàng chờ, tạm dừng, đếm lỗi liên tiếp của dịch vụ đọc (theo provider của chương), ghi video vào `out/`, sự kiện tiến độ |
 | `core/library/store.ts` | Mở `library.db`, nâng schema theo `PRAGMA user_version`, từ chối DB mới hơn |
 | `core/library/naming.ts` | Slug, tên file hợp lệ trên Windows, tiêu đề chương |
 | `core/library/thumbnail.ts` | Vẽ thumbnail tự tạo thành PNG |
-| `core/library/config.ts` | Thư viện hiện tại: `--library` → `N2A_LIBRARY` → file cấu hình (đọc/ghi qua `core/user-config.ts`) |
-| `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew` và bảng mã thoát |
-| `cli/library-cli.ts` | Vỏ CLI: đọc tham số, gọi một thao tác, in kết quả, đổi lỗi thành mã thoát |
-| `cli/font.ts` | Tìm font đóng gói kèm theo vị trí của bundle (`assets/fonts/` → `fonts/` cạnh `n2a.js` hoặc `n2a.exe`) |
+| `core/library/config.ts` | Thư viện hiện tại: `N2A_LIBRARY` → file cấu hình (đọc/ghi qua `core/user-config.ts`) |
+| `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew` (kèm mã lỗi `code` để app đổi thành thông điệp) |
+| `main/font.ts` | Tìm font đóng gói kèm theo vị trí của app (`assets/fonts/`, hoặc thư mục tài nguyên khi đã đóng gói). Font dự phòng (`DejaVuSans.ttf`) nằm trong `src/main/index.ts`, không phải `main/font.ts` |
+| `main/version.ts` | Chuỗi phiên bản của app (`major.minor` + số build) |
 
 ### Các quyết định của người xây dựng (mục 6 của spec)
 
-- **SQLite: `node:sqlite`.** Có sẵn trong Node 24 (CLI) và trong Node của Electron 45, không cần cờ thử nghiệm, không có module native phải build lại. Không dùng `better-sqlite3`. Chế độ WAL, `busy_timeout` 5 giây, giao dịch ngắn `BEGIN IMMEDIATE`, không giữ giao dịch lúc chờ TTS.
+- **SQLite: `node:sqlite`.** Có sẵn trong Node 24 và trong Node của Electron 45, không cần cờ thử nghiệm, không có module native phải build lại. Không dùng `better-sqlite3`. Chế độ WAL, `busy_timeout` 5 giây, giao dịch ngắn `BEGIN IMMEDIATE`, không giữ giao dịch lúc chờ TTS.
 - **Giọng là cặp provider + giọng** (spec 2026-12-01-nhieu-provider-tts): `settings.provider` (mặc định `edge`) và `stories.provider`, cùng `voice`; truyện theo mặc định thì cả hai null (bất biến: cùng null hoặc cùng có giá trị). Bước nâng cấp mới thêm hai cột và đặt `provider = 'edge'` cho truyện đã ghim giọng; chương cũ không có `video_provider` coi là `edge`, nên không video nào bị lệch oan. `effective(story)` trả `{ provider, voice, rate }`; `reasonsFor` so thêm provider với `video_provider`.
 - **Worker chọn provider theo từng chương:** `runQueue` nhận `provider` (đóng vai mọi provider: test, `N2A_PROVIDER=fake`) hoặc `providerFor(name)` (mặc định `getProvider`, gọi **mỗi chương**, nên đọc lại `config.json`). Chương ghi `video_provider` bằng provider *hiệu lực*, không phải tên `fake`. Tạo provider nằm trong khối `try` của chương: provider chưa có key chỉ làm lỗi chương của nó, hàng chờ không dừng. Bộ đếm lỗi liên tiếp (`EDGE_LIMIT` = 2) về 0 khi provider hiệu lực đổi giữa hai chương; chạm ngưỡng thì dừng hàng chờ với `pause_reason` là tên provider đó (`tay` là dừng bằng tay). Giao diện ghi "Không gửi được tới <Nhãn>".
 - **Đổi giọng mặc định** (`setDefaults`, `previewDefaultVoice`): `keep` ghim các truyện đang theo mặc định vào cặp cũ, trong cùng một giao dịch với việc đổi `settings`. **Gỡ provider** (`previewRemoveProvider`, `moveStoriesToDefault`): chặn khi giọng mặc định dùng nó; chuyển các truyện ghim về mặc định (giữ tốc độ riêng) trong một giao dịch, rồi `api.removeProvider` mới xoá mục trong `config.json`.
-- **Schema:** `settings` (một dòng), `stories`, `chapters` (kèm cột video đã tạo và `wanted_file`/`rename_pending`), `jobs`, `job_items`, `worker` (một dòng), `pending_deletes`. Các bước nâng cấp là mảng `MIGRATIONS` trong `store.ts`; giai đoạn 3b thêm bảng vị trí nghe `listen_positions` bằng một bước mới, một bước sau đó xoá bảng này khi trình phát bị gỡ (spec 2026-12-01-bo-trinh-phat), và bước thứ tư thêm cột `provider`. Bước kế tiếp (spec 2026-12-03-provider-custom) đưa truyện dùng `azure`/`google`/`openai` về mặc định (giữ tốc độ riêng), đổi giọng mặc định dùng chúng về `edge` + `vi-VN-HoaiMyNeural`, và ghi câu báo vào cột mới `settings.notice` (tính bằng SQL ngay trong bước đó). `Library.takeNotice()` đọc rồi xoá câu này: app hiện nó một lần bằng toast cảnh báo (`api.takeNotice` khi thư viện sẵn sàng), lệnh thư viện của CLI in ra stderr; tiến trình worker không đọc nó.
+- **Schema:** `settings` (một dòng), `stories`, `chapters` (kèm cột video đã tạo và `wanted_file`/`rename_pending`), `jobs`, `job_items`, `worker` (một dòng), `pending_deletes`. Các bước nâng cấp là mảng `MIGRATIONS` trong `store.ts`; giai đoạn 3b thêm bảng vị trí nghe `listen_positions` bằng một bước mới, một bước sau đó xoá bảng này khi trình phát bị gỡ (spec 2026-12-01-bo-trinh-phat), và bước thứ tư thêm cột `provider`. Bước kế tiếp (spec 2026-12-03-provider-custom) đưa truyện dùng `azure`/`google`/`openai` về mặc định (giữ tốc độ riêng), đổi giọng mặc định dùng chúng về `edge` + `vi-VN-HoaiMyNeural`, và ghi câu báo vào cột mới `settings.notice` (tính bằng SQL ngay trong bước đó). `Library.takeNotice()` đọc rồi xoá câu này: app hiện nó một lần bằng toast cảnh báo (`api.takeNotice` khi thư viện sẵn sàng). Tiến trình worker không đọc nó.
 - **Tốc độ** lưu dạng hệ số số thực làm tròn 2 chữ số thập phân (`1.0` và `1` là một), cùng dạng với `--rate` của `convert`.
-- **Thumbnail tự tạo** (khác spec, vì `ffmpeg-static` không có bộ lọc `drawtext`/freetype): vẽ bằng `opentype.js` từ `assets/fonts/DejaVuSans.ttf` (đủ dấu tiếng Việt, giấy phép tự do), rasterize 4× theo chiều dọc, ra PNG xám 1280×720: nền trắng, chữ đen ở giữa, tự xuống dòng và thu nhỏ khi tên dài. Không phụ thuộc bản ffmpeg nên CLI, app và CI Windows cho cùng một ảnh. Không áp dụng kerning/ghép chữ, tiếng Việt dựng sẵn (NFC) không cần.
+- **Thumbnail tự tạo** (khác spec, vì `ffmpeg-static` không có bộ lọc `drawtext`/freetype): vẽ bằng `opentype.js` từ `assets/fonts/DejaVuSans.ttf` (đủ dấu tiếng Việt, giấy phép tự do), rasterize 4× theo chiều dọc, ra PNG xám 1280×720: nền trắng, chữ đen ở giữa, tự xuống dòng và thu nhỏ khi tên dài. Không phụ thuộc bản ffmpeg nên app và CI Windows cho cùng một ảnh. Không áp dụng kerning/ghép chữ, tiếng Việt dựng sẵn (NFC) không cần.
 - **Khoá worker:** dòng `worker` có pid, mã khởi động tiến trình (Linux: `/proc/<pid>/stat`; nơi khác chỉ kiểm tra pid còn sống), tên và heartbeat. Heartbeat 10 giây, khoá bỏ sau 60 giây; pid chết thì lấy ngay. Worker kiểm tra khoá mỗi giây và trước khi ghi kết quả.
 - **Tiến độ** ghi vào DB tối đa mỗi giây; sự kiện `progress` phát cho mỗi đoạn.
 - **Chương mất file** (`mat-file`) cũng được `job create --missing` chọn, vì không còn video để phát.

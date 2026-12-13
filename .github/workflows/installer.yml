@@ -1,0 +1,81 @@
+name: Installer
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+  # Pull requests only when they touch the packaging: a run takes about 15 minutes on windows-latest.
+  pull_request:
+    paths:
+      - "installer/**"
+      - "electron-builder.yml"
+      - "scripts/package-installer.mjs"
+      - "scripts/version.mjs"
+      - "scripts/e2e/installer-windows.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/installer.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
+      N2A_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:e2e-tools
+
+      # An older build (0.0.0) only to test installing over it; the artifact is the build below.
+      - name: Build old installer (0.0.0)
+        shell: pwsh
+        env:
+          N2A_BUILD_NUMBER: "0"
+        run: |
+          npm run package:installer
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          New-Item -ItemType Directory -Force dist\installer-old | Out-Null
+          Move-Item dist\installer\n2a-setup-*.exe dist\installer-old\
+          Remove-Item -Recurse -Force dist\installer
+
+      - name: Build installer
+        env:
+          N2A_BUILD_NUMBER: ${{ github.run_number }}
+        run: npm run package:installer
+
+      - name: Installed layout has the app, tools and font (no launcher, no PATH)
+        shell: pwsh
+        run: |
+          foreach ($p in 'n2a.exe', 'resources\tools\ffmpeg.exe', 'resources\tools\ffprobe.exe', 'resources\fonts\DejaVuSans.ttf') {
+            if (-not (Test-Path "dist\installer\win-unpacked\$p")) { throw "thiếu $p" }
+          }
+          if (Test-Path "dist\installer\win-unpacked\bin") { throw "bin\ không còn: launcher đã bỏ" }
+
+      # Install, run one chapter in the installed app, install over, uninstall (scripts/e2e/installer-windows.mjs).
+      - name: Install, run, upgrade, uninstall
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem dist\installer-old\n2a-setup-*.exe).FullName
+          $new = (Get-ChildItem dist\installer\n2a-setup-*.exe).FullName
+          node scripts/e2e/installer-windows.mjs "$old" 0.0.0 "$new" "0.0.${{ github.run_number }}"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: n2a-installer
+          path: dist/installer/n2a-setup-*.exe
+          retention-days: 14

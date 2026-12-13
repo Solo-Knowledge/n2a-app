@@ -9,7 +9,7 @@ await run("d3-story-dialog", async (h) => {
   await nav(page, "Thư viện"); await page.locator(".story-card").first().click();
   await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 1, null, { timeout: 90_000 });
   const bgFlag = () => h.db((d) => d.prepare("SELECT bg_from_thumbnail v FROM stories").get().v);
-  const reasons = () => JSON.parse(h.cli("status", "truyen-thu")).stories[0].chapters.flatMap((c) => c.reasons);
+  const reasons = async () => (await h.tools.status(h.lib, "truyen-thu", h.env)).stories[0].chapters.flatMap((c) => c.reasons);
   const open = async () => { await page.getByRole("button", { name: "Sửa truyện" }).click(); const e = page.getByRole("dialog", { name: "Sửa truyện" }); await e.waitFor(); return e; };
   let edit = await open();
   await edit.locator('img[alt="Thumbnail"]').waitFor();
@@ -19,7 +19,7 @@ await run("d3-story-dialog", async (h) => {
   // saving without a change must not mark videos outdated or ask anything
   await edit.getByRole("button", { name: "Lưu", exact: true }).click();
   await edit.waitFor({ state: "detached", timeout: 8000 });
-  ok(!reasons().includes("nen"), "Lưu không đổi gì: không chương nào bị lệch nền");
+  ok(!(await reasons()).includes("nen"), "Lưu không đổi gì: không chương nào bị lệch nền");
 
   // non-image files: dialog filter ignored (stub returns .txt), and a text renamed .png
   const txt = join(h.dir, "van-ban.txt"); writeFileSync(txt, "không phải ảnh");

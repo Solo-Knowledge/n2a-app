@@ -1,5 +1,5 @@
-// The one operation layer shared by the CLI and the app (spec 3.0). Each method is a complete call:
-// dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
+// The one operation layer used by the app (spec 3.0). Each method is a complete call:
+// dedupe, auto job, file renames included. Results are plain objects (the app sends them to the renderer).
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -44,8 +44,8 @@ export type LibraryOptions = {
   /** Replaceable file operations (tests simulate a file that cannot be renamed or deleted). */
   fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void>; mkdir?: (path: string) => Promise<void> };
   /** Lock owner name shown to other processes. */
-  processName?: "cli" | "app";
-  /** Text provider for summaries. Default: `getTextProvider()` (the CLI and app pass their env). */
+  processName?: "app" | "other";
+  /** Text provider for summaries. Default: `getTextProvider()` (the app passes its env). */
   textProvider?: () => TextProvider;
   /** Image provider for covers. Default: `getImageProvider()`. */
   imageProvider?: () => ImageProvider;
@@ -274,7 +274,7 @@ export class Library {
       warnings.push("chưa kiểm tra được giọng (không lấy được danh sách giọng)");
       return;
     }
-    if (ids.size > 0 && !ids.has(voice)) throw new InputError(`Không có giọng '${voice}'. Chạy "n2a voices --provider ${provider}" để xem danh sách.`);
+    if (ids.size > 0 && !ids.has(voice)) throw new InputError(`Không có giọng '${voice}'. Hãy chọn giọng trong danh sách của provider.`);
   }
 
   /**
@@ -1316,8 +1316,48 @@ export class Library {
    * in one step, then deletes it. A rename that fails (Windows locking a file) leaves the folder alone: "skipped".
    * `expired` mode also needs the last use to be older than the keep hours; `all` does not.
    * "gone" = someone else removed it first (not counted).
+   * Two sweeps (of this process or another) never work on the same folder at once: each first claims the name by
+   * creating `.work/.claims/<name>`, which only one can do. Without it, on Windows a rename goes through an open
+   * handle, so a second rename started before the first one finished moves the folder again instead of failing
+   * with ENOENT, and both sweeps would count it.
    */
   private async removeWorkEntry(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
+    const claim = await this.claimWorkEntry(name);
+    if (!claim) return { outcome: "gone", bytes: 0 };
+    try {
+      return await this.removeWorkEntryNow(name, mode);
+    } finally {
+      await rm(claim, { force: true, recursive: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Claims a cache folder for removal: the claim folder's path, or null when another sweep holds it.
+   * A claim older than 10 minutes was left by a process that died: it is taken over.
+   */
+  private async claimWorkEntry(name: string): Promise<string | null> {
+    const claims = join(this.root, ".work", ".claims");
+    const claim = join(claims, name);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await mkdir(claims, { recursive: true });
+        await mkdir(claim);
+        return claim;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) return null;
+        try {
+          // File times are wall-clock time, not `this.now()`.
+          if (Date.now() - (await stat(claim)).mtimeMs < 10 * 60_000) return null;
+          await rm(claim, { force: true, recursive: true });
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  private async removeWorkEntryNow(name: string, mode: "all" | "expired"): Promise<{ outcome: "removed" | "skipped" | "active" | "kept" | "gone"; bytes: number }> {
     const dir = join(this.root, ".work", name);
     if (this.cacheInUse().has(name)) return { outcome: "active", bytes: 0 };
     if (mode === "expired") {
@@ -1602,7 +1642,7 @@ export async function initLibrary(root: string, opts: LibraryOptions = {}): Prom
   return { library: new Library(root, openDb(dbPath, true), opts), created };
 }
 
-/** `n2a library init`: opens (or creates) the library at `root` and makes it the current one. */
+/** Opens (or creates) the library at `root` and makes it the current one. */
 export async function registerLibrary(
   root: string,
   opts: LibraryOptions = {},

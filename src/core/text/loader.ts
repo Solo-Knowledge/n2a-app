@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-/** Error caused by the input file. Message is Vietnamese; the CLI exits with 2. */
+/** Error caused by the input file. Message is Vietnamese. */
 export class InputError extends Error {
   override name = "InputError";
   readonly code = "InputError";

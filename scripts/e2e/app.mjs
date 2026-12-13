@@ -1,24 +1,25 @@
-// End-to-end: opens the built Electron app (fake TTS provider), adds a story in the UI, adds a chapter from
-// the CLI while the app is open (the app must notice it), and waits until the chapter shows "có video".
-// Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:cli`.
-import { execFileSync, spawnSync } from "node:child_process";
+// End-to-end: opens the built Electron app (fake TTS provider), adds a story in the UI, adds a chapter through
+// lib-tools (outside the app) while the app is open (the app must notice it), and waits until the chapter shows "có video".
+// Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:e2e-tools`.
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { _electron as electron } from "playwright-core";
-import { outRoot, cliFile } from "../paths.mjs";
+import { outRoot, libToolsFile } from "../paths.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "n2a-e2e-"));
 const cfg = join(dir, "cfg");
 const lib = join(dir, "lib");
 const env = { ...process.env, N2A_CONFIG_DIR: cfg, N2A_PROVIDER: "fake" };
 delete env.N2A_LIBRARY;
-const cli = (...args) => execFileSync(process.execPath, [resolve(cliFile), ...args, "--json"], { env, cwd: dir }).toString("utf8").trim();
+const t = await import(pathToFileURL(resolve(libToolsFile)).href);
 
 let app;
 try {
-  cli("library", "init", lib);
+  await t.initLibrary(lib, env);
   app = await electron.launch({
     args: [
       ...(process.platform === "linux" ? ["--no-sandbox"] : []),
@@ -42,7 +43,7 @@ try {
   for (const n of nums) {
     writeFileSync(join(dir, `${n}.txt`), `${titleOf(n)}\n\nĐây là chương số ${n}. Trời hôm nay rất đẹp.\n`, "utf8");
   }
-  for (const n of nums) cli("chapter", "add", "truyen-thu", join(dir, `${n}.txt`));
+  for (const n of nums) await t.addChapter(lib, "truyen-thu", join(dir, `${n}.txt`), env);
   await page.getByText("Chương 11: Tên").waitFor({ timeout: 15_000 });
   const titles = await page.locator(".chapters .title").allTextContents();
   const want = nums.map(titleOf);
@@ -267,11 +268,11 @@ try {
     const tmp = join(lib, ".cover-tmp");
     for (let i = 0; i < 50 && existsSync(tmp) && readdirSync(tmp).length > 0; i++) await page.waitForTimeout(100);
     if (existsSync(tmp) && readdirSync(tmp).length > 0) throw new Error(`.cover-tmp còn file: ${readdirSync(tmp).join(", ")}`);
-    const desc = JSON.parse(cli("story", "show", "truyen-thu")).description;
+    const desc = (await t.showStory(lib, "truyen-thu", env)).description;
     if (desc !== "Mô tả giả của truyện.") throw new Error(`mô tả chưa được lưu: ${desc}`);
     // Ô "dùng thumbnail làm nền" mặc định bật (spec 2026-12-04-sua-truyen-preview-va-nen): đổi ảnh bìa ở truyện đã có
     // video làm các video đó lệch đúng một lý do, "nen", và không lý do nào khác.
-    const st = JSON.parse(cli("status", "truyen-thu"));
+    const st = await t.status(lib, "truyen-thu", env);
     const withVideo = st.stories[0].chapters.filter((c) => c.reasons.length > 0);
     if (withVideo.length === 0) throw new Error("đổi ảnh bìa mà không video nào lệch nền (ô nền theo thumbnail đang bật)");
     if (withVideo.some((c) => c.reasons.join() !== "nen")) throw new Error(`lệch lý do khác ngoài nền: ${JSON.stringify(withVideo.map((c) => c.reasons))}`);

@@ -1,6 +1,6 @@
 // The app's main-process brain, free of Electron so tests can drive it with the fake provider.
 // It opens the library, keeps the worker running while there is work, watches for changes made by other
-// processes (the CLI) and answers renderer calls. Business rules stay in core/library.
+// processes and answers renderer calls. Business rules stay in core/library.
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -145,7 +145,7 @@ export class Controller {
     void this.tick();
   }
 
-  /** Opens (or creates) the library in `path` and makes it the current one for the app and the CLI. */
+  /** Opens (or creates) the library in `path` and makes it the current one for the app. */
   async chooseLibrary(path: string): Promise<AppState> {
     const root = resolve(path);
     const options = { ...this.deps.libraryOptions(), processName: "app" as const };

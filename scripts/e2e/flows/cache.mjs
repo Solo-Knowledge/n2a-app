@@ -32,7 +32,7 @@ await run("d1-file-tam", async (h) => {
   ok(!h.existsSync(join(h.lib, ".work", String(id))), "quá hạn 24 giờ: mở lại thư viện dọn .work/<id>");
 
   // "Dọn cache": a second chapter renders, then the manual clean
-  h.cli("chapter", "add", "truyen-thu", h.chap(2));
+  await h.tools.addChapter(h.lib, "truyen-thu", h.chap(2), h.env);
   await nav(page, "Thư viện"); await page.locator(".story-card").first().click();
   await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-video").length === 2, null, { timeout: 90_000 });
   await nav(page, "Cài đặt");

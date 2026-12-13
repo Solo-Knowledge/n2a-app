@@ -153,9 +153,9 @@ export function queueView(q: QueueStatus, nameOf: (slug: string) => string, cloc
   const cur = q.current;
   const curText = cur ? `${nameOf(cur.story)} · ${cur.chapter}` : null;
   const run = cur ? { progress: `đoạn ${cur.done}/${cur.total} · job #${cur.jobId}`, ratio: ratio(cur.done, cur.total), jobId: cur.jobId } : none;
-  if (q.runner?.name === "cli") {
+  if (q.runner && q.runner.name !== "app") {
     const since = `từ ${clock(q.runner.since)}`;
-    return { tone: "run", title: "CLI đang chuyển thể", detail: curText ? `${since} · ${curText}` : since, ...run };
+    return { tone: "run", title: "Tiến trình khác đang chuyển thể", detail: curText ? `${since} · ${curText}` : since, ...run };
   }
   if (cur) return { tone: "run", title: "Đang chuyển thể", detail: curText, ...run };
   if (q.pendingJobs > 0) return { tone: "idle", title: `${q.pendingJobs} job đang chờ`, detail: null, ...none };
