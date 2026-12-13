@@ -64,16 +64,16 @@ export const ITEM_TONE: Record<string, Tone> = { cho: "none", "dang-lam": "run",
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
 
-/** The badge for a chapter's kept voice (spec 2026-12-04-file-tam-giu-lai 5.8), shown beside the video badge. */
-export function audioBadge(c: { audio: string; audioExpiresAt: number | null }, now: number): Badge {
-  switch (c.audio) {
+/** The badge for a chapter's kept voice (spec 2026-12-04-file-tam-giu-lai 5.8), shown beside the chapter badge. */
+export function voiceCacheBadge(c: { voiceCache: string; voiceCacheExpiresAt: number | null }, now: number): Badge {
+  switch (c.voiceCache) {
     case "san-sang": {
-      if (c.audioExpiresAt === null) return { tone: "ok", text: "Có âm thanh" };
-      const hours = (c.audioExpiresAt - now) / 3_600_000;
-      return { tone: "ok", text: hours < 1 ? "Có âm thanh · sắp hết hạn" : `Có âm thanh · còn ~${Math.ceil(hours)} giờ` };
+      if (c.voiceCacheExpiresAt === null) return { tone: "ok", text: "Đã lưu giọng đọc" };
+      const hours = (c.voiceCacheExpiresAt - now) / 3_600_000;
+      return { tone: "ok", text: hours < 1 ? "Đã lưu giọng đọc · sắp hết hạn" : `Đã lưu giọng đọc · còn ~${Math.ceil(hours)} giờ` };
     }
     case "mot-phan":
-      return { tone: "warn", text: "Âm thanh chưa đủ" };
+      return { tone: "warn", text: "Giọng đọc lưu chưa đủ" };
     case "dang-xu-ly":
       return { tone: "run", text: "Đang xử lý" };
     default:
@@ -81,17 +81,17 @@ export function audioBadge(c: { audio: string; audioExpiresAt: number | null }, 
   }
 }
 
-export function videoBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
+export function chapterBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
   const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
   switch (c.state) {
     case "co-audio":
-      return { tone: "ok", text: `Có video${notes}` };
+      return { tone: "ok", text: `Có audio${notes}` };
     case "lech":
       return { tone: "warn", text: `Lệch: ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}${notes}` };
     case "mat-file":
-      return { tone: "warn", text: `Mất file video${notes}` };
+      return { tone: "warn", text: `Mất file audio${notes}` };
     default:
-      return { tone: "none", text: `Chưa có video${notes}` };
+      return { tone: "none", text: `Chưa có audio${notes}` };
   }
 }
 

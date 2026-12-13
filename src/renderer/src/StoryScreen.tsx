@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
-import { audioBadge, closeMessage, jobBadge, storyStats, videoBadge, voiceLabel } from "./view";
+import { voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel } from "./view";
 
 type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
 
@@ -185,8 +185,8 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
               <span className="pos">{c.position}</span>
               <button className="link title" title={c.title} onClick={() => setEditing(c)}>{c.title}</button>
               <span className="chapter-meta">
-                <Pill className={`state ${c.state}`} badge={videoBadge(c)} />
-                <Pill badge={audioBadge(c, Date.now())} />
+                <Pill className={`state ${c.state}`} badge={chapterBadge(c)} />
+                <Pill badge={voiceCacheBadge(c, Date.now())} />
                 {jb && (
                   <button className={`link jobstate ${c.job!.status}`} onClick={() => openJob(c.job!.jobId)}>
                     <Pill badge={jb} />

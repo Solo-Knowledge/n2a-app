@@ -307,7 +307,7 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     await mkdir(c.lib.workDir(id), { recursive: true });
     const row = workRow(id);
     c.lib.noteWorkStart(id, { textHash: row.text_hash as string, provider: c.lib.effective(c.lib.storyRow(s.slug)).provider, voice: c.lib.effective(c.lib.storyRow(s.slug)).voice, rate: c.lib.effective(c.lib.storyRow(s.slug)).rate, cacheKey: "k" });
-    expect((await stateOf(s.slug))[0]!.audio).not.toBe("san-sang");
+    expect((await stateOf(s.slug))[0]!.voiceCache).not.toBe("san-sang");
   });
 
   test("a work dir deleted by hand: noteWorkStart with the same snapshot resets work_complete", async () => {
@@ -329,7 +329,7 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
     await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
     c.lib.noteWorkStart(id, snap);
-    c.lib.noteAudioReady(id);
+    c.lib.noteVoiceReady(id);
     expect(workRow(id).work_complete).toBe(1);
     c.lib.noteWorkStart(id, snap);
     expect(workRow(id)).toMatchObject({ work_complete: 1, work_text_hash: "h", work_voice: "v1" });
@@ -347,7 +347,7 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
       await mkdir(join(c.lib.workDir(id), "hash"), { recursive: true });
       await writeFile(join(c.lib.workDir(id), "hash", "00000-a.mp3"), "x");
       c.lib.noteWorkStart(id, snap);
-      c.lib.noteAudioReady(id);
+      c.lib.noteVoiceReady(id);
       c.lib.db.run("UPDATE chapters SET work_cache_key = ? WHERE id = ?", key, id);
       return { id, snap };
     }
@@ -398,7 +398,7 @@ describe("audio label follows the cache identity", () => {
     await run(c.lib, current);
     return { s, ids };
   };
-  const labels = async (slug: string) => (await stateOf(slug)).map((x) => x.audio);
+  const labels = async (slug: string) => (await stateOf(slug)).map((x) => x.voiceCache);
 
   test("same provider config: san-sang; a new maxChunkChars or cacheTag: can-tao", async () => {
     const { s } = await withChapters(1);
@@ -446,29 +446,29 @@ describe("audio state of a chapter", () => {
   test("audio is san-sang after a render, with the expiry", async () => {
     const { s, id } = await rendered();
     const used = c.lib.chapterRow(id).work_used_at as number;
-    expect(await audio(s.slug)).toMatchObject({ audio: "san-sang", audioExpiresAt: used + 48 * H });
-    expect((await c.lib.showChapter(id)).audio).toBe("san-sang");
+    expect(await audio(s.slug)).toMatchObject({ voiceCache: "san-sang", voiceCacheExpiresAt: used + 48 * H });
+    expect((await c.lib.showChapter(id)).voiceCache).toBe("san-sang");
   });
 
   test("audio is can-tao when the text, the voice or the speed changed", async () => {
     const { s, id } = await rendered();
     await c.lib.setStory(s.slug, { voice: "fake-en" });
-    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+    expect(await audio(s.slug)).toMatchObject({ voiceCache: "can-tao", voiceCacheExpiresAt: null });
     await c.lib.setStory(s.slug, { voice: null });
-    expect((await audio(s.slug)).audio).toBe("san-sang");
+    expect((await audio(s.slug)).voiceCache).toBe("san-sang");
     await c.lib.setDefaults({ rate: 1.25 });
-    expect((await audio(s.slug)).audio).toBe("can-tao");
+    expect((await audio(s.slug)).voiceCache).toBe("can-tao");
     await c.lib.setDefaults({ rate: 1 });
-    expect((await audio(s.slug)).audio).toBe("san-sang");
+    expect((await audio(s.slug)).voiceCache).toBe("san-sang");
     await c.lib.updateChapter(id, await textFile(c.dir, "n.txt", chapterText(1, "Thêm câu mới. ")));
-    expect((await audio(s.slug)).audio).toBe("can-tao");
+    expect((await audio(s.slug)).voiceCache).toBe("can-tao");
   });
 
   test("audio is can-tao when the work dir was deleted by hand", async () => {
     const { s, id } = await rendered();
     const { rm } = await import("node:fs/promises");
     await rm(c.lib.workDir(id), { recursive: true });
-    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+    expect(await audio(s.slug)).toMatchObject({ voiceCache: "can-tao", voiceCacheExpiresAt: null });
   });
 
   test("audio is mot-phan after a cancelled run and san-sang after it resumes", async () => {
@@ -483,34 +483,34 @@ describe("audio state of a chapter", () => {
     fake = new FakeProvider({ maxChunkChars: 60, delayMs: 40, onCall: () => { if (fake.calls.length === 3) c.lib.cancelJob(j.jobId); } });
     await run(c.lib, fake);
     expect(c.lib.getJob(j.jobId).status).toBe("da-huy");
-    expect(await audio(s.slug)).toMatchObject({ audio: "mot-phan" });
-    expect((await audio(s.slug)).audioExpiresAt).toBe((c.lib.chapterRow(id).work_used_at as number) + 48 * H);
+    expect(await audio(s.slug)).toMatchObject({ voiceCache: "mot-phan" });
+    expect((await audio(s.slug)).voiceCacheExpiresAt).toBe((c.lib.chapterRow(id).work_used_at as number) + 48 * H);
     c.lib.createJob({ story: s.slug });
     const again = new FakeProvider({ maxChunkChars: 60 });
     await run(c.lib, again);
     expect(again.calls.length).toBeGreaterThan(0);
-    expect((await audio(s.slug)).audio).toBe("san-sang");
+    expect((await audio(s.slug)).voiceCache).toBe("san-sang");
   });
 
   test("audio is dang-xu-ly while the chapter is in an unfinished job", async () => {
     const { s } = await rendered();
     c.lib.createJob({ story: s.slug });
-    expect((await audio(s.slug)).audio).toBe("dang-xu-ly");
+    expect((await audio(s.slug)).voiceCache).toBe("dang-xu-ly");
   });
 
   test("audio is can-tao for a chapter that never rendered", async () => {
     c.lib.setSettings({ autoJob: false });
     const s = await addStory();
     await addChapters(s.slug, 1);
-    expect(await audio(s.slug)).toMatchObject({ audio: "can-tao", audioExpiresAt: null });
+    expect(await audio(s.slug)).toMatchObject({ voiceCache: "can-tao", voiceCacheExpiresAt: null });
   });
 
-  test("a work_used_at in the future still gives a finite audioExpiresAt", async () => {
+  test("a work_used_at in the future still gives a finite voiceCacheExpiresAt", async () => {
     const { s, id } = await rendered();
     c.lib.db.run("UPDATE chapters SET work_used_at = ? WHERE id = ?", Date.now() + 1000 * H, id);
     const a = await audio(s.slug);
-    expect(a.audio).toBe("san-sang");
-    expect(Number.isFinite(a.audioExpiresAt)).toBe(true);
+    expect(a.voiceCache).toBe("san-sang");
+    expect(Number.isFinite(a.voiceCacheExpiresAt)).toBe(true);
   });
 });
 

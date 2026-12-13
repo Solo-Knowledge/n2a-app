@@ -56,7 +56,7 @@ export type LibraryOptions = {
 export type ChapterState = "chua-co-audio" | "co-audio" | "lech" | "mat-file";
 export type OutdatedReason = "noi-dung" | "giong-toc-do";
 /** What is left of a chapter's voice: in a job, ready to re-render, partly there, or has to be made again. */
-export type AudioState = "dang-xu-ly" | "san-sang" | "mot-phan" | "can-tao";
+export type VoiceCacheState = "dang-xu-ly" | "san-sang" | "mot-phan" | "can-tao";
 export type ChapterStatus = {
   id: number;
   position: number;
@@ -68,9 +68,9 @@ export type ChapterStatus = {
   audioFile: string | null;
   durationS: number | null;
   renamePending: boolean;
-  audio: AudioState;
+  voiceCache: VoiceCacheState;
   /** When the kept voice expires (for san-sang and mot-phan), else null. */
-  audioExpiresAt: number | null;
+  voiceCacheExpiresAt: number | null;
 };
 
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
@@ -181,7 +181,7 @@ export class Library {
       if (!existsSync(join(this.outDir(story.slug), `${ch.audio_file}.srt`))) notes.push("thiếu phụ đề");
     }
     if (ch.rename_pending) notes.push("chờ đổi tên file");
-    const { audio, audioExpiresAt } = this.audioOf(ch, story, defaults, active, keys);
+    const { voiceCache, voiceCacheExpiresAt } = this.voiceCacheOf(ch, story, defaults, active, keys);
     return {
       id: ch.id,
       position: ch.position,
@@ -193,15 +193,15 @@ export class Library {
       audioFile: ch.audio_file,
       durationS: ch.audio_duration,
       renamePending: !!ch.rename_pending,
-      audio,
-      audioExpiresAt,
+      voiceCache,
+      voiceCacheExpiresAt,
     };
   }
 
   /** Spec 5.8: one existsSync per chapter; the snapshot says whether what the cache holds still fits the chapter. */
-  private audioOf(ch: Row, story: Row, defaults: Row, active: Set<string>, keys: Map<string, string | null>): { audio: AudioState; audioExpiresAt: number | null } {
-    if (active.has(String(ch.id))) return { audio: "dang-xu-ly", audioExpiresAt: null };
-    const none = { audio: "can-tao" as const, audioExpiresAt: null };
+  private voiceCacheOf(ch: Row, story: Row, defaults: Row, active: Set<string>, keys: Map<string, string | null>): { voiceCache: VoiceCacheState; voiceCacheExpiresAt: number | null } {
+    if (active.has(String(ch.id))) return { voiceCache: "dang-xu-ly", voiceCacheExpiresAt: null };
+    const none = { voiceCache: "can-tao" as const, voiceCacheExpiresAt: null };
     if (ch.work_text_hash === null || !existsSync(this.workDir(ch.id))) return none;
     const eff = this.effective(story, defaults);
     if (ch.work_text_hash !== ch.text_hash || ch.work_provider !== eff.provider || ch.work_voice !== eff.voice || ch.work_rate !== eff.rate) return none;
@@ -220,8 +220,8 @@ export class Library {
     }
     const used = ch.work_used_at as number | null;
     return {
-      audio: ch.work_complete ? "san-sang" : "mot-phan",
-      audioExpiresAt: used === null ? null : used + (defaults.work_keep_hours as number) * 3_600_000,
+      voiceCache: ch.work_complete ? "san-sang" : "mot-phan",
+      voiceCacheExpiresAt: used === null ? null : used + (defaults.work_keep_hours as number) * 3_600_000,
     };
   }
 
@@ -1189,7 +1189,7 @@ export class Library {
   }
 
   /** Every chunk of the chapter now has audio. */
-  noteAudioReady(chapterId: number): void {
+  noteVoiceReady(chapterId: number): void {
     this.db.run("UPDATE chapters SET work_complete = 1 WHERE id = ?", chapterId);
   }
 

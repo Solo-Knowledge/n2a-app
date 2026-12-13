@@ -88,7 +88,7 @@ export type ConvertOptions = {
    */
   onChunkResult?: (outcome: "ok" | "permanent" | "transient") => void;
   /** Called once when every chunk has its audio and none failed, before the audio is merged (the library records "voice complete"). */
-  onAudioReady?: () => void;
+  onVoiceReady?: () => void;
 };
 
 const sha16 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
@@ -229,7 +229,7 @@ export async function convert(
     throw new ChunkFailed(speak.findIndex((c) => c.index === idx), total, failures.get(idx)!);
   }
 
-  o.onAudioReady?.();
+  o.onVoiceReady?.();
 
   const segments: Segment[] = [];
   const segChunks: Chunk[] = [];

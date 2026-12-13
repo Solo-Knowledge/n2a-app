@@ -257,7 +257,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
         {
           maxRetries: 3,
           keepWork: true,
-          onAudioReady: () => lib.noteAudioReady(chapterId),
+          onVoiceReady: () => lib.noteVoiceReady(chapterId),
           ...o.convert,
           tools: o.tools,
           cwd: lib.root,
