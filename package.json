@@ -15,7 +15,6 @@
     "dev:app": "electron-vite dev",
     "check": "npm run typecheck && npm test && npm run build:app && npm run build:e2e-tools && npm run smoke",
     "test:network": "vitest run --config vitest.network.config.ts",
-    "test:e2e": "node -e \"console.log('CLI đã bỏ (giai đoạn 4): bước này không còn tác dụng. Xoá khi đã áp dụng mục D của docs/ci-workflow-changes.md.')\"",
     "test:e2e:app": "node scripts/e2e/app.mjs && node scripts/e2e/worker-fail.mjs",
     "test:e2e:packaged": "electron-builder --dir --linux --config scripts/e2e/packaged.yml && node scripts/e2e/packaged.mjs",
     "test:e2e:flows": "node scripts/e2e/flows/run-all.mjs",

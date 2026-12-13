@@ -34,46 +34,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      # typecheck → test → build CLI → build app → smoke
+      # typecheck → test → build app → build e2e tools → smoke
       - run: npm run check
 
-      # Real Ctrl+C on the built CLI: exit 130, no .mp3, finished chunks kept, rerun uses the cache.
-      # Node cannot send a console Ctrl+C on Windows, so a tiny helper does (see scripts/e2e/ctrlc-helper.cs).
-      - name: Build Ctrl+C helper
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:ctrlc-helper.exe scripts\e2e\ctrlc-helper.cs
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          "N2A_CTRLC_HELPER=$PWD\ctrlc-helper.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      - run: npm run test:e2e
-
-      # Standalone Windows package (~240 MB: node + ffmpeg inside): only on main or when run by hand.
-      - name: Build Windows package
-        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-        shell: pwsh
-        run: |
-          npm run package:win
-          # Test a copy outside the repo, in a folder with spaces and no Node on its PATH entry: n2a.exe must be self-contained.
-          $pkg = Join-Path $env:RUNNER_TEMP "n2a cli test"
-          Copy-Item -Recurse dist\n2a-windows $pkg
-          & "$pkg\n2a.exe" --version
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $voices = & "$pkg\n2a.exe" voices --provider fake
-          if ($LASTEXITCODE -ne 0 -or -not ($voices -match 'fake-vi')) { Write-Output $voices; exit 1 }
-          Copy-Item src\core\text\fixtures\golden\bom-crlf.txt "$pkg\chuong 1.txt"
-          Push-Location $pkg
-          & .\n2a.exe convert "chuong 1.txt" --provider fake
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "chuong 1.mp4")) { exit 1 }
-          Pop-Location
-          # The same real-Ctrl+C scenario against the standalone exe.
-          node scripts/e2e/interrupt.mjs "$pkg\n2a.exe"
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Compress-Archive -Path dist\n2a-windows\* -DestinationPath n2a-windows.zip
-      - name: Upload Windows package
-        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-        uses: actions/upload-artifact@v7
-        with:
-          name: n2a-windows
-          path: n2a-windows.zip
-          retention-days: 3

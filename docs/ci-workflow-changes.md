@@ -49,6 +49,9 @@ Chép khối YAML trong `docs/ci-installer.md` (đã có `permissions` và `time
 
 ## D. Giai đoạn 4: bỏ CLI (`.github/workflows/ci.yml`, job `check`)
 
+Mục D đã áp dụng (2026-12-13): bốn bước đã xoá khỏi `ci.yml`, `ctrlc-helper.cs` và script `test:e2e` đã xoá. Dòng "Trạng thái" ở đầu file vẫn chỉ các mục A-C. Phần dưới giữ làm lịch sử.
+
+
 - Xoá bốn bước: "Build Ctrl+C helper", `- run: npm run test:e2e`, "Build Windows package", "Upload Windows package".
 - Đổi chú thích bước `npm run check` thành `# typecheck → test → build app → build e2e tools → smoke`.
 - Làm xong thì xoá `scripts/e2e/ctrlc-helper.cs` (file giữ chỗ cho bước "Build Ctrl+C helper") và script `test:e2e` (lệnh rỗng chỉ để workflow cũ không đỏ) khỏi `package.json`.
