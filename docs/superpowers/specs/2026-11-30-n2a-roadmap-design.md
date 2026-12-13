@@ -1,6 +1,6 @@
 # n2a — Roadmap dài hạn: app desktop đọc tiểu thuyết
 
-Ngày: 2026-11-30
+Ngày: 2026-11-30 · **Cập nhật 2026-12-13:** bỏ CLI và crawler, thêm tab Discover, mỗi chương chỉ ra audio, video ghép thành bước riêng. Chi tiết và lý do ở [định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md); các chỗ bị thay thế trong tài liệu này được đánh dấu **[2026-12-13]**.
 Liên quan: [Spec MVP](2026-11-30-n2a-mvp-design.md) · [Nghiệp vụ](../../nghiep-vu.md) · [Thiết kế hệ thống](../../thiet-ke-he-thong.md)
 
 Ký hiệu: phần không ghi chú là **quyết định của người dùng**; phần ghi *(quyết định của Claude)* là đề xuất người dùng chưa chốt riêng, người xây dựng có thể điều chỉnh nếu có lý do.
@@ -9,23 +9,32 @@ Ký hiệu: phần không ghi chú là **quyết định của người dùng**;
 
 Người dùng nghe tiểu thuyết tiếng Việt **ở nền trên PC Windows**, thay cho việc đọc. n2a hiện là CLI Python biến một file `.txt` thành một file `.mp3`. Về lâu dài, n2a trở thành **một app desktop cá nhân** quản lý một thư viện tiểu thuyết: người dùng chọn trước vài bộ truyện, chương mới được đưa vào thư viện (bằng tay, sau này bằng crawler), app rà xem chương nào chưa có video và chuyển thể lần lượt thành **video đọc truyện** (audio + ảnh tĩnh/GIF lặp + phụ đề) để nghe.
 
+**[2026-12-13]** Truyện được tìm và lưu từ **tab Discover** (các nguồn truyện, mỗi website một provider) thay cho crawler; mỗi chương thành **audio** (`.mp3` + `.srt`); **video** là bước riêng ghép một khoảng chương với video nguồn và âm thanh nền. Xem mục tiêu cập nhật bên dưới.
+
 Sản phẩm chỉ phục vụ một người, trên một máy. Không chia sẻ, không phát hành.
 
 ## 2. Mục tiêu / Không làm / Phản mục tiêu
 
-**Mục tiêu**
+**Mục tiêu (cập nhật 2026-12-13)** — thay các mục tương ứng của danh sách gốc ngay dưới
+- Không có CLI; app là cách dùng duy nhất.
+- Tab Discover: đề xuất từ các nguồn truyện đang bật, tìm kiếm trên mọi nguồn, bật/tắt nguồn; lưu truyện vào thư viện, tải chương ở nền, kiểm tra chương mới, đồng bộ nội dung với nguồn. Nguồn đầu tiên: webnovel.vn, chỉ chương miễn phí.
+- Mỗi chương → một `.mp3` và một `.srt` đặt cạnh. Lệch phiên bản chỉ theo văn bản, giọng, tốc độ.
+- Video: chọn một khoảng chương, ghép lớp hình (danh sách video nguồn, lặp), lớp âm thanh nền (danh sách, lặp), giọng đọc; chỉnh âm lượng từng lớp; một `.mp4` có mốc chương + một `.srt` nối liền.
+- Xem/nghe bằng trình phát ngoài (không có trình phát trong app).
+
+**Mục tiêu (gốc 2026-11-30)**
 - App desktop chạy native trên Windows, cài bằng bộ cài.
 - Thư viện nhiều truyện, nhiều chương; thấy được trạng thái từng chương (có chữ, đang xử lý, đã có video, lỗi).
-- Mỗi chương → một video `.mp4` (audio + ảnh bìa tĩnh hoặc GIF lặp) và một phụ đề `.srt` đặt cạnh.
+- ~~Mỗi chương → một video `.mp4` (audio + ảnh bìa tĩnh hoặc GIF lặp) và một phụ đề `.srt` đặt cạnh.~~ **[2026-12-13]** thay bằng audio theo chương + video ghép.
 - Tự rà chương còn thiếu video và chuyển thể lần lượt; chương bị sửa nội dung sau khi đã có video thì **hiện cảnh báo lệch phiên bản** để người dùng quyết định tạo lại.
-- Có CLI chạy trong terminal Windows để thêm truyện/chương và chạy chuyển thể, để crawler (dự án riêng, làm sau) gọi vào.
-- Nghe được ngay trong app, tự sang chương kế, nhớ chỗ nghe dở. File kết quả vẫn mở được bằng VLC/mpv. *(quyết định của Claude)*
+- ~~Có CLI chạy trong terminal Windows để thêm truyện/chương và chạy chuyển thể, để crawler (dự án riêng, làm sau) gọi vào.~~ **[2026-12-13]** bỏ CLI và crawler; thay bằng tab Discover.
+- ~~Nghe được ngay trong app, tự sang chương kế, nhớ chỗ nghe dở.~~ (đã bỏ cùng trình phát 3b) File kết quả mở bằng VLC/mpv.
 
 **Không làm**
 - Upload YouTube, phát hành, chia sẻ.
 - Bản website, đưa lên host, đăng nhập, giao diện điện thoại.
 - Bản cho macOS/Linux (code lõi trung lập nền tảng là được, không phải build/test cho các nền tảng đó ngoài việc chạy test trong CI Linux).
-- Crawler trong repo này. Crawler là dự án riêng, chỉ dùng CLI của n2a.
+- ~~Crawler trong repo này. Crawler là dự án riêng, chỉ dùng CLI của n2a.~~ **[2026-12-13]** Không làm crawler quét cả website hay tự nạp truyện người dùng chưa chọn. Không đăng nhập nguồn, không đọc chương khoá, không vượt chặn (bản đầu).
 - Provider TTS dự phòng (người dùng tự tìm sau). Chỉ giữ interface để thay được.
 - Hình ảnh cầu kỳ: video nền, hiệu ứng, phụ đề vẽ cứng vào hình.
 - Mỗi nhân vật một giọng, nhạc nền, chuẩn hoá tiếng Việt chuyên sâu (giữ như MVP).
@@ -35,7 +44,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 - **Mất công đã làm**: lỗi mạng, tắt app, tắt máy giữa chừng thì lần sau làm tiếp, không đọc lại từ đầu.
 - Phụ đề lệch thời gian so với giọng đọc đến mức không dùng được.
 - Thư viện chỉ đọc được qua app: file video/phụ đề phải nằm trong thư mục có tên dễ hiểu.
-- Crawler phải ghi thẳng vào database hay thư mục thư viện mới tích hợp được.
+- ~~Crawler phải ghi thẳng vào database hay thư mục thư viện mới tích hợp được.~~ **[2026-12-13]** thay bằng: âm thầm nhận chương thiếu nội dung (chương khoá, trang lỗi/chặn); lưu một truyện từ Discover tự sinh hàng chờ TTS hàng nghìn chương; tải dồn dập làm nguồn chặn; đồng bộ ghi đè chương sửa tay; video vài giờ mất hàng giờ để tạo.
 - App chỉ chạy được trong WSL mà không chạy được trên Windows thật.
 
 ## 3. Ràng buộc
@@ -78,7 +87,7 @@ Người dùng chọn **TypeScript + Electron** và chấp nhận **bỏ lõi Py
 | Server + HTTP API | Thừa khi không có bản web |
 | **Thư mục cho nội dung + SQLite cho trạng thái** ✅ | Văn bản chương và file kết quả nằm trên đĩa, đọc được bằng mắt; trạng thái chương, hàng đợi, vị trí nghe nằm trong SQLite |
 
-### 4.4 Crawler tích hợp thế nào
+### 4.4 Crawler tích hợp thế nào — **[2026-12-13] thay bằng Discover**, xem định hướng mới mục 4.1 (nguồn là module TypeScript trong lõi)
 
 Không có web server nên crawler **gọi CLI của n2a** (quyết định của người dùng). Crawler không đụng trực tiếp vào database hay thư mục thư viện.
 
@@ -122,7 +131,7 @@ Test hiện có trong `tests/` (đặc biệt bất biến "nối `content_signa
 - Provider không cung cấp mốc thời gian (provider khác sau này) thì chia thời lượng chunk theo tỉ lệ số ký tự của từng câu. *(quyết định của Claude)*
 - Một câu quá dài cho một dòng phụ đề thì người xây dựng tự tách cho dễ đọc.
 
-### 5.4 Video `.mp4`
+### 5.4 Video `.mp4` — **[2026-12-13]** chương chỉ ra `.mp3` + `.srt`; nền video của truyện bỏ; video là bước ghép riêng ([định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md), mục 5.2–5.3)
 
 - Hình: **nền video** của truyện (ảnh tĩnh hoặc GIF lặp suốt video), tách riêng với **thumbnail** hiện trong app. Truyện không có nền riêng thì nền là bản sao của thumbnail lúc tạo truyện; truyện không có thumbnail thì n2a tự tạo thumbnail nền trắng, tên truyện màu đen. Chi tiết ở [giai đoạn 2](2026-11-30-n2a-phase-2-design.md), mục 3.3.
 - 720p, 1–5 hình/giây, H.264; audio AAC. Mục tiêu: tạo nhanh, file nhỏ. *(quyết định của Claude)*
@@ -164,7 +173,7 @@ Các điểm khác:
 - App và CLI có thể cùng mở `library.db`: phải chịu được truy cập đồng thời (ví dụ chế độ WAL, giao dịch ngắn).
 - Ưu tiên thư viện SQLite **không phải module native** (bản WASM hoặc `node:sqlite` của Node, nếu Electron đang dùng có hỗ trợ ổn định) để tránh build lại cho Windows và cho phiên bản Electron. *(quyết định của Claude)*
 
-### 5.6 CLI (cửa vào cho crawler)
+### 5.6 CLI (cửa vào cho crawler) — **[2026-12-13] bỏ hẳn**, xem [định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md) mục 5.1. Phần dưới chỉ còn giá trị lịch sử.
 
 - Trên Windows, `.exe` của Electron là app GUI nên **không in ra terminal được**. CLI phải là một file chạy riêng, dùng chung lõi, được bộ cài thêm vào `PATH`. Đã chốt (giai đoạn 3c, mục 3.2): một launcher console nhỏ `bin\n2a.exe` gọi Node bên trong Electron (`ELECTRON_RUN_AS_NODE`). Gói zip chạy thử ở giai đoạn 1a–2 dùng `n2a.cmd`.
 - Các lệnh tối thiểu (tên chính xác do người xây dựng chốt):
@@ -181,6 +190,7 @@ Các điểm khác:
 
 ### 5.7 App (UI)
 
+- **[2026-12-13]** Tab **Discover** (đề xuất, tìm kiếm, chi tiết truyện, lưu vào thư viện); màn hình truyện thêm khu nguồn (kiểm tra chương mới, đồng bộ), chọn khoảng chương để tạo audio, hộp **Tạo video** và danh sách video đã tạo; Cài đặt thêm bật/tắt nguồn; kho video nguồn và âm thanh nền. Chi tiết ở định hướng mới mục 5.3–5.4.
 - Màn hình thư viện: danh sách truyện, số chương đã có video / tổng.
 - Màn hình job: danh sách job, chương trong từng job, chạy lại, huỷ.
 - Màn hình truyện: thumbnail, giọng, tốc độ; danh sách chương với trạng thái, tiến độ chương đang xử lý (`đoạn i/N`), lỗi và nút thử lại, **cảnh báo lệch phiên bản và nút tạo lại**; upload file `.txt` để thêm chương (chọn hoặc kéo thả, nhiều file một lúc thì xếp theo thứ tự tên file *(quyết định của Claude)*); kéo thả để đổi thứ tự chương; sửa/upload lại nội dung một chương; xoá chương; thêm, sửa, xoá truyện.
@@ -210,8 +220,18 @@ Mỗi giai đoạn có spec riêng; spec giai đoạn là nguồn chính về ph
 | 3a | [App: quản lý thư viện](2026-11-30-n2a-phase-3a-design.md) | Làm bằng app mọi việc CLI giai đoạn 2 làm được |
 | 3b | [App: trình phát](2026-11-30-n2a-phase-3b-design.md) — **đã bỏ**, xem [2026-12-01-bo-trinh-phat-design.md](2026-12-01-bo-trinh-phat-design.md) | Thay bằng nút mở thư mục video; nghe bằng trình phát ngoài |
 | 3c | [Bộ cài và dùng hằng ngày](2026-11-30-n2a-phase-3c-design.md) | Cài như app Windows bình thường, CLI trong `PATH`, khay hệ thống |
-| 4 | Crawler (dự án riêng, ngoài repo này) | Chương mới của truyện theo dõi tự vào thư viện qua CLI |
+| ~~4~~ | ~~Crawler (dự án riêng, ngoài repo này)~~ | **[2026-12-13]** bỏ; xem các giai đoạn mới bên dưới |
 | Sau | Provider TTS dự phòng: đã làm Azure, Google, OpenAI ([2026-12-01-nhieu-provider-tts-design.md](2026-12-01-nhieu-provider-tts-design.md)), rồi **thay bằng provider custom tương thích OpenAI (TTS và tạo ảnh)** ([2026-12-03-provider-custom-design.md](2026-12-03-provider-custom-design.md)); còn FPT.AI, Vbee, ElevenLabs…; các cải tiến khác khi có nhu cầu | — |
+
+**Các giai đoạn mới (2026-12-13)** — chi tiết, phụ thuộc và lý do thứ tự ở [định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md) mục 7:
+
+| # | Giai đoạn | Mục tiêu |
+|---|---|---|
+| 4 | Bỏ CLI | Xoá CLI, launcher, `PATH`, gói zip; e2e/smoke/CI/README không còn dựa vào CLI |
+| 3c' | Đóng 3c (rút gọn) | Áp dụng workflow làm tay, artifact bộ cài, kiểm điều kiện 1, 2, 5–8 trên Windows thật |
+| 5 | Audio theo chương | `.mp3` + `.srt`, bỏ nền video của chương, job theo khoảng chương (không chuyển thư viện cũ) |
+| 6 | Discover + nguồn webnovel.vn | Tab Discover, lưu truyện, tải chương, kiểm tra chương mới, đồng bộ |
+| 7 | Video ghép | Kho tài nguyên, chuẩn hoá, hộp Tạo video, mốc chương, srt nối liền |
 
 Giai đoạn 1 đi trước giao diện để có kết quả nghe được sớm và để lõi được kiểm chứng trên Windows trước khi đắp UI. Giai đoạn 1 và 3 được tách nhỏ để rủi ro lớn (bản port edge-tts trên Windows; đóng gói) lộ ra sớm và mỗi phần đủ nhỏ để lập kế hoạch riêng.
 

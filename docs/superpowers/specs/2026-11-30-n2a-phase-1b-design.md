@@ -3,6 +3,8 @@
 Ngày: 2026-11-30
 Liên quan: [Roadmap](2026-11-30-n2a-roadmap-design.md) (mục 5.3, 5.4) · Trước: [1a](2026-11-30-n2a-phase-1a-design.md) · Sau: [2](2026-11-30-n2a-phase-2-design.md)
 
+> **[2026-12-13]** Đầu ra theo chương đổi thành `.mp3` + `.srt` (bỏ `.mp4` và nền video của chương); video thành bước ghép riêng theo khoảng chương. Phần phụ đề vẫn áp dụng. Xem [định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md), mục 5.2–5.3.
+
 Ký hiệu như [giai đoạn 0](2026-11-30-n2a-phase-0-design.md).
 
 ## 1. Mục đích

@@ -3,6 +3,8 @@
 Ngày: 2026-11-30
 Liên quan: [Roadmap](2026-11-30-n2a-roadmap-design.md) (mục 5.6, 5.7, 5.8) · Trước: [3b](2026-11-30-n2a-phase-3b-design.md)
 
+> **[2026-12-13]** CLI bị bỏ: launcher `bin\n2a.exe`, `PATH` và điều kiện hoàn thành 3, 4, 4b không còn; điều kiện 6 bỏ phần `PATH`; README bỏ phần CLI/WSL/zip. Các điều kiện 1, 2, 5–8 còn lại là giai đoạn 3c' trong [định hướng mới 2026-12-13](2026-12-13-dinh-huong-moi-design.md), mục 5.1 và 7.
+
 Ký hiệu như [giai đoạn 2](2026-11-30-n2a-phase-2-design.md).
 
 ## 1. Mục đích

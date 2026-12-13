@@ -6,6 +6,7 @@ in TypeScript as a Node CLI plus an Electron desktop app, phase by phase (see
 done, 3c (installer, tray, `PATH`) is implemented but not yet verified on a real Windows machine: `n2a convert` / `n2a voices` match the earlier Python MVP (now only on
 the `backup` branch), and the library / job / `n2a run` commands manage many
 stories and chapters from the terminal, the app (3a) manages the same library, and 3b's in-app player was later removed (`docs/superpowers/specs/2026-12-01-bo-trinh-phat-design.md`): videos are watched in an external player, and the story screen's "Mở thư mục video" opens the story's `out/` folder (`openStoryFolder` → `Library.ensureOutDir` + `shell.openPath`).
+**New direction (2026-12-13, `docs/superpowers/specs/2026-12-13-dinh-huong-moi-design.md`):** the CLI and the crawler plan are dropped (phase 4 removes `src/cli`, the launcher, `PATH`, the zip package); chapters will produce `.mp3` + `.srt` instead of `.mp4`; a Discover tab (story sources in `src/core/sources/`, first webnovel.vn, free chapters only) and a separate multi-chapter video composer come next. Do not add features to the CLI. The notes below describe the code as it is today.
 User-facing text (CLI messages, UI, README, docs) is in Vietnamese.
 
 Read before changing an area:
