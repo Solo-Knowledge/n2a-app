@@ -12,7 +12,7 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 4 — Bỏ CLI (chưa bắt đầu: cần spec và plan) |
+| **Giai đoạn đang làm** | 4 — Bỏ CLI (đã có spec và plan, chưa thi hành) |
 | **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc |
 | **Đã viết, chưa kiểm** | 3c — bộ cài, khay hệ thống (chưa chạy trên Windows thật, chưa có workflow `Installer`) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
@@ -121,8 +121,8 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 - 3c' làm song song được với giai đoạn 5. Điều kiện "dùng thật 3 ngày" nên chạy trên bản đã có giai đoạn 5.
 
 ### Giai đoạn 4 — Bỏ CLI
-Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
-- [ ] Viết spec và plan
+Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-4-bo-cli.md) · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+- [x] Viết spec và plan (2026-12-13)
 - [ ] E2e Electron (`app.mjs`, `worker-fail.mjs`, `packaged.mjs`, `lib/harness.mjs`) dựng dữ liệu và đọc trạng thái mà không qua CLI
 - [ ] Viết smoke mới thay cho smoke chạy CLI (`scripts/smoke.mjs`)
 - [ ] Xoá `src/cli`, `scripts/build-cli.mjs`, `build:cli`, `test:e2e`, `interrupt.mjs`, `ctrlc-helper.cs`
