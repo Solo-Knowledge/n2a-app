@@ -113,7 +113,8 @@ try {
 
   // 5. Silent uninstall. The NSIS uninstaller copies itself to %TEMP% and returns at once, so wait for the files to go.
   execFileSync(join(installDir, "Uninstall n2a.exe"), ["/S"], { stdio: "inherit" });
-  for (let i = 0; i < 120 && existsSync(exe); i++) await sleep(500);
+  // The app files go before the shortcuts: wait for both (60 s), else a slow runner reads the shortcut as kept.
+  for (let i = 0; i < 120 && (existsSync(exe) || existsSync(startMenu)); i++) await sleep(500);
   ok(!existsSync(exe), "gỡ cài đặt xoá app");
   ok(!existsSync(startMenu), "gỡ cài đặt xoá shortcut Start menu");
   ok(existsSync(join(lib, "library.db")) && (await chapterState()) === "co-video", "gỡ cài đặt giữ thư viện");
