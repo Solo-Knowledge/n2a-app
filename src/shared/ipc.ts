@@ -15,6 +15,8 @@ export type AppState =
   | { kind: "none" }
   | { kind: "missing"; path: string }
   | { kind: "too-new"; path: string }
+  // A library made by an n2a from before phase 5 (schema version 1..8): it cannot be opened, pick or make another one.
+  | { kind: "too-old"; path: string }
   // The folder has a library.db that could not be opened for another reason (rights, damaged file): `message` is why.
   | { kind: "failed"; path: string; message: string }
   | { kind: "ready"; path: string };

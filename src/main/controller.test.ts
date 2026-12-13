@@ -301,6 +301,14 @@ test("a library written by a newer n2a is refused without writing", async () => 
   expect((await call("appState")).kind).toBe("too-new");
 });
 
+test("a pre-phase-5 library gives appState too-old", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  ctl.requireLibrary().db.run("PRAGMA user_version = 8");
+  await ctl.shutdown();
+  await ctl.start();
+  expect(await call("appState")).toEqual({ kind: "too-old", path: join(dir, "lib") });
+});
+
 test("chapters added in natural file order; bad files are reported and the rest still go in", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("setAutoJob", false);
@@ -595,14 +603,6 @@ test("when the entry cannot be removed, the stories stay moved and the error say
   expect(r).toMatchObject({ ok: false, error: { code: "ProcessingError" } });
   expect(r.ok ? "" : r.error.message).toMatch(/^Đã chuyển các truyện về giọng mặc định nhưng chưa xóa được provider: /);
   expect(await call("story", "truyen-a")).toMatchObject({ provider: null, voice: null });
-});
-
-test("takeNotice returns the library notice once", async () => {
-  expect(await call("takeNotice")).toBeNull();
-  await call("chooseLibrary", join(dir, "lib"));
-  ctl.library!.db.run("UPDATE settings SET notice = 'Thông báo'");
-  expect(await call("takeNotice")).toBe("Thông báo");
-  expect(await call("takeNotice")).toBeNull();
 });
 
 test("changing the default voice asks first, and keep pins the stories left unticked", async () => {

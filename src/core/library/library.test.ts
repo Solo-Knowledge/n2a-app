@@ -7,9 +7,7 @@ import { InputError, NotFound } from "./errors";
 import { UnknownProviderError } from "../providers/base";
 import { FakeProvider } from "../providers/fake";
 import { saveCustomProvider } from "../providers/config";
-import { initLibrary, openLibrary } from "./library";
-import { openDb, SCHEMA_VERSION } from "./store";
-import { chapterText, type Ctx, dropWorkColumns, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
+import { chapterText, type Ctx, FONT, getTools, makeLibrary, run, textFile } from "./test-helpers";
 
 let c: Ctx;
 beforeEach(async () => {
@@ -666,38 +664,6 @@ describe("a voice is a provider + voice pair", () => {
     await run(c.lib);
     return s;
   }
-
-  test("old library migrates to edge: pinned voices get provider edge, finished videos stay in sync", async () => {
-    const root = join(c.dir, "old");
-    const { library: first } = await initLibrary(root, { tools: getTools, fontPath: FONT, voiceProvider: () => new FakeProvider() });
-    first.db.run("UPDATE settings SET voice = 'fake-vi'");
-    const s = await first.addStory({ name: "Truyện cũ" });
-    await first.addChapter(s.slug, { input: await textFile(c.dir, "old1.txt", chapterText(1)) });
-    await run(first);
-    // the state a pre-migration library had: a story that pinned its own voice, and a video made with it
-    first.db.run("UPDATE stories SET voice = 'vi-VN-NamMinhNeural'");
-    first.db.run("UPDATE chapters SET video_voice = 'vi-VN-NamMinhNeural', video_provider = 'edge'");
-    first.close();
-    const raw = openDb(join(root, "library.db"), false);
-    raw.run("ALTER TABLE settings DROP COLUMN provider");
-    raw.run("ALTER TABLE stories DROP COLUMN provider");
-    // schema version 3: before the provider columns (migration 4); every later migration's column goes too
-    raw.run("ALTER TABLE stories DROP COLUMN description");
-    raw.run("ALTER TABLE settings DROP COLUMN notice");
-    dropWorkColumns(raw);
-    raw.run("PRAGMA user_version = 3");
-    raw.close();
-
-    const lib = openLibrary(root);
-    try {
-      const info = await lib.showStory(s.slug);
-      expect(info).toMatchObject({ provider: "edge", voice: "vi-VN-NamMinhNeural", effectiveProvider: "edge" });
-      expect(lib.getDefaults().provider).toBe("edge");
-      expect(info.chapterList.map((x) => x.state)).toEqual(["co-video"]);
-    } finally {
-      lib.close();
-    }
-  });
 
   test("a story that follows the default stays null after migration", async () => {
     const s = await addStory();

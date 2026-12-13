@@ -40,11 +40,6 @@ function Shell() {
       }),
     [notify],
   );
-  // A one-time message a migration left in the library (e.g. stories moved off Azure/Google/OpenAI): shown once.
-  const readyPath = state?.kind === "ready" ? state.path : null;
-  useEffect(() => {
-    if (readyPath) api.takeNotice().then((n) => n && notify(n, "warn"), () => {});
-  }, [readyPath, notify]);
   if (!state) return null;
   if (state.kind !== "ready") return <Setup state={state} onChange={refresh} />;
   const tab = screen.name === "story" ? "library" : screen.name;

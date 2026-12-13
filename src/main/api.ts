@@ -560,7 +560,6 @@ export function makeApi(c: Controller) {
         return { moved };
       }),
     /** The one-time message a migration left in the library (shown once as a toast), or null. */
-    takeNotice: () => c.library?.takeNotice() ?? null,
     setAutoJob: (on: unknown) => lib().setSettings({ autoJob: on === true }),
     setWorkKeepHours: (h: unknown) => lib().setSettings({ workKeepHours: typeof h === "number" ? h : NaN }),
     cacheInfo: () => lib().cacheInfo(),

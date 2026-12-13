@@ -3,7 +3,7 @@ import { InputError } from "../text/loader";
 
 export { InputError };
 
-export type ErrorCode = "InputError" | "NotFound" | "Busy" | "ProcessingError" | "LibraryTooNew";
+export type ErrorCode = "InputError" | "NotFound" | "Busy" | "ProcessingError" | "LibraryTooNew" | "LibraryTooOld";
 
 export class NotFound extends Error {
   override name = "NotFound";
@@ -30,10 +30,19 @@ export class LibraryTooNew extends Error {
   }
 }
 
-export type LibraryErrorLike = InputError | NotFound | Busy | ProcessingError | LibraryTooNew;
+/** A library made by an n2a from before phase 5 (schema version 1..8): its data cannot be carried over. */
+export class LibraryTooOld extends Error {
+  override name = "LibraryTooOld";
+  readonly code = "LibraryTooOld";
+  constructor() {
+    super("Thư viện này được tạo bởi bản n2a cũ và không mở được bằng bản này. Hãy chọn hoặc tạo một thư mục thư viện mới.");
+  }
+}
+
+export type LibraryErrorLike = InputError | NotFound | Busy | ProcessingError | LibraryTooNew | LibraryTooOld;
 
 export function errorCode(e: unknown): ErrorCode | undefined {
   if (e instanceof InputError) return "InputError";
-  if (e instanceof NotFound || e instanceof Busy || e instanceof ProcessingError || e instanceof LibraryTooNew) return e.code;
+  if (e instanceof NotFound || e instanceof Busy || e instanceof ProcessingError || e instanceof LibraryTooNew || e instanceof LibraryTooOld) return e.code;
   return undefined;
 }
