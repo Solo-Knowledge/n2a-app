@@ -12,7 +12,7 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 3c' (kiểm bộ cài trên Windows thật) và 5 (audio theo chương: chưa có spec) |
+| **Giai đoạn đang làm** | 5 (audio theo chương: chưa có spec) |
 | **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI) |
 | **Đã viết, chưa kiểm** | 3c — bộ cài, khay hệ thống (chưa chạy trên Windows thật, chưa có workflow `Installer`) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
@@ -108,8 +108,8 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 3a | App quản lý thư viện | ✅ Xong |
 | 3b | Trình phát trong app | ❌ Đã bỏ (thay bằng nút "Mở thư mục") |
 | — | Provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, giao diện phong cách A, sửa sau review (đợt 1–4) | ✅ Xong |
-| 4 | **Bỏ CLI** | ✅ Xong (còn chờ: điều kiện 7 trên Windows thật, kiểm cùng 3c') |
-| 3c' | Đóng 3c (rút gọn): bộ cài trên Windows thật | 🟡 Code xong, chưa kiểm |
+| 4 | **Bỏ CLI** | ✅ Xong |
+| 3c' | Đóng 3c (rút gọn): bộ cài trên Windows | ✅ Xong (kiểm bằng CI `windows-latest`) |
 | 5 | Audio theo chương | ⬜ |
 | 6 | Discover + nguồn webnovel.vn | ⬜ |
 | 7 | Video ghép | ⬜ |
@@ -135,13 +135,14 @@ Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) �
 
 ### Giai đoạn 3c' — Đóng giai đoạn 3c (rút gọn)
 Spec: [giai đoạn 3c](superpowers/specs/2026-11-30-n2a-phase-3c-design.md) (đã bỏ điều kiện 3, 4, 4b)
-- [ ] Áp dụng [ci-workflow-changes.md](ci-workflow-changes.md) mục A–C (người có quyền ghi workflow), đổi dòng "Trạng thái" thành `đã áp dụng`
-- [ ] Thêm `.github/workflows/installer.yml` từ [ci-installer.md](ci-installer.md)
-- [ ] Đk 1: CI tạo artifact bộ cài trên `windows-latest`
-- [ ] Đk 2: cài không cần quyền admin trên máy không có Node hay ffmpeg, mở từ Start menu, dùng được thư viện
-- [ ] Đk 5: khay hệ thống, thoát sạch, khởi động lại Windows giữa chừng rồi làm tiếp, chỉ chạy được một bản
-- [ ] Đk 6: cài đè giữ nguyên dữ liệu, số phiên bản tăng, gỡ cài đặt giữ thư viện
-- [ ] Đk 7: dùng thật 3 ngày liên tục
+> **Quyết định 2026-12-13:** CI xanh trên `windows-latest` thay cho kiểm tay trên máy Windows thật. Workflow `Installer` chạy `scripts/e2e/installer-windows.mjs` ([ci-installer.md](ci-installer.md)). CI không kiểm được: khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, và việc dùng thật nhiều ngày.
+- [x] Áp dụng [ci-workflow-changes.md](ci-workflow-changes.md) mục A–C, dòng "Trạng thái" là `đã áp dụng` (2026-12-13)
+- [x] Thêm `.github/workflows/installer.yml` từ [ci-installer.md](ci-installer.md), có thêm bước cài thật (2026-12-13)
+- [x] Đk 1: CI tạo artifact bộ cài trên `windows-latest` (2026-12-13)
+- [x] Đk 2: cài cho người dùng (`%LOCALAPPDATA%`, `perMachine: false`), có shortcut Start menu, app đã cài chuyển xong một chương bằng ffmpeg đi kèm (CI, 2026-12-13). Runner có Node và quyền admin; app không dùng chúng
+- [x] Đk 5: chỉ chạy được một bản (CI, 2026-12-13). Khay hệ thống và khởi động lại giữa chừng: chấp nhận không kiểm (quyết định trên)
+- [x] Đk 6: cài đè giữ nguyên dữ liệu, số phiên bản tăng, gỡ cài đặt giữ thư viện và cấu hình, PATH không đổi (CI, 2026-12-13)
+- [x] Đk 7: thay bằng CI xanh trên Windows (quyết định trên); dùng thật nhiều ngày chưa làm
 - [x] Đk 8: README cho người dùng cuối (2026-12-13)
 
 ### Giai đoạn 5 — Audio theo chương
