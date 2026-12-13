@@ -64,7 +64,17 @@ try {
   }
   ok(state === "co-video", `tiến trình nền của bản đóng gói chạy xong một chương (runAsNode tắt): ${state}`);
   const thumb = (await t.showStory(lib, story.slug, env)).thumbnail;
-  ok(existsSync(join(lib, story.slug, thumb)), "thumbnail tự tạo có file (truyện tạo bằng lib-tools ở tiến trình test, không kiểm font của app đóng gói)");
+  ok(existsSync(join(lib, story.slug, thumb)), "thumbnail tự tạo có file (truyện tạo bằng lib-tools ở tiến trình test)");
+
+  // A story added in the UI: the packaged app draws the thumbnail with its own font (<resources>/fonts).
+  await page.getByRole("button", { name: "Truyện", exact: true }).click();
+  await page.getByLabel("Tên truyện").fill("Truyện giao diện");
+  await page.getByRole("dialog").getByRole("button", { name: "Thêm truyện", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Tiếp tục" }).click(); // "tự tạo ảnh tên truyện"
+  await page.getByRole("heading", { name: "Truyện giao diện" }).waitFor();
+  const uiSlug = (await t.status(lib, undefined, env)).stories.find((s) => s.name === "Truyện giao diện")?.slug;
+  const uiThumb = uiSlug && (await t.showStory(lib, uiSlug, env)).thumbnail;
+  ok(!!uiThumb && existsSync(join(lib, uiSlug, uiThumb)), `truyện tạo trong app đóng gói có thumbnail tự tạo bằng font của app: ${uiThumb}`);
 } finally {
   await app?.close().catch(() => {});
 }

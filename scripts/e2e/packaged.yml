@@ -9,6 +9,9 @@ files:
   - package.json
   - "!node_modules/ffmpeg-static/**"
   - "!node_modules/ffprobe-static/**"
+# Same <resources>/fonts as the installer (scripts/package-installer.mjs stages assets/fonts there).
+extraResources:
+  - { from: assets/fonts, to: fonts }
 linux:
   target: [{ target: dir, arch: [x64] }]
   executableName: n2a
