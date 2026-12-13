@@ -63,7 +63,7 @@ function whichOnPath(name: string): string | null {
   return null;
 }
 
-/** `<resources>/tools` of an installed Electron app (also set when the CLI runs through ELECTRON_RUN_AS_NODE). */
+/** `<resources>/tools` of an installed Electron app. */
 function installedToolsDir(): string | undefined {
   const r = (process as unknown as { resourcesPath?: string }).resourcesPath;
   return r ? join(r, "tools") : undefined;

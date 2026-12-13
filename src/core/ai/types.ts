@@ -15,7 +15,7 @@ export interface ImageProvider {
   generate(prompt: string, opts: { count: number; signal?: AbortSignal; onPartial?: (reason: string) => void }): Promise<Uint8Array[]>;
 }
 
-/** No text or image provider is configured. The user's to fix, so an InputError (CLI exit 2). */
+/** No text or image provider is configured. The user's to fix, so an InputError. */
 export class AiNotConfigured extends InputError {
   override name = "AiNotConfigured";
 }

@@ -28,7 +28,7 @@ port.on("message", async ({ data }) => {
       lib.close();
     }
   } catch (e) {
-    // The CLI got the lock first: leave quietly, the controller tries again later and nothing counts as a failure.
+    // Another process got the lock first: leave quietly, the controller tries again later and nothing counts as a failure.
     if (classifyWorkerError(e) === "busy") {
       port.postMessage({ type: "exit" });
       process.exit(0);

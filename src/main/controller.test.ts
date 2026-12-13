@@ -163,7 +163,7 @@ test("storyBackground returns the saved background as a data URL, null when the 
   events.length = 0;
   expect((await call("storyBackground", "kiem-lai")).startsWith("data:image/png;base64,")).toBe(true);
   const story = await call("story", "kiem-lai");
-  const lib = openLibrary(join(dir, "lib"), { processName: "cli" });
+  const lib = openLibrary(join(dir, "lib"), { processName: "other" });
   try {
     await rm(join(lib.storyDir("kiem-lai"), story.background));
   } finally {

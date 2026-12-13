@@ -1,4 +1,4 @@
-// The one operation layer shared by the CLI and the app (spec 3.0). Each method is a complete call:
+// The one operation layer used by the app (spec 3.0). Each method is a complete call:
 // dedupe, auto job, file renames included. Results are plain objects: they are what `--json` prints.
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
@@ -44,8 +44,8 @@ export type LibraryOptions = {
   /** Replaceable file operations (tests simulate a file that cannot be renamed or deleted). */
   fsOps?: { rename?: (from: string, to: string) => Promise<void>; rm?: (path: string) => Promise<void>; mkdir?: (path: string) => Promise<void> };
   /** Lock owner name shown to other processes. */
-  processName?: "cli" | "app";
-  /** Text provider for summaries. Default: `getTextProvider()` (the CLI and app pass their env). */
+  processName?: "app" | "other";
+  /** Text provider for summaries. Default: `getTextProvider()` (the app passes its env). */
   textProvider?: () => TextProvider;
   /** Image provider for covers. Default: `getImageProvider()`. */
   imageProvider?: () => ImageProvider;
@@ -274,7 +274,7 @@ export class Library {
       warnings.push("chưa kiểm tra được giọng (không lấy được danh sách giọng)");
       return;
     }
-    if (ids.size > 0 && !ids.has(voice)) throw new InputError(`Không có giọng '${voice}'. Chạy "n2a voices --provider ${provider}" để xem danh sách.`);
+    if (ids.size > 0 && !ids.has(voice)) throw new InputError(`Không có giọng '${voice}'. Hãy chọn giọng trong danh sách của provider.`);
   }
 
   /**
@@ -1602,7 +1602,7 @@ export async function initLibrary(root: string, opts: LibraryOptions = {}): Prom
   return { library: new Library(root, openDb(dbPath, true), opts), created };
 }
 
-/** `n2a library init`: opens (or creates) the library at `root` and makes it the current one. */
+/** Opens (or creates) the library at `root` and makes it the current one. */
 export async function registerLibrary(
   root: string,
   opts: LibraryOptions = {},

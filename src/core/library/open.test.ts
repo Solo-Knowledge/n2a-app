@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { readConfiguredLibrary, resolveLibraryPath, writeConfiguredLibrary } from "./config";
+import { readConfiguredLibrary, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew } from "./errors";
 import { initLibrary, openLibrary } from "./library";
 import { migrate, openDb, SCHEMA_VERSION } from "./store";
@@ -37,20 +37,6 @@ test("init on a folder that already has library.db just opens it; a non-empty fo
   expect(b.library.getDefaults().autoJob).toBe(false);
   b.library.close();
   expect(() => openLibrary(join(dir, "nothing"))).toThrow(InputError);
-});
-
-test("library choice: flag, then N2A_LIBRARY, then the config file; a missing folder is an error", async () => {
-  const env = { N2A_CONFIG_DIR: join(dir, "cfg") };
-  expect(() => resolveLibraryPath(undefined, dir, env)).toThrow(InputError);
-  await writeConfiguredLibrary(join(dir, "fromcfg"), env);
-  expect(readConfiguredLibrary(env)).toBe(join(dir, "fromcfg"));
-  expect(() => resolveLibraryPath(undefined, dir, env)).toThrow(InputError); // folder gone
-  const { library } = await initLibrary(join(dir, "fromcfg"));
-  library.close();
-  expect(resolveLibraryPath(undefined, dir, env)).toBe(join(dir, "fromcfg"));
-  await initLibrary(join(dir, "fromenv")).then((r) => r.library.close());
-  expect(resolveLibraryPath(undefined, dir, { ...env, N2A_LIBRARY: join(dir, "fromenv") })).toBe(join(dir, "fromenv"));
-  expect(resolveLibraryPath(join(dir, "fromcfg"), dir, { ...env, N2A_LIBRARY: join(dir, "fromenv") })).toBe(join(dir, "fromcfg"));
 });
 
 test("a library from before the player was removed loses listen_positions and keeps its other data", async () => {

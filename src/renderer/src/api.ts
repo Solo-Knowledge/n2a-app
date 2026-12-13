@@ -28,7 +28,7 @@ export function useProviderLabels(): Record<string, string> {
   return useMemo(() => Object.fromEntries((data ?? []).map((p) => [p.id, p.label])), [data]);
 }
 
-/** Loads data and reloads it when the library changes (by this app, its worker or the CLI). */
+/** Loads data and reloads it when the library changes (by this app, or its worker). */
 export function useLive<T>(load: () => Promise<T>, deps: unknown[], o?: { queue?: boolean }): { data: T | undefined; error: string | null; reload: () => void } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);

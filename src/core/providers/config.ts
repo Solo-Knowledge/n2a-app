@@ -116,7 +116,7 @@ export function readCustomProvider(id: string, env: Env = process.env): CustomPr
 
 /**
  * Refuses a Base URL that carries a user name or password (`http://user:pw@host`): `fetch` puts the whole URL into its errors,
- * which reach toasts, the job log and the CLI. The key belongs in the Key field. An entry saved earlier with one still loads.
+ * which reach toasts, and the job log. The key belongs in the Key field. An entry saved earlier with one still loads.
  */
 export function assertPlainBaseUrl(baseUrl: string): void {
   let u: URL;

@@ -94,7 +94,7 @@ beforeEach(async () => {
   chatPlan = ["Một mô tả từ gateway."];
   cfgDir = await mkdtemp(join(tmpdir(), "n2a-gwcfg-"));
   env = { N2A_CONFIG_DIR: cfgDir };
-  // exactly what the CLI and the app pass
+  // exactly what the app passes
   c = await makeLibrary({ aiBackoffMs: 0, imageProvider: () => getImageProvider(env), textProvider: () => getTextProvider(env) });
 });
 afterEach(async () => {

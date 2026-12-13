@@ -4,7 +4,7 @@ import { openLibrary } from "./library";
 
 async function main(): Promise<void> {
   const [mode, path] = process.argv.slice(2);
-  const lib = openLibrary(path!, { processName: "cli" });
+  const lib = openLibrary(path!, { processName: "other" });
   try {
     if (mode === "sweep") {
       const r = await lib.sweepWork();

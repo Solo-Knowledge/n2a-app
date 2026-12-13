@@ -2,7 +2,7 @@
 import { Busy } from "../core/library/index";
 
 /**
- * "busy": another process (the CLI) took the worker lock between the controller's check and our start. That is a normal
+ * "busy": another process took the worker lock between the controller's check and our start. That is a normal
  * handover, not a failure: it must not count towards the "loi-worker" pause. Anything else is a real failure.
  */
 export function classifyWorkerError(e: unknown): "busy" | "error" {
