@@ -146,10 +146,10 @@ async function makeJpeg(name = "anh.jpg"): Promise<string> {
 const storyRow = (slug: string) => c.lib.db.get("SELECT * FROM stories WHERE slug = ?", slug)!;
 
 describe("setStory writes the database before it deletes old files (CB-03)", () => {
-  test("a valid --thumbnail with a broken --background changes nothing", async () => {
+  test("a broken --thumbnail together with other changes changes nothing", async () => {
     const s = await c.lib.addStory({ name: "Truyện E" }); // generated thumbnail.png
-    const jpg = await makeJpeg();
-    await expect(c.lib.setStory(s.slug, { thumbnail: jpg, background: join(c.dir, "khong-co.png") })).rejects.toThrow();
+    await expect(c.lib.setStory(s.slug, { name: "Tên mới", thumbnail: join(c.dir, "khong-co.png") })).rejects.toThrow();
+    expect(storyRow(s.slug).name).toBe("Truyện E");
     const dir = c.lib.storyDir(s.slug);
     expect(storyRow(s.slug).thumbnail_file).toBe("thumbnail.png");
     expect(existsSync(join(dir, "thumbnail.png"))).toBe(true); // the old file is still there

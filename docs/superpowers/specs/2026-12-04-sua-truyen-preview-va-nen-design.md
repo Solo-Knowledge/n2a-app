@@ -1,3 +1,5 @@
+> Giai đoạn 5 (2026-12-13): phần nền video (ô "Nền video", ô "Dùng thumbnail làm nền video", `backgroundFromThumbnail`, cột `bg_*`) đã bỏ; chỉ phần preview thumbnail và chặn file không phải ảnh còn đúng.
+
 # Popup sửa truyện: preview ảnh và nhớ lựa chọn nền video
 
 Ngày: 2026-12-04 · Sửa [StoryDialog.tsx](../../../src/renderer/src/StoryDialog.tsx). Thiết kế ngắn (thay đổi nhỏ).

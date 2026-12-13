@@ -157,20 +157,19 @@ test("AI calls: summary, prompt, covers as data URLs, discard; none of them emit
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
-test("storyBackground returns the saved background as a data URL, null when the file is gone", async () => {
+test("storyBackground is no longer a call, and a story has no background fields", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Kiếm Lai" });
-  events.length = 0;
-  expect((await call("storyBackground", "kiem-lai")).startsWith("data:image/png;base64,")).toBe(true);
+  await expect(call("storyBackground", "kiem-lai")).rejects.toThrow("Lệnh không hợp lệ: storyBackground");
   const story = await call("story", "kiem-lai");
+  expect(story).not.toHaveProperty("background");
+  expect(story).not.toHaveProperty("backgroundFromThumbnail");
   const lib = openLibrary(join(dir, "lib"), { processName: "other" });
   try {
-    await rm(join(lib.storyDir("kiem-lai"), story.background));
+    expect(await readdir(lib.storyDir("kiem-lai"))).not.toContain("background.png");
   } finally {
     lib.close();
   }
-  expect(await call("storyBackground", "kiem-lai")).toBeNull();
-  expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
 test("imageData reads a picked image and refuses other files", async () => {
@@ -626,14 +625,6 @@ test("a story can pin a provider and voice through the app calls", async () => {
   expect((await call("previewStory", "a", { provider: null, voice: null })).affectedChapters).toBe(0);
   await call("setStory", "a", { provider: null, voice: null });
   expect(await call("story", "a")).toMatchObject({ provider: null, voice: null });
-});
-
-test("setStory passes backgroundFromThumbnail:false through", async () => {
-  await call("chooseLibrary", join(dir, "lib"));
-  await call("addStory", { name: "A" });
-  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: true });
-  await call("setStory", "a", { backgroundFromThumbnail: false });
-  expect(await call("story", "a")).toMatchObject({ backgroundFromThumbnail: false });
 });
 
 test("a config.json that cannot be parsed is never overwritten: saving a key and choosing a library both refuse", async () => {
@@ -1209,18 +1200,3 @@ test("cleanCache through the api removes unused caches, keeps the one in a job, 
   expect(await call("cacheInfo")).toMatchObject({ removable: 0, active: 1 });
 });
 
-test("setStory passes backgroundFromThumbnail through; absent leaves the flag alone", async () => {
-  await call("chooseLibrary", join(dir, "lib"));
-  await writeFile(join(dir, "bg.png"), solidPng(16, 9));
-  await call("addStory", { name: "Truyện N", background: join(dir, "bg.png") });
-  const flag = () => ctl.requireLibrary().db.get("SELECT bg_from_thumbnail FROM stories WHERE slug = 'truyen-n'")!.bg_from_thumbnail;
-  expect(flag()).toBe(0);
-  await call("setStory", "truyen-n", { description: "x" });
-  expect(flag()).toBe(0);
-  await call("setStory", "truyen-n", { backgroundFromThumbnail: true });
-  expect(flag()).toBe(1);
-  await call("setStory", "truyen-n", { description: "y" });
-  expect(flag()).toBe(1);
-  await call("setStory", "truyen-n", { backgroundFromThumbnail: false });
-  expect(flag()).toBe(0);
-});

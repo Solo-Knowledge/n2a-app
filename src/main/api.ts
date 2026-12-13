@@ -232,16 +232,6 @@ export function makeApi(c: Controller) {
         return null;
       }
     },
-    /** The saved background image as a data URL, null when its file is gone. */
-    async storyBackground(slug: unknown) {
-      const l = lib();
-      const info = await l.showStory(str(slug, "Truyện"));
-      try {
-        return await readImageDataUrl(join(l.storyDir(info.slug), info.background));
-      } catch {
-        return null;
-      }
-    },
     /** A picked image file as a data URL (the renderer's CSP only allows data: images). */
     async imageData(path: unknown) {
       const file = str(path, "Ảnh");
@@ -260,7 +250,6 @@ export function makeApi(c: Controller) {
         slug: optStr(form?.slug),
         sourceUrl: optStr(form?.sourceUrl),
         thumbnail: optStr(form?.thumbnail),
-        background: optStr(form?.background),
         provider: optStr(form?.provider),
         voice: optStr(form?.voice),
         rate: optRate(form?.rate),
@@ -272,8 +261,6 @@ export function makeApi(c: Controller) {
         name: optStr(p?.name),
         sourceUrl: typeof p?.sourceUrl === "string" ? p.sourceUrl : undefined,
         thumbnail: optStr(p?.thumbnail),
-        background: optStr(p?.background),
-        backgroundFromThumbnail: typeof p?.backgroundFromThumbnail === "boolean" ? p.backgroundFromThumbnail : undefined,
         provider: p?.provider === null ? null : optStr(p?.provider),
         voice: p?.voice === null ? null : optStr(p?.voice),
         rate: p?.rate === null ? null : optRate(p?.rate),
@@ -286,7 +273,6 @@ export function makeApi(c: Controller) {
         provider: p?.provider === null ? null : optStr(p?.provider),
         voice: p?.voice === null ? null : optStr(p?.voice),
         rate: p?.rate === null ? null : optRate(p?.rate),
-        background: p?.background === true,
       });
     },
     deleteStory: (slug: unknown) => lib().deleteStory(str(slug, "Truyện")),

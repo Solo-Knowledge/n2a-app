@@ -29,17 +29,14 @@ async function addChapters(slug: string, n: number) {
 const stateOf = async (slug?: string) => (await c.lib.getStatus(slug)).stories.flatMap((s) => s.chapters);
 
 describe("story, chapters, auto job, run", () => {
-  test("story add makes a generated thumbnail and a background copy; 3 chapters are converted by the auto job", async () => {
+  test("story add makes a generated thumbnail; 3 chapters are converted by the auto job", async () => {
     const s = await addStory();
     expect(s.slug).toBe("dau-pha-thuong-khung");
     expect(s.thumbnailGenerated).toBe(true);
-    expect(s.backgroundFromThumbnail).toBe(true);
     const info = await probeImage(await getTools(), join(c.lib.storyDir(s.slug), s.thumbnail));
     expect(info?.codec).toBe("png");
     // the thumbnail really has dark text on a white page
     expect((await readFile(join(c.lib.storyDir(s.slug), s.thumbnail))).length).toBeGreaterThan(5000);
-    const bg = await readFile(join(c.lib.storyDir(s.slug), s.background));
-    expect(bg.equals(await readFile(join(c.lib.storyDir(s.slug), s.thumbnail)))).toBe(true);
 
     const f = await textFile(c.dir, "a.txt", chapterText(1));
     const a = await c.lib.addChapter(s.slug, { input: f });
@@ -67,6 +64,21 @@ describe("story, chapters, auto job, run", () => {
     expect((await stateOf()).map((x) => x.state)).toEqual(["co-audio", "co-audio", "co-audio"]);
     expect(existsSync(c.lib.workDir(r1.id))).toBe(true);
     expect((await c.lib.getJob(r1.jobId!)).status).toBe("xong");
+  });
+
+  test("a new story folder has a thumbnail and no background file", async () => {
+    const s = await addStory();
+    const names = await readdir(c.lib.storyDir(s.slug));
+    expect(names).toContain(s.thumbnail);
+    expect(names.filter((n) => n.startsWith("background"))).toEqual([]);
+    expect(s).not.toHaveProperty("background");
+    expect(s).not.toHaveProperty("backgroundFromThumbnail");
+    const view = await c.lib.storyView(s.slug);
+    expect(view).not.toHaveProperty("background");
+    expect(view).not.toHaveProperty("backgroundFromThumbnail");
+    // a new thumbnail does not bring a background file back either
+    await c.lib.setStory(s.slug, { thumbnail: await makeJpeg() });
+    expect((await readdir(c.lib.storyDir(s.slug))).filter((n) => n.startsWith("background"))).toEqual([]);
   });
 
   test("a new library keeps temp files for 48 hours", () => {
@@ -120,8 +132,8 @@ describe("chapter audio", () => {
     expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
     await c.lib.updateChapter(ids[1]!, await textFile(c.dir, "n.txt", chapterText(2, "Thêm câu mới. ")));
     expect((await stateOf(s.slug))[1]).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
-    // the story's background no longer has anything to do with a chapter's audio
-    await c.lib.setStory(s.slug, { background: await makeJpeg() });
+    // a new thumbnail has nothing to do with a chapter's audio
+    await c.lib.setStory(s.slug, { thumbnail: await makeJpeg() });
     const after = await stateOf(s.slug);
     expect(after[0]).toMatchObject({ state: "co-audio", reasons: [] });
     expect(after.flatMap((x) => x.reasons)).not.toContain("nen");
@@ -166,7 +178,7 @@ describe("outdated detection", () => {
     expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["co-audio", "co-audio", "co-audio"]);
   });
 
-  test("voice, defaults, thumbnail and background changes", async () => {
+  test("voice, defaults and thumbnail changes", async () => {
     const { s } = await ready();
     const t = await c.lib.setStory(s.slug, { voice: "fake-en" });
     expect(t.affectedChapters).toBe(3);
@@ -183,39 +195,23 @@ describe("outdated detection", () => {
     expect((await stateOf(s.slug))[0]!.reasons).toEqual(["giong-toc-do"]);
     await c.lib.setDefaults({ voice: "fake-vi" });
 
-    // neither a new thumbnail nor another background makes audio go out of date
+    // a new thumbnail does not make audio go out of date
     const png = join(c.lib.storyDir(s.slug), s.thumbnail);
     await c.lib.setStory(s.slug, { thumbnail: png });
     expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
-    const jpg = await makeJpeg();
-    await c.lib.setStory(s.slug, { background: jpg });
-    expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
-  });
-
-  test("backgroundFromThumbnail:false stops following: a new thumbnail leaves the background alone (no video)", async () => {
-    const s = await addStory();
-    const dir = c.lib.storyDir(s.slug);
-    const before = await readFile(join(dir, s.background));
-    await c.lib.setStory(s.slug, { thumbnail: await makeJpeg(), backgroundFromThumbnail: false });
-    expect(await readFile(join(dir, s.background))).toEqual(before);
-    expect((await c.lib.storyView(s.slug)).backgroundFromThumbnail).toBe(false);
-  });
-
-  test("backgroundFromThumbnail:false on a story with video marks nothing out of date, and a later thumbnail no longer moves the background", async () => {
-    const { s } = await ready();
-    const r = await c.lib.setStory(s.slug, { backgroundFromThumbnail: false });
+    const r = await c.lib.setStory(s.slug, { thumbnail: await makeJpeg() });
     expect(r.affectedChapters).toBe(0);
-    expect((await c.lib.storyView(s.slug)).backgroundFromThumbnail).toBe(false);
-    const r2 = await c.lib.setStory(s.slug, { thumbnail: await makeJpeg() });
-    expect(r2.affectedChapters).toBe(0);
     expect((await stateOf(s.slug)).every((x) => x.state === "co-audio")).toBe(true);
   });
 
-  test("backgroundFromThumbnail:false together with background is accepted; true together with background is refused", async () => {
-    const s = await addStory();
-    const jpg = await makeJpeg();
-    await c.lib.setStory(s.slug, { background: jpg, backgroundFromThumbnail: false });
-    await expect(c.lib.setStory(s.slug, { background: jpg, backgroundFromThumbnail: true })).rejects.toBeInstanceOf(InputError);
+  test("previewStory counts only voice/rate changes", async () => {
+    const { s } = await ready();
+    expect(c.lib.previewStory(s.slug, {})).toEqual({ affectedChapters: 0 });
+    expect(c.lib.previewStory(s.slug, { voice: "fake-en" })).toEqual({ affectedChapters: 3 });
+    expect(c.lib.previewStory(s.slug, { rate: 1.5 })).toEqual({ affectedChapters: 3 });
+    expect(c.lib.previewStory(s.slug, { rate: 1 })).toEqual({ affectedChapters: 0 });
+    // a former background flag is not part of the contract any more and changes nothing
+    expect(c.lib.previewStory(s.slug, { background: true } as never)).toEqual({ affectedChapters: 0 });
   });
 
   test("pauseQueue records the reason, and defaults to a manual pause", async () => {
@@ -273,7 +269,6 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     expect(typeof workRow(id).work_used_at).toBe("number");
     const calls = fake.calls.length;
     expect(calls).toBeGreaterThan(0);
-    await c.lib.setStory(s.slug, { background: await makeJpeg() });
     c.lib.createJob({ story: s.slug });
     const second = await run(c.lib, fake);
     expect(second.summary.done).toBe(1);
@@ -295,7 +290,6 @@ describe("work cache kept after a render (spec 2026-12-04-file-tam-giu-lai)", ()
     await run(c.lib);
     const first = workRow(id).work_used_at as number;
     t += 5 * H;
-    await c.lib.setStory(s.slug, { background: await makeJpeg() });
     c.lib.createJob({ story: s.slug });
     await run(c.lib);
     expect(workRow(id).work_used_at).toBe(t);
@@ -500,7 +494,6 @@ describe("audio state of a chapter", () => {
 
   test("audio is dang-xu-ly while the chapter is in an unfinished job", async () => {
     const { s } = await rendered();
-    await c.lib.setStory(s.slug, { background: await makeJpeg() });
     c.lib.createJob({ story: s.slug });
     expect((await audio(s.slug)).audio).toBe("dang-xu-ly");
   });

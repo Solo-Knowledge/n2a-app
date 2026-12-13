@@ -221,26 +221,24 @@ describe("generateCovers", () => {
     expect(await ctx.lib.showStory(s.slug)).toEqual(before);
   });
 
-  test("picking a cover through setStory: a story with videos keeps its background and nothing goes out of date", async () => {
+  test("picking a cover through setStory: a story with audio has nothing go out of date", async () => {
     const ctx = await setup({ imageProvider: () => new FakeImageProvider() });
     ctx.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
     const s = await storyWithChapters(ctx, 1);
     await run(ctx.lib);
     const { files } = await ctx.lib.generateCovers({ prompt: "p" });
-    const before = await ctx.lib.showStory(s.slug);
     const r = await ctx.lib.setStory(s.slug, { thumbnail: files[0]! });
     expect(r.affectedChapters).toBe(0);
     expect(r.thumbnailGenerated).toBe(false);
-    expect(r.background).toBe(before.background);
     expect((await ctx.lib.showStory(s.slug)).chapterList[0]!.state).toBe("co-audio");
   });
 
-  test("picking a cover for a story without videos: the background follows the thumbnail", async () => {
+  test("picking a cover for a story without audio sets the thumbnail", async () => {
     const ctx = await setup({ imageProvider: () => new FakeImageProvider() });
     const s = await ctx.lib.addStory({ name: "Mới" });
     const { files } = await ctx.lib.generateCovers({ prompt: "p" });
     const r = await ctx.lib.setStory(s.slug, { thumbnail: files[0]! });
-    expect(r).toMatchObject({ backgroundFromThumbnail: true, thumbnailGenerated: false, thumbnail: "thumbnail.png", background: "background.png" });
+    expect(r).toMatchObject({ thumbnailGenerated: false, thumbnail: "thumbnail.png" });
   });
 });
 

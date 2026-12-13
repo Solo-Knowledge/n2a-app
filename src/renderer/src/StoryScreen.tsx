@@ -204,7 +204,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
         <span><Upload size={13} /> thả file .txt vào để thêm chương</span>
       </p>
       {editing && <ChapterEditor chapter={editing} onClose={() => (setEditing(null), reload())} />}
-      {editStory && <StoryDialog story={{ ...s, audioCount: s.chapterList.filter((c) => c.audioFile).length }} onClose={() => (setEditStory(false), reload())} />}
+      {editStory && <StoryDialog story={s} onClose={() => (setEditStory(false), reload())} />}
     </main>
   );
 }

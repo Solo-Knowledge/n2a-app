@@ -443,8 +443,8 @@ export class Library {
     });
   }
 
-  /** How many chapters with audio `setStory` would newly mark out of date (`background` no longer matters: a chapter's audio has none). */
-  previewStory(slug: string, p: { provider?: string | null; voice?: string | null; rate?: number | null; background?: boolean }) {
+  /** How many chapters with audio `setStory` would newly mark out of date (only a voice or rate change can). */
+  previewStory(slug: string, p: { provider?: string | null; voice?: string | null; rate?: number | null }) {
     const s = this.storyRow(slug);
     const defaults = this.settingsRow();
     const next: Row = { ...s };
@@ -475,7 +475,6 @@ export class Library {
     slug?: string;
     sourceUrl?: string;
     thumbnail?: string;
-    background?: string;
     /** With `voice`; without `provider` it is the library default's provider. */
     provider?: string;
     voice?: string;
@@ -521,24 +520,16 @@ export class Library {
         thumb = { file, hash: await this.makeThumbnail(name, file) };
         auto = 1;
       }
-      let bg: { file: string; hash: string };
-      let fromThumb = 0;
-      if (p.background !== undefined) bg = await this.importImage(p.background, join(dir, "background"), "--background");
-      else {
-        const file = join(dir, `background${thumb.file.slice(thumb.file.lastIndexOf("."))}`);
-        bg = { file, hash: await this.copyImage(thumb.file, file) };
-        fromThumb = 1;
-      }
       const base = (f: string) => f.slice(dir.length + 1);
       const id = this.db.tx(() => {
         const order = (this.db.get("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM stories")!.n as number) ?? 1;
         return this.db.run(
-          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, bg_file, bg_hash, bg_from_thumbnail, provider, voice, rate, sort_order, created_at, description)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, base(bg.file), bg.hash, fromThumb, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description,
+          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, provider, voice, rate, sort_order, created_at, description)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description,
         ).id;
       });
-      return { id, slug, name, description, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, background: base(bg.file), backgroundFromThumbnail: !!fromThumb, warnings };
+      return { id, slug, name, description, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, warnings };
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw e;
@@ -572,8 +563,6 @@ export class Library {
       sourceUrl: s.source_url as string | null,
       thumbnail: s.thumbnail_file as string,
       thumbnailGenerated: !!s.thumbnail_auto,
-      background: s.bg_file as string,
-      backgroundFromThumbnail: !!s.bg_from_thumbnail,
       provider: (s.provider ?? null) as string | null,
       voice: s.voice as string | null,
       rate: s.rate as number | null,
@@ -619,8 +608,6 @@ export class Library {
       name?: string;
       sourceUrl?: string;
       thumbnail?: string;
-      background?: string;
-      backgroundFromThumbnail?: boolean;
       /** `null` (with no voice, or `voice: null`) = inherit the library default. */
       provider?: string | null;
       /** `null` = inherit the library default. */
@@ -630,7 +617,6 @@ export class Library {
       description?: string;
     },
   ) {
-    if (p.background !== undefined && p.backgroundFromThumbnail === true) throw new InputError("Không dùng cùng lúc --background và --background-from-thumbnail.");
     const s = this.storyRow(slug);
     const warnings: string[] = [];
     const pair = this.resolvePair(s, p);
@@ -638,18 +624,14 @@ export class Library {
     const rate = p.rate === undefined || p.rate === null ? p.rate : normalizeRate(p.rate);
     const before = this.outdatedCount(s.id);
     const dir = this.storyDir(slug);
-    const hasAudio = !!this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id);
-    // Check every image before anything is written: a bad one must leave files and database as they were.
+    // Check the image before anything is written: a bad one must leave files and database as they were.
     const thumbInfo = p.thumbnail !== undefined ? await this.checkImage(p.thumbnail, "--thumbnail") : undefined;
-    const bgInfo = p.background !== undefined ? await this.checkImage(p.background, "--background") : undefined;
     // Old files to delete, but only once the row points at the new ones.
     const stale: string[] = [];
     const set: Record<string, string | number | null> = {};
     const base = (f: string) => f.slice(dir.length + 1);
-    const ext = (f: string) => f.slice(f.lastIndexOf("."));
     let thumbFile = join(dir, s.thumbnail_file);
-    let thumbChanged = false;
-    let auto = !!s.thumbnail_auto;
+    const auto = !!s.thumbnail_auto;
 
     if (p.name !== undefined) {
       const name = p.name.normalize("NFC").trim();
@@ -659,7 +641,6 @@ export class Library {
         set.thumbnail_file = "thumbnail.png";
         thumbFile = join(dir, "thumbnail.png");
         await this.makeThumbnail(name, thumbFile);
-        thumbChanged = true;
       }
     }
     if (p.thumbnail !== undefined) {
@@ -668,8 +649,6 @@ export class Library {
       thumbFile = t.file;
       set.thumbnail_file = base(thumbFile);
       set.thumbnail_auto = 0;
-      auto = false;
-      thumbChanged = true;
     }
     if (p.sourceUrl !== undefined) set.source_url = p.sourceUrl === "" ? null : p.sourceUrl;
     if (p.description !== undefined) set.description = normalizeDescription(p.description);
@@ -679,23 +658,6 @@ export class Library {
     }
     if (rate !== undefined) set.rate = rate;
 
-    // The background follows the thumbnail when asked, or when it is a copy of it and no video would go out of date.
-    const follow = p.backgroundFromThumbnail === true || (p.backgroundFromThumbnail === undefined && thumbChanged && s.bg_from_thumbnail && !hasAudio && p.background === undefined);
-    if (p.background !== undefined) {
-      const b = await this.importImage(p.background, join(dir, "background"), "--background", bgInfo);
-      if (join(dir, s.bg_file) !== b.file) stale.push(join(dir, s.bg_file));
-      set.bg_file = base(b.file);
-      set.bg_hash = b.hash;
-      set.bg_from_thumbnail = 0;
-    } else if (follow) {
-      const dest = join(dir, `background${ext(thumbFile)}`);
-      if (join(dir, s.bg_file) !== dest) stale.push(join(dir, s.bg_file));
-      set.bg_file = base(dest);
-      set.bg_hash = await this.copyImage(thumbFile, dest);
-      set.bg_from_thumbnail = 1;
-    } else if (p.backgroundFromThumbnail === false) {
-      set.bg_from_thumbnail = 0; // stop following; the background file stays as it is
-    }
     const keys = Object.keys(set);
     if (keys.length > 0) {
       this.db.run(`UPDATE stories SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k] ?? null), s.id);

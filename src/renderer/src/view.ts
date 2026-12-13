@@ -252,66 +252,26 @@ export function importDefaultsNote(d: { autoJob: boolean; currentAutoJob?: boole
 export const importNeedKeyLabels = (ps: { id: string; label: string; needKey: boolean }[], on: Record<string, boolean>): string[] =>
   ps.filter((p) => p.needKey && on[p.id]).map((p) => p.label);
 
-/** The image shown under "Nền video": a file just picked, else the thumbnail when the background follows it, else the saved background. */
-export function backgroundPreview(o: { picked: string | null; fromThumb: boolean; thumb: string | null; saved: string | null }): string | null {
-  return o.picked ?? (o.fromThumb ? o.thumb : null) ?? o.saved;
-}
-
-/**
- * The background preview of the story dialog, from its raw state. The background follows the thumbnail when the box is
- * ticked, or when a new story has no background of its own. A thumbnail that is picked but cannot be read shows nothing
- * (never the old image); a picked background shows its own preview whatever the box says.
- */
-export function backgroundShown(o: {
-  story: boolean;
-  bg: string | undefined;
-  thumb: string | undefined;
-  bgFromThumb: boolean;
-  pickedBg: string | null;
-  thumbShown: string | null;
-  savedBg: string | null;
-}): string | null {
-  const follows = o.bgFromThumb || (!o.story && !o.bg);
-  if (o.bg) return o.pickedBg;
-  if (follows && o.thumb && !o.thumbShown) return null;
-  return backgroundPreview({ picked: o.pickedBg, fromThumb: follows, thumb: o.thumbShown, saved: o.savedBg });
-}
-
 /** The fields the story dialog sends when saving an existing story (the voice pair goes whole: null = follow the default). */
-export function storyPatch(f: {
-  name: string;
-  url: string;
-  desc: string;
-  thumb: string | undefined;
-  bg: string | undefined;
-  bgFromThumb: boolean;
-  savedBgFromThumb: boolean;
-  thumbChanged: boolean;
-  pair: { provider: string; voice: string } | null;
-  rate: number | null;
-}) {
+export function storyPatch(f: { name: string; url: string; desc: string; thumb: string | undefined; pair: { provider: string; voice: string } | null; rate: number | null }) {
   return {
     name: f.name,
     sourceUrl: f.url,
     description: f.desc,
     thumbnail: f.thumb,
-    background: f.bg,
-    backgroundFromThumbnail: bgFromThumbSend({ saved: f.savedBgFromThumb, checked: f.bgFromThumb, thumbChanged: f.thumbChanged }),
     provider: f.pair?.provider ?? null,
     voice: f.pair?.voice ?? null,
     rate: f.rate,
   };
 }
 
-/** The arguments of `previewStory`: the voice triple only when it differs from the saved one; `background` when a file is picked or the story starts following its thumbnail. */
+/** The arguments of `previewStory`: the voice triple only when it differs from the saved one. */
 export function previewArgs(
-  patch: { provider: string | null; voice: string | null; rate: number | null; backgroundFromThumbnail: boolean | undefined },
+  patch: { provider: string | null; voice: string | null; rate: number | null },
   saved: { provider: string | null; voice: string | null; rate: number | null },
-  bg: string | undefined,
-): { provider?: string | null; voice?: string | null; rate?: number | null; background: boolean } {
+): { provider?: string | null; voice?: string | null; rate?: number | null } {
   const same = patch.provider === saved.provider && patch.voice === saved.voice && patch.rate === saved.rate;
-  const background = !!bg || patch.backgroundFromThumbnail === true;
-  return same ? { background } : { provider: patch.provider, voice: patch.voice, rate: patch.rate, background };
+  return same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate };
 }
 
 /** How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be skipped by a screen that does not show them. */
@@ -320,34 +280,9 @@ export function liveDelay(e: { type: string }, o: { queue?: boolean } = {}): num
   return o.queue === false ? null : 500;
 }
 
-/**
- * What to send as `backgroundFromThumbnail`. Opening and saving a story that already follows its thumbnail sends nothing
- * (it would mark chapters out of date for no reason). A changed thumbnail under a checked box is sent explicitly: the background
- * only follows a new thumbnail by itself while the story has no video, so this keeps the result equal to the preview.
- * Unticking a box that was saved ticked sends `false` so the story stops following its thumbnail.
- */
-export function bgFromThumbSend(o: { saved: boolean; checked: boolean; thumbChanged: boolean }): boolean | undefined {
-  if (o.checked) return !o.saved || o.thumbChanged ? true : undefined;
-  return o.saved ? false : undefined;
-}
-
-/** Whether saving will give the story a new thumbnail: a picked file, or a rename of a story whose thumbnail is drawn from its name. */
-export function thumbWillChange(o: { picked: boolean; generated: boolean; oldName: string; newName: string }): boolean {
-  return o.picked || (o.generated && o.newName.normalize("NFC").trim() !== o.oldName.normalize("NFC"));
-}
-
-/** The line under the "background follows the thumbnail" box when changing the thumbnail would also move the background of videos. */
-export function bgHint(o: { checked: boolean; thumbChanged: boolean; videos: number }): string | null {
-  if (!o.checked || !o.thumbChanged || o.videos <= 0) return null;
-  return `Nền đang theo thumbnail nên đổi thumbnail cũng đổi nền và đánh dấu ${o.videos} chương lệch. Bỏ tick để giữ nền hiện tại.`;
-}
-
 /** Why the chapters in the save confirmation go out of date. */
-export function lagReasons(o: { voice: boolean; background: boolean }): string {
-  if (o.voice && o.background) return "vì đổi giọng hoặc tốc độ và đổi nền";
-  if (o.voice) return "vì đổi giọng hoặc tốc độ";
-  if (o.background) return "vì đổi nền";
-  return "";
+export function lagReasons(o: { voice: boolean }): string {
+  return o.voice ? "vì đổi giọng hoặc tốc độ" : "";
 }
 
 /** Whether a picked or dropped path looks like an image the app reads (by the extension of its file name only; the content is checked when it is read and saved). */
@@ -367,8 +302,6 @@ export type StoryFormState = {
   customVoice: string;
   rate: string;
   thumb: string | undefined;
-  bg: string | undefined;
-  bgFromThumb: boolean;
   aiThumb: boolean;
 };
 
@@ -383,8 +316,6 @@ export function storyFormDirty(a: StoryFormState, b: StoryFormState): boolean {
     a.customVoice !== b.customVoice ||
     rate(a.rate) !== rate(b.rate) ||
     a.thumb !== b.thumb ||
-    a.bg !== b.bg ||
-    a.bgFromThumb !== b.bgFromThumb ||
     a.aiThumb !== b.aiThumb
   );
 }
