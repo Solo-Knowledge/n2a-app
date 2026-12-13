@@ -1,8 +1,10 @@
 # Thay đổi workflow cho đợt 3 (CB-06, CB-07) - việc làm tay
 
+> **[2026-12-13]** Mục A-D đã áp dụng. `installer.yml` (mục B) có thêm bước kiểm cài đặt thật (`scripts/e2e/installer-windows.mjs`) và chạy cả trên PR đụng tới phần đóng gói. Mục C: plugin chưa ghim, xem ghi chú cuối mục C.
+
 Bot không sửa được `.github/workflows/`. Người có quyền ghi workflow làm các mục A-D dưới đây, mỗi mục một commit. Làm xong thì đổi dòng "Trạng thái" bên dưới thành `đã áp dụng`: test canh `src/boundaries/workflows.test.ts` chỉ chạy khi dòng đó đúng, để nhánh không đỏ trước khi workflow được sửa.
 
-Trạng thái: chưa áp dụng
+Trạng thái: đã áp dụng
 
 ## A. `.github/workflows/ci.yml` (CB-06, E2E-03)
 
@@ -45,6 +47,7 @@ Chép khối YAML trong `docs/ci-installer.md` (đã có `permissions` và `time
 
 - `claude-exec`: thêm `timeout-minutes: 60`.
 - Ghim plugin: xem tài liệu `anthropics/claude-code-action` về `plugin_marketplaces` có nhận ref hoặc commit không (chưa kiểm được; Context7 cần xác thực lúc làm). Nếu có, ghim SHA đã duyệt của `obra/superpowers`; nếu không, ghi vào mục "Bảo mật `claude-code.yml`" của `docs/ci-installer.md` rằng plugin chưa ghim và rủi ro được chấp nhận vì repo private.
+- Kết quả kiểm (2026-12-13): `plugin_marketplaces` chỉ nhận URL Git kết thúc bằng `.git` (regex `MARKETPLACE_URL_REGEX` trong `base-action/src/install-plugins.ts` của `anthropics/claude-code-action`), nên không ghim được commit bằng `#<sha>`. Cách duy nhất là checkout `obra/superpowers` ở một SHA vào thư mục rồi truyền đường dẫn cục bộ; chưa làm, rủi ro tạm chấp nhận vì repo private (ghi trong `docs/ci-installer.md`).
 - Nếu repo chuyển public, nâng CB-07 lên mức Cao (PAT ghi và OAuth cùng job với plugin chưa ghim) và bắt buộc làm hết ba mục trên.
 
 ## D. Giai đoạn 4: bỏ CLI (`.github/workflows/ci.yml`, job `check`)
