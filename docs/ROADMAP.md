@@ -12,9 +12,9 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 6 (Discover + nguồn webnovel.vn: chưa có spec) |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương) |
-| **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; dùng thật nên chạy trên bản đã có giai đoạn 5) |
+| **Giai đoạn đang làm** | 6a (đưa truyện từ nguồn vào thư viện: có spec và plan, chưa làm) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18) |
+| **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Không có |
 
@@ -110,18 +110,20 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | — | Provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, giao diện phong cách A, sửa sau review (đợt 1–4) | ✅ Xong |
 | 4 | **Bỏ CLI** | ✅ Xong |
 | 3c' | Đóng 3c (rút gọn): bộ cài trên Windows | ✅ Xong (kiểm bằng CI `windows-latest`) |
-| 5 | Audio theo chương | ✅ Xong |
-| 6 | Discover + nguồn webnovel.vn | ⬜ |
+| 5 | Audio theo chương | ✅ Xong (PR #18) |
+| 6a | Discover + nguồn webnovel.vn: đưa truyện vào thư viện | ⬜ |
+| 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ⬜ |
 | 7 | Video ghép | ⬜ |
 
 **Thứ tự:**
 - Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng (đã xong 4 và 3c').
 - Audio theo chương là nền cho cả Discover lẫn video.
 - Discover đi trước video vì nó là đường đưa chương vào thư viện. Hai giai đoạn 6 và 7 đổi thứ tự cho nhau được.
+- Giai đoạn 6 chia làm 6a (đưa truyện vào thư viện) và 6b (giữ truyện khớp với nguồn): 6a xong là nghe được truyện từ nguồn; 6b có các quy tắc đồng bộ dễ sai nhất nên review riêng.
 - 3c' đã đóng bằng CI. Việc dùng thật nhiều ngày (chưa làm) nên chạy trên bản đã có giai đoạn 5 (đã xong).
 
 ### Giai đoạn 4 — Bỏ CLI
-Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-4-bo-cli.md) · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md) · plan đã xoá sau PR #17 (xem lịch sử git) · Thiết kế: [định hướng mới §5.1](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
 - [x] Viết spec và plan (2026-12-13)
 - [x] E2e Electron (`app.mjs`, `worker-fail.mjs`, `packaged.mjs`, `lib/harness.mjs`) dựng dữ liệu và đọc trạng thái mà không qua CLI (2026-12-13)
 - [x] Viết smoke mới thay cho smoke chạy CLI (`scripts/smoke.mjs`) (2026-12-13)
@@ -146,7 +148,7 @@ Spec: [giai đoạn 3c](superpowers/specs/2026-11-30-n2a-phase-3c-design.md) (đ
 - [x] Đk 8: README cho người dùng cuối (2026-12-13)
 
 ### Giai đoạn 5 — Audio theo chương
-Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-5-audio-theo-chuong.md) · Thiết kế: [định hướng mới §5.2](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-design.md) · plan đã xoá sau PR #18 (xem lịch sử git) · PR #18 (merge 2026-12-13) · Thiết kế: [định hướng mới §5.2](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
 - [x] Viết spec và plan (2026-12-13)
 - [x] Pipeline ra `.mp3` + `.srt` (`encodeAudio`; test `ffmpeg.test.ts` kiểm `ffmpeg-static` có libmp3lame trên Linux và Windows) (2026-12-13)
 - [x] Đổi DB, lõi và UI từ "video của chương" sang "audio của chương"; bỏ lý do lệch "nền" (2026-12-13)
@@ -155,17 +157,26 @@ Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-d
 - [x] Tạo job audio theo khoảng chương ("Từ chương … đến …"), bỏ qua chương đã có audio và báo rõ; shift+click chọn liền một dải. Bỏ qua chương không có nội dung để lại cho giai đoạn 6 (2026-12-13)
 - [x] Lưu thời lượng audio của mỗi chương (`audio_duration`, dùng cho tạo video) (2026-12-13)
 - [x] E2e: flow khoảng chương (`scripts/e2e/flows/range-job.mjs`), smoke và e2e kiểm `.mp3` + `.srt`; tài liệu cập nhật (2026-12-13)
+- [x] Sửa sau review: `migrate` từ chối `user_version` 1..8 bằng `LibraryTooOld` cả khi bản cũ nâng DB giữa lúc kiểm và lúc lấy khoá (`c6bf149`); đổi tên chương dở ở bước 2 được làm nốt, không kẹt "mất file" (`14f969a`); README nói rõ cài đè chỉ giữ thư viện từ giai đoạn 5 (`182a4df`) (2026-12-13)
+- [x] CI xanh trên PR: `check (windows-latest)`, `installer`, `e2e-app`; `npm run check` 692 test (2026-12-13)
 
-### Giai đoạn 6 — Discover và nguồn webnovel.vn
-Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
-- [ ] Viết spec và plan
+### Giai đoạn 6a — Discover và nguồn webnovel.vn: đưa truyện vào thư viện
+Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-6a-discover-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-6a-discover.md) · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
+- [x] Viết spec và plan (2026-12-13)
+- [ ] Schema 10: migration thật từ 9 (thư viện giai đoạn 5 phải được giữ khi cài đè, không bị từ chối)
 - [ ] `src/core/sources/`: giao diện nguồn, HTTP lịch sự (user-agent `n2a`, `robots.txt`, giới hạn số lượt cùng lúc, lùi lại khi bị từ chối)
 - [ ] Nguồn `webnovel-vn`: đề xuất, tìm kiếm, thông tin truyện, mục lục nhiều trang, nội dung chương, nhận diện chương khoá, lọc rác; fixture HTML đã thay nội dung
 - [ ] Tab Discover: các hàng đề xuất, tìm kiếm trên mọi nguồn, chi tiết truyện, lưu vào thư viện; bật/tắt nguồn trong Cài đặt
 - [ ] Hàng chờ tải chương (tách khỏi hàng chờ TTS, làm tiếp được, kiểm nội dung trước khi nhận)
-- [ ] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N chương mới", thông báo, tuỳ chọn "tự tạo audio chương mới"
-- [ ] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay")
-- [ ] Trạng thái chương mới: chưa tải, đang tải, bị khoá, lỗi tải, không còn ở nguồn
+- [ ] Trạng thái chương: chưa tải, đang tải, bị khoá, lỗi tải (thử lại)
+- [ ] Job theo khoảng chạy được với truyện hàng nghìn chương (`chapterStatus` dùng chung `keys`, việc để lại từ PR #18)
+
+### Giai đoạn 6b — Giữ truyện khớp với nguồn
+Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Phụ thuộc: 6a
+- [ ] Viết spec và plan
+- [ ] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N chương mới", thông báo, tuỳ chọn "tự tạo audio chương mới"; chương trước bị khoá nay miễn phí thì tải
+- [ ] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay"; nguồn đổi thứ tự)
+- [ ] Trạng thái chương: không còn ở nguồn
 
 ### Giai đoạn 7 — Video ghép
 Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
@@ -191,6 +202,14 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 - [ ] Ghim plugin trong `claude-code.yml` (CB-07). `plugin_marketplaces` chỉ nhận URL `.git`, không ghim được SHA; cách còn lại là checkout `obra/superpowers` ở một SHA rồi truyền đường dẫn cục bộ. Tạm chấp nhận vì repo private ([ci-workflow-changes.md](ci-workflow-changes.md) mục C).
 - [ ] Ffmpeg mồ côi khi main bị kill; kéo thả file bằng chuột thật.
 
+Để lại sau PR #18 (giai đoạn 5, đều là Minor):
+- [ ] Xem bằng mắt màn hình truyện trên Electron thật: thanh khoảng chương (~960 px), nhãn `Tạo audio (N chương) (bỏ qua M đã có)`, thông báo sau khi tạo job, shift+click (kể cả sau khi đổi thứ tự hay xoá chương làm mốc; Chromium có thể bôi đen chữ), phím Space.
+- [ ] Xoá chương không bỏ id khỏi `selected` trên màn hình truyện (có từ trước).
+- [ ] Job theo khoảng gọi `chapterStatus` từng chương mà không dùng chung `keys` (dựng lại provider, đọc lại `config.json` mỗi chương). **Nên sửa trong giai đoạn 6**: truyện từ nguồn có 2.000–3.600 chương.
+- [ ] Test thư viện cũ chỉ phủ DB chế độ DELETE; thêm một case WAL.
+- [ ] Race hai tiến trình ở bước khôi phục `.tmp-<id>.mp3`: tệ nhất là một cảnh báo, lần sync sau tự sửa.
+- [ ] Dọn tên cũ: `videoOf`/`mp4` trong `data-safety.test.ts`, vài tên test trong `library.test.ts`, comment ở `settings-transfer.ts:34`, `Promise.all` thừa ở `jobs.test.ts:434`; `ffmpeg.test.ts` còn đòi encoder `aac`; `thiet-ke-he-thong.md` mục 7 còn dòng thừa từ CLI.
+
 ## 6. Nhật ký định hướng
 
 | Ngày | Thay đổi |
@@ -200,6 +219,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-03 | Thay Azure/Google/OpenAI bằng provider custom tương thích OpenAI (đọc, tạo ảnh, văn bản); thêm ảnh bìa AI |
 | 2026-12-04 | Review tổng hợp, sửa trong 4 đợt; giữ cache giọng đọc; xuất/nhập cài đặt |
 | 2026-12-13 | **Bỏ CLI và crawler.** Thêm tab Discover (nguồn webnovel.vn, chỉ chương miễn phí). Mỗi chương ra `.mp3` + `.srt`. Video ghép thành bước riêng. Không chuyển đổi thư viện cũ ([định hướng mới](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)) |
+| 2026-12-13 | Chia giai đoạn 6 thành 6a (đưa truyện vào thư viện) và 6b (chương mới, đồng bộ) |
 
 ## 7. Tài liệu
 
@@ -220,6 +240,7 @@ Spec còn giữ:
 - [Giao diện phong cách A](superpowers/specs/2026-12-01-giao-dien-phong-cach-a-design.md).
 - [Provider custom](superpowers/specs/2026-12-03-provider-custom-design.md) · [Ảnh bìa AI](superpowers/specs/2026-12-03-anh-bia-ai-design.md) · [Nối ảnh bìa với provider custom](superpowers/specs/2026-12-03-noi-anh-bia-provider-custom-design.md).
 - [Xuất/nhập cài đặt](superpowers/specs/2026-12-04-import-export-settings-design.md) · [Giữ cache giọng đọc](superpowers/specs/2026-12-04-file-tam-giu-lai-design.md) · [Popup sửa truyện](superpowers/specs/2026-12-04-sua-truyen-preview-va-nen-design.md) (phần nền video đã bỏ ở giai đoạn 5).
+- [Giai đoạn 4](superpowers/specs/2026-12-13-giai-doan-4-bo-cli-design.md): bỏ CLI.
 - [Giai đoạn 5](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-design.md): audio `.mp3` + `.srt` theo chương, schema 9, khoảng chương.
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.
