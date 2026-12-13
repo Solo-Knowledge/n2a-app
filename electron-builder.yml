@@ -27,7 +27,9 @@ nsis:
   shortcutName: n2a
   deleteAppDataOnUninstall: false
   include: installer/installer.nsh
-  artifactName: n2a-setup-${version}-${env.N2A_COMMIT}.${ext}
+  # scripts/package-installer.mjs adds the commit (n2a-setup-<version>-<commit>.exe) through -c.nsis.artifactName:
+  # electron-builder's macros allow no digit in a name, so ${env.N2A_COMMIT} would stay as text and fail makensis.
+  artifactName: n2a-setup-${version}.${ext}
 electronFuses:
   runAsNode: false
   enableNodeCliInspectArguments: false

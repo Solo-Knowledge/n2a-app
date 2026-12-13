@@ -38,5 +38,7 @@ copyFileSync(ffmpegExe, join(res, "tools", "ffmpeg.exe"));
 copyFileSync(ffprobeExe, join(res, "tools", "ffprobe.exe"));
 copyFileSync("assets/icon.png", join(res, "icon.png"));
 
-run("npx", ["electron-builder", "--win", "nsis", "--x64", "--publish", "never", `-c.extraMetadata.version=${version}`], { env });
+// The commit goes into the file name here: electron-builder's macros allow no digit in a name, so ${env.N2A_COMMIT} cannot.
+const artifactName = `n2a-setup-${version}-${commit || "local"}.exe`;
+run("npx", ["electron-builder", "--win", "nsis", "--x64", "--publish", "never", `-c.extraMetadata.version=${version}`, `-c.nsis.artifactName=${artifactName}`], { env });
 console.log(`Installer ${version} (${commit || "local"}): dist/installer`);
