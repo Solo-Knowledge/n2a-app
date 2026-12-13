@@ -300,3 +300,26 @@ export async function encodeVideo(
     signal,
   );
 }
+
+/**
+ * PCM → mono 24 kHz CBR 64 kbit/s MP3 written to `output` (use a `.part` name; the caller renames).
+ * The length is set with `-t` from the PCM length.
+ */
+export async function encodeAudio(
+  tools: FfmpegTools,
+  o: { pcm: string; durationMs: number; output: string },
+  signal?: AbortSignal,
+): Promise<void> {
+  await run(
+    "ffmpeg",
+    tools.ffmpeg,
+    [
+      "-v", "error", "-y",
+      "-f", "s16le", "-ar", String(SAMPLE_RATE), "-ac", "1", "-i", o.pcm,
+      "-c:a", "libmp3lame", "-b:a", "64k", "-ac", "1", "-ar", "24000",
+      "-t", (o.durationMs / 1000).toFixed(6),
+      "-f", "mp3", o.output,
+    ],
+    signal,
+  );
+}

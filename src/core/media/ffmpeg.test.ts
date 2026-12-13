@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { FAKE_SAMPLE_RATE, silentWav } from "../providers/fake";
-import { decodeToPcm, encodeVideo, FFmpegMissing, type FfmpegTools, probeDuration, probeImage, resolveFfmpeg } from "./ffmpeg";
+import { decodeToPcm, encodeAudio, encodeVideo, FFmpegMissing, type FfmpegTools, probeDuration, probeImage, resolveFfmpeg } from "./ffmpeg";
 
 let tools: FfmpegTools;
 let dir: string;
@@ -156,6 +156,26 @@ test("paths with spaces and Vietnamese letters", async () => {
   const out = join(sub, "chương 1.part.mp4");
   await encodeVideo(tools, { pcm: join(sub, "all.pcm"), durationMs: totalMs, image: null, output: out });
   expect(existsSync(out)).toBe(true);
+});
+
+test("encodeAudio gives a mono 24 kHz CBR mp3 of the PCM length", async () => {
+  const { totalMs } = await decodeToPcm(
+    tools,
+    [{ path: wav(join(dir, "a.wav"), 2), pauseMs: 300 }, { path: wav(join(dir, "b.wav"), 1), pauseMs: 0 }],
+    join(dir, "all.pcm"),
+  );
+  const out = join(dir, "c.part.mp3");
+  await encodeAudio(tools, { pcm: join(dir, "all.pcm"), durationMs: totalMs, output: out });
+  const info = JSON.parse(
+    execFileSync(tools.ffprobe, ["-v", "error", "-show_streams", "-show_format", "-of", "json", out]).toString(),
+  ) as { streams: { codec_name: string; channels: number; sample_rate: string }[]; format: { bit_rate: string; duration: string } };
+  const stream = info.streams[0]!;
+  const fmt = info.format;
+  expect(stream.codec_name).toBe("mp3");
+  expect(stream.channels).toBe(1);
+  expect(Number(stream.sample_rate)).toBe(24000);
+  expect(Math.abs(Number(fmt.bit_rate) - 64000)).toBeLessThan(2000);
+  expect(Math.abs(Number(fmt.duration) - totalMs / 1000)).toBeLessThan(0.1);
 });
 
 test("tools next to the executable are found before the bundled ones", async () => {
