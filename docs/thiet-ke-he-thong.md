@@ -3,7 +3,7 @@
 > Phiên bản: 0.0.0 (giai đoạn 2) · Cập nhật: 2026-11-30
 > Xem thêm: [Tài liệu nghiệp vụ](nghiep-vu.md) · [Roadmap](ROADMAP.md)
 >
-> **[2026-12-13]** Tài liệu mô tả code hiện tại. CLI đã bị xoá ở giai đoạn 4 (mục 3.1 cũ không còn, các mục sau giữ số). Theo [roadmap](ROADMAP.md), đầu ra `.mp4` theo chương đổi thành `.mp3` + `.srt` ở giai đoạn 5. Cập nhật tài liệu này khi làm các giai đoạn đó.
+> **[2026-12-13]** Tài liệu mô tả code hiện tại. CLI đã bị xoá ở giai đoạn 4 (mục 3.1 cũ về CLI đã bỏ, các mục 3.x đánh số lại). Theo [roadmap](ROADMAP.md), đầu ra `.mp4` theo chương đổi thành `.mp3` + `.srt` ở giai đoạn 5. Cập nhật tài liệu này khi làm các giai đoạn đó.
 
 ## 1. Mục đích
 
@@ -63,7 +63,7 @@ Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `
 
 ## 3. Thành phần
 
-### 3.2 Xử lý văn bản (`core/text/`)
+### 3.1 Xử lý văn bản (`core/text/`)
 
 **loader.** Đọc bytes, giải mã UTF-8 chặt (`TextDecoder` với `fatal: true`; byte sai là lỗi, không thay bằng `�`), bỏ một BOM ở đầu. Lỗi đổi thành `InputError` tiếng Việt.
 
@@ -81,7 +81,7 @@ Test nằm cạnh code (`*.test.ts`). Test gọi dịch vụ thật có đuôi `
 | Mảnh giữa của một đoạn bị cắt | 0 |
 | `break` (`speak=false`) | 1500 |
 
-### 3.3 Provider (`core/providers/`)
+### 3.2 Provider (`core/providers/`)
 
 ```ts
 interface TTSProvider {
@@ -139,7 +139,7 @@ Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`
 
 **Thêm loại provider:** thêm vào `CUSTOM_KINDS` (một chỗ duy nhất), một module gọi REST qua `http.ts`, và một `*.network.test.ts` đọc cấu hình từ biến môi trường. Nếu bắt buộc dùng SDK thì thêm tên package vào `src/boundaries/scan.ts` để giữ nó trong một file.
 
-### 3.4 Audio (`core/media/ffmpeg.ts`)
+### 3.3 Audio (`core/media/ffmpeg.ts`)
 
 - `resolveFfmpeg()`: với mỗi công cụ, thứ tự tìm là biến môi trường `N2A_FFMPEG`/`N2A_FFPROBE` (phải tồn tại) → cạnh file chạy (gói Windows) → binary đi kèm từ `ffmpeg-static`/`ffprobe-static` → `PATH`. Không có thì `FFmpegMissing`.
 - `probeDuration(tools, path)`: đo bằng ffprobe.
@@ -149,7 +149,7 @@ Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`
 - Tiến trình con chạy bằng `spawn` với mảng tham số (không qua shell), nhận `AbortSignal` để bị kill khi huỷ.
 - Lỗi của ffmpeg là `FfmpegError` kèm 500 ký tự cuối của stderr.
 
-### 3.5 Pipeline (`core/pipeline.ts`)
+### 3.4 Pipeline (`core/pipeline.ts`)
 
 `convert(input, output, provider, settings, options)` là hàm async. Tuỳ chọn: `tools`, `cwd`, `workRoot`, `keepWork`, `concurrency` (2), `maxRetries` (3), `backoffMs` (1000), `sleep`, `onProgress`, `signal`.
 
