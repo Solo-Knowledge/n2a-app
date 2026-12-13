@@ -6,7 +6,7 @@
 
 ## Cài đặt (Windows)
 
-1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`; workflow `Installer` chưa bật cho tới khi `.github/workflows/installer.yml` được thêm, xem `docs/ci-installer.md`).
+1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`, chạy mỗi lần push vào `main`).
 2. Chạy file đó. Không cần quyền admin; n2a cài vào `%LOCALAPPDATA%\Programs\n2a`, có lối tắt ở Start menu (và desktop). Không cần cài Node hay ffmpeg.
 3. Mở n2a từ Start menu, chọn thư mục thư viện (hoặc dùng thư viện cũ).
 

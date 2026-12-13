@@ -1,55 +1,16 @@
 # CI cho bộ cài (giai đoạn 3c)
 
-Bot không sửa được `.github/workflows/`, nên workflow dưới đây cần người có quyền thêm vào thành `.github/workflows/installer.yml`. Nó build bộ cài trên `windows-latest` mỗi lần push vào `main` và khi chạy tay, rồi lưu artifact (điều kiện hoàn thành 1 của spec 3c).
+Workflow `.github/workflows/installer.yml` (đã thêm 2026-12-13) chạy trên `windows-latest` mỗi lần push vào `main`, khi chạy tay, và trên PR đụng tới phần đóng gói (`installer/`, `electron-builder.yml`, các script đóng gói, `package.json`). Một lần chạy:
 
-```yaml
-name: Installer
+1. `npm run build:e2e-tools`.
+2. Build một bộ cài cũ (`N2A_BUILD_NUMBER=0`, bản `0.0.0`) chỉ để thử cài đè.
+3. Build bộ cài thật (`N2A_BUILD_NUMBER` = số lần chạy) và kiểm bố cục `win-unpacked` (app, `tools\ffmpeg.exe`, `tools\ffprobe.exe`, font; không có `bin\`).
+4. `scripts/e2e/installer-windows.mjs`: cài im lặng bản cũ cho người dùng hiện tại; kiểm thư mục `%LOCALAPPDATA%\Programs\n2a`, shortcut Start menu, `PATH` không đổi, số phiên bản; dựng thư viện có một chương bằng `lib-tools` rồi mở app đã cài và chờ nó tự chuyển xong chương (giọng `fake`, ffmpeg trong `resources\tools`, fuse `runAsNode` tắt); mở bản thứ hai thì nó tự thoát; cài đè bản mới (số phiên bản tăng, thư viện và cấu hình còn nguyên); gỡ cài đặt im lặng (app và shortcut mất, thư viện và `%APPDATA%\n2a` còn, `PATH` không đổi).
+5. Lưu artifact `n2a-installer` (14 ngày).
 
-on:
-  push:
-    branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
-  workflow_dispatch:
+Không kiểm được trên runner: khay hệ thống, hộp hỏi xoá cấu hình khi gỡ (gỡ im lặng bỏ qua hộp này), khởi động lại Windows giữa chừng, cảnh báo SmartScreen. Runner chạy quyền admin; việc "không cần admin" dựa vào `perMachine: false`, `allowElevation: false` và thư mục cài nằm trong `%LOCALAPPDATA%`.
 
-concurrency:
-  group: installer-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-
-jobs:
-  installer:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "0"
-      N2A_BUILD_NUMBER: ${{ github.run_number }}
-      N2A_COMMIT: ${{ github.sha }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - name: Build installer
-        run: npm run package:installer
-      - name: Installed layout has the app, tools and font (no launcher, no PATH)
-        shell: pwsh
-        run: |
-          foreach ($p in 'n2a.exe', 'resources\tools\ffmpeg.exe', 'resources\tools\ffprobe.exe', 'resources\fonts\DejaVuSans.ttf') {
-            if (-not (Test-Path "dist\installer\win-unpacked\$p")) { throw "thiếu $p" }
-          }
-          if (Test-Path "dist\installer\win-unpacked\bin") { throw "bin\ không còn: launcher đã bỏ" }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: n2a-installer
-          path: dist/installer/n2a-setup-*.exe
-          retention-days: 14
-```
-
-Merge vào `main` thì thêm job này vào các check bắt buộc (roadmap 5.8).
+Merge vào `main` thì thêm job `installer` vào các check bắt buộc (roadmap 5.8).
 
 ## Bảo mật `claude-code.yml`
 

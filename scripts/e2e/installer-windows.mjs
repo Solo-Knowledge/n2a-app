@@ -1,0 +1,129 @@
+// Real Windows installer check (phase 3c', run by .github/workflows/installer.yml on windows-latest).
+//   node scripts/e2e/installer-windows.mjs <old-setup.exe> <old-version> <new-setup.exe> <new-version>
+// Needs `npm run build:e2e-tools` first (the library is set up through lib-tools, like a user would through the app).
+// Steps: silent per-user install of the old build → layout, shortcuts, PATH, version → the installed app runs one chapter
+// by itself (fake voice, ffmpeg from resources\tools, runAsNode off) → a second copy exits → install the new build over it
+// (data kept, version goes up) → silent uninstall (app gone, library and %APPDATA%\n2a kept, PATH untouched).
+// Not covered here (no desktop session to drive): the tray, the "delete settings?" box (silent uninstall skips it), a reboot mid-run.
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { libToolsFile } from "../paths.mjs";
+
+if (process.platform !== "win32") {
+  console.error("installer-windows: chỉ chạy trên Windows.");
+  process.exit(1);
+}
+const [oldSetup, oldVersion, newSetup, newVersion] = process.argv.slice(2);
+if (!newVersion) {
+  console.error("Dùng: node scripts/e2e/installer-windows.mjs <old-setup.exe> <old-version> <new-setup.exe> <new-version>");
+  process.exit(1);
+}
+
+let failed = 0;
+const ok = (c, m) => {
+  console.log(`${c ? "ok  " : "FAIL"} ${m}`);
+  if (!c) failed++;
+  return c;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ps = (cmd) => execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", cmd], { encoding: "utf8" }).trim();
+const userPath = () => ps("[Environment]::GetEnvironmentVariable('Path', 'User')");
+const displayVersion = () =>
+  ps("Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'n2a*' } | ForEach-Object { $_.DisplayVersion }");
+const running = () => ps("@(Get-Process -Name n2a -ErrorAction SilentlyContinue).Count") !== "0";
+const killApp = async () => {
+  try {
+    execFileSync("taskkill", ["/IM", "n2a.exe", "/F", "/T"], { stdio: "ignore" });
+  } catch {
+    // not running
+  }
+  for (let i = 0; i < 40 && running(); i++) await sleep(250);
+};
+const install = (setup) => execFileSync(resolve(setup), ["/S"], { stdio: "inherit" });
+
+const installDir = join(process.env.LOCALAPPDATA, "Programs", "n2a");
+const exe = join(installDir, "n2a.exe");
+const startMenu = join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "n2a.lnk");
+const configJson = join(process.env.APPDATA, "n2a", "config.json");
+const lib = join(process.env.USERPROFILE, "n2a-ci-thu-vien");
+// The installed app reads the same env: the fake voice keeps the run offline. No N2A_FFMPEG: it must use resources\tools.
+const env = { ...process.env, N2A_PROVIDER: "fake" };
+delete env.N2A_LIBRARY;
+delete env.N2A_CONFIG_DIR;
+delete env.N2A_FFMPEG;
+delete env.N2A_FFPROBE;
+
+const t = await import(pathToFileURL(resolve(libToolsFile)).href);
+const chapterState = async () => (await t.status(lib, undefined, env)).stories[0]?.chapters[0]?.state;
+
+try {
+  const pathBefore = userPath();
+
+  // 1. Install the old build, per user, silently.
+  install(oldSetup);
+  ok(existsSync(exe), `cài vào thư mục người dùng (không cần admin): ${exe}`);
+  for (const p of ["resources\\tools\\ffmpeg.exe", "resources\\tools\\ffprobe.exe", "resources\\fonts\\DejaVuSans.ttf"]) {
+    ok(existsSync(join(installDir, p)), `bộ cài có ${p}`);
+  }
+  ok(!existsSync(join(installDir, "bin")), "không có thư mục bin\\ (launcher đã bỏ)");
+  ok(existsSync(startMenu), "có shortcut trong Start menu");
+  ok(userPath() === pathBefore, "PATH của người dùng không đổi sau khi cài");
+  ok(displayVersion() === oldVersion, `số phiên bản đã cài: ${displayVersion()} (mong ${oldVersion})`);
+
+  // 2. A library with one chapter, chosen in the user config; the app converts it by itself (auto job).
+  mkdirSync(lib, { recursive: true });
+  await t.initLibrary(lib, env);
+  const story = await t.addStory(lib, { name: "Truyện bộ cài" }, env);
+  const chapterFile = join(process.env.RUNNER_TEMP ?? process.env.TEMP, "chuong 1.txt");
+  writeFileSync(chapterFile, "Chương 1: Mở đầu\n\nĐây là chương thử của bộ cài. Trời hôm nay rất đẹp.\n", "utf8");
+  await t.addChapter(lib, story.slug, chapterFile, env);
+  ok(existsSync(configJson), `cấu hình người dùng có thư viện: ${configJson}`);
+
+  const app = spawn(exe, [], { env, detached: true, stdio: "ignore" });
+  app.unref();
+  let state;
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    state = await chapterState().catch(() => undefined);
+    if (state === "co-video") break;
+    await sleep(1000);
+  }
+  ok(state === "co-video", `app đã cài tự chuyển xong một chương (ffmpeg trong resources\\tools, runAsNode tắt): ${state}`);
+  ok(running(), "app vẫn chạy sau khi chuyển xong");
+
+  // 3. Only one copy runs: a second launch quits at once.
+  const second = spawn(exe, [], { env, stdio: "ignore" });
+  const exited = await Promise.race([new Promise((r) => second.once("exit", () => r(true))), sleep(30_000).then(() => false)]);
+  ok(exited, "mở bản thứ hai thì nó tự thoát (chỉ chạy được một bản)");
+  if (!exited) second.kill();
+  await killApp();
+
+  // 4. Install the new build over it.
+  install(newSetup);
+  ok(displayVersion() === newVersion, `cài đè: số phiên bản tăng lên ${displayVersion()} (mong ${newVersion})`);
+  ok(existsSync(configJson) && existsSync(join(lib, "library.db")), "cài đè giữ nguyên cấu hình và thư viện");
+  ok((await chapterState()) === "co-video", "cài đè giữ nguyên chương đã chuyển");
+  const again = spawn(exe, [], { env, detached: true, stdio: "ignore" });
+  again.unref();
+  await sleep(10_000);
+  ok(running(), "bản mới mở được sau khi cài đè");
+  await killApp();
+
+  // 5. Silent uninstall. The NSIS uninstaller copies itself to %TEMP% and returns at once, so wait for the files to go.
+  execFileSync(join(installDir, "Uninstall n2a.exe"), ["/S"], { stdio: "inherit" });
+  for (let i = 0; i < 120 && existsSync(exe); i++) await sleep(500);
+  ok(!existsSync(exe), "gỡ cài đặt xoá app");
+  ok(!existsSync(startMenu), "gỡ cài đặt xoá shortcut Start menu");
+  ok(existsSync(join(lib, "library.db")) && (await chapterState()) === "co-video", "gỡ cài đặt giữ thư viện");
+  ok(existsSync(configJson), "gỡ cài đặt im lặng giữ %APPDATA%\\n2a");
+  ok(userPath() === pathBefore, "PATH của người dùng không đổi sau khi gỡ");
+} finally {
+  await killApp();
+}
+if (failed) {
+  console.error(`installer e2e: ${failed} bước hỏng`);
+  process.exit(1);
+}
+console.log("installer e2e OK");
