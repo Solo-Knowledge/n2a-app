@@ -168,6 +168,35 @@ export function selectAllState(checked: number, total: number): "all" | "none" |
   return checked >= total ? "all" : "some";
 }
 
+/**
+ * A chapter checkbox click. With an `anchor` (chapter id) still in `order` (ids as shown), every chapter from
+ * the anchor to `clicked` takes the state `clicked` moves to; otherwise only `clicked` is toggled.
+ */
+export function rangeToggle(selected: Set<number>, order: number[], anchor: number | null, clicked: number): Set<number> {
+  const next = new Set(selected);
+  const on = !selected.has(clicked);
+  const a = anchor === null ? -1 : order.indexOf(anchor);
+  const b = order.indexOf(clicked);
+  const run = a < 0 || b < 0 ? [clicked] : order.slice(Math.min(a, b), Math.max(a, b) + 1);
+  for (const id of run) on ? next.add(id) : next.delete(id);
+  return next;
+}
+
+/**
+ * The count on the "Tạo audio (N chương)" button for the range typed in the two boxes (positions from 1,
+ * both ends included). Not ok when a box is empty or not a whole number, or the range is reversed or outside
+ * 1..number of chapters. The core decides the exact list when the job is made.
+ */
+export function rangeJobPreview(chapters: { position: number; state: string }[], from: string, to: string): { ok: false } | { ok: true; todo: number; done: number } {
+  const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+  const f = whole(from);
+  const t = whole(to);
+  if (!(f >= 1 && t >= f && t <= chapters.length)) return { ok: false };
+  const inRange = chapters.filter((c) => c.position >= f && c.position <= t);
+  const done = inRange.filter((c) => c.state === "co-audio").length;
+  return { ok: true, todo: inRange.length - done, done };
+}
+
 /** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
 export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" | undefined): Badge {
   if (p.builtin) return { tone: "ok", text: "Sẵn sàng" };

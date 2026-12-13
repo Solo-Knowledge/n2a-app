@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
-import { voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel } from "./view";
+import { voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel, rangeJobPreview, rangeToggle } from "./view";
 
 type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
 
@@ -54,6 +54,9 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   const { data: s, error, reload } = useLive(() => api.story(slug), [slug]);
   const labels = useProviderLabels();
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [rangeFrom, setRangeFrom] = useState("");
+  const [rangeTo, setRangeTo] = useState("");
   const [editing, setEditing] = useState<Chapter | null>(null);
   const [editStory, setEditStory] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -79,10 +82,19 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
       setSelected(new Set());
       openJob(r.jobId);
     });
+  const rangeJob = (from: number, to: number) =>
+    guard(async () => {
+      const r = await api.createRangeJob(slug, from, to);
+      const parts = [`Đã tạo job #${r.jobId} với ${r.chapters.length} chương (chương ${from}–${to}).`];
+      if (r.alreadyDone > 0) parts.push(`Bỏ qua ${r.alreadyDone} chương đã có audio.`);
+      if (r.skipped.length) parts.push(skippedText(r.skipped));
+      notify(parts.join(" "), r.skipped.length ? "warn" : "ok");
+      openJob(r.jobId);
+    });
   const move = (id: number, to: number) => guard(async () => (await api.moveChapter(id, to), reload()));
   const remove = (c: Chapter) =>
     guard(async () => {
-      const msg = `Xoá chương ${c.position}: ${c.title}?` + (c.audioFile ? "\nVideo và phụ đề của chương cũng bị xoá." : "");
+      const msg = `Xoá chương ${c.position}: ${c.title}?` + (c.audioFile ? "\nAudio và phụ đề của chương cũng bị xoá." : "");
       if (await confirm(msg, "Xoá")) {
         await api.deleteChapter(c.id);
         notify("Đã xoá chương.");
@@ -92,7 +104,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
     guard(async () => {
       if (!s) return;
       const withAudio = s.chapterList.filter((c) => c.audioFile).length;
-      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${s.chapterList.length} chương và ${withAudio} video, cùng thư mục của truyện.`, "Xoá truyện")) {
+      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${s.chapterList.length} chương và ${withAudio} file audio, cùng thư mục của truyện.`, "Xoá truyện")) {
         await api.deleteStory(slug);
         back();
       }
@@ -101,7 +113,16 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   if (error) return <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main>;
   if (!s) return <main />;
   const stats = storyStats(s.chapterList);
-  const toggle = (id: number) => setSelected((cur) => (new Set(cur.has(id) ? [...cur].filter((x) => x !== id) : [...cur, id])));
+  const order = s.chapterList.map((c) => c.id);
+  const range = rangeJobPreview(s.chapterList, rangeFrom, rangeTo);
+  const toggle = (id: number, shift: boolean) => {
+    if (shift && anchor !== null && order.includes(anchor)) {
+      setSelected((cur) => rangeToggle(cur, order, anchor, id));
+      return;
+    }
+    setSelected((cur) => rangeToggle(cur, order, null, id));
+    setAnchor(id);
+  };
 
   return (
     <main
@@ -130,19 +151,26 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
             {s.sourceUrl && <span className="chip chip-url" title={s.sourceUrl}><Link size={13} /><span>{s.sourceUrl}</span></span>}
           </div>
           <div className="story-head-actions">
-            <button className="primary" onClick={() => void guard(() => api.openStoryFolder(slug))}><FolderOpen size={15} />Mở thư mục video</button>
+            <button className="primary" onClick={() => void guard(() => api.openStoryFolder(slug))}><FolderOpen size={15} />Mở thư mục audio</button>
             <button onClick={() => setEditStory(true)}><Pencil size={15} />Sửa truyện</button>
             <button className="ghost danger" onClick={removeStory}><Trash2 size={15} />Xoá</button>
           </div>
           <div className="story-stats muted">
-            <span>{s.chapterList.filter((c) => c.state === "co-audio").length}/{s.chapterList.length} có video</span>
+            <span>{s.chapterList.filter((c) => c.state === "co-audio").length}/{s.chapterList.length} có audio</span>
             {stats.outdated > 0 && <span className="warn-text">{stats.outdated} lệch</span>}
             {stats.failed > 0 && <span className="error">{stats.failed} lỗi</span>}
           </div>
         </div>
       </section>
       <div className="toolbar">
-        <button onClick={() => job(() => api.createMissingJob(slug))}><Wand2 size={15} />Convert chương chưa có video</button>
+        <button onClick={() => job(() => api.createMissingJob(slug))}><Wand2 size={15} />Tạo audio chương chưa có</button>
+        <span className="range-box">
+          <label>Từ chương <input type="number" min={1} max={s.chapterList.length} value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} /></label>
+          <label>đến <input type="number" min={1} max={s.chapterList.length} value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} /></label>
+          <button disabled={!range.ok || range.todo === 0} onClick={() => void rangeJob(Number(rangeFrom), Number(rangeTo))}>
+            Tạo audio ({range.ok ? range.todo : 0} chương){range.ok && range.done > 0 ? ` (bỏ qua ${range.done} đã có)` : ""}
+          </button>
+        </span>
         <button disabled={selected.size === 0} onClick={() => job(() => api.createJob(slug, [...selected]))}>Tạo job từ chương đã chọn ({selected.size})</button>
         <span className="grow" />
         <button className="primary" onClick={pick}><Plus size={15} />Thêm chương .txt</button>
@@ -173,7 +201,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
               }}
               onDragEnd={() => ((dragId.current = null), setOverId(null))}
             >
-              <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Chọn chương ${c.position}`} />
+              <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
               <button
                 className="handle ghost icon"
                 aria-label={`Đổi thứ tự chương ${c.position}: dùng phím mũi tên lên/xuống`}

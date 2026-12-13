@@ -273,7 +273,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
         const same = (pair?.provider ?? null) === story.provider && (pair?.voice ?? null) === story.voice && rateValue === story.rate;
         const { affectedChapters } = await api.previewStory(story.slug, previewArgs(patch, story));
         const why = lagReasons({ voice: !same });
-        if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có video sẽ bị đánh dấu cũ (lệch)${why ? ` ${why}` : ""}. Tiếp tục?`, "Lưu"))) return;
+        if (affectedChapters > 0 && !(await confirm(`${affectedChapters} chương đã có audio sẽ bị đánh dấu cũ (lệch)${why ? ` ${why}` : ""}. Tiếp tục?`, "Lưu"))) return;
         const r = await api.setStory(story.slug, patch);
         r.warnings.forEach((w) => notify(w, "warn"));
         notify("Đã lưu truyện.");

@@ -39,6 +39,8 @@ import {
   storyStats,
   chapterBadge,
   voiceLabel,
+  rangeToggle,
+  rangeJobPreview,
 } from "./view";
 
 test("chapterBadge", () => {
@@ -323,5 +325,46 @@ describe("storyPatch and previewArgs", () => {
     expect(previewArgs(saved, saved)).toEqual({});
     expect(previewArgs({ ...saved, voice: "w" }, saved)).toEqual({ provider: "edge", voice: "w", rate: 1 });
     expect(previewArgs({ ...saved, rate: null }, saved)).toEqual({ provider: "edge", voice: "v", rate: null });
+  });
+});
+
+describe("rangeToggle", () => {
+  test("rangeToggle selects the run from anchor to clicked when clicked becomes selected", () => {
+    expect(rangeToggle(new Set([2]), [1, 2, 3, 4, 5], 2, 5)).toEqual(new Set([2, 3, 4, 5]));
+  });
+  test("rangeToggle clears the run when clicked becomes unselected", () => {
+    expect(rangeToggle(new Set([1, 2, 3, 4]), [1, 2, 3, 4], 1, 4)).toEqual(new Set());
+  });
+  test("rangeToggle works upward", () => {
+    expect(rangeToggle(new Set([4]), [1, 2, 3, 4, 5], 4, 2)).toEqual(new Set([2, 3, 4]));
+    expect(rangeToggle(new Set([1, 2, 3, 4, 5]), [1, 2, 3, 4, 5], 4, 2)).toEqual(new Set([1, 5]));
+  });
+  test("rangeToggle follows the order shown, not the ids", () => {
+    expect(rangeToggle(new Set([30]), [10, 30, 20, 40], 30, 40)).toEqual(new Set([30, 20, 40]));
+  });
+  test("rangeToggle: a vanished anchor acts like a plain click", () => {
+    expect(rangeToggle(new Set([1]), [1, 2, 3], 9, 3)).toEqual(new Set([1, 3]));
+    expect(rangeToggle(new Set([1, 3]), [1, 2, 3], 9, 3)).toEqual(new Set([1]));
+    expect(rangeToggle(new Set([1]), [1, 2, 3], null, 3)).toEqual(new Set([1, 3]));
+  });
+  test("rangeToggle does not change its input", () => {
+    const sel = new Set([2]);
+    rangeToggle(sel, [1, 2, 3], 2, 3);
+    expect(sel).toEqual(new Set([2]));
+  });
+});
+
+describe("rangeJobPreview", () => {
+  const five = [1, 2, 3, 4, 5].map((position) => ({ position, state: position === 3 ? "co-audio" : "chua-co-audio" }));
+  test("counts chapters to make and chapters already done", () => {
+    expect(rangeJobPreview(five, "2", "5")).toEqual({ ok: true, todo: 3, done: 1 });
+    expect(rangeJobPreview(five, "3", "3")).toEqual({ ok: true, todo: 0, done: 1 });
+    expect(rangeJobPreview(five, "1", "5")).toEqual({ ok: true, todo: 4, done: 1 });
+  });
+  test("an empty, reversed, out of range or non-integer range is not ok", () => {
+    for (const [from, to] of [["", "5"], ["0", "2"], ["3", "2"], ["1", "6"], ["1.5", "2"], ["1", ""], ["-1", "2"], ["1e0", "2"]]) {
+      expect(rangeJobPreview(five, from, to), `${from}-${to}`).toEqual({ ok: false });
+    }
+    expect(rangeJobPreview([], "1", "1")).toEqual({ ok: false });
   });
 });

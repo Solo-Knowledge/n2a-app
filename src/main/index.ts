@@ -27,7 +27,7 @@ app.setAboutPanelOptions({
   applicationVersion: VERSION,
   version: COMMIT ?? "",
   iconPath: iconPath(),
-  credits: "Chuyển truyện chữ tiếng Việt thành audio và video.",
+  credits: "Chuyển truyện chữ tiếng Việt thành audio.",
 });
 
 /** Turns the plain menu description into Electron's template (the `action`s need `win` and `quitApp`). */

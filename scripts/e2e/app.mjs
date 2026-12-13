@@ -1,5 +1,5 @@
 // End-to-end: opens the built Electron app (fake TTS provider), adds a story in the UI, adds a chapter through
-// lib-tools (outside the app) while the app is open (the app must notice it), and waits until the chapter shows "có video".
+// lib-tools (outside the app) while the app is open (the app must notice it), and waits until the chapter shows "có audio".
 // Needs the Electron binary and a display (xvfb-run on Linux). Run after `npm run build:app` and `npm run build:e2e-tools`.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -51,11 +51,11 @@ try {
   const norm = (ts) => ts.map((t) => (t.startsWith("Chương 99:") ? "Chương 99: Một tiêu đề" : t));
   if (JSON.stringify(norm(titles)) !== JSON.stringify(norm(want))) throw new Error(`thứ tự chương sai: ${titles.join(" | ")}`);
 
-  // The auto job runs: every chapter ends up with a video.
+  // The auto job runs: every chapter ends up with an audio file.
   await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 6, null, { timeout: 120_000 });
 
-  // No in-app player any more: the story screen offers its video folder instead (spec 2026-12-01-bo-trinh-phat).
-  await page.getByRole("button", { name: "Mở thư mục video" }).waitFor();
+  // No in-app player any more: the story screen offers its audio folder instead (spec 2026-12-01-bo-trinh-phat).
+  await page.getByRole("button", { name: "Mở thư mục audio" }).waitFor();
   if (await page.evaluate(() => document.querySelector("video") !== null)) throw new Error("vẫn còn thẻ <video> của trình phát");
 
   // Font đóng gói, không rơi về font hệ thống (offline).

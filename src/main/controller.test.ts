@@ -367,7 +367,7 @@ test("createRangeJob goes through to the library", async () => {
   expect((await ctl.invoke("createRangeJob", [42, 1, 2])).ok).toBe(false);
 });
 
-test("previews warn before a change makes videos outdated", async () => {
+test("previews warn before a change makes audio outdated", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện A" });
   await call("addChapters", "truyen-a", await files("1.txt"));
@@ -397,7 +397,7 @@ test("pause stops the worker and survives reopening", async () => {
   expect(launches).toBe(1);
 });
 
-test("openStoryFolder opens the story's out folder, even before any video", async () => {
+test("openStoryFolder opens the story's out folder, even before any audio", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện A" });
   const p = await call("openStoryFolder", "truyen-a");
