@@ -1,6 +1,6 @@
 # Thay đổi workflow cho đợt 3 (CB-06, CB-07) - việc làm tay
 
-Bot không sửa được `.github/workflows/`. Người có quyền ghi workflow làm các mục A-C dưới đây, mỗi mục một commit. Làm xong thì đổi dòng "Trạng thái" bên dưới thành `đã áp dụng`: test canh `src/boundaries/workflows.test.ts` chỉ chạy khi dòng đó đúng, để nhánh không đỏ trước khi workflow được sửa.
+Bot không sửa được `.github/workflows/`. Người có quyền ghi workflow làm các mục A-D dưới đây, mỗi mục một commit. Làm xong thì đổi dòng "Trạng thái" bên dưới thành `đã áp dụng`: test canh `src/boundaries/workflows.test.ts` chỉ chạy khi dòng đó đúng, để nhánh không đỏ trước khi workflow được sửa.
 
 Trạng thái: chưa áp dụng
 
@@ -46,3 +46,11 @@ Chép khối YAML trong `docs/ci-installer.md` (đã có `permissions` và `time
 - `claude-exec`: thêm `timeout-minutes: 60`.
 - Ghim plugin: xem tài liệu `anthropics/claude-code-action` về `plugin_marketplaces` có nhận ref hoặc commit không (chưa kiểm được; Context7 cần xác thực lúc làm). Nếu có, ghim SHA đã duyệt của `obra/superpowers`; nếu không, ghi vào mục "Bảo mật `claude-code.yml`" của `docs/ci-installer.md` rằng plugin chưa ghim và rủi ro được chấp nhận vì repo private.
 - Nếu repo chuyển public, nâng CB-07 lên mức Cao (PAT ghi và OAuth cùng job với plugin chưa ghim) và bắt buộc làm hết ba mục trên.
+
+## D. Giai đoạn 4: bỏ CLI (`.github/workflows/ci.yml`, job `check`)
+
+- Xoá bốn bước: "Build Ctrl+C helper", `- run: npm run test:e2e`, "Build Windows package", "Upload Windows package".
+- Đổi chú thích bước `npm run check` thành `# typecheck → test → build app → build e2e tools → smoke`.
+- Làm xong thì xoá script `test:e2e` (lệnh rỗng chỉ để workflow cũ không đỏ) khỏi `package.json`.
+- Job `e2e-app` (`docs/ci-e2e-app.md`) dùng `npm run build:e2e-tools` thay `build:cli`; job `Installer` (`docs/ci-installer.md`) bỏ `actions/setup-go` và `npm run test:launcher`.
+- Cảnh báo: chạy tay workflow CI (`workflow_dispatch`) trước khi áp dụng mục D sẽ đỏ ở bước "Build Windows package", vì `package:win` không còn.

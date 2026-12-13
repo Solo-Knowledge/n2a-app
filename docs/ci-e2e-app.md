@@ -21,7 +21,7 @@ Thêm vào `jobs:` của `ci.yml`, cùng cấp với `check`:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run build:cli
+      - run: npm run build:e2e-tools
       - run: npm run build:app
       # N2A_PROVIDER=fake is set by the script itself; --no-sandbox is added on Linux by app.mjs.
       - run: xvfb-run -a npm run test:e2e:app
