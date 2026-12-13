@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "45875a30-58bd-4eda-b6a6-605b61a38144",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
+  "output": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+  "specification": {
+    "sha256": "c33c605213fdba632211517316878e55a240975f63c401d587debdc537769528",
+    "bytes": 7311
+  },
+  "artifact": {
+    "sha256": "59a174c1a6124c99784161bd331d63279b3190e00ab63fcfb9968371e12b40b7",
+    "bytes": 860366
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "n2a — kiến trúc tổng thể (app Electron + CLI)",
+    "locale": "vi",
+    "output": ".archify/architecture-n2a-20261213-071714/n2a-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/Solo-Knowledge/n2a-cli.git",
+      "provider": "github",
+      "revision": "195df1d79e31a41935269e993e94f35b512cdb9e"
+    }
+  },
+  "components": [
+    { "id": "ai", "type": "cloud", "label": "AI gateway", "sublabel": "tóm tắt · ảnh bìa", "pos": [1040, 40], "size": [150, 64],
+      "sources": [ { "path": "src/core/ai/index.ts", "line": 60, "end_line": 69 }, { "path": "src/core/library/library.ts", "line": 825, "end_line": 825, "label": "generateCovers" } ] },
+
+    { "id": "user", "type": "external", "label": "Người dùng", "sublabel": "app hoặc terminal", "pos": [40, 190], "size": [150, 64] },
+    { "id": "renderer", "type": "frontend", "label": "Renderer (React)", "sublabel": "window.n2a · api Proxy", "pos": [290, 190], "size": [150, 64],
+      "sources": [ { "path": "src/renderer/src/api.ts", "line": 14, "end_line": 21 } ] },
+    { "id": "preload", "type": "security", "label": "Preload", "sublabel": "contextBridge", "pos": [540, 190], "size": [150, 64],
+      "sources": [ { "path": "src/preload/index.ts", "line": 1, "end_line": 14 }, { "path": "src/main/index.ts", "line": 199, "end_line": 205, "label": "sandbox, contextIsolation" } ] },
+    { "id": "main", "type": "backend", "label": "Main process", "sublabel": "Controller · poll 4 s", "pos": [790, 190], "size": [150, 64],
+      "sources": [ { "path": "src/main/index.ts", "line": 230, "end_line": 241 }, { "path": "src/main/controller.ts", "line": 265, "end_line": 285, "label": "tick: mở worker khi có việc" }, { "path": "src/main/controller.ts", "line": 302, "end_line": 320 } ] },
+    { "id": "library", "type": "backend", "label": "core/library", "sublabel": "Library · giao dịch ngắn", "pos": [1040, 190], "size": [150, 64],
+      "sources": [ { "path": "src/core/library/library.ts", "line": 1590, "end_line": 1603 }, { "path": "src/main/api.ts", "line": 322, "end_line": 330 }, { "path": "src/core/library/library.ts", "line": 762, "end_line": 762, "label": "summarizeStory" } ] },
+
+    { "id": "worker", "type": "backend", "label": "Worker process", "sublabel": "utilityProcess.fork", "pos": [790, 340], "size": [150, 64],
+      "sources": [ { "path": "src/main/index.ts", "line": 118, "end_line": 144 }, { "path": "src/main/worker-process.ts", "line": 13, "end_line": 40 } ] },
+
+    { "id": "cli", "type": "frontend", "label": "CLI n2a", "sublabel": "convert · run · library", "pos": [40, 490], "size": [150, 64],
+      "sources": [ { "path": "src/cli/main.ts", "line": 257, "end_line": 264 }, { "path": "src/cli/main.ts", "line": 198, "end_line": 205, "label": "n2a convert" }, { "path": "src/cli/library-cli.ts", "line": 437, "end_line": 438, "label": "n2a run" } ] },
+    { "id": "queue", "type": "messagebus", "label": "runQueue", "sublabel": "khoá worker · hàng chờ", "pos": [790, 490], "size": [150, 64],
+      "sources": [ { "path": "src/core/library/worker.ts", "line": 100, "end_line": 115, "label": "lấy khoá" }, { "path": "src/core/library/worker.ts", "line": 249, "end_line": 288 }, { "path": "src/core/library/worker.ts", "line": 345, "end_line": 365, "label": "publish vào out/" } ] },
+    { "id": "db", "type": "database", "label": "library.db", "sublabel": "node:sqlite · WAL", "pos": [1040, 490], "size": [150, 64],
+      "sources": [ { "path": "src/core/library/store.ts", "line": 213, "end_line": 224 } ] },
+
+    { "id": "pipeline", "type": "backend", "label": "pipeline.convert", "sublabel": "chunk · retry · cache", "pos": [790, 640], "size": [150, 64],
+      "sources": [ { "path": "src/core/pipeline.ts", "line": 109, "end_line": 131 }, { "path": "src/core/pipeline.ts", "line": 161, "end_line": 221 }, { "path": "src/core/pipeline.ts", "line": 234, "end_line": 271 } ] },
+    { "id": "files", "type": "database", "label": "Thư mục thư viện", "sublabel": ".work/ cache · out/ mp4", "pos": [1040, 640], "size": [150, 64],
+      "sources": [ { "path": "src/core/pipeline.ts", "line": 129, "end_line": 131 }, { "path": "src/core/library/worker.ts", "line": 345, "end_line": 353 } ] },
+
+    { "id": "tts", "type": "cloud", "label": "Dịch vụ TTS", "sublabel": "Edge · OpenAI-compatible", "pos": [790, 790], "size": [150, 64],
+      "sources": [ { "path": "src/core/providers/index.ts", "line": 55, "end_line": 68 }, { "path": "src/core/pipeline.ts", "line": 180, "end_line": 180 } ] },
+    { "id": "ffmpeg", "type": "external", "label": "ffmpeg / ffprobe", "sublabel": "PCM · mp4 · đo độ dài", "pos": [1040, 790], "size": [150, 64],
+      "sources": [ { "path": "src/core/media/ffmpeg.ts", "line": 149, "end_line": 149, "label": "decodeToPcm" }, { "path": "src/core/media/ffmpeg.ts", "line": 259, "end_line": 259, "label": "encodeVideo" } ] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Ứng dụng Electron", "wraps": ["renderer", "preload", "main", "worker"] },
+    { "kind": "security-group", "label": "sandbox · contextIsolation", "wraps": ["renderer", "preload"] }
+  ],
+  "connections": [
+    { "id": "use-app", "from": "user", "to": "renderer", "label": "thao tác", "variant": "emphasis" },
+    { "id": "invoke", "from": "renderer", "to": "preload", "label": "invoke", "variant": "emphasis" },
+    { "id": "ipc", "from": "preload", "to": "main", "label": "IPC invoke", "variant": "emphasis" },
+    { "id": "push-event", "from": "main", "to": "renderer", "label": "n2a:event", "variant": "dashed", "fromSide": "top", "toSide": "top" },
+    { "id": "call-library", "from": "main", "to": "library", "label": "gọi Library" },
+    { "id": "ask-ai", "from": "library", "to": "ai", "label": "tóm tắt · ảnh bìa", "variant": "dashed" },
+    { "id": "lib-sql", "from": "library", "to": "db", "label": "SQL · WAL" },
+    { "id": "fork", "from": "main", "to": "worker", "label": "fork · postMessage", "variant": "emphasis" },
+    { "id": "run-queue", "from": "worker", "to": "queue", "label": "runQueue()", "variant": "emphasis" },
+    { "id": "use-cli", "from": "user", "to": "cli", "label": "lệnh" },
+    { "id": "cli-run", "from": "cli", "to": "queue", "label": "n2a run" },
+    { "id": "cli-convert", "from": "cli", "to": "pipeline", "label": "n2a convert", "fromSide": "bottom", "toSide": "left" },
+    { "id": "queue-sql", "from": "queue", "to": "db", "label": "SQL · khoá" },
+    { "id": "publish", "from": "queue", "to": "files", "label": "đổi tên vào out/", "fromSide": "right", "toSide": "top" },
+    { "id": "convert", "from": "queue", "to": "pipeline", "label": "convert mỗi chương", "variant": "emphasis" },
+    { "id": "write-work", "from": "pipeline", "to": "files", "label": "ghi chunk" },
+    { "id": "synth", "from": "pipeline", "to": "tts", "label": "synthesize", "variant": "emphasis" },
+    { "id": "media", "from": "pipeline", "to": "ffmpeg", "label": "decode · encode", "fromSide": "right", "toSide": "left" }
+  ],
+  "cards": [
+    { "dot": "violet", "title": "Hai tiến trình, một khoá", "items": [
+      "Worker của app và `n2a run` tranh cùng dòng `worker` trong library.db",
+      "Heartbeat 10 s; Controller coi khoá đã bỏ sau 30 s, runQueue sau 60 s",
+      "Worker gặp Busy (CLI giữ khoá) thì thoát êm, không tính là lỗi"
+    ] },
+    { "dot": "emerald", "title": "Không xuất file thiếu", "items": [
+      "Chunk ghi .part, kiểm độ phủ, rồi mới đổi tên (audio đổi tên sau cùng)",
+      "mp4 + srt ghi qua publishPair; runQueue đổi tên vào out/ rồi mới ghi DB"
+    ] },
+    { "dot": "rose", "title": "Dừng khi có sự cố", "items": [
+      "2 đoạn lỗi tạm thời liên tiếp cùng provider → tạm dừng hàng chờ",
+      "3 lần worker lỗi liên tiếp → tạm dừng với lý do loi-worker"
+    ] },
+    { "dot": "amber", "title": "Cấu hình", "items": [
+      "config.json (%APPDATA%\\n2a) giữ key provider và thư viện hiện tại",
+      "getProvider đọc lại config.json mỗi chương: key vừa lưu có hiệu lực ngay"
+    ] }
+  ]
+}
