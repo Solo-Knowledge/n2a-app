@@ -12,7 +12,7 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 6b (giữ truyện khớp với nguồn: có spec và plan, chưa làm) |
+| **Giai đoạn đang làm** | 6b (giữ truyện khớp với nguồn: đã làm xong, chờ review và kiểm `test:network` tay) |
 | **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
@@ -113,7 +113,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 5 | Audio theo chương | ✅ Xong (PR #18) |
 | 6a | Discover + nguồn webnovel.vn: đưa truyện vào thư viện | ✅ Xong (2026-12-14) |
 | — | Làm lại giao diện: trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt | ✅ Xong (PR #19, 2026-12-14) |
-| 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ⬜ |
+| 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ✅ Làm xong (2026-12-14), chờ review |
 | 7 | Video ghép | ⬜ |
 
 **Thứ tự:**
@@ -184,9 +184,11 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md) ·
 ### Giai đoạn 6b — Giữ truyện khớp với nguồn
 Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-design.md) · [plan](superpowers/plans/2026-12-14-giai-doan-6b-dong-bo-nguon.md) · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Phụ thuộc: 6a
 - [x] Viết spec và plan (2026-12-14)
-- [ ] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N chương mới", thông báo, tuỳ chọn "tự tạo audio chương mới"; chương trước bị khoá nay miễn phí thì tải
-- [ ] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay"; nguồn đổi thứ tự)
-- [ ] Trạng thái chương: không còn ở nguồn
+- [x] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N mới", thông báo, tuỳ chọn "tự tạo audio chương mới"; chương trước bị khoá nay miễn phí thì tải (2026-12-14, [plan](superpowers/plans/2026-12-14-giai-doan-6b-dong-bo-nguon.md))
+- [x] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay" và nhãn "Khác nguồn"; nguồn đổi thứ tự) (2026-12-14)
+- [x] Trạng thái chương: không còn ở nguồn (2026-12-14)
+- [x] E2e `scripts/e2e/flows/source-check.mjs` (2026-12-14)
+- [ ] Chạy tay `npm run test:network` (gọi webnovel.vn thật) và ghi kết quả vào mô tả PR
 
 ### Giai đoạn 7 — Video ghép
 Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
@@ -231,6 +233,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-13 | **Bỏ CLI và crawler.** Thêm tab Discover (nguồn webnovel.vn, chỉ chương miễn phí). Mỗi chương ra `.mp3` + `.srt`. Video ghép thành bước riêng. Không chuyển đổi thư viện cũ ([định hướng mới](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)) |
 | 2026-12-13 | Chia giai đoạn 6 thành 6a (đưa truyện vào thư viện) và 6b (chương mới, đồng bộ) |
 | 2026-12-14 | Xong 6a: tab Discover, nguồn webnovel.vn (chỉ chương miễn phí), hàng chờ tải chương, schema 10 |
+| 2026-12-14 | Xong 6b: kiểm tra chương mới, đồng bộ nội dung, nhãn "Khác nguồn" và "Không còn ở nguồn", schema 11 |
 | 2026-12-14 | Làm lại giao diện ngoài kế hoạch (trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt), merge cùng 6a trong PR #19. Bắt đầu spec 6b |
 
 ## 7. Tài liệu
