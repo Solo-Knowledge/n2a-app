@@ -275,6 +275,7 @@ export function previewArgs(
 
 /** How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be skipped by a screen that does not show them. */
 export function liveDelay(e: { type: string }, o: { queue?: boolean } = {}): number | null {
+  if (e.type === "assets") return 500; // progress of a normalizing run
   if (e.type !== "queue") return 100;
   return o.queue === false ? null : 500;
 }
@@ -498,4 +499,22 @@ export function sourceWorkText(d: { phase: string; page?: number; pages?: number
   if (d.phase === "check") return `Kiểm mục lục ${d.page ?? 0}/${d.pages ?? 0}`;
   if (d.phase === "sync") return `Đồng bộ ${d.done ?? 0}/${d.total ?? 0}`;
   return null;
+}
+
+/** What an asset row says about its state (the ready one shows no reason, a failed one shows why). */
+export function assetStateLabel(a: { state: string; progress: number | null; error: string | null }): string {
+  if (a.state === "cho") return "Đang chờ";
+  if (a.state === "dang-xu-ly") return a.progress === null ? "Đang chuẩn hoá" : `Đang chuẩn hoá ${Math.round(a.progress * 100)}%`;
+  if (a.state === "san-sang") return "Sẵn sàng";
+  return `Lỗi: ${a.error ?? "không rõ"}`;
+}
+
+/** Seconds as "3:05" or "4:12:00". */
+export function formatDuration(s: number): string {
+  const t = Math.max(0, Math.round(s));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = t % 60;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`;
 }

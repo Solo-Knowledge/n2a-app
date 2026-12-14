@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
+import { makeMedia } from "../core/media/test-media";
 import { FONT, getTools, chapterText } from "../core/library/test-helpers";
 import { PermanentProviderError, type TTSProvider } from "../core/providers/base";
 import { readCustomProvider } from "../core/providers/config";
@@ -41,6 +42,7 @@ let imageGate: Promise<void> = Promise.resolve();
 let settingsOpen: string | null;
 let settingsSave: string | null;
 let savedName: string | null;
+let videoPick: string[] | null;
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string): WorkerHandle {
@@ -73,6 +75,7 @@ beforeEach(async () => {
   settingsOpen = null;
   settingsSave = null;
   savedName = null;
+  videoPick = null;
   fakeImage = new FakeImageGenerator();
   imageNote = null;
   fakeText = new FakeTextGenerator();
@@ -106,6 +109,8 @@ beforeEach(async () => {
       pickFolder: async () => null,
       pickTextFiles: async () => null,
       pickImage: async () => null,
+      pickVideoFiles: async () => videoPick,
+      pickSoundFiles: async () => null,
       pickSettingsFile: async () => settingsOpen,
       saveSettingsFile: async (name) => {
         savedName = name;
@@ -1628,5 +1633,41 @@ describe("discover", () => {
       const r = await ctl.invoke(name, [...args]);
       expect(r.ok, `${name} ${JSON.stringify(args)}`).toBe(false);
     }
+  });
+});
+
+describe("assets", () => {
+  async function ready() {
+    await ctl.start();
+    await call("chooseLibrary", join(dir, "lib"));
+  }
+  const until = async (f: () => boolean) => {
+    for (let i = 0; i < 300 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(f()).toBe(true);
+  };
+
+  test("addAssets picks files in main, normalizes them in the background and pushes assets events", async () => {
+    await ready();
+    const src = join(dir, "clip.mp4");
+    await makeMedia(await getTools(), src, { seconds: 2 });
+    expect(await call("addAssets", "video")).toEqual([]); // cancelled
+    videoPick = [src];
+    const added = await call("addAssets", "video");
+    expect(added).toHaveLength(1);
+    await until(() => events.some((e) => e.type === "assets" && e.event.event === "asset-done"));
+    const list = await call("listAssets");
+    expect(list[0].state).toBe("san-sang");
+    await expect(call("addAssets", "bogus")).rejects.toThrow();
+  });
+
+  test("closing the library aborts asset prep and awaits it", async () => {
+    await ready();
+    const src = join(dir, "clip.mp4");
+    await makeMedia(await getTools(), src, { seconds: 2 });
+    videoPick = [src];
+    await call("addAssets", "video");
+    await ctl.stopAssetPrep();
+    expect((ctl as any).assetPrep).toBeNull();
+    await ctl.shutdown();
   });
 });

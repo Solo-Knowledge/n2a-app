@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { applySettingsImport, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addAssets, applySettingsImport, listAssets, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -256,6 +256,26 @@ export function makeApi(c: Controller) {
     pickLibraryFolder: () => c.deps.dialogs.pickFolder(),
     pickTextFiles: () => c.deps.dialogs.pickTextFiles(),
     pickImage: () => c.deps.dialogs.pickImage(),
+
+    // ---- assets (source videos, background sounds) ----
+    listAssets: () => listAssets(lib()),
+    /** The user picks the files in a dialog (main); they are copied and normalized in the background. [] = cancelled. */
+    async addAssets(kind: unknown) {
+      if (kind !== "video" && kind !== "sound") throw new InputError("Loại tài nguyên không hợp lệ.");
+      const l = lib();
+      const paths = await (kind === "video" ? c.deps.dialogs.pickVideoFiles() : c.deps.dialogs.pickSoundFiles());
+      if (!paths || paths.length === 0) return [];
+      const added = addAssets(l, kind, paths);
+      c.scheduleAssetPrep(l);
+      return added;
+    },
+    renameAsset: (id: unknown, name: unknown) => renameAsset(lib(), int(id, "Tài nguyên"), str(name, "Tên")),
+    removeAsset: (id: unknown) => removeAsset(lib(), int(id, "Tài nguyên")),
+    retryAsset(id: unknown) {
+      const l = lib();
+      retryAsset(l, int(id, "Tài nguyên"));
+      c.scheduleAssetPrep(l);
+    },
 
     // ---- library & stories ----
     async overview() {

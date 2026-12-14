@@ -5,6 +5,8 @@ import { skippedText,
   discoverQuery,
   storyDetailLine,
   searchState,
+  assetStateLabel,
+  formatDuration,
   liveDelay,
   previewArgs,
   storyPatch,
@@ -503,4 +505,16 @@ test("syncAsk and sourceWorkText", () => {
   expect(sourceWorkText({ phase: "check", page: 37, pages: 182 })).toBe("Kiểm mục lục 37/182");
   expect(sourceWorkText({ phase: "sync", done: 12, total: 20 })).toBe("Đồng bộ 12/20");
   expect(sourceWorkText({ phase: "text" })).toBeNull();
+});
+
+test("assetStateLabel", () => {
+  expect(assetStateLabel({ state: "cho", progress: null, error: null })).toBe("Đang chờ");
+  expect(assetStateLabel({ state: "dang-xu-ly", progress: 0.42, error: null })).toBe("Đang chuẩn hoá 42%");
+  expect(assetStateLabel({ state: "san-sang", progress: null, error: null })).toBe("Sẵn sàng");
+  expect(assetStateLabel({ state: "loi", progress: null, error: "hỏng" })).toBe("Lỗi: hỏng");
+});
+
+test("formatDuration", () => {
+  expect(formatDuration(185)).toBe("3:05");
+  expect(formatDuration(15120)).toBe("4:12:00");
 });
