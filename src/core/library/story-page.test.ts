@@ -1,5 +1,9 @@
-import { describe, expect, test } from "vitest";
-import { InputError } from "./errors";
+import { afterEach, describe, expect, test } from "vitest";
+import type { PoliteClient } from "../sources/http";
+import type { Source, SourceCtx } from "../sources/types";
+import { saveFromSource } from "./downloads";
+import { InputError, NotFound } from "./errors";
+import { chapterText, type Ctx, makeLibrary, textFile } from "./test-helpers";
 import {
   chapterGroup,
   checkPageSize,
@@ -106,5 +110,79 @@ describe("rangePreview", () => {
       expect(rangePreview(five, from!, to!), `${from}-${to}`).toEqual({ ok: false });
     }
     expect(rangePreview([], 1, 1)).toEqual({ ok: false });
+  });
+});
+
+describe("Library.storyPage", () => {
+  let c: Ctx | undefined;
+  afterEach(async () => {
+    await c?.cleanup();
+    c = undefined;
+  });
+
+  const URL1 = "https://example.test/truyen/kiem-lai";
+  const source = { id: "fake-src", name: "Fake", home: "https://example.test", owns: () => true, story: async () => ({ url: URL1, name: "Kiếm Lai", description: "", genres: [], chapters: 3, chaptersApprox: false }) } as unknown as Source;
+  const noHttp = { http: {} as PoliteClient, priority: "interactive" } as SourceCtx;
+
+  async function addNormal(ctx: Ctx, slug: string, from: number, to: number) {
+    for (let n = from; n <= to; n++) await ctx.lib.addChapter(slug, { input: await textFile(ctx.dir, `${n}.txt`, chapterText(n)) });
+  }
+
+  /** 3 source chapters (locked, failed, waiting) then `n` normal ones. */
+  async function story(n: number) {
+    c = await makeLibrary();
+    c.lib.setSettings({ autoJob: false });
+    const { slug } = await saveFromSource(c.lib, source, URL1, noHttp);
+    const id = c.lib.storyRow(slug).id as number;
+    c.lib.appendTocEntries(id, [1, 2, 3].map((i) => ({ url: `https://example.test/c/${i}`, title: `Hồi ${i}`, index: i })));
+    c.lib.markTocDone(id);
+    const [a, b] = c.lib.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", id).map((r) => r.id as number);
+    c.lib.setFetchState(a!, "bi-khoa");
+    c.lib.setFetchState(b!, "loi-tai", "x");
+    await addNormal(c, slug, 4, 3 + n);
+    return { lib: c.lib, slug };
+  }
+
+  test("returns one page with counts over the whole story", async () => {
+    const { lib, slug } = await story(7);
+    const r = await lib.storyPage(slug, { filter: "all", page: 1, size: 50 });
+    expect(r).toMatchObject({ slug, name: "Kiếm Lai", total: 10, page: 1, pages: 1, size: 50, ready: 7 });
+    expect(r.filterCounts).toEqual({ all: 10, todo: 7, ok: 0, attn: 1, locked: 1 });
+    expect(r.counts).toEqual({ total: 10, audio: 0, text: 7, pending: 1, locked: 1, fetchFailed: 1 });
+    expect(r.chapters).toHaveLength(10);
+    expect(r.chapters[0]).toMatchObject({ position: 1, fetch: "bi-khoa", selectable: false, job: null });
+    expect(r.chapters[3]).toMatchObject({ position: 4, selectable: true });
+    expect("chapterList" in r).toBe(false);
+    const locked = await lib.storyPage(slug, { filter: "locked", page: 1, size: 50 });
+    expect(locked.total).toBe(1);
+    expect(locked.chapters.map((x) => x.position)).toEqual([1]);
+    expect(locked.counts.total).toBe(10);
+  });
+
+  test("cuts 60 chapters into pages and refuses another size", async () => {
+    const { lib, slug } = await story(57);
+    const two = await lib.storyPage(slug, { filter: "all", page: 2, size: 50 });
+    expect(two.chapters).toHaveLength(10);
+    expect(two.chapters[0]!.position).toBe(51);
+    expect((await lib.storyPage(slug, { filter: "all", page: 5, size: 50 })).page).toBe(2);
+    await expect(lib.storyPage(slug, { filter: "all", page: 1, size: 30 })).rejects.toThrow(InputError);
+  });
+
+  test("chapterIds gives the selectable chapters of a filter; rangePreview matches the range job", async () => {
+    const { lib, slug } = await story(4);
+    const all = await lib.chapterIds(slug, "todo");
+    expect(all).toHaveLength(4);
+    expect(await lib.rangePreview(slug, 1, 4)).toEqual({ ok: true, todo: 1, done: 0 });
+    const job = lib.createJob({ story: slug, range: { from: 1, to: 4 } });
+    expect(job.chapters).toHaveLength(1);
+    const left = await lib.chapterIds(slug, "todo");
+    expect(left).toEqual(all.filter((id) => id !== job.chapters[0]));
+    expect(await lib.rangePreview(slug, 4, 1)).toEqual({ ok: false });
+  });
+
+  test("storyChapter returns one chapter by position", async () => {
+    const { lib, slug } = await story(2);
+    expect(await lib.storyChapter(slug, 3)).toMatchObject({ position: 3, total: 5, selectable: false });
+    await expect(lib.storyChapter(slug, 999)).rejects.toThrow(NotFound);
   });
 });

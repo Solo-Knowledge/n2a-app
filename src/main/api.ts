@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { applySettingsImport, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { applySettingsImport, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -96,6 +96,10 @@ const int = (v: unknown, what: string): number => {
 const ints = (v: unknown, what: string): number[] => {
   if (!Array.isArray(v)) throw new InputError(`${what} không hợp lệ.`);
   return v.map((x) => int(x, what));
+};
+const chapterFilter = (v: unknown): ChapterFilter => {
+  if (!["all", "todo", "ok", "attn", "locked"].includes(v as string)) throw new InputError("Bộ lọc không hợp lệ.");
+  return v as ChapterFilter;
 };
 /** The id a provider being tried before it is saved goes by. */
 const DRAFT_ID = "c-nhap00";
@@ -283,6 +287,15 @@ export function makeApi(c: Controller) {
       const st = await stat(join(l.storyDir(v.slug), v.thumbnail)).catch(() => null);
       return { ...v, thumbnailRev: st ? st.mtimeMs + st.size : 0 };
     },
+    async storyPage(slug: unknown, filter: unknown, page: unknown, size: unknown) {
+      const l = lib();
+      const v = await l.storyPage(str(slug, "Truyện"), { filter: chapterFilter(filter), page: int(page, "Trang"), size: int(size, "Cỡ trang") });
+      const st = await stat(join(l.storyDir(v.slug), v.thumbnail)).catch(() => null);
+      return { ...v, thumbnailRev: st ? st.mtimeMs + st.size : 0 };
+    },
+    chapterIds: (slug: unknown, filter: unknown) => lib().chapterIds(str(slug, "Truyện"), chapterFilter(filter)),
+    rangePreview: (slug: unknown, from: unknown, to: unknown) => lib().rangePreview(str(slug, "Truyện"), int(from, "Chương đầu"), int(to, "Chương cuối")),
+    storyChapter: (slug: unknown, position: unknown) => lib().storyChapter(str(slug, "Truyện"), int(position, "Vị trí")),
     addStory(form: any) {
       return lib().addStory({
         name: str(form?.name, "Tên truyện"),

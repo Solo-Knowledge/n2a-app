@@ -323,6 +323,21 @@ test("chapters added in natural file order; bad files are reported and the rest 
   expect(story.chapterList.map((c: any) => c.position)).toEqual([1, 2, 3, 4, 5]);
 });
 
+test("storyPage returns one page of chapters and checks the filter", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt", "2.txt"));
+  const r = await call("storyPage", "truyen-a", "all", 1, 50);
+  expect(r.chapters.map((c: any) => c.position)).toEqual([1, 2]);
+  expect(r.counts.total).toBe(2);
+  expect(r.thumbnailRev).toBeGreaterThan(0);
+  expect(await call("chapterIds", "truyen-a", "todo")).toHaveLength(2);
+  expect(await call("rangePreview", "truyen-a", 1, 2)).toEqual({ ok: true, todo: 2, done: 0 });
+  expect((await call("storyChapter", "truyen-a", 2)).position).toBe(2);
+  await expect(call("storyPage", "truyen-a", "xyz", 1, 50)).rejects.toThrow("Bộ lọc không hợp lệ.");
+});
+
 test("auto job runs by itself; edit makes it outdated; redo creates a one-chapter job", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện A" });

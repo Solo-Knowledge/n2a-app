@@ -24,6 +24,7 @@ import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
 import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
+import { type ChapterFilter, checkPageSize, filterCounts, inFilter, isSelectable, paginate, progressCounts, rangePreview } from "./story-page";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
 import { renderThumbnail } from "./thumbnail";
@@ -638,6 +639,44 @@ export class Library {
       return { ...c, job };
     });
     return { ...story, chapterList };
+  }
+
+  /**
+   * One page of a story for the story screen: the story itself, counts over all its chapters and the
+   * chapters of the asked page of the asked filter. Only these cross to the renderer.
+   */
+  async storyPage(slug: string, q: { filter: ChapterFilter; page: number; size: number }) {
+    const size = checkPageSize(q.size);
+    const { chapterList, ...story } = await this.storyView(slug);
+    const p = paginate(chapterList.filter((c) => inFilter(c, q.filter)), q.page, size);
+    return {
+      ...story,
+      counts: progressCounts(chapterList),
+      filterCounts: filterCounts(chapterList),
+      ready: chapterList.filter((c) => isSelectable(c) && c.state !== "co-audio").length,
+      page: p.page,
+      pages: p.pages,
+      size,
+      total: p.total,
+      chapters: p.items.map((c) => ({ ...c, selectable: isSelectable(c) })),
+    };
+  }
+
+  /** Ids of the chapters of a filter that can go into a job, by position. */
+  async chapterIds(slug: string, filter: ChapterFilter): Promise<number[]> {
+    const { chapterList } = await this.storyView(slug);
+    return chapterList.filter((c) => inFilter(c, filter) && isSelectable(c)).map((c) => c.id);
+  }
+
+  async rangePreview(slug: string, from: number, to: number) {
+    return rangePreview((await this.storyView(slug)).chapterList, from, to);
+  }
+
+  async storyChapter(slug: string, position: number) {
+    const { chapterList } = await this.storyView(slug);
+    const c = chapterList.find((x) => x.position === position);
+    if (!c) throw new NotFound(`Truyện '${slug}' không có chương ${position}.`);
+    return { ...c, selectable: isSelectable(c), total: chapterList.length };
   }
 
   async setStory(
@@ -1830,3 +1869,6 @@ export async function registerLibrary(
   await writeConfiguredLibrary(root, env);
   return { path: root, created };
 }
+
+/** One chapter as the story screen gets it. */
+export type StoryChapter = Awaited<ReturnType<Library["storyView"]>>["chapterList"][number];
