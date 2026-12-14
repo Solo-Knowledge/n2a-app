@@ -132,6 +132,7 @@ export class Library {
   storyDir = (slug: string) => join(this.root, slug);
   textPath = (slug: string, id: number) => join(this.root, slug, "text", `${id}.txt`);
   outDir = (slug: string) => join(this.root, slug, "out");
+  videoDir = (slug: string) => join(this.root, slug, "video");
   workDir = (chapterId: number) => join(this.root, ".work", String(chapterId));
   assetDir = (kind: AssetKind) => assetDir(this, kind);
 
@@ -146,6 +147,13 @@ export class Library {
   /** The story's out/ folder (where its .mp3 and .srt live), created if missing. Throws NotFound for an unknown story. */
   async ensureOutDir(slug: string): Promise<string> {
     const dir = this.outDir(this.storyRow(slug).slug as string);
+    await mkdir(dir, { recursive: true });
+    return dir;
+  }
+
+  /** The story's video/ folder (where composed videos live), created if missing. Throws NotFound for an unknown story. */
+  async ensureVideoDir(slug: string): Promise<string> {
+    const dir = this.videoDir(this.storyRow(slug).slug as string);
     await mkdir(dir, { recursive: true });
     return dir;
   }
@@ -1459,9 +1467,9 @@ export class Library {
     return jobId;
   }
 
-  newJob(kind: "manual" | "auto"): number {
+  newJob(kind: "manual" | "auto" | "video"): number {
     const order = this.db.get("SELECT COALESCE(MAX(queue_order), 0) + 1 AS n FROM jobs")!.n as number;
-    return this.db.run("INSERT INTO jobs (kind, status, queue_order, created_at) VALUES (?, 'cho', ?, ?)", kind, order, this.now()).id;
+    return this.db.run("INSERT INTO jobs (kind, status, queue_order, created_at, closed) VALUES (?, 'cho', ?, ?, ?)", kind, order, this.now(), kind === "video" ? 1 : 0).id;
   }
 
   async updateChapter(id: number, input: string) {
@@ -1954,6 +1962,22 @@ export class Library {
       createdAt: j.created_at as number,
       finishedAt: (j.finished_at as number | null) ?? null,
       items: counts,
+      video: j.kind === "video" ? this.videoJobInfo(j.id as number) : null,
+    };
+  }
+
+  /** The video_jobs row of a video job (null for any other job). */
+  private videoJobInfo(jobId: number) {
+    const v = this.db.get("SELECT * FROM video_jobs WHERE job_id = ?", jobId);
+    if (!v) return null;
+    return {
+      fromPos: v.from_pos as number,
+      toPos: v.to_pos as number,
+      chapters: (JSON.parse(v.chapter_ids as string) as number[]).length,
+      progressMs: v.progress_ms as number,
+      totalMs: v.total_ms as number,
+      error: (v.error as string | null) ?? null,
+      videoId: (v.video_id as number | null) ?? null,
     };
   }
 
@@ -1998,9 +2022,16 @@ export class Library {
       list.push({ slug: r.slug as string, name: r.name as string });
       stories.set(r.job as number, list);
     }
+    for (const r of ids.length === 0 ? [] : this.db.all(`SELECT v.job_id AS job, s.slug, s.name FROM video_jobs v JOIN stories s ON s.id = v.story_id WHERE v.${inIds}`, ...ids)) {
+      stories.set(r.job as number, [{ slug: r.slug as string, name: r.name as string }]);
+    }
     return jobs.map((j) => {
       const span = spans.get(j.id);
       const of = stories.get(j.id) ?? [];
+      if (j.kind === "video") {
+        const v = this.videoJobInfo(j.id);
+        return { ...j, stories: of, scope: jobScope({ kind: "video", count: v?.chapters ?? 0, minPos: v?.fromPos ?? null, maxPos: v?.toPos ?? null, stories: of.length }) };
+      }
       const scope = jobScope({ kind: j.kind, count: (span?.n as number) ?? 0, minPos: (span?.lo as number | null) ?? null, maxPos: (span?.hi as number | null) ?? null, stories: of.length });
       return { ...j, stories: of, scope };
     });
@@ -2156,6 +2187,13 @@ export class Library {
       const j = this.db.get("SELECT * FROM jobs WHERE id = ?", id);
       if (!j) throw new NotFound(`Không có job #${id}.`);
       if (UNFINISHED.includes(j.status) && j.status !== "tam-dung") throw new InputError(`Job #${id} chưa kết thúc (${j.status}).`);
+      if (j.kind === "video") {
+        if (j.status !== "xong-co-loi" && j.status !== "da-huy") throw new InputError(`Job #${id} không có gì để chạy lại.`);
+        const order = this.db.get("SELECT COALESCE(MAX(queue_order), 0) + 1 AS n FROM jobs")!.n as number;
+        this.db.run("UPDATE video_jobs SET error = NULL, progress_ms = 0 WHERE job_id = ?", id);
+        this.db.run("UPDATE jobs SET status = 'cho', closed = 1, finished_at = NULL, queue_order = ? WHERE id = ?", order, id);
+        return { jobId: id, retried: 1, skipped: [] as { chapterId: number; jobId: number }[] };
+      }
       let items = this.db.all("SELECT * FROM job_items WHERE job_id = ?", id);
       if (chapterId !== undefined) {
         items = items.filter((i) => i.chapter_id === chapterId);
