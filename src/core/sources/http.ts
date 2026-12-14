@@ -19,6 +19,7 @@ export type PoliteClientOptions = {
 };
 
 const ROBOTS_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_RETRY_AFTER_MS = 120_000;
 const MAX_REDIRECTS = 5;
 const LOGIN_PATH = /dang-nhap|login/i;
 
@@ -172,18 +173,24 @@ export class PoliteClient {
   private async allowed(lane: Lane, u: URL, signal: AbortSignal | undefined): Promise<boolean> {
     if (!lane.robots || this.now() - lane.robots.at >= ROBOTS_TTL_MS) {
       const at = this.now();
+      const name = this.nameOf(u.host);
       let allowedFn: (p: string) => boolean = () => true;
-      let cache = true;
-      try {
+      for (let attempt = 0; ; attempt++) {
         const { res, value } = await this.exchange(lane, `${u.origin}/robots.txt`, signal, (r) => r.text());
-        if (res.status >= 200 && res.status < 300) allowedFn = parseRobots(value ?? "", "n2a");
-        else if (res.status !== 404) cache = false;
-      } catch (e) {
-        if (isAbort(e)) throw e;
-        cache = false;
+        const s = res.status;
+        if (s >= 200 && s < 300) {
+          allowedFn = parseRobots(value ?? "", "n2a");
+          break;
+        }
+        if (s === 401 || s === 403) throw new SourceRefused(name, `robots.txt: HTTP ${s}`);
+        if (s === 429 || s >= 500) {
+          if (attempt >= this.backoff.length) throw new SourceTransient(name, `robots.txt: HTTP ${s}`);
+          await this.sleep(retryAfterMs(res.headers.get("retry-after"), this.now()) ?? this.backoff[attempt]!, signal);
+          continue;
+        }
+        break; // 404 and other 4xx: no rules, nothing forbidden
       }
-      if (cache) lane.robots = { at, allowed: allowedFn };
-      else return true;
+      lane.robots = { at, allowed: allowedFn };
     }
     return lane.robots.allowed(u.pathname + u.search);
   }
@@ -233,7 +240,7 @@ export class PoliteClient {
 function retryAfterMs(h: string | null, now: number): number | undefined {
   if (!h) return undefined;
   const secs = Number(h);
-  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  if (Number.isFinite(secs) && secs >= 0) return Math.min(secs * 1000, MAX_RETRY_AFTER_MS);
   const at = Date.parse(h);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+  return Number.isNaN(at) ? undefined : Math.min(Math.max(0, at - now), MAX_RETRY_AFTER_MS);
 }

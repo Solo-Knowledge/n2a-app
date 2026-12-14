@@ -90,8 +90,6 @@ describe("PoliteClient", () => {
 
   test("robots.txt is fetched once per host per 24 h; 404 robots allows all", async () => {
     let t = 0;
-    const { client, calls } = rig(page, { now: () => t });
-    // the rig's own clock is ignored here: use a client with a manual clock
     const fetched: string[] = [];
     const c2 = new PoliteClient({
       userAgent: "n2a/1",
@@ -108,8 +106,6 @@ describe("PoliteClient", () => {
     t += 24 * 3600 * 1000;
     await c2.getText(`${A}3`, { priority: "interactive" });
     expect(fetched.filter((u) => u.endsWith("robots.txt"))).toHaveLength(2);
-    void client;
-    void calls;
   });
 
   test("403 gives SourceRefused; 404 SourceNotFound; redirect to another host or a login path gives SourceRefused", async () => {
@@ -132,12 +128,6 @@ describe("PoliteClient", () => {
   });
 
   test("a hung request times out as SourceTransient", async () => {
-    const { client } = rig(
-      (u, n) =>
-        u.endsWith("robots.txt") ? page(u) : new Promise<Response>(() => undefined),
-      { timeoutMs: 30 },
-    );
-    // fetch ignoring the signal would hang forever; the real client passes the signal, so use one that honours it
     const c = new PoliteClient({
       userAgent: "n2a/1",
       timeoutMs: 30,
@@ -148,7 +138,27 @@ describe("PoliteClient", () => {
           : new Promise((_, rej) => init!.signal!.addEventListener("abort", () => rej(Object.assign(new Error("a"), { name: "AbortError" }))))) as typeof fetch,
     });
     await expect(c.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
-    void client;
+  });
+
+  test("robots.txt failures do not fail open", async () => {
+    const withRobots = (r: () => Response | Promise<Response>) => rig((u) => (u.endsWith("robots.txt") ? r() : new Response("x")));
+    const a = withRobots(() => new Response("", { status: 403 }));
+    await expect(a.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceRefused);
+    expect(a.calls.map((c) => c.url)).toEqual(["https://a.test/robots.txt"]);
+
+    const b = withRobots(() => Promise.reject(new TypeError("fetch failed")));
+    await expect(b.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
+    expect(b.calls.every((c) => c.url.endsWith("robots.txt"))).toBe(true);
+
+    const c = withRobots(() => new Response("", { status: 503 }));
+    await expect(c.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
+    expect(c.calls).toHaveLength(5);
+    expect(c.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000, 45000, 120000]);
+
+    let n = 0;
+    const d = withRobots(() => (++n === 1 ? new Response("", { status: 429, headers: { "retry-after": "9999" } }) : new Response("")));
+    await d.client.getText(A, { priority: "interactive" });
+    expect(d.sleeps).toContain(120000);
   });
 
   test("abort while waiting in the queue rejects with AbortError and sends nothing", async () => {
