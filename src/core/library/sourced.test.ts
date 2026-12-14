@@ -1,6 +1,7 @@
 // Stories saved from a source and their chapters without text (spec phase 6a, 4.4, 4.5, 4.8).
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx, StoryInfo, TocEntry } from "../sources/types";
@@ -109,6 +110,17 @@ describe("chapters from a source", () => {
     expect(await c.lib.storeFetchedText(b, "Nội dung.")).toBe(false);
     expect(existsSync(c.lib.storyDir(s.slug))).toBe(false);
     expect(await c.lib.storeFetchedText(99999, "x")).toBe(false);
+  });
+
+  test("storeFetchedText never overwrites a chapter that already has text", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = c.lib.db.all("SELECT id FROM chapters WHERE story_id = ?", s.id).map((r) => r.id as number);
+    expect(await c.lib.storeFetchedText(a, "Nội dung của người dùng.")).toBe(true);
+    expect(await c.lib.storeFetchedText(a, "Bản tải muộn.")).toBe(false);
+    expect(readFileSync(c.lib.textPath(s.slug, a), "utf8")).toBe("Nội dung của người dùng.");
+    expect(readdirSync(join(c.lib.storyDir(s.slug), "text")).filter((f) => f.startsWith(".new-"))).toEqual([]);
   });
 
   test("markRestLocked marks only chua-tai chapters after the position, with fetched_at null", async () => {

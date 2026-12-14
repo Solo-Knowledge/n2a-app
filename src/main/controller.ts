@@ -139,12 +139,15 @@ export class Controller {
   /** Opens the folder as the current library, or records why it cannot be opened. Never throws. */
   async tryOpen(path: string): Promise<void> {
     this.closing = true;
-    await this.stopWorker();
-    await this.stopSweep();
-    await this.stopDownloads();
-    this.library?.close();
-    this.library = null;
-    this.closing = false;
+    try {
+      await this.stopWorker();
+      await this.stopSweep();
+      await this.stopDownloads();
+      this.library?.close();
+      this.library = null;
+    } finally {
+      this.closing = false;
+    }
     this.dataVersion = -1;
     this.workerFailures = 0;
     try {
@@ -237,6 +240,7 @@ export class Controller {
 
   /** Runs `fn` as a tracked Discover call (see `ioPending`). */
   async tracked<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.closing) throw new InputError("Đang đổi thư viện, hãy thử lại sau giây lát.");
     const p = fn();
     this.ioPending.add(p);
     try {

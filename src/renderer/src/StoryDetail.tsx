@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, errorText, useLive } from "./api";
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText } from "./api";
 import { Cover } from "./Cover";
 import { Modal, useUi } from "./ui";
 import { storyDetailLine } from "./view";
@@ -7,13 +7,31 @@ import { storyDetailLine } from "./view";
 /** The detail of one story from a source: save it into the library, or open it when it is already there. */
 export function StoryDetail({ sourceId, url, onClose, openStory }: { sourceId: string; url: string; onClose: () => void; openStory: (slug: string) => void }) {
   const { notify } = useUi();
-  const { data: info, error, reload } = useLive(() => api.discoverStory(sourceId, url), [sourceId, url], { queue: false });
+  type Info = Awaited<ReturnType<typeof api.discoverStory>>;
+  const [info, setInfo] = useState<Info>();
+  const [error, setError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  // Loaded once per (source, url) and on "Thử lại": a story from a source must not be refetched on every app event.
+  useEffect(() => {
+    let live = true;
+    setInfo(undefined);
+    setError(null);
+    api.discoverStory(sourceId, url).then(
+      (d) => live && setInfo(d),
+      (e) => live && setError(errorText(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [sourceId, url, tries]);
+  const reload = useCallback(() => setTries((n) => n + 1), []);
   const [saving, setSaving] = useState(false);
   const save = async () => {
     setSaving(true);
     try {
       const r = await api.discoverSave(sourceId, url);
       r.warnings.forEach((w) => notify(w, "warn"));
+      setInfo((i) => (i ? { ...i, savedSlug: r.slug } : i));
       onClose();
       openStory(r.slug);
     } catch (e) {

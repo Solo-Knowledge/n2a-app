@@ -494,6 +494,11 @@ export function makeApi(c: Controller) {
         const { file, warnings } = parseSettingsFile(text);
         const report = await applySettingsImport(file, { skip, skipAi, defaults: choices.defaults }, c.library, c.env);
         pendingImport = null;
+        // The import may have switched a source off (or on): restart the downloads so it is honoured at once.
+        if (c.library) {
+          await c.stopDownloads({ io: false });
+          c.wakeDownloads();
+        }
         return { ...report, warnings: [...warnings, ...report.warnings] };
       }),
     /** Uses provider `id` for an AI feature ("coverImage" or "summaryText"); it must be of the feature's kind. */

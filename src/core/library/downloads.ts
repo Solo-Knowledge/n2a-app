@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isWebp, webpToPng } from "../media/ffmpeg";
-import { SourceLayoutChanged, SourceRefused } from "../sources/errors";
+import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx } from "../sources/types";
 import { type Library, normalizeStoredText } from "./library";
@@ -72,6 +72,8 @@ export type DownloadEvent =
 
 /** Consecutive locked chapters after which the rest of the story is taken as locked without opening it. */
 export const LOCKED_STREAK = 5;
+/** Consecutive chapters that fail because the source cannot be reached, after which the story stops for this run. */
+export const TRANSIENT_STREAK = 5;
 /** Fewest non-whitespace characters a downloaded chapter must have. */
 export const MIN_CHAPTER_CHARS = 300;
 
@@ -143,12 +145,23 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
   try {
     if (!w.tocDone) {
       o.onEvent({ type: "story-start", slug, phase: "toc" });
-      await source.toc(w.sourceUrl, ctx, async (entries, page, pages) => {
-        if (o.signal.aborted) return;
-        if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
-        lib.appendTocEntries(storyId, entries);
-        o.onEvent({ type: "toc-page", slug, page, pages });
-      });
+      try {
+        await source.toc(w.sourceUrl, ctx, async (entries, page, pages) => {
+          if (o.signal.aborted) return;
+          if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
+          lib.appendTocEntries(storyId, entries);
+          o.onEvent({ type: "toc-page", slug, page, pages });
+        });
+      } catch (e) {
+        // The client has already retried. Without a persisted error the next tick would restart the toc from page 1 for ever;
+        // "Tải tiếp" clears it. Only this story stops: the next one may be fine.
+        if (!o.signal.aborted && (e instanceof SourceTransient || e instanceof SourceNotFound) && storyExists(lib, storyId)) {
+          lib.setStoryFetchError(storyId, e.message);
+          o.onEvent({ type: "story-error", slug, message: e.message });
+          return;
+        }
+        throw e;
+      }
       if (o.signal.aborted || !storyExists(lib, storyId)) return;
       lib.markTocDone(storyId);
     }
@@ -158,6 +171,7 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
     }
     o.onEvent({ type: "story-start", slug, phase: "text" });
     let streak: number | null = null;
+    let transient = 0; // consecutive chapters lost to an unreachable source
     for (;;) {
       if (o.signal.aborted || !storyExists(lib, storyId)) return;
       const ch = lib.nextPendingChapter(storyId);
@@ -188,7 +202,20 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
         if (isStop(e)) throw e;
         lib.setFetchState(ch.id, "loi-tai", (e as Error).message);
         result = "loi-tai";
+        if (e instanceof SourceTransient) transient++;
+        else transient = 0;
+        o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
+        if (transient >= TRANSIENT_STREAK) {
+          // A long outage: stop here and leave the rest chua-tai, instead of turning the whole story into loi-tai.
+          const message = `Mất kết nối tới ${source.name}, bấm Tải tiếp để làm tiếp.`;
+          lib.setStoryFetchError(storyId, message);
+          stopped.add(source.id);
+          o.onEvent({ type: "story-error", slug, message });
+          return;
+        }
+        continue;
       }
+      transient = 0;
       o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
       if (result === "bi-khoa") {
         if (++streak >= LOCKED_STREAK) lib.markRestLocked(storyId, ch.position);

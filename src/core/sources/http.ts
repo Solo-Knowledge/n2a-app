@@ -167,8 +167,25 @@ export class PoliteClient {
     }
   }
 
-  /** One HTTP exchange inside a held lane: waits for the gap, applies the timeout, stamps the end time. */
+  /** One HTTP exchange; a network error or timeout is retried with the same backoff as 429/5xx, then SourceTransient. Never retries an abort. */
   private async exchange<T>(
+    lane: Lane,
+    url: string,
+    signal: AbortSignal | undefined,
+    read: (res: Response) => Promise<T>,
+  ): Promise<{ res: Response; value: T | undefined }> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.exchangeOnce(lane, url, signal, read);
+      } catch (e) {
+        if (!(e instanceof SourceTransient) || signal?.aborted || attempt >= this.backoff.length) throw e;
+        await this.sleep(this.backoff[attempt]!, signal);
+      }
+    }
+  }
+
+  /** One HTTP try inside a held lane: waits for the gap, applies the timeout, stamps the end time. */
+  private async exchangeOnce<T>(
     lane: Lane,
     url: string,
     signal: AbortSignal | undefined,

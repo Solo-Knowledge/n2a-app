@@ -303,7 +303,7 @@ main/ (app) ─▶ core/library (downloads.ts) ─▶ core/sources ─▶ core/t
 | Đường dẫn | Vai trò |
 |---|---|
 | `core/sources/types.ts` | Hợp đồng `Source` (`suggestions`, `search`, `story`, `toc`, `chapter`, `owns`), `StoryCard`, `StoryInfo`, `ChapterResult` (`ok` hoặc `locked`) |
-| `core/sources/http.ts` | `PoliteClient`: mỗi host một lượt một lúc, cách nhau 1 giây, theo `robots.txt` (lỗi tải robots không mở cửa), lùi lại 5/15/45/120 giây khi 429/5xx (`Retry-After` tối đa 120 giây), chặn chuyển hướng ra trang đăng nhập. `getBytes` kiểm loại và cỡ trước khi đọc thân |
+| `core/sources/http.ts` | `PoliteClient`: mỗi host một lượt một lúc, cách nhau 1 giây, theo `robots.txt` (lỗi tải robots không mở cửa: 5xx, lỗi mạng, hết giờ hoặc 429 thì thử lại rồi báo `SourceTransient`; 401/403 là `SourceRefused`; 404 và các 4xx khác coi như không cấm gì), lùi lại 5/15/45/120 giây (4 lần) khi lỗi mạng, hết giờ, 429 hoặc 5xx rồi mới `SourceTransient` (`Retry-After` tối đa 120 giây; huỷ thì không thử lại), chặn chuyển hướng ra trang đăng nhập. `getBytes` kiểm loại và cỡ trước khi đọc thân |
 | `core/sources/webnovel-vn.ts` | Nguồn webnovel.vn: đọc HTML bằng `node-html-parser`; thiếu selector bắt buộc thì ném `SourceLayoutChanged`, không trả danh sách rỗng |
 | `core/sources/config.ts` | Bật/tắt nguồn: `sources.<id>.enabled` trong `config.json` (thiếu = bật) |
 | `core/sources/index.ts` | `builtinSources(env)`; địa chỉ gốc thay được bằng `N2A_SOURCE_BASE_WEBNOVEL_VN` chỉ khi `N2A_E2E=1` |

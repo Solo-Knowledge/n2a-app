@@ -370,6 +370,10 @@ describe("rangeJobPreview", () => {
     expect(rangeJobPreview(five, "3", "3")).toEqual({ ok: true, todo: 0, done: 1 });
     expect(rangeJobPreview(five, "1", "5")).toEqual({ ok: true, todo: 4, done: 1 });
   });
+  test("chapters with no text yet are not counted as to make", () => {
+    const withFetch = five.map((c) => ({ ...c, fetch: c.position >= 4 ? ("chua-tai" as const) : null }));
+    expect(rangeJobPreview(withFetch, "1", "5")).toEqual({ ok: true, todo: 2, done: 1 });
+  });
   test("an empty, reversed, out of range or non-integer range is not ok", () => {
     for (const [from, to] of [["", "5"], ["0", "2"], ["3", "2"], ["1", "6"], ["1.5", "2"], ["1", ""], ["-1", "2"], ["1e0", "2"]]) {
       expect(rangeJobPreview(five, from, to), `${from}-${to}`).toEqual({ ok: false });

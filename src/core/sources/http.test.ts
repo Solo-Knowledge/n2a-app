@@ -140,6 +140,34 @@ describe("PoliteClient", () => {
     await expect(c.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
   });
 
+  test("a network error or timeout is retried with the backoff, then SourceTransient; an abort is not retried", async () => {
+    let fails = 2;
+    const flaky = rig((u) => {
+      if (u.endsWith("robots.txt")) return page(u);
+      if (fails-- > 0) throw new TypeError("fetch failed");
+      return new Response("ok");
+    });
+    expect((await flaky.client.getText(A, { priority: "interactive" })).text).toBe("ok");
+    expect(flaky.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000]);
+
+    const down = rig((u) => {
+      if (u.endsWith("robots.txt")) return page(u);
+      throw new TypeError("fetch failed");
+    });
+    await expect(down.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
+    expect(down.calls.filter((c) => c.url === A)).toHaveLength(5);
+    expect(down.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000, 45000, 120000]);
+
+    const ctl = new AbortController();
+    const aborted = rig((u) => {
+      if (u.endsWith("robots.txt")) return page(u);
+      ctl.abort();
+      throw Object.assign(new Error("a"), { name: "AbortError" });
+    });
+    await expect(aborted.client.getText(A, { priority: "interactive", signal: ctl.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(aborted.calls.filter((c) => c.url === A)).toHaveLength(1);
+  });
+
   test("robots.txt failures do not fail open", async () => {
     const withRobots = (r: () => Response | Promise<Response>) => rig((u) => (u.endsWith("robots.txt") ? r() : new Response("x")));
     const a = withRobots(() => new Response("", { status: 403 }));
@@ -149,6 +177,7 @@ describe("PoliteClient", () => {
     const b = withRobots(() => Promise.reject(new TypeError("fetch failed")));
     await expect(b.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
     expect(b.calls.every((c) => c.url.endsWith("robots.txt"))).toBe(true);
+    expect(b.calls).toHaveLength(5);
 
     const c = withRobots(() => new Response("", { status: 503 }));
     await expect(c.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);

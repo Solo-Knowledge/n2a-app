@@ -188,14 +188,15 @@ export function rangeToggle(selected: Set<number>, order: number[], anchor: numb
  * both ends included). Not ok when a box is empty or not a whole number, or the range is reversed or outside
  * 1..number of chapters. The core decides the exact list when the job is made.
  */
-export function rangeJobPreview(chapters: { position: number; state: string }[], from: string, to: string): { ok: false } | { ok: true; todo: number; done: number } {
+export function rangeJobPreview(chapters: { position: number; state: string; fetch?: string | null }[], from: string, to: string): { ok: false } | { ok: true; todo: number; done: number } {
   const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
   const f = whole(from);
   const t = whole(to);
   if (!(f >= 1 && t >= f && t <= chapters.length)) return { ok: false };
   const inRange = chapters.filter((c) => c.position >= f && c.position <= t);
   const done = inRange.filter((c) => c.state === "co-audio").length;
-  return { ok: true, todo: inRange.length - done, done };
+  const noText = inRange.filter((c) => c.state !== "co-audio" && c.fetch != null).length; // no text yet: the job leaves them out
+  return { ok: true, todo: inRange.length - done - noText, done };
 }
 
 /** What the story screen says after a job was made: its size, then what was left out and why. */

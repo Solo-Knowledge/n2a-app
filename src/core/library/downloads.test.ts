@@ -227,15 +227,63 @@ describe("runDownloads", () => {
     const first = run(c, [src]);
     await first.p;
     expect(c.lib.storyById(id).toc_done).toBe(0);
-    expect(c.lib.storyById(id).fetch_error).toBeNull();
+    expect(c.lib.storyById(id).fetch_error).toMatch(/tạm thời không phản hồi/);
     expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", id)!.n).toBe(8);
     expect(first.events.some((e) => e.type === "story-error")).toBe(true);
     expect(src.calls.chapter).toEqual([]);
+    // Persisted: the next run leaves the story alone until "Tải tiếp".
+    await run(c, [src]).p;
+    expect(src.calls.toc).toBe(1);
     fail = false;
+    c.lib.resumeFetch(c.lib.storyById(id).slug);
     await run(c, [src]).p;
     expect(c.lib.storyById(id).toc_done).toBe(1);
     expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", id)!.n).toBe(12);
     expect(c.lib.db.all("SELECT position FROM chapters WHERE story_id = ? ORDER BY position", id).map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  test("SourceNotFound in the toc also stops that story with a persisted error", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.tocFn = () => {
+      throw new SourceNotFound("Fake", "404");
+    };
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    expect(c.lib.storyById(id).fetch_error).toMatch(/không có trang này/);
+    expect(c.lib.storyById(id).toc_done).toBe(0);
+  });
+
+  test("TRANSIENT_STREAK chapters in a row lost to an unreachable source stop the story with a persisted message", async () => {
+    c = await makeLibrary();
+    const src = fakeSource("nguon");
+    src.name = "Nguồn thử";
+    src.chapterFn = async () => {
+      throw new SourceTransient("Fake", "mạng");
+    };
+    const id = await save(c, src, "a");
+    const { p, events } = run(c, [src]);
+    await p;
+    expect(src.calls.chapter).toEqual([1, 2, 3, 4, 5]);
+    expect(c.lib.storyById(id).fetch_error).toBe("Mất kết nối tới Nguồn thử, bấm Tải tiếp để làm tiếp.");
+    const st = states(c, id);
+    expect(st.filter((r) => r.f === "loi-tai")).toHaveLength(5);
+    expect(st.filter((r) => r.f === "chua-tai")).toHaveLength(7);
+    expect(events.filter((e) => e.type === "story-error")).toHaveLength(1);
+  });
+
+  test("a chapter that is not a transient failure resets the transient streak", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.chapterFn = async (n) => {
+      if (n === 5) return { kind: "ok", text: "ngắn" }; // content-check failure, not an outage
+      if (n <= 8) throw new SourceTransient("Fake", "mạng");
+      return { kind: "ok", text: LONG };
+    };
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    expect(c.lib.storyById(id).fetch_error).toBeNull();
+    expect(src.calls.chapter).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 
   test("two stories are done oldest first; events come in order and end with idle", async () => {

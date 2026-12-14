@@ -996,7 +996,8 @@ export class Library {
    * Returns false, writing nothing, when the chapter or its story was deleted meanwhile.
    */
   async storeFetchedText(chapterId: number, text: string): Promise<boolean> {
-    const ch = this.db.get("SELECT id, story_id FROM chapters WHERE id = ?", chapterId);
+    // fetch_state NULL = the chapter already has text (e.g. the user uploaded it): a late download never replaces it.
+    const ch = this.db.get("SELECT id, story_id FROM chapters WHERE id = ? AND fetch_state IS NOT NULL", chapterId);
     const story = ch && this.db.get("SELECT slug FROM stories WHERE id = ?", ch.story_id);
     if (!ch || !story) return false;
     const slug = story.slug as string;
@@ -1011,11 +1012,12 @@ export class Library {
       throw e;
     }
     const r = this.db.run(
-      "UPDATE chapters SET text_hash = ?, fetch_state = NULL, fetch_error = NULL, fetched_at = ?, updated_at = ? WHERE id = ?",
+      "UPDATE chapters SET text_hash = ?, fetch_state = NULL, fetch_error = NULL, fetched_at = ?, updated_at = ? WHERE id = ? AND fetch_state IS NOT NULL",
       sha256(text), this.now(), this.now(), chapterId,
     );
     if (r.changes === 0) {
-      await this.doRm(this.textPath(slug, chapterId)).catch(() => {});
+      // The chapter is gone, or got text meanwhile (then the file is the user's, keep it).
+      if (!this.db.get("SELECT 1 FROM chapters WHERE id = ?", chapterId)) await this.doRm(this.textPath(slug, chapterId)).catch(() => {});
       return false;
     }
     return true;
