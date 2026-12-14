@@ -1,0 +1,268 @@
+// runDownloads (spec phase 6a, 4.4): table of contents, text, locked streak, errors, abort.
+import { existsSync } from "node:fs";
+import { afterEach, describe, expect, test } from "vitest";
+import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
+import type { PoliteClient } from "../sources/http";
+import type { ChapterResult, Source, SourceCtx, StoryInfo, TocEntry } from "../sources/types";
+import { acceptChapterText, type DownloadEvent, LOCKED_STREAK, runDownloads } from "./downloads";
+import { type Ctx, makeLibrary } from "./test-helpers";
+
+let c: Ctx | undefined;
+afterEach(async () => {
+  await c?.cleanup();
+  c = undefined;
+});
+
+const LONG = "Đây là một câu khá dài của truyện giả để đủ độ dài. ".repeat(10);
+const chUrl = (n: number) => `https://example.test/c/${n}`;
+const fakeInfo = (url: string): StoryInfo => ({ url, name: url, genres: [], chapters: 12, chaptersApprox: false });
+
+type Fake = Source & { calls: { chapter: number[]; toc: number; ctxs: SourceCtx[] }; chapterFn: (n: number, ctx: SourceCtx) => Promise<ChapterResult>; tocFn: (page: number) => void };
+function fakeSource(id = "fake-src"): Fake {
+  const f: Fake = {
+    id, name: id, home: "https://example.test", owns: () => true,
+    suggestions: async () => [], search: async () => [], story: async (u) => fakeInfo(u),
+    calls: { chapter: [], toc: 0, ctxs: [] },
+    tocFn: () => {},
+    chapterFn: async (n) => (n <= 6 ? { kind: "ok", text: LONG } : { kind: "locked" }),
+    toc: async (_u, ctx, onPage) => {
+      f.calls.toc++;
+      f.calls.ctxs.push(ctx);
+      for (let p = 1; p <= 3; p++) {
+        f.tocFn(p);
+        const es: TocEntry[] = [1, 2, 3, 4].map((i) => ({ url: chUrl((p - 1) * 4 + i), title: `Hồi ${(p - 1) * 4 + i}`, index: (p - 1) * 4 + i }));
+        await onPage(es, p, 3);
+      }
+    },
+    chapter: async (url, ctx) => {
+      const n = Number(url.split("/").pop());
+      f.calls.chapter.push(n);
+      f.calls.ctxs.push(ctx);
+      return f.chapterFn(n, ctx);
+    },
+  };
+  return f;
+}
+
+async function save(ctx: Ctx, src: Source, name: string): Promise<number> {
+  const added = await ctx.lib.addStory({ name, sourceUrl: `https://example.test/${name}`, source: src.id });
+  return ctx.lib.storyRow(added.slug).id as number;
+}
+const run = (ctx: Ctx, srcs: Source[], o: { enabled?: (id: string) => boolean; signal?: AbortSignal } = {}) => {
+  const events: DownloadEvent[] = [];
+  const p = runDownloads(ctx.lib, { sources: srcs, http: {} as PoliteClient, enabled: o.enabled ?? (() => true), signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e) });
+  return { p, events };
+};
+const states = (ctx: Ctx, id: number) => ctx.lib.db.all("SELECT fetch_state AS f, fetched_at AS t, fetch_error AS e FROM chapters WHERE story_id = ? ORDER BY position", id);
+
+describe("acceptChapterText", () => {
+  test("accepts enough text and gives a reason for short or empty text", () => {
+    expect(acceptChapterText(LONG)).toBeNull();
+    expect(acceptChapterText("ngắn")).toMatch(/quá ngắn/);
+    expect(acceptChapterText("  \n ")).toMatch(/không có nội dung/);
+    expect(acceptChapterText("a ".repeat(299))).not.toBeNull();
+    expect(acceptChapterText("a ".repeat(300))).toBeNull();
+  });
+});
+
+describe("runDownloads", () => {
+  test("downloads toc then text, marks 5 locked in a row then infers the rest", async () => {
+    c = await makeLibrary({ now: () => 1000 });
+    c.lib.setSettings({ autoJob: true });
+    const src = fakeSource();
+    const id = await save(c, src, "a");
+    const { p, events } = run(c, [src]);
+    await p;
+    const st = states(c, id);
+    expect(st).toHaveLength(12);
+    expect(st.slice(0, 6).every((r) => r.f === null)).toBe(true);
+    expect(st.slice(6, 11).every((r) => r.f === "bi-khoa" && r.t !== null)).toBe(true);
+    expect(st[11]).toMatchObject({ f: "bi-khoa", t: null });
+    expect(src.calls.chapter).toHaveLength(11);
+    expect(LOCKED_STREAK).toBe(5);
+    expect(c.lib.storyById(id).toc_done).toBe(1);
+    expect(existsSync(c.lib.textPath("a", c.lib.db.get("SELECT id FROM chapters WHERE story_id = ? AND position = 1", id)!.id as number))).toBe(true);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM jobs")!.n).toBe(0);
+    expect(src.calls.ctxs.every((x) => x.priority === "background")).toBe(true);
+    expect(events.at(-1)).toEqual({ type: "idle" });
+  });
+
+  test("a locked chapter between ok ones resets the streak", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.chapterFn = async (n) => (n % 3 === 0 ? { kind: "locked" } : { kind: "ok", text: LONG });
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    expect(src.calls.chapter).toHaveLength(12);
+    expect(states(c, id).filter((r) => r.f === "bi-khoa")).toHaveLength(4);
+  });
+
+  test("the content check turns a short text into loi-tai with a reason and goes on", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.chapterFn = async (n) => ({ kind: "ok", text: n === 2 ? "ngắn" : LONG });
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    const st = states(c, id);
+    expect(st[1]).toMatchObject({ f: "loi-tai" });
+    expect(st[1].e).toMatch(/quá ngắn/);
+    expect(st[2].f).toBeNull();
+    expect(st.filter((r) => r.f === "loi-tai")).toHaveLength(1);
+  });
+
+  test("SourceNotFound and SourceTransient after retries give loi-tai and go on", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.chapterFn = async (n) => {
+      if (n === 1) throw new SourceNotFound("Fake", "404");
+      if (n === 2) throw new SourceTransient("Fake", "mạng");
+      return { kind: "ok", text: LONG };
+    };
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    const st = states(c, id);
+    expect([st[0].f, st[1].f, st[2].f]).toEqual(["loi-tai", "loi-tai", null]);
+    expect(st[0].e).toBeTruthy();
+    expect(c.lib.storyById(id).fetch_error).toBeNull();
+  });
+
+  test("SourceRefused stops the story with fetch_error, the chapter stays chua-tai, and no further request goes to that source", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.chapterFn = async (n) => {
+      if (n === 3) throw new SourceRefused("Fake", "403");
+      return { kind: "ok", text: LONG };
+    };
+    const a = await save(c, src, "a");
+    const b = await save(c, src, "b");
+    const { p, events } = run(c, [src]);
+    await p;
+    expect(src.calls.chapter).toEqual([1, 2, 3]);
+    expect(src.calls.toc).toBe(1);
+    expect(c.lib.storyById(a).fetch_error).toMatch(/từ chối/);
+    expect(states(c, a)[2].f).toBe("chua-tai");
+    expect(c.lib.storyById(b).toc_done).toBe(0);
+    expect(events.filter((e) => e.type === "story-error")).toHaveLength(1);
+  });
+
+  test("SourceLayoutChanged in the toc stops the source for the run", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.tocFn = () => {
+      throw new SourceLayoutChanged("Fake");
+    };
+    const a = await save(c, src, "a");
+    await save(c, src, "b");
+    await run(c, [src]).p;
+    expect(src.calls.toc).toBe(1);
+    expect(c.lib.storyById(a).fetch_error).toMatch(/giao diện/);
+  });
+
+  test("a disabled source is not called", async () => {
+    c = await makeLibrary();
+    const on = fakeSource("on");
+    const off = fakeSource("off");
+    await save(c, on, "a");
+    const b = await save(c, off, "b");
+    await run(c, [on, off], { enabled: (id) => id === "on" }).p;
+    expect(off.calls.toc).toBe(0);
+    expect(off.calls.chapter).toEqual([]);
+    expect(c.lib.storyById(b).toc_done).toBe(0);
+    expect(on.calls.toc).toBe(1);
+  });
+
+  test("aborting mid-chapter leaves it chua-tai and writes nothing", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    const ac = new AbortController();
+    src.chapterFn = async (n, ctx) => {
+      if (n < 3) return { kind: "ok", text: LONG };
+      return new Promise<ChapterResult>((_, rej) => {
+        ctx.signal!.addEventListener("abort", () => rej(new Error("aborted")));
+        ac.abort();
+      });
+    };
+    const id = await save(c, src, "a");
+    const { p, events } = run(c, [src], { signal: ac.signal });
+    await p;
+    const st = states(c, id);
+    expect([st[0].f, st[1].f, st[2].f, st[3].f]).toEqual([null, null, "chua-tai", "chua-tai"]);
+    expect(st[2]).toMatchObject({ t: null, e: null });
+    const third = c.lib.db.get("SELECT id FROM chapters WHERE story_id = ? AND position = 3", id)!.id as number;
+    expect(existsSync(c.lib.textPath("a", third))).toBe(false);
+    expect(events.some((e) => e.type === "idle")).toBe(false);
+    expect(events.some((e) => e.type === "story-error")).toBe(false);
+  });
+
+  test("a story deleted mid-download is skipped without writing", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    let deleted = false;
+    src.chapterFn = async (n) => {
+      if (n === 2 && !deleted) {
+        deleted = true;
+        await c!.lib.deleteStory("a");
+      }
+      return { kind: "ok", text: LONG };
+    };
+    await save(c, src, "a");
+    const b = await save(c, src, "b");
+    const { p, events } = run(c, [src]);
+    await p;
+    expect(existsSync(c.lib.storyDir("a"))).toBe(false);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM stories WHERE slug = 'a'")!.n).toBe(0);
+    expect(events.some((e) => e.type === "story-error")).toBe(false);
+    expect(states(c, b).slice(0, 6).every((r) => r.f === null)).toBe(true);
+    expect(events.at(-1)).toEqual({ type: "idle" });
+  });
+
+  test("a transient failure in the toc keeps toc_done 0 and a rerun adds no duplicates", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    let fail = true;
+    src.tocFn = (p) => {
+      if (fail && p === 3) throw new SourceTransient("Fake", "mạng");
+    };
+    const id = await save(c, src, "a");
+    const first = run(c, [src]);
+    await first.p;
+    expect(c.lib.storyById(id).toc_done).toBe(0);
+    expect(c.lib.storyById(id).fetch_error).toBeNull();
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", id)!.n).toBe(8);
+    expect(first.events.some((e) => e.type === "story-error")).toBe(true);
+    expect(src.calls.chapter).toEqual([]);
+    fail = false;
+    await run(c, [src]).p;
+    expect(c.lib.storyById(id).toc_done).toBe(1);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", id)!.n).toBe(12);
+    expect(c.lib.db.all("SELECT position FROM chapters WHERE story_id = ? ORDER BY position", id).map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  test("two stories are done oldest first; events come in order and end with idle", async () => {
+    let t = 1000;
+    c = await makeLibrary({ now: () => t++ });
+    const src = fakeSource();
+    src.chapterFn = async () => ({ kind: "ok", text: LONG });
+    await save(c, src, "a");
+    await save(c, src, "b");
+    const { p, events } = run(c, [src]);
+    await p;
+    const kinds = events.map((e) => (e.type === "story-start" ? `${e.type}:${e.slug}:${e.phase}` : e.type === "story-done" ? `${e.type}:${e.slug}` : e.type));
+    expect(kinds.filter((k) => k.startsWith("story-"))).toEqual(["story-start:a:toc", "story-start:a:text", "story-done:a", "story-start:b:toc", "story-start:b:text", "story-done:b"]);
+    expect(kinds.at(-1)).toBe("idle");
+    expect(events.filter((e) => e.type === "toc-page")).toHaveLength(6);
+    expect(events.filter((e) => e.type === "chapter-done")).toHaveLength(24);
+    expect(kinds.indexOf("story-done:a")).toBeLessThan(kinds.indexOf("story-start:b:toc"));
+  });
+
+  test("autoJob on: still no job after a full download", async () => {
+    c = await makeLibrary();
+    c.lib.setSettings({ autoJob: true });
+    const src = fakeSource();
+    src.chapterFn = async () => ({ kind: "ok", text: LONG });
+    await save(c, src, "a");
+    await run(c, [src]).p;
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM jobs")!.n).toBe(0);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM job_items")!.n).toBe(0);
+  });
+});

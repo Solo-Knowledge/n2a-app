@@ -906,7 +906,7 @@ export class Library {
         const titleChanged = title !== undefined && title !== ex.title;
         if (contentChanged) {
           await this.writeText(slug, ex.id, text);
-          this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ? WHERE id = ?", hash, this.now(), ex.id);
+          this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ?, fetch_state = NULL, fetch_error = NULL WHERE id = ?", hash, this.now(), ex.id);
         }
         if (titleChanged) {
           this.db.run("UPDATE chapters SET title = ?, updated_at = ? WHERE id = ?", title!, this.now(), ex.id);
@@ -1009,7 +1009,7 @@ export class Library {
   }
 
   setFetchState(chapterId: number, state: "bi-khoa" | "loi-tai", error?: string): void {
-    this.db.run("UPDATE chapters SET fetch_state = ?, fetch_error = ?, fetched_at = ? WHERE id = ?", state, state === "loi-tai" ? (error ?? null) : null, this.now(), chapterId);
+    this.db.run("UPDATE chapters SET fetch_state = ?, fetch_error = ?, fetched_at = ? WHERE id = ? AND fetch_state IS NOT NULL", state, state === "loi-tai" ? (error ?? null) : null, this.now(), chapterId);
   }
 
   /** Marks the `chua-tai` chapters after `afterPosition` as locked without opening them (`fetched_at` NULL = inferred). */

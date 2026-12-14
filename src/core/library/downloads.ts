@@ -1,10 +1,12 @@
-// Saving a story from a source into the library (spec phase 6a, 4.5). `runDownloads` joins this file in the next task.
+// Saving a story from a source (spec phase 6a, 4.5) and the background download of its table of contents and text (4.4).
 import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isWebp, webpToPng } from "../media/ffmpeg";
+import { SourceLayoutChanged, SourceRefused } from "../sources/errors";
+import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx } from "../sources/types";
-import type { Library } from "./library";
+import { type Library, normalizeStoredText } from "./library";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
 async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[]): Promise<string> {
@@ -56,5 +58,151 @@ export async function saveFromSource(
     return { slug: added.slug, created: true, warnings: [...warnings, ...added.warnings] };
   } finally {
     for (const f of written) await rm(f, { force: true }).catch(() => {});
+  }
+}
+
+export type DownloadEvent =
+  | { type: "story-start"; slug: string; phase: "toc" | "text" }
+  | { type: "toc-page"; slug: string; page: number; pages: number }
+  | { type: "chapter-start"; slug: string; chapterId: number }
+  | { type: "chapter-done"; slug: string; chapterId: number; result: "ok" | "bi-khoa" | "loi-tai" }
+  | { type: "story-error"; slug: string; message: string }
+  | { type: "story-done"; slug: string }
+  | { type: "idle" };
+
+/** Consecutive locked chapters after which the rest of the story is taken as locked without opening it. */
+export const LOCKED_STREAK = 5;
+/** Fewest non-whitespace characters a downloaded chapter must have. */
+export const MIN_CHAPTER_CHARS = 300;
+
+/** null = the text is accepted; otherwise the reason it becomes `loi-tai`. */
+export function acceptChapterText(text: string): string | null {
+  const n = text.normalize("NFC").replace(/\s/g, "").length;
+  if (n === 0) return "Trang không có nội dung chương.";
+  if (n < MIN_CHAPTER_CHARS) return `Nội dung quá ngắn (${n} ký tự, cần ít nhất ${MIN_CHAPTER_CHARS}).`;
+  return null;
+}
+
+type RunOptions = {
+  sources: Source[];
+  http: PoliteClient;
+  enabled: (sourceId: string) => boolean;
+  signal: AbortSignal;
+  onEvent: (e: DownloadEvent) => void;
+};
+type Work = ReturnType<Library["downloadWork"]>[number];
+
+const storyExists = (lib: Library, id: number) => !!lib.db.get("SELECT 1 FROM stories WHERE id = ?", id);
+const isStop = (e: unknown) => e instanceof SourceRefused || e instanceof SourceLayoutChanged;
+
+/** Locked chapters right before `position`, so a resumed run keeps counting the streak. */
+function lockedBefore(lib: Library, storyId: number, position: number): number {
+  let n = 0;
+  for (const r of lib.db.all("SELECT fetch_state AS f FROM chapters WHERE story_id = ? AND position < ? ORDER BY position DESC LIMIT ?", storyId, position, LOCKED_STREAK)) {
+    if (r.f !== "bi-khoa") break;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Downloads, oldest story first, the contents and the text of the stories saved from a source, until nothing is left
+ * to do; then emits `idle`. Never creates a job. A story deleted meanwhile is skipped; an abort leaves the chapter in
+ * hand `chua-tai` and writes nothing.
+ */
+export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
+  const ctx: SourceCtx = { http: o.http, signal: o.signal, priority: "background" };
+  const stopped = new Set<string>(); // sources that refused this run
+  const skipped = new Set<number>(); // stories given up this run
+  for (;;) {
+    if (o.signal.aborted) return;
+    const w = lib
+      .downloadWork()
+      .find((x) => !stopped.has(x.source) && !skipped.has(x.storyId) && o.enabled(x.source) && o.sources.some((s) => s.id === x.source));
+    if (!w) break;
+    const source = o.sources.find((s) => s.id === w.source)!;
+    skipped.add(w.storyId); // a story is taken once per run; what is left is for the next run
+    try {
+      await downloadStory(lib, source, w, ctx, o, stopped);
+    } catch (e) {
+      if (o.signal.aborted) return;
+      if (!storyExists(lib, w.storyId)) continue;
+      o.onEvent({ type: "story-error", slug: w.slug, message: (e as Error).message });
+    }
+  }
+  if (!o.signal.aborted) o.onEvent({ type: "idle" });
+}
+
+async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: RunOptions, stopped: Set<string>): Promise<void> {
+  const { slug, storyId } = w;
+  const fail = (e: unknown) => {
+    lib.setStoryFetchError(storyId, (e as Error).message);
+    stopped.add(source.id);
+    o.onEvent({ type: "story-error", slug, message: (e as Error).message });
+  };
+  try {
+    if (!w.tocDone) {
+      o.onEvent({ type: "story-start", slug, phase: "toc" });
+      await source.toc(w.sourceUrl, ctx, async (entries, page, pages) => {
+        if (o.signal.aborted) return;
+        if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
+        lib.appendTocEntries(storyId, entries);
+        o.onEvent({ type: "toc-page", slug, page, pages });
+      });
+      if (o.signal.aborted || !storyExists(lib, storyId)) return;
+      lib.markTocDone(storyId);
+    }
+    if (!lib.nextPendingChapter(storyId)) {
+      o.onEvent({ type: "story-done", slug });
+      return;
+    }
+    o.onEvent({ type: "story-start", slug, phase: "text" });
+    let streak: number | null = null;
+    for (;;) {
+      if (o.signal.aborted || !storyExists(lib, storyId)) return;
+      const ch = lib.nextPendingChapter(storyId);
+      if (!ch) break;
+      streak ??= lockedBefore(lib, storyId, ch.position);
+      o.onEvent({ type: "chapter-start", slug, chapterId: ch.id });
+      let result: "ok" | "bi-khoa" | "loi-tai";
+      try {
+        const r = await source.chapter(ch.sourceUrl, ctx);
+        if (o.signal.aborted) return;
+        if (r.kind === "locked") {
+          lib.setFetchState(ch.id, "bi-khoa");
+          result = "bi-khoa";
+        } else {
+          const text = normalizeStoredText(r.text);
+          const why = acceptChapterText(text);
+          if (why) {
+            lib.setFetchState(ch.id, "loi-tai", why);
+            result = "loi-tai";
+          } else if (await lib.storeFetchedText(ch.id, text)) {
+            result = "ok";
+          } else {
+            return; // the story was deleted meanwhile
+          }
+        }
+      } catch (e) {
+        if (o.signal.aborted) return;
+        if (isStop(e)) throw e;
+        lib.setFetchState(ch.id, "loi-tai", (e as Error).message);
+        result = "loi-tai";
+      }
+      o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
+      if (result === "bi-khoa") {
+        if (++streak >= LOCKED_STREAK) lib.markRestLocked(storyId, ch.position);
+      } else if (result === "ok") {
+        streak = 0;
+      }
+    }
+    o.onEvent({ type: "story-done", slug });
+  } catch (e) {
+    if (o.signal.aborted) return;
+    if (isStop(e)) {
+      if (storyExists(lib, storyId)) fail(e);
+      return;
+    }
+    throw e;
   }
 }

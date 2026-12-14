@@ -196,4 +196,26 @@ describe("chapters from a source", () => {
     await c.lib.setStory(n.slug, { sourceUrl: "https://x.test/" });
     expect(c.lib.storyRow(n.slug).source_url).toBe("https://x.test/");
   });
+
+  test("setFetchState leaves a chapter that has text alone", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = c.lib.db.all("SELECT id FROM chapters WHERE story_id = ?", s.id).map((r) => r.id as number);
+    expect(await c.lib.storeFetchedText(a, "Nội dung chương một.")).toBe(true);
+    c.lib.setFetchState(a, "loi-tai", "muộn");
+    expect(c.lib.chapterRow(a)).toMatchObject({ fetch_state: null, fetch_error: null });
+  });
+
+  test("addChapter by sourceUrl on a chapter without text gives it text and clears fetch_state", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    c.lib.markTocDone(s.id);
+    const [a] = c.lib.db.all("SELECT id FROM chapters WHERE story_id = ?", s.id).map((r) => r.id as number);
+    c.lib.setFetchState(a, "loi-tai", "x");
+    const file = await textFile(c.dir, "n.txt", chapterText(1));
+    await c.lib.addChapter(s.slug, { input: file, sourceUrl: "https://example.test/c/1" });
+    expect(c.lib.chapterRow(a)).toMatchObject({ fetch_state: null, fetch_error: null });
+  });
 });
