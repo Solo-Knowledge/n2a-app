@@ -1384,6 +1384,15 @@ describe("discover", () => {
     expect(await call("savedSourceUrls")).toEqual([`${ROOT}a/`]);
   });
 
+  test("storiesBySource counts the stories of each source", async () => {
+    expect(await call("storiesBySource")).toEqual({}); // no library yet
+    await call("chooseLibrary", join(dir, "lib"));
+    await call("addStory", { name: "Thường" });
+    hold(src);
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    expect(await call("storiesBySource")).toEqual({ fake: 1 });
+  });
+
   test("disabling the source hides it from search and stops its downloads; enabling resumes", async () => {
     await call("chooseLibrary", join(dir, "lib"));
     hold(src);

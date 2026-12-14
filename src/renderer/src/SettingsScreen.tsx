@@ -1,26 +1,98 @@
 import { Download, FolderOpen, Plus, Star, Trash2, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
 import { ImageProviderDialog } from "./ImageProviderDialog";
 import { ImportSettingsDialog } from "./ImportSettingsDialog";
+import { FilterTabs, PageHead, StatusDot } from "./kit";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
-import { fmtBytes, Pill, useUi } from "./ui";
+import { fmtBytes, useUi } from "./ui";
 import { aiGroupNote, aiUse, providerStatus, voiceLabel } from "./view";
+
+type Kind = "tts" | "image" | "text";
+const vn = (n: number) => n.toLocaleString("vi-VN");
+const SECTIONS = [
+  { id: "set-read", label: "Đọc mặc định" },
+  { id: "set-providers", label: "Provider" },
+  { id: "set-sources", label: "Nguồn truyện" },
+  { id: "set-library", label: "Thư viện & bộ nhớ" },
+  { id: "set-backup", label: "Sao lưu & chuyển máy" },
+];
+const KINDS: { id: Kind; label: string; add: string; empty: string }[] = [
+  { id: "tts", label: "Đọc (TTS)", add: "Thêm provider TTS", empty: "Chưa có provider đọc nào." },
+  { id: "image", label: "Tạo ảnh", add: "Thêm provider ảnh", empty: "Chưa có provider tạo ảnh nào." },
+  { id: "text", label: "Văn bản", add: "Thêm provider văn bản", empty: "Chưa có provider văn bản nào." },
+];
+
+/** The section of the table of contents to highlight: the first one in view, or the last when the page is at its end. */
+function useActiveSection(): [string, (id: string) => void] {
+  const [active, setActive] = useState(SECTIONS[0].id);
+  useEffect(() => {
+    const inView = new Set<string>();
+    const first = SECTIONS[0].id;
+    const last = SECTIONS[SECTIONS.length - 1].id;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) e.intersectionRatio >= 0.6 ? inView.add(e.target.id) : inView.delete(e.target.id);
+        const next = inView.has(last) && !inView.has(first) ? last : SECTIONS.find((s) => inView.has(s.id))?.id;
+        if (next) setActive(next);
+      },
+      { threshold: [0, 0.6] },
+    );
+    for (const s of SECTIONS) {
+      const el = document.getElementById(s.id);
+      if (el) seen.observe(el);
+    }
+    return () => seen.disconnect();
+  }, []);
+  const go = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ block: "start" });
+    setActive(id);
+  };
+  return [active, go];
+}
+
+function Card({ id, title, head, children }: { id: string; title: string; head?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} className="surface settings-section">
+      <div className="section-head">
+        <h2>{title}</h2>
+        {head}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** One setting: its name and explanation on the left, the control on the right. */
+function Row({ name, note, children, source }: { name: ReactNode; note?: ReactNode; children?: ReactNode; source?: string }) {
+  return (
+    <div className="set-row" data-source={source}>
+      <div className="set-name">
+        {name}
+        {note && <small>{note}</small>}
+      </div>
+      {children && <div className="set-control">{children}</div>}
+    </div>
+  );
+}
 
 export function SettingsScreen({ state, onLibraryChange }: { state: AppState; onLibraryChange: () => void }) {
   const { notify, confirm } = useUi();
   const { data: d, reload } = useLive(() => api.settings(), []);
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
   const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
+  const { data: perSource } = useLive(() => api.storiesBySource(), []);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), [], { queue: false });
   const [rate, setRate] = useState("");
   const [keepHours, setKeepHours] = useState("");
   // The latest connection test of each provider in this session: shown on its row, never saved.
   const [tests, setTests] = useState<Record<string, "ok" | "fail">>({});
   // The open provider box: `id` null = adding a new one of that kind.
-  const [editing, setEditing] = useState<{ kind: "tts" | "image" | "text"; id: string | null } | null>(null);
+  const [editing, setEditing] = useState<{ kind: Kind; id: string | null } | null>(null);
+  const [kind, setKind] = useState<Kind>("tts");
+  const [active, goTo] = useActiveSection();
   const [removing, setRemoving] = useState<string | null>(null);
   const [importing, setImporting] = useState<Awaited<ReturnType<typeof api.previewImportSettings>>>(null);
   useEffect(() => {
@@ -117,109 +189,128 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
       await api.setAiChoice(slot, p.id);
       reloadProviders();
     });
-  const rows = (kind: "tts" | "image" | "text") =>
-    providers
-      ?.filter((p) => p.kind === kind)
-      .map((p) => {
-        const use = aiUse(kind);
-        return (
-        <li key={p.id} className={use ? "provider-row ai" : "provider-row"} data-provider={p.id}>
+  const rows = providers
+    ?.filter((p) => p.kind === kind)
+    .map((p) => {
+      const use = aiUse(kind);
+      const badge = providerStatus(p, tests[p.id]);
+      return (
+        <li key={p.id} className="provider-row" data-provider={p.id}>
           <span className="provider-name">
             {p.label}
             {p.builtin && <span className="muted"> (miễn phí)</span>}
           </span>
-          <Pill badge={providerStatus(p, tests[p.id])} />
-          {use &&
-            (p.usedFor === use.slot ? (
+          <StatusDot tone={badge.tone === "err" ? "err" : "ok"}>{badge.text}</StatusDot>
+          {use ? (
+            p.usedFor === use.slot ? (
               <span className="ai-use"><Star size={14} className="star" />{use.label}</span>
             ) : (
               <button className="sm" onClick={() => choose(use.slot, p)}>{use.label}</button>
-            ))}
+            )
+          ) : (
+            d?.provider === p.id && <span className="ai-use"><Star size={14} className="star" />Giọng mặc định</span>
+          )}
           <span className="provider-actions">
-            <button onClick={() => setEditing({ kind, id: p.id })}>{p.builtin ? "Giọng" : "Sửa"}</button>
+            <button className="sm" onClick={() => setEditing({ kind, id: p.id })}>{p.builtin ? "Giọng" : "Sửa"}</button>
             {!p.builtin && (
-              <button className="danger" onClick={() => (kind === "tts" ? setRemoving(p.id) : removeAi(p))}>
+              <button className="sm danger" onClick={() => (kind === "tts" ? setRemoving(p.id) : removeAi(p))}>
                 <Trash2 size={14} />Xóa
               </button>
             )}
           </span>
         </li>
-        );
-      });
-  const images = rows("image");
-  const texts = rows("text");
-  const note = (kind: "image" | "text") => {
-    const n = aiGroupNote(providers ?? [], kind);
-    return n && <p className="warn-text">{n}</p>;
-  };
+      );
+    });
+  const current = KINDS.find((k) => k.id === kind)!;
+  const note = kind === "tts" ? null : aiGroupNote(providers ?? [], kind);
+  const path = state.kind === "ready" ? state.path : "";
 
   return (
     <main>
-      <div className="screen-head"><h1>Cài đặt</h1></div>
-      <section className="surface settings-section">
-        <h2>Giọng mặc định</h2>
-        <p>{d ? voiceLabel(d.provider, d.voice, labels) : "…"}</p>
-        <p className="muted">Để đổi giọng, mở một provider ở mục dưới, chọn giọng rồi bấm “Đặt giọng đã chọn làm mặc định”.</p>
-        <label className="field"><span>Tốc độ</span><input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" /></label>
-        <div className="actions"><button className="primary" onClick={save}>Lưu</button></div>
-        <label className="check">
-          <input type="checkbox" checked={d?.autoJob ?? true} onChange={(e) => guard(async () => (await api.setAutoJob(e.target.checked), reload()))} /> Tự tạo job cho chương mới
-        </label>
-      </section>
-      <section className="surface settings-section">
-        <div className="section-head">
-          <h2>Provider đọc (TTS)</h2>
-          <button onClick={() => setEditing({ kind: "tts", id: null })}><Plus size={15} />Thêm provider TTS</button>
+      <PageHead title="Cài đặt" sub={path && `Thư viện: ${path}`} />
+      <div className="settings-layout">
+        <nav className="settings-toc" aria-label="Mục cài đặt">
+          {SECTIONS.map((s) => (
+            <button key={s.id} aria-current={s.id === active || undefined} onClick={() => goTo(s.id)}>{s.label}</button>
+          ))}
+        </nav>
+        <div className="settings-cards">
+          <Card id="set-read" title="Đọc mặc định">
+            <Row name="Giọng" note={d ? voiceLabel(d.provider, d.voice, labels) : "…"}>
+              <button className="sm" disabled={!d} onClick={() => d && (setKind("tts"), setEditing({ kind: "tts", id: d.provider }))}>Đổi giọng…</button>
+            </Row>
+            <Row name="Tốc độ" note="Đổi tốc độ làm audio đã có bị đánh dấu cũ (lệch).">
+              <input className="set-number" aria-label="Tốc độ" value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" />
+              <button className="primary sm" onClick={save}>Lưu</button>
+            </Row>
+            <Row name="Tự tạo job cho chương mới">
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                aria-label="Tự tạo job cho chương mới"
+                checked={d?.autoJob ?? true}
+                onChange={(e) => guard(async () => (await api.setAutoJob(e.target.checked), reload()))}
+              />
+            </Row>
+          </Card>
+          <Card
+            id="set-providers"
+            title="Provider"
+            head={
+              <button className="sm" aria-label={current.add} onClick={() => setEditing({ kind, id: null })}>
+                <Plus size={15} />Thêm
+              </button>
+            }
+          >
+            <FilterTabs value={kind} onChange={setKind} options={KINDS.map((k) => ({ id: k.id, label: k.label, count: providers?.filter((p) => p.kind === k.id).length }))} />
+            {rows && rows.length > 0 ? <ul className="provider-list">{rows}</ul> : providers && <p className="muted">{current.empty}</p>}
+            {note && <p className="warn-text">{note}</p>}
+          </Card>
+          <Card id="set-sources" title="Nguồn truyện">
+            <p className="muted">Các nguồn trong tab Discover. Tắt một nguồn thì không tìm, không đề xuất và không tải chương từ nguồn đó nữa.</p>
+            {sources?.map((s) => (
+              <Row key={s.id} source={s.id} name={s.name} note={perSource && `${vn(perSource[s.id] ?? 0)} truyện trong thư viện`}>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  aria-label={s.name}
+                  checked={s.enabled}
+                  onChange={(e) => guard(async () => (await api.setSourceEnabled(s.id, e.target.checked), reloadSources()))}
+                />
+              </Row>
+            ))}
+          </Card>
+          <Card id="set-library" title="Thư viện & bộ nhớ">
+            <Row name="Thư mục thư viện" note={path}>
+              <button className="sm" aria-label="Đổi thư viện" onClick={change}><FolderOpen size={15} />Đổi…</button>
+            </Row>
+            <Row name="Giữ file tạm (giờ)" note="Giọng đã đọc được giữ lại sau khi render để render lại không phải đọc lại. Tính từ lần cuối chương được dùng đến; 0 là không giữ.">
+              <input className="set-number" aria-label="Giữ file tạm (giờ)" value={keepHours} onChange={(e) => setKeepHours(e.target.value)} inputMode="numeric" />
+              <button className="primary sm" onClick={saveKeepHours}>Lưu</button>
+            </Row>
+            <Row
+              name="Cache giọng đọc"
+              note={cache ? `${fmtBytes(cache.freedBytes)} · ${vn(cache.removable)} chương${cache.active > 0 ? ` · ${cache.active} chương đang xử lý được giữ lại` : ""}` : "…"}
+            >
+              <button className="sm" onClick={clean} disabled={!cache || cache.removable === 0}>
+                <Trash2 size={15} />
+                {cache && cache.removable > 0 ? `Dọn ${fmtBytes(cache.freedBytes)}` : "Dọn cache"}
+              </button>
+            </Row>
+          </Card>
+          <Card id="set-backup" title="Sao lưu và chuyển máy">
+            <Row
+              name="Xuất / nhập cài đặt"
+              note="Provider, lựa chọn AI và giọng mặc định trong một file, nhập lại ở máy khác. File không chứa key API: phải nhập lại key ở máy nhận. Kiểm tra cả phần tham số thêm của provider nếu bạn có dán token vào đó."
+            >
+              <button className="sm" disabled={fileBusy} onClick={exportFile}><Download size={15} />Xuất cài đặt...</button>
+              <button className="sm" disabled={fileBusy} onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
+            </Row>
+          </Card>
         </div>
-        <ul className="provider-list">{rows("tts")}</ul>
-      </section>
-      <section className="surface settings-section">
-        <div className="section-head">
-          <h2>Provider tạo ảnh</h2>
-          <button onClick={() => setEditing({ kind: "image", id: null })}><Plus size={15} />Thêm provider ảnh</button>
-        </div>
-        {images && images.length > 0 ? <ul className="provider-list">{images}</ul> : <p className="muted">Chưa có provider tạo ảnh nào.</p>}
-        {note("image")}
-      </section>
-      <section className="surface settings-section">
-        <div className="section-head">
-          <h2>Provider văn bản (tóm tắt)</h2>
-          <button onClick={() => setEditing({ kind: "text", id: null })}><Plus size={15} />Thêm provider văn bản</button>
-        </div>
-        {texts && texts.length > 0 ? <ul className="provider-list">{texts}</ul> : <p className="muted">Chưa có provider văn bản nào.</p>}
-        {note("text")}
-      </section>
-      <section className="surface settings-section">
-        <h2>Nguồn truyện</h2>
-        <p className="muted">Các nguồn trong tab Discover. Tắt một nguồn thì không tìm, không đề xuất và không tải chương từ nguồn đó nữa.</p>
-        {sources?.map((s) => (
-          <label key={s.id} className="check" data-source={s.id}>
-            <input type="checkbox" checked={s.enabled} onChange={(e) => guard(async () => (await api.setSourceEnabled(s.id, e.target.checked), reloadSources()))} /> {s.name}
-          </label>
-        ))}
-      </section>
-      <section className="surface settings-section">
-        <h2>Thư viện</h2>
-        <p>{state.kind === "ready" ? state.path : ""}</p>
-        <button onClick={change}><FolderOpen size={15} />Đổi thư viện</button>
-      </section>
-      <section className="surface settings-section">
-        <h2>Cache</h2>
-        <p className="muted">Giọng đã đọc được giữ lại sau khi render để render lại không phải đọc lại. Tính từ lần cuối chương được dùng đến; 0 là không giữ.</p>
-        <label className="field"><span>Giữ file tạm (giờ)</span><input value={keepHours} onChange={(e) => setKeepHours(e.target.value)} inputMode="numeric" /></label>
-        <div className="actions"><button className="primary" onClick={saveKeepHours}>Lưu</button></div>
-        <p>{cache ? `Dọn được ${fmtBytes(cache.freedBytes)}${cache.active > 0 ? `, ${cache.active} chương đang xử lý được giữ lại` : ""}.` : "…"}</p>
-        <button onClick={clean} disabled={!cache || cache.removable === 0}><Trash2 size={15} />Dọn cache</button>
-      </section>
-      <section className="surface settings-section">
-        <h2>Sao lưu và chuyển máy</h2>
-        <p>Xuất provider, lựa chọn AI và giọng mặc định ra một file, nhập lại ở máy khác.</p>
-        <p className="muted">File này không chứa key API. Bạn sẽ phải nhập lại key ở máy nhận. Kiểm tra cả phần tham số thêm của provider nếu bạn có dán token vào đó.</p>
-        <div className="actions start">
-          <button disabled={fileBusy} onClick={exportFile}><Download size={15} />Xuất cài đặt...</button>
-          <button disabled={fileBusy} onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
-        </div>
-      </section>
+      </div>
       {importing && (
         <ImportSettingsDialog
           preview={importing}

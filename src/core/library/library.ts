@@ -1029,6 +1029,11 @@ export class Library {
     return this.db.all("SELECT source_url FROM stories WHERE source IS NOT NULL AND source_url IS NOT NULL").map((r) => r.source_url as string);
   }
 
+  /** How many stories each source gave (Settings shows it beside the source's switch). */
+  storiesBySource(): Record<string, number> {
+    return Object.fromEntries(this.db.all("SELECT source, COUNT(*) AS n FROM stories WHERE source IS NOT NULL GROUP BY source").map((r) => [r.source as string, r.n as number]));
+  }
+
   /** Adds the entries whose url is not there yet at the end, without text (`chua-tai`). One transaction; touches no job. */
   appendTocEntries(storyId: number, entries: TocEntry[]): number {
     return this.db.tx(() => {

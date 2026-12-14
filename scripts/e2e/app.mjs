@@ -73,7 +73,11 @@ try {
     if (over > 1) throw new Error(`${where}: cuộn ngang ${over}px ở 960×600`);
   };
   await noHScroll("Truyện");
-  const nav = page.getByRole("navigation");
+  // the sidebar: Settings has a second navigation (its table of contents)
+  const nav = page.getByRole("navigation", { name: "Điều hướng" });
+  const providerTab = async (name) => {
+    await page.getByRole("tab", { name: new RegExp(`^${name.replace(/[()]/g, "\\$&")}`) }).click();
+  };
   await nav.getByRole("button", { name: /^Thư viện/ }).click();
   await page.getByRole("heading", { name: "Thư viện" }).waitFor();
   await noHScroll("Thư viện");
@@ -400,7 +404,12 @@ try {
     // Thông báo lỗi của các kiểm tra trước còn treo (9 giây): chờ chúng tắt để chỉ thấy lỗi mới, nếu có.
     await page.waitForFunction(() => document.querySelectorAll(".toast.error").length === 0, null, { timeout: 20_000 });
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
-    await page.getByRole("heading", { name: "Provider đọc (TTS)" }).waitFor();
+    const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
+    await toc.waitFor();
+    const items = await toc.getByRole("button").allInnerTexts();
+    if (items.length !== 5) throw new Error(`mục lục có ${items.length} mục: ${items.join(", ")}`);
+    await toc.getByRole("button", { name: "Provider" }).click();
+    await buttonsInside("Cài đặt");
     const edge = page.locator('[data-provider="edge"]');
     await edge.waitFor({ timeout: 10_000 }).catch(() => {}); // the rows load after the heading
     if ((await edge.count()) !== 1) throw new Error("không thấy hàng Edge");
@@ -466,7 +475,8 @@ try {
 
   await check("Cài đặt: thêm provider ảnh, tạo ảnh thử rồi lưu", async () => {
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
-    await page.getByRole("heading", { name: "Provider tạo ảnh" }).waitFor();
+    await page.getByRole("navigation", { name: "Mục cài đặt" }).getByRole("button", { name: "Provider" }).click();
+    await providerTab("Tạo ảnh");
     await page.getByText("Chưa có provider tạo ảnh nào.").waitFor();
     await page.getByRole("button", { name: "Thêm provider ảnh" }).click();
     const dlg = page.getByRole("dialog", { name: "Thêm provider tạo ảnh" });
@@ -498,6 +508,7 @@ try {
   // quả giả, và ảnh bìa/tóm tắt dùng provider giả của core/ai (đường gọi HTTP thật nằm ở src/core/library/gateway.test.ts).
   await check("Cài đặt: chọn provider ảnh cho ảnh bìa, thêm provider văn bản, rồi tạo ảnh bìa", async () => {
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await providerTab("Tạo ảnh");
     const gemini = page.locator(".provider-row", { hasText: "Gemini ảnh" });
     // một provider ảnh duy nhất: tự dùng cho ảnh bìa, không cần bấm
     await gemini.locator(".ai-use", { hasText: "Dùng cho ảnh bìa" }).waitFor();
@@ -520,6 +531,7 @@ try {
     const fluxId = Object.entries(conf.providers).find(([, v]) => v.label === "Flux local")?.[0];
     if (!fluxId || conf.ai?.coverImage !== fluxId) throw new Error(`ai.coverImage chưa trỏ tới Flux local: ${JSON.stringify(conf.ai)}`);
 
+    await providerTab("Văn bản");
     await page.getByRole("button", { name: "Thêm provider văn bản" }).click();
     dlg = page.getByRole("dialog", { name: "Thêm provider văn bản" });
     await dlg.getByLabel("Tên", { exact: true }).fill("Gateway chat");

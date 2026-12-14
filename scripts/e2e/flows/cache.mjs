@@ -38,7 +38,7 @@ await run("d1-file-tam", async (h) => {
   await nav(page, "Thư viện"); await page.locator(".story-card").first().click();
   await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 2, null, { timeout: 90_000 });
   await nav(page, "Cài đặt");
-  await page.getByRole("button", { name: "Dọn cache" }).click();
+  await page.getByRole("button", { name: /^Dọn \d/ }).click(); // "Dọn <size>"
   const ask = page.getByRole("dialog", { name: "Xác nhận" });
   await ask.getByText(/\(1 chương\)/).waitFor();
   await ask.getByRole("button", { name: "Dọn cache" }).click();

@@ -27,7 +27,7 @@ export async function start({ withChapter = true } = {}) {
   const close = async () => { await app.close().catch(() => {}); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
   return { dir, cfg, lib, env, tools, app, page, db, stubOpen, stubSave, chap, close, existsSync };
 }
-export const nav = (page, name) => page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${name}`) }).click();
+export const nav = (page, name) => page.getByRole("navigation", { name: "Điều hướng" }).getByRole("button", { name: new RegExp(`^${name}`) }).click();
 export const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok  ", m); };
 export async function run(name, body) {
   let h; const t0 = Date.now();
