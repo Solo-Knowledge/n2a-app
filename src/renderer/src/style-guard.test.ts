@@ -22,5 +22,5 @@ test("renderer không dùng emoji hay ký tự giả icon", () => {
 });
 
 test("CSP của renderer giữ nguyên", () => {
-  expect(html).toContain(`content="default-src 'self'; script-src 'self'; img-src 'self' data:"`);
+  expect(html).toContain(`content="default-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' n2a-audio:"`);
 });
