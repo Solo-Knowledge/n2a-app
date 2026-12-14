@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { FilterTabs, PageHead, Pager, SegmentBar, StatusDot } from "./kit";
 import { Empty, fmtTime, ITEM_STATUS, JOB_STATUS, Progress, useUi } from "./ui";
-import { type DotTone, jobCounts, storiesLabel, skippedText } from "./view";
+import { type DotTone, jobCounts, sourceWorkText, storiesLabel, skippedText } from "./view";
 
 type JobFilter = "active" | "done" | "failed" | "all";
 type ItemFilter = "all" | "failed" | "open";
@@ -119,7 +119,7 @@ function Downloads({ openStory }: { openStory: (slug: string) => void }) {
           <li key={d.slug}>
             <button className="download-row" onClick={() => openStory(d.slug)}>
               <strong>{d.name}</strong>
-              <span className="muted">{d.phase === "toc" ? `Đang tải mục lục${d.pages ? ` ${d.page ?? 0}/${d.pages}` : ""}` : "Đang tải chương"}</span>
+              <span className="muted">{sourceWorkText(d) ? `· ${sourceWorkText(d)}` : (d.phase === "toc" ? `Đang tải mục lục${d.pages ? ` ${d.page ?? 0}/${d.pages}` : ""}` : "Đang tải chương")}</span>
               <span className="grow" />
               <span className="muted">
                 {d.counts.fetched}/{d.counts.total} đã tải

@@ -583,6 +583,7 @@ export class Library {
         source: (s.source ?? null) as string | null,
         chapters: chapters.length,
         withAudio: chapters.filter((c) => c.audio_file !== null).length,
+        newChapters: chapters.filter((c) => c.is_new).length,
         outdated: chapters.filter((c) => this.reasonsFor(c, s, defaults).length > 0).length,
       };
     });

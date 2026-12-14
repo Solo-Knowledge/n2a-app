@@ -1,12 +1,12 @@
-import { ArrowLeft, ExternalLink, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RotateCw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, leave, Thumb, useUi } from "./ui";
+import { Empty, fmtClock, leave, Thumb, useUi } from "./ui";
 import {
-  editLockedWhileToc, jobCreatedMessage, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
+  checkLine, editLockedWhileToc, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
 export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
@@ -20,6 +20,26 @@ const FILTERS: { id: StoryViewState["filter"]; label: string }[] = [
 ];
 const SIZES = [50, 100, 200];
 const vn = (n: number) => n.toLocaleString("vi-VN");
+
+type CheckSummary = Extract<import("../../core/library/downloads").DownloadEvent, { type: "check-done" }>["summary"];
+
+/** "Khoảng chương…" in the "Đồng bộ nội dung" menu. */
+function SyncRangeForm({ total, onSync }: { total: number; onSync: (from: number, to: number) => void }) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const f = /^\d+$/.test(from.trim()) ? Number(from.trim()) : 0;
+  const t = /^\d+$/.test(to.trim()) ? Number(to.trim()) : 0;
+  return (
+    <div className="range-form">
+      <span>Khoảng chương…</span>
+      <div>
+        <label>Từ chương <input type="number" min={1} max={total} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>đến <input type="number" min={1} max={total} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      </div>
+      <button className="primary sm" disabled={f < 1 || t < f} onClick={() => onSync(f, t)}>Đồng bộ khoảng này</button>
+    </div>
+  );
+}
 
 type Row = Awaited<ReturnType<typeof api.storyPage>>["chapters"][number];
 type JobResult = { jobId: number; chapters: number[]; skipped: { chapterId: number; jobId: number }[]; alreadyDone: number; noText: number };
@@ -81,16 +101,20 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   const { data: sources } = useLive(() => api.discoverSources(), []);
   const { data: downloads } = useLive(() => api.downloadsStatus(), []);
   // The chapter being fetched now, from the `downloads` events of this story.
+  const [lastCheck, setLastCheck] = useState<CheckSummary | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   useEffect(
     () =>
       window.n2a.onEvent((e) => {
         if (e.type !== "downloads") return;
         const d = e.event;
+        if (d.type === "check-done" && d.slug === slug) setLastCheck(d.summary);
+        else if (d.type === "check-error" && d.slug === slug) setLastCheck(null);
+        else if (d.type === "sync-done" && d.slug === slug) notify(syncLine(d.summary), d.summary.failed > 0 || d.summary.conflicts > 0 ? "warn" : "ok");
         if (d.type === "chapter-start" && d.slug === slug) setDownloadingId(d.chapterId);
         else if (d.type === "idle" || d.type === "story-done" || d.type === "story-error" || d.type === "chapter-done") setDownloadingId(null);
       }),
-    [slug],
+    [slug, notify],
   );
 
   // A page that no longer exists (its last chapters were removed): follow the one the answer is for.
@@ -251,6 +275,16 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   const dl = downloads?.find((d) => d.slug === slug);
   const tocLine = s.source && !s.tocDone && !s.fetchError ? (dl?.phase === "toc" && dl.pages ? `Đang tải mục lục ${dl.page ?? 0}/${dl.pages} …` : "Đang tải mục lục …") : null;
   const counts = s.counts;
+  const work = dl ? sourceWorkText(dl) : null;
+  const checking = dl?.phase === "check";
+  const lineOfCheck = s.source ? checkLine(s, lastCheck, fmtClock) : null;
+  const askSync = (range?: { from: number; to: number }) =>
+    guard(async () => {
+      const p = await api.previewSync(slug, range);
+      if (p.chapters === 0) return void notify("Không có chương nào để đồng bộ.", "warn");
+      if (!(await confirm(syncAsk(p), "Đồng bộ"))) return;
+      await api.syncSource(slug, range);
+    });
   const from = s.total === 0 ? 0 : (s.page - 1) * s.req.size + 1;
   const to = from === 0 ? 0 : from + s.chapters.length - 1;
   const filterLabel = FILTERS.find((f) => f.id === filter)!.label;
@@ -322,6 +356,38 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
               <button className="sm" onClick={() => guard(async () => (await api.resumeFetch(slug), notify("Đã tải tiếp.")))}>Tải tiếp</button>
             </div>
           )}
+          {s.source && s.tocDone && (
+            <div className="source-tools">
+              <div className="story-head-actions">
+                <button disabled={s.checkWanted || checking} onClick={() => guard(() => api.checkSource(slug))}><Search size={15} />Kiểm tra chương mới</button>
+                <MenuButton
+                  label="Đồng bộ nội dung"
+                  icon={<RefreshCw size={15} />}
+                  items={
+                    <>
+                      <button onClick={() => void askSync()}>Tất cả chương</button>
+                      <SyncRangeForm total={counts.total} onSync={(f, t) => void askSync({ from: f, to: t })} />
+                    </>
+                  }
+                />
+                <label className="check"><input type="checkbox" checked={s.autoCheck} onChange={(e) => void guard(() => api.setSourceOptions(slug, { autoCheck: e.target.checked }))} />Tự kiểm</label>
+                <label className="check"><input type="checkbox" checked={s.autoAudio} onChange={(e) => void guard(() => api.setSourceOptions(slug, { autoAudio: e.target.checked }))} />Tự tạo audio chương mới</label>
+              </div>
+              {work ? (
+                <p className="source-line" role="status">
+                  Đang {work.charAt(0).toLowerCase() + work.slice(1)} …
+                  <button className="sm" onClick={() => guard(() => api.stopSourceWork(slug))}><Square size={13} />Dừng</button>
+                </p>
+              ) : (
+                lineOfCheck && (
+                  <p className={`source-line${s.checkError ? " error" : ""}`}>
+                    {lineOfCheck}
+                    {s.newChapters > 0 && <button className="link" onClick={() => guard(() => api.markNewSeen(slug))}> · Đã xem</button>}
+                  </p>
+                )
+              )}
+            </div>
+          )}
           <div className="story-head-actions">
             <MenuButton
               label="Tạo audio"
@@ -346,6 +412,13 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
               end
               items={[
                 { label: "Thêm chương .txt", icon: <Plus size={15} />, disabled: locked, title: lockNote, onClick: () => void pick() },
+                ...(s.removedCount > 0
+                  ? [{
+                      label: `Thêm lại chương đã xoá (${s.removedCount})`,
+                      icon: <Undo2 size={15} />,
+                      onClick: () => void guard(async () => notify(`Đã thêm lại ${(await api.restoreRemoved(slug)).restored} chương đã xoá.`)),
+                    }]
+                  : []),
                 { label: "Xoá truyện", icon: <Trash2 size={15} />, danger: true, onClick: () => void removeStory() },
               ]}
             />
@@ -435,7 +508,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
                     <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
                   ) : <span />}
                   <span className="pos">{c.position}</span>
-                  <button className="link title" title={c.title} onClick={() => openRow(c.position)}>{c.title}</button>
+                  <button className="link title" title={c.title} onClick={() => openRow(c.position)}>{c.title}{c.isNew && <em className="new-dot">mới</em>}</button>
                   <span className="chapter-meta">
                     {status &&
                       (c.job && (status.action === "open-job" || status.action === "retry-tts") ? (
@@ -448,6 +521,8 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
                         </span>
                       ))}
                     {status?.action === "retry-fetch" && <button className="link" onClick={() => void guard(async () => (await api.retryFetch(c.id), notify("Đã đưa chương vào hàng chờ tải lại.")))}><RotateCw size={13} />Thử lại</button>}
+                    {status?.action === "retry-locked" && <button className="link" onClick={() => void guard(async () => (await api.retryLocked(c.id), notify("Đã thử mở lại chương.")))}><RotateCw size={13} />Thử mở lại</button>}
+                    {status?.action === "open-drawer" && <button className="link" onClick={() => openRow(c.position)}>Xem</button>}
                     {status?.action === "retry-tts" && <button className="link" onClick={() => void guard(() => api.retryChapter(c.job!.jobId, c.id))}><RotateCw size={13} />Thử lại</button>}
                     {status?.action === "redo" && <button className="link" onClick={() => void job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
                   </span>

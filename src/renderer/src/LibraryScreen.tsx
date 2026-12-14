@@ -49,6 +49,7 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
               <button className="story-card" onClick={() => open(s.slug)}>
                 <span className="story-thumb">
                   <Thumb slug={s.slug} rev={s.thumbnailRev} />
+                  {s.newChapters > 0 && <Pill className="story-badge new" badge={{ tone: "ok", text: `+${s.newChapters} mới` }} />}
                   {f.running ? (
                     <Pill className="story-badge" badge={{ tone: "run", text: "Đang làm" }} />
                   ) : (

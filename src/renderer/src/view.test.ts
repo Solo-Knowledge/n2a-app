@@ -44,6 +44,10 @@ import { skippedText,
   pageButtons,
   jumpTarget,
   statusOf,
+  checkLine,
+  syncAsk,
+  sourceWorkText,
+  syncLine,
   storiesLabel,
   selectionPages,
 } from "./view";
@@ -424,10 +428,46 @@ describe("statusOf", () => {
     expect(of({ state: "co-audio", job: job("loi") })).toEqual({ tone: "err", text: "Lỗi TTS", action: "retry-tts" });
   });
   test("chapters with no text yet", () => {
-    expect(of({ fetch: "bi-khoa" })).toEqual({ tone: "lock", text: "Bị khoá" });
+    expect(of({ fetch: "bi-khoa" })).toMatchObject({ tone: "lock", text: "Bị khoá" });
     expect(of({ fetch: "loi-tai" })).toEqual({ tone: "err", text: "Lỗi tải", action: "retry-fetch" });
     expect(of({ fetch: "chua-tai" }, 1)).toEqual({ tone: "run", text: "Đang tải" });
     expect(of({ fetch: "chua-tai" }, 2)).toEqual({ tone: "none", text: "Chưa tải" });
+  });
+  test("a locked chapter can be tried again", () => expect(of({ fetch: "bi-khoa" })).toEqual({ tone: "lock", text: "Bị khoá", action: "retry-locked" }));
+  test("conflict and gone (phase 6b)", () => {
+    expect(of({ conflict: true })).toEqual({ tone: "warn", text: "Khác nguồn", action: "open-drawer" });
+    expect(of({ conflict: true, state: "co-audio" })).toEqual({ tone: "warn", text: "Khác nguồn", action: "open-drawer" });
+    expect(of({ gone: true })).toEqual({ tone: "warn", text: "Không còn ở nguồn" });
+    expect(of({ gone: true, state: "co-audio", durationS: 754.6 })).toEqual({ tone: "ok", text: "Có audio · 12:35 · Không còn ở nguồn" });
+    expect(of({ gone: true, state: "lech", reasons: ["noi-dung"] })).toEqual({ tone: "warn", text: "Lệch nội dung", action: "redo" });
+    expect(of({ gone: true, fetch: "bi-khoa" })).toMatchObject({ text: "Bị khoá" });
+  });
+});
+
+describe("checkLine", () => {
+  const clock = () => "07:10";
+  const info = (o: object = {}) => ({ checkedAt: 1, checkError: null, newChapters: 0, ...o });
+  const sum = { added: 0, addedLocked: 0, unlocked: 0, retitled: 0, gone: 0, back: 0, reordered: false, queued: 0, skippedAudio: 0 };
+  test("never checked says nothing", () => expect(checkLine(info({ checkedAt: null }), null, clock)).toBeNull());
+  test("this session's summary", () => {
+    expect(checkLine(info(), { ...sum, added: 3, addedLocked: 3, unlocked: 1, retitled: 1 }, clock)).toBe("Đã kiểm 07:10: +3 chương mới (3 bị khoá), 1 chương hết khoá, 1 đổi tiêu đề");
+    expect(checkLine(info(), sum, clock)).toBe("Đã kiểm 07:10: không có gì mới");
+    expect(checkLine(info(), { ...sum, added: 2 }, clock)).toBe("Đã kiểm 07:10: +2 chương mới");
+  });
+  test("an error", () => expect(checkLine(info({ checkError: "Mất mạng" }), sum, clock)).toBe("Lần kiểm 07:10 không xong: Mất mạng"));
+  test("without a summary", () => {
+    expect(checkLine(info(), null, clock)).toBe("Đã kiểm 07:10");
+    expect(checkLine(info({ newChapters: 4 }), null, clock)).toBe("Đã kiểm 07:10 · +4 mới");
+  });
+});
+
+describe("syncLine", () => {
+  test("every part", () => expect(syncLine({ total: 20, updated: 2, outdatedAudio: 2, conflicts: 1, same: 17, locked: 0, failed: 0 })).toBe("Đồng bộ 20 chương: 2 cập nhật (2 audio lệch), 1 khác nguồn, 17 giống hệt"));
+  test("zero parts are left out", () => {
+    expect(syncLine({ total: 5, updated: 0, outdatedAudio: 0, conflicts: 0, same: 5, locked: 0, failed: 0 })).toBe("Đồng bộ 5 chương: 5 giống hệt");
+    expect(syncLine({ total: 4, updated: 1, outdatedAudio: 0, conflicts: 0, same: 1, locked: 2, failed: 1 })).toBe(
+      "Đồng bộ 4 chương: 1 cập nhật, 1 giống hệt, 2 nay bị khoá ở nguồn, giữ bản đã có, 1 lỗi",
+    );
   });
 });
 
@@ -451,4 +491,12 @@ describe("skippedText", () => {
     const many = Array.from({ length: 300 }, (_, i) => ({ chapterId: 18000 + i, jobId: i < 200 ? 3 : 5 }));
     expect(skippedText(many)).toBe("Bỏ qua 300 chương đã nằm trong job khác (job #3, #5).");
   });
+});
+
+test("syncAsk and sourceWorkText", () => {
+  expect(syncAsk({ chapters: 20, seconds: 20 })).toBe("Đồng bộ 20 chương, khoảng 1 phút?");
+  expect(syncAsk({ chapters: 3638, seconds: 3638 })).toBe("Đồng bộ 3.638 chương, khoảng 61 phút?");
+  expect(sourceWorkText({ phase: "check", page: 37, pages: 182 })).toBe("Kiểm mục lục 37/182");
+  expect(sourceWorkText({ phase: "sync", done: 12, total: 20 })).toBe("Đồng bộ 12/20");
+  expect(sourceWorkText({ phase: "text" })).toBeNull();
 });
