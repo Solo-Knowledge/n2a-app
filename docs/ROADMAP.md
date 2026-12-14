@@ -191,9 +191,9 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-desi
 - [ ] Chạy tay `npm run test:network` (gọi webnovel.vn thật) và ghi kết quả vào mô tả PR
 
 ### Giai đoạn 7 — Video ghép
-Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
-- [ ] Viết spec và plan
-- [ ] Kho tài nguyên (`assets/`): thêm, chuẩn hoá ở nền, đổi tên, xoá video nguồn và âm thanh nền
+Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · [plan 7a](superpowers/plans/2026-12-14-giai-doan-7a-video-ghep.md) (plan 7b viết sau khi 7a merge) · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Chia 7a (làm trọn đường tạo video) và 7b (nghe thử 30 giây, đo và kiểm trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện.
+- [x] Viết spec và plan 7a (2026-12-14, chờ người dùng review)
+- [ ] Kho tài nguyên (`_assets/`): thêm, chuẩn hoá ở nền, đổi tên, xoá video nguồn và âm thanh nền
 - [ ] Hộp "Tạo video": khoảng chương, danh sách hình và nền, ba thanh âm lượng, nghe thử 30 giây, nhớ bản trộn của từng truyện
 - [ ] Job video trong hàng chờ: nối và lặp lớp hình bằng chép thẳng luồng, trộn âm thanh, mốc chương, `.srt` nối liền, ghi file tạm rồi đổi tên
 - [ ] Danh sách video đã tạo trên màn hình truyện, nút mở thư mục `video/`
