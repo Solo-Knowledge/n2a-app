@@ -171,4 +171,49 @@ describe("PoliteClient", () => {
     await first;
     expect(calls.some((c) => c.url === `${A}2`)).toBe(false);
   });
+
+  describe("getBytes limits", () => {
+    const img = (body: BodyInit, headers: Record<string, string> = { "content-type": "image/png" }) => (url: string) =>
+      url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : new Response(body, { headers });
+
+    test("a refused content-type is rejected before the body is read", async () => {
+      let pulled = false;
+      const body = new ReadableStream({ pull(c) { pulled = true; c.enqueue(new Uint8Array(10)); c.close(); } }, { highWaterMark: 0 });
+      const { client } = rig(img(body, { "content-type": "text/html" }));
+      await expect(client.getBytes(A, { priority: "interactive", accept: (t) => t.startsWith("image/") })).rejects.toMatchObject({ name: "InputError" });
+      expect(pulled).toBe(false);
+    });
+
+    test("a Content-Length over maxBytes is refused without reading the body", async () => {
+      let pulled = false;
+      const body = new ReadableStream({ pull(c) { pulled = true; c.enqueue(new Uint8Array(10)); c.close(); } }, { highWaterMark: 0 });
+      const { client } = rig(img(body, { "content-type": "image/png", "content-length": "5000" }));
+      await expect(client.getBytes(A, { priority: "interactive", maxBytes: 1000 })).rejects.toMatchObject({ name: "InputError" });
+      expect(pulled).toBe(false);
+    });
+
+    test("a streamed body over maxBytes (no Content-Length) is cut off while reading", async () => {
+      let chunks = 0;
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          chunks++;
+          c.enqueue(new Uint8Array(400));
+          if (chunks > 100) c.close();
+        },
+        cancel() { cancelled = true; },
+      }, { highWaterMark: 0 });
+      const { client } = rig(img(body));
+      await expect(client.getBytes(A, { priority: "interactive", maxBytes: 1000 })).rejects.toMatchObject({ name: "InputError" });
+      expect(cancelled).toBe(true);
+      expect(chunks).toBeLessThan(10);
+    });
+
+    test("a body within the limit comes back whole", async () => {
+      const { client } = rig(img(new Uint8Array([1, 2, 3, 4])));
+      const r = await client.getBytes(A, { priority: "interactive", maxBytes: 10, accept: (t) => t === "image/png" });
+      expect([...r.bytes]).toEqual([1, 2, 3, 4]);
+      expect(r.contentType).toBe("image/png");
+    });
+  });
 });

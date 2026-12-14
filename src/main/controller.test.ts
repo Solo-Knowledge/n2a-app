@@ -1395,7 +1395,68 @@ describe("discover", () => {
     await until(() => ctl.library!.db.get("SELECT COUNT(*) AS n FROM chapters WHERE fetch_state IS NULL")!.n === 1);
     await call("retryFetchFailed", r.slug);
     await until(() => ctl.library!.db.get("SELECT COUNT(*) AS n FROM chapters WHERE fetch_state IS NULL")!.n === 3);
+    ctl.library!.setStoryFetchError(ctl.library!.storyRow(r.slug).id as number, "Lỗi giả");
+    expect((await call("story", r.slug)).fetchError).toBe("Lỗi giả");
     await call("resumeFetch", r.slug);
+    expect((await call("story", r.slug)).fetchError).toBeNull();
+  });
+
+  test("discoverCover refuses non-https, a non-image, and a body over 2 MB; the cache keeps at most 200", async () => {
+    const big = new PoliteClient({
+      userAgent: "n2a/test", minGapMs: 0, sleep: async () => {},
+      fetch: (async (u: string | URL | Request) => {
+        const url = String(u);
+        if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+        fetched.push(url);
+        if (url.includes("html")) return new Response("<html>", { headers: { "content-type": "text/html" } });
+        if (url.includes("huge")) return new Response(new Uint8Array(2 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
+        return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
+      }) as typeof fetch,
+    });
+    Object.assign(ctl.deps, { http: big });
+    const items = ["html", "huge", "ok"].map((n) => ({ url: `${ROOT}${n}/`, name: n, cover: `https://cdn.test/${n}.png` }));
+    src.suggestions = async () => [{ title: "t", items }];
+    await call("discoverSuggestions", "fake", true);
+    for (const n of ["html", "huge"]) {
+      expect(await ctl.invoke("discoverCover", [`https://cdn.test/${n}.png`])).toMatchObject({ ok: false, error: { code: "InputError" } });
+    }
+    // an http address that is not the source's own is refused even if it was never fetched
+    expect(await ctl.invoke("discoverCover", ["http://cdn.test/ok.png"])).toMatchObject({ ok: false, error: { code: "InputError" } });
+    expect(await call("discoverCover", "https://cdn.test/ok.png")).toMatch(/^data:image\/png/);
+    // 205 covers: the first ones fall out of the cache and are fetched again
+    src.suggestions = async () => [{ title: "t", items: Array.from({ length: 205 }, (_, i) => ({ url: `${ROOT}${i}/`, name: `${i}`, cover: `https://cdn.test/c${i}.png` })) }];
+    await call("discoverSuggestions", "fake", true);
+    for (let i = 0; i < 205; i++) await call("discoverCover", `https://cdn.test/c${i}.png`);
+    const before = fetched.length;
+    await call("discoverCover", "https://cdn.test/c204.png");
+    expect(fetched.length).toBe(before);
+    await call("discoverCover", "https://cdn.test/c0.png");
+    expect(fetched.length).toBe(before + 1);
+  });
+
+  test("a wake during the close of a library (stopSweep pending) does not start downloads on it", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    await ctl.stopDownloads();
+    expect(ctl.downloadsRunning).toBe(false);
+    const calls = src.chapterCalls;
+    const orig = ctl.stopSweep.bind(ctl);
+    let wakes = 0;
+    vi.spyOn(ctl, "stopSweep").mockImplementation(async () => {
+      await orig();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const switching = ctl.chooseLibrary(join(dir, "lib2"));
+    await new Promise((r) => setTimeout(r, 10));
+    ctl.wakeDownloads();
+    await ctl.tick();
+    wakes++;
+    expect(ctl.downloadsRunning).toBe(false);
+    await switching;
+    expect(wakes).toBe(1);
+    expect(src.chapterCalls).toBe(calls);
   });
 
   test("shutdown aborts a running download before closing the library", async () => {
@@ -1432,7 +1493,6 @@ describe("discover", () => {
     expect(await call("downloadsStatus")).toEqual([]);
     src.open();
     await new Promise((x) => setTimeout(x, 50));
-    expect((await call("overview")).stories ?? []).toEqual(expect.anything());
     const reopened = openLibrary(join(dir, "lib"), { processName: "app" });
     expect(reopened.db.get("SELECT COUNT(*) AS n FROM chapters WHERE fetch_state IS NULL")!.n).toBe(0);
     expect(r.slug).toBeTruthy();

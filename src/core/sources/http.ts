@@ -1,5 +1,6 @@
 // Polite HTTP client for story sources: one request at a time per host, spaced apart, robots.txt honoured,
 // backs off on 429/5xx. Spec phase 6a.
+import { InputError } from "../text/loader";
 import { SourceNotFound, SourceRefused, SourceTransient } from "./errors";
 import { parseRobots } from "./robots";
 import type { Priority } from "./types";
@@ -70,9 +71,48 @@ export class PoliteClient {
     return { url: r.url, status: r.status, text: r.value };
   }
 
-  async getBytes(url: string, o: ReqOpts): Promise<{ bytes: Uint8Array; contentType: string }> {
-    const r = await this.get(url, o, async (res) => new Uint8Array(await res.arrayBuffer()));
-    return { bytes: r.value, contentType: r.contentType };
+  /**
+   * The body as bytes. `accept` sees the content-type and `maxBytes` the size BEFORE the body is buffered: a wrong
+   * type or a body over the limit (by Content-Length, or counted while streaming) is cancelled and refused (InputError).
+   */
+  async getBytes(
+    url: string,
+    o: ReqOpts & { maxBytes?: number; accept?: (contentType: string) => boolean },
+  ): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const r = await this.get(url, o, async (res): Promise<{ bytes: Uint8Array } | { refused: string }> => {
+      const refuse = async (why: string) => {
+        await res.body?.cancel().catch(() => undefined);
+        return { refused: why };
+      };
+      if (o.accept && !o.accept(res.headers.get("content-type") ?? "")) return refuse("Địa chỉ đó không phải loại tệp được nhận.");
+      const max = o.maxBytes;
+      if (max === undefined) return { bytes: new Uint8Array(await res.arrayBuffer()) };
+      const declared = Number(res.headers.get("content-length"));
+      if (Number.isFinite(declared) && declared > max) return refuse(`Tệp quá lớn (tối đa ${max} byte).`);
+      const reader = res.body?.getReader();
+      if (!reader) return { bytes: new Uint8Array() };
+      const parts: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > max) {
+          await reader.cancel().catch(() => undefined);
+          return { refused: `Tệp quá lớn (tối đa ${max} byte).` };
+        }
+        parts.push(value);
+      }
+      const bytes = new Uint8Array(total);
+      let at = 0;
+      for (const part of parts) {
+        bytes.set(part, at);
+        at += part.length;
+      }
+      return { bytes };
+    });
+    if ("refused" in r.value) throw new InputError(r.value.refused);
+    return { bytes: r.value.bytes, contentType: r.contentType };
   }
 
   private lane(host: string): Lane {

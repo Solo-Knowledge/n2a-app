@@ -28,7 +28,7 @@ import {
 } from "../core/providers/config";
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
-import { readSourceSettings, setSourceEnabled } from "../core/sources/config";
+import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
 import type { Source, SourceCtx, StoryCard } from "../core/sources/types";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
@@ -168,7 +168,7 @@ export function makeApi(c: Controller) {
   };
   const enabledSource = (id: unknown): Source => {
     const s = sourceOf(id);
-    if (!(readSourceSettings(c.env)[s.id]?.enabled ?? true)) throw new InputError(`${s.name} đang tắt (bật lại trong Cài đặt).`);
+    if (!sourceEnabled(s.id, c.env)) throw new InputError(`${s.name} đang tắt (bật lại trong Cài đặt).`);
     return s;
   };
   /** The url must belong to the source: checked before any request is made. */
@@ -629,17 +629,18 @@ export function makeApi(c: Controller) {
           coverCache.set(u, cached);
           return cached;
         }
-        let ok = false;
+        let parsed: URL | null = null;
         try {
-          ok = new URL(u).protocol === "https:" ? knownCovers.has(u) || c.sources().some((s) => s.owns(u)) : c.sources().some((s) => s.owns(u));
+          parsed = new URL(u);
         } catch {
-          ok = false;
+          parsed = null;
         }
-        if (!ok) throw new InputError("Địa chỉ ảnh không hợp lệ.");
-        const { bytes, contentType } = await c.http().getBytes(u, { signal: c.ioSignal, priority: "interactive" });
+        // https only, except an address a source owns itself (a local test server answers over http in the e2e).
+        const owned = c.sources().some((s) => s.owns(u));
+        if (!parsed || !((parsed.protocol === "https:" && knownCovers.has(u)) || owned)) throw new InputError("Địa chỉ ảnh không hợp lệ.");
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new InputError("Địa chỉ ảnh không hợp lệ.");
+        const { bytes, contentType } = await c.http().getBytes(u, { signal: c.ioSignal, priority: "interactive", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
         const type = contentType.split(";")[0]!.trim();
-        if (!COVER_TYPES.test(type)) throw new InputError("Địa chỉ đó không phải ảnh.");
-        if (bytes.length > COVER_MAX_BYTES) throw new InputError("Ảnh bìa quá lớn (tối đa 2 MB).");
         const dataUrl = `data:${type.toLowerCase()};base64,${Buffer.from(bytes).toString("base64")}`;
         coverCache.set(u, dataUrl);
         if (coverCache.size > COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value!);

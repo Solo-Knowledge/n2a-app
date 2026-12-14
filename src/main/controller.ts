@@ -81,6 +81,8 @@ export class Controller {
   private dataVersion = -1;
   private busy = false;
   private workerFailures = 0;
+  /** True while a library is being closed or replaced: nothing may start downloads on it. */
+  private closing = false;
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
   private progress = new Map<string, { phase: "toc" | "text"; page?: number; pages?: number }>();
   /** Calls that read or save for the renderer (Discover): aborted, then awaited, before the library closes. */
@@ -106,9 +108,10 @@ export class Controller {
   async shutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.closing = true;
     await this.stopWorker();
-    await this.stopDownloads();
     await this.stopSweep();
+    await this.stopDownloads();
     this.library?.close();
     this.library = null;
   }
@@ -135,11 +138,13 @@ export class Controller {
 
   /** Opens the folder as the current library, or records why it cannot be opened. Never throws. */
   async tryOpen(path: string): Promise<void> {
+    this.closing = true;
     await this.stopWorker();
-    await this.stopDownloads();
     await this.stopSweep();
+    await this.stopDownloads();
     this.library?.close();
     this.library = null;
+    this.closing = false;
     this.dataVersion = -1;
     this.workerFailures = 0;
     try {
@@ -184,11 +189,16 @@ export class Controller {
       library.close();
       throw e;
     }
-    await this.stopWorker();
-    await this.stopDownloads();
-    await this.stopSweep();
-    this.library?.close();
-    this.library = library;
+    this.closing = true;
+    try {
+      await this.stopWorker();
+      await this.stopSweep();
+      await this.stopDownloads();
+      this.library?.close();
+      this.library = library;
+    } finally {
+      this.closing = false;
+    }
     // Same moment as the library: a tick during the awaits below must open the worker on this path, never the old one.
     this.state = { kind: "ready", path: root };
     this.dataVersion = -1;
@@ -254,7 +264,7 @@ export class Controller {
   /** Starts `runDownloads` when the library is open and it is not running yet. Never throws. */
   wakeDownloads(): void {
     const lib = this.library;
-    if (!lib || this.downloading || this.state.kind !== "ready") return;
+    if (!lib || this.closing || this.downloading || this.state.kind !== "ready") return;
     const ac = new AbortController();
     let sawWork = false;
     const onEvent = (e: DownloadEvent) => {
