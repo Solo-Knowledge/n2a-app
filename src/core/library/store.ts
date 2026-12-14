@@ -145,6 +145,43 @@ export const MIGRATIONS: string[] = [
       AND story_id IN (SELECT id FROM stories WHERE source IS NOT NULL);
   UPDATE stories SET checked_at = created_at WHERE source IS NOT NULL AND toc_done = 1;
   `,
+  // Step 3 (11 -> 12): asset store and composed videos (phase 7).
+  `
+  CREATE TABLE assets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    state TEXT NOT NULL,
+    src_path TEXT,
+    file TEXT,
+    duration REAL,
+    error TEXT,
+    added_at INTEGER NOT NULL
+  );
+  CREATE TABLE video_jobs (
+    job_id INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+    story_id INTEGER REFERENCES stories(id) ON DELETE SET NULL,
+    from_pos INTEGER NOT NULL,
+    to_pos INTEGER NOT NULL,
+    chapter_ids TEXT NOT NULL,
+    mix TEXT NOT NULL,
+    progress_ms INTEGER NOT NULL DEFAULT 0,
+    total_ms INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    video_id INTEGER
+  );
+  CREATE TABLE videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    file TEXT NOT NULL,
+    from_pos INTEGER NOT NULL,
+    to_pos INTEGER NOT NULL,
+    chapters INTEGER NOT NULL,
+    duration REAL NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  ALTER TABLE stories ADD COLUMN video_mix TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;

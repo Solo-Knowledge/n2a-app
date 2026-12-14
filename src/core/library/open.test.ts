@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew, LibraryTooOld } from "./errors";
 import { initLibrary, openLibrary } from "./library";
-import { makeV10Library, makeV9Library } from "./test-helpers";
+import { makeV10Library, makeV11Library, makeV9Library } from "./test-helpers";
 import { BASE_VERSION, migrate, openDb, SCHEMA_VERSION } from "./store";
 
 let dir: string;
@@ -136,7 +136,7 @@ test.each(["delete", "wal"])("a phase-5 library is upgraded to 10 with its data 
   }
 });
 
-test.each([false, true])("a phase-6a library (schema 10) is lifted to 11 with its data intact (wal %s)", async (wal) => {
+test.each([false, true])("a phase-6a library (schema 10) is lifted to the current schema with its data intact (wal %s)", async (wal) => {
   const root = join(dir, "v10");
   await makeV10Library(
     root,
@@ -150,8 +150,7 @@ test.each([false, true])("a phase-6a library (schema 10) is lifted to 11 with it
   );
   const lib = openLibrary(root);
   try {
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(11);
-    expect(SCHEMA_VERSION).toBe(11);
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
     expect(lib.db.all("SELECT position, source_hash, source_title, gone_at, is_new, force_open, sync_wanted, auto_audio FROM chapters ORDER BY position")).toEqual([
       { position: 1, source_hash: "h1", source_title: "Một", gone_at: null, is_new: 0, force_open: 0, sync_wanted: 0, auto_audio: 0 },
       { position: 2, source_hash: null, source_title: "Hai", gone_at: null, is_new: 0, force_open: 0, sync_wanted: 0, auto_audio: 0 },
@@ -161,6 +160,26 @@ test.each([false, true])("a phase-6a library (schema 10) is lifted to 11 with it
       checked_at: 500, auto_check: 1, auto_audio: 0, check_wanted: 0, check_error: null,
     });
     expect(lib.db.all("SELECT * FROM source_removed")).toEqual([]);
+  } finally {
+    lib.close();
+  }
+});
+
+test.each([false, true])("a phase-6b library (schema 11) is lifted to 12 (wal=%s)", async (wal) => {
+  const root = join(dir, "v11");
+  await makeV11Library(
+    root,
+    (db) => {
+      db.run("INSERT INTO stories (slug, name, thumbnail_file, thumbnail_auto, sort_order, created_at) VALUES ('t', 'Truyện', 'thumbnail.png', 1, 1, 500)");
+    },
+    { wal },
+  );
+  const lib = openLibrary(root);
+  try {
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(12);
+    expect(SCHEMA_VERSION).toBe(12);
+    expect(lib.db.all("SELECT name, video_mix FROM stories")).toEqual([{ name: "Truyện", video_mix: null }]);
+    for (const t of ["assets", "video_jobs", "videos"]) expect(lib.db.all(`SELECT * FROM ${t}`)).toEqual([]);
   } finally {
     lib.close();
   }

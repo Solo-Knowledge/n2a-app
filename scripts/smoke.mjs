@@ -37,9 +37,9 @@ try {
   const old = join(dir, "v9");
   t.makeV9Library(old);
   const f = await t.v10Facts(old, env);
-  expectThat("nâng 9 → 11", f.userVersion === 11, 11, f.userVersion);
-  expectThat("nâng 9 → 11: truyện", f.story?.name === "Truyện" && f.story.source === null && f.story.toc_done === 0 && f.story.auto_check === 1, "truyện còn nguyên", f.story);
-  expectThat("nâng 9 → 11: chương", f.chapter?.text_hash === "abc" && f.chapter.audio_file === "00001 - Một" && f.chapter.fetch_state === null, "chương còn nguyên", f.chapter);
+  expectThat("nâng 9 → 12", f.userVersion === 12, 12, f.userVersion);
+  expectThat("nâng 9 → 12: truyện", f.story?.name === "Truyện" && f.story.source === null && f.story.toc_done === 0 && f.story.auto_check === 1, "truyện còn nguyên", f.story);
+  expectThat("nâng 9 → 12: chương", f.chapter?.text_hash === "abc" && f.chapter.audio_file === "00001 - Một" && f.chapter.fetch_state === null, "chương còn nguyên", f.chapter);
 } catch (e) {
   failed = true;
   console.error(`smoke FAIL library: ${e.message}`);
