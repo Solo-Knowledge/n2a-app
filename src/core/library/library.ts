@@ -687,9 +687,10 @@ export class Library {
     return rangePreview((await this.storyView(slug)).chapterList, from, to);
   }
 
-  async storyChapter(slug: string, position: number) {
+  /** The chapter at `position`; with `id`, that chapter wherever it is now (removing one above it shifts positions). */
+  async storyChapter(slug: string, position: number, id?: number) {
     const { chapterList } = await this.storyView(slug);
-    const c = chapterList.find((x) => x.position === position);
+    const c = chapterList.find((x) => (id === undefined ? x.position === position : x.id === id));
     if (!c) throw new NotFound(`Truyện '${slug}' không có chương ${position}.`);
     return { ...c, selectable: isSelectable(c), total: chapterList.length };
   }

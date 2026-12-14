@@ -68,6 +68,47 @@ const flow = async (h) => {
   await shown("Hiển thị 1–50 / 120");
   await toPage(2);
   await shown("Hiển thị 51–100 / 120");
+  // ---- the chapter drawer ----
+  await toPage(1);
+  await shown("Hiển thị 1–50 / 120");
+  await rows.nth(49).locator(".title").click();
+  const drawer = (n) => page.getByRole("dialog", { name: `Chương ${n}`, exact: true });
+  await drawer(50).getByText("Đây là chương số 50.", { exact: false }).waitFor({ timeout: 10_000 });
+  await page.keyboard.press("j");
+  await drawer(51).waitFor();
+  await shown("Hiển thị 51–100 / 120");
+  await page.locator(".chapters li.open .pos", { hasText: /^51$/ }).waitFor();
+  ok(true, "J sang chương 51, danh sách sang trang 2 và tô dòng đang mở");
+  await drawer(51).getByRole("tab", { name: "Sửa" }).click();
+  await drawer(51).getByLabel("Nội dung").pressSequentially("chữ mới ");
+  await drawer(51).getByRole("tab", { name: "Sửa" }).focus();
+  await page.keyboard.press("k");
+  const ask = page.getByRole("dialog", { name: "Xác nhận" });
+  await ask.getByRole("button", { name: "Huỷ" }).click();
+  await rows.nth(3).locator(".title").click(); // another row asks too
+  await ask.getByRole("button", { name: "Huỷ" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: /^Job/ }).click(); // and so does leaving the screen
+  await ask.getByRole("button", { name: "Huỷ" }).click();
+  ok((await drawer(51).getByLabel("Nội dung").inputValue()).includes("chữ mới"), "đang sửa dở: k, chọn dòng khác, đổi màn đều hỏi; Huỷ thì giữ chữ");
+  // a chapter above is removed meanwhile: the drawer follows its chapter and keeps the text
+  const before = h.db((d) => d.prepare("SELECT id FROM chapters ORDER BY position").all().map((r) => r.id));
+  await tools.deleteChapter(lib, before[9], env);
+  await drawer(50).waitFor({ timeout: 10_000 });
+  ok((await drawer(50).getByLabel("Nội dung").inputValue()).includes("chữ mới"), "xoá chương phía trên: ngăn đi theo chương, không mất chữ");
+  await drawer(50).getByRole("button", { name: "Lưu", exact: true }).click();
+  await page.getByText("Đã lưu chương.").waitFor();
+  const saved = await page.evaluate((id) => window.n2a.invoke("chapterText", [id]), before[50]);
+  ok(saved.value.text.includes("chữ mới"), "Lưu ghi đúng vào chương đang mở");
+  await page.keyboard.press("k");
+  await drawer(49).waitFor();
+  await page.keyboard.press("Escape");
+  await drawer(49).waitFor({ state: "detached" });
+  ok((await page.locator(".app.drawer-open").count()) === 0, "Esc đóng ngăn");
+  await tools.addChapter(lib, "truyen-thu", h.chap(121), env); // back to 120 chapters
+  await shown("Hiển thị 1–50 / 120");
+  await toPage(2);
+  await shown("Hiển thị 51–100 / 120");
+
   const ids = h.db((d) => d.prepare("SELECT id FROM chapters ORDER BY position").all().map((r) => r.id));
   await tools.createJob(lib, { story: "truyen-thu", chapters: [ids[59]] }, env);
   const row60 = rows.filter({ has: page.locator(".pos", { hasText: /^60$/ }) });

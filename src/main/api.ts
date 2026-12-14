@@ -306,7 +306,8 @@ export function makeApi(c: Controller) {
       await c.deps.dialogs.openUrl(url);
     },
     rangePreview: (slug: unknown, from: unknown, to: unknown) => lib().rangePreview(str(slug, "Truyện"), int(from, "Chương đầu"), int(to, "Chương cuối")),
-    storyChapter: (slug: unknown, position: unknown) => lib().storyChapter(str(slug, "Truyện"), int(position, "Vị trí")),
+    storyChapter: (slug: unknown, position: unknown, id: unknown) =>
+      lib().storyChapter(str(slug, "Truyện"), int(position, "Vị trí"), id === undefined || id === null ? undefined : int(id, "Chương")),
     addStory(form: any) {
       return lib().addStory({
         name: str(form?.name, "Tên truyện"),

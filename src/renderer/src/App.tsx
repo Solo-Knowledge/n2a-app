@@ -8,7 +8,7 @@ import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
 import { Sidebar } from "./Sidebar";
 import { FIRST_VIEW, StoryScreen, type StoryViewState } from "./StoryScreen";
-import { UiProvider, useUi } from "./ui";
+import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
 type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "settings" };
@@ -50,7 +50,7 @@ function Shell() {
   const openJob = (job: number) => setScreen({ name: "jobs", job });
   return (
     <div className="app">
-      <Sidebar tab={tab} go={(t) => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : { name: "settings" })} openJob={openJob} />
+      <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
       <div className="content">
         {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
         {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}

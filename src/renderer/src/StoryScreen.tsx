@@ -1,13 +1,12 @@
-import { ArrowLeft, ExternalLink, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RotateCw, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ExternalLink, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RotateCw, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { StoryChapter } from "../../core/library/index";
 import { api, errorText, useLive, useProviderLabels } from "./api";
+import { ChapterDrawer } from "./ChapterDrawer";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
+import { Empty, leave, skippedText, Thumb, useUi } from "./ui";
 import {
-  closeMessage, editLockedWhileToc, jobCreatedMessage, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf,
-  voiceCacheBadge, voiceLabel,
+  editLockedWhileToc, jobCreatedMessage, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel,
 } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
@@ -25,49 +24,6 @@ const vn = (n: number) => n.toLocaleString("vi-VN");
 
 type Row = Awaited<ReturnType<typeof api.storyPage>>["chapters"][number];
 type JobResult = { jobId: number; chapters: number[]; skipped: { chapterId: number; jobId: number }[]; alreadyDone: number; noText: number };
-
-function ChapterEditor({ chapter, onClose }: { chapter: StoryChapter; onClose: () => void }) {
-  const { notify } = useUi();
-  const [title, setTitle] = useState(chapter.title);
-  const [text, setText] = useState<string>();
-  const { data } = useLive(() => api.chapterText(chapter.id), [chapter.id]);
-  const body = text ?? data?.text ?? "";
-  const guard = useCloseGuard(title !== chapter.title || (text !== undefined && text !== data?.text), closeMessage("chapter"));
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    try {
-      await fn();
-      notify(ok);
-      onClose();
-    } catch (e) {
-      notify(errorText(e), "error");
-    }
-  };
-  const upload = async () => {
-    const [p] = (await api.pickTextFiles()) ?? [];
-    if (p) await run(() => api.updateChapterFile(chapter.id, p), "Đã cập nhật nội dung từ file.");
-  };
-  return (
-    <Modal title={`Sửa chương ${chapter.position}`} onClose={() => guard(onClose)} wide>
-      <p><Pill badge={voiceCacheBadge(chapter, Date.now())} /></p>
-      <label className="field"><span>Tiêu đề</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-      <label className="field col"><span>Nội dung</span><textarea rows={14} value={body} onChange={(e) => setText(e.target.value)} /></label>
-      <div className="actions">
-        <button onClick={upload}><Upload size={14} />Upload lại file…</button>
-        <span className="grow" />
-        <button className="ghost" onClick={() => guard(onClose)}>Huỷ</button>
-        <button
-          className="primary"
-          onClick={() =>
-            run(async () => {
-              if (title.trim() !== chapter.title) await api.setChapterTitle(chapter.id, title);
-              if (text !== undefined && text !== data?.text) await api.updateChapterText(chapter.id, text);
-            }, "Đã lưu chương.")
-          }
-        >Lưu</button>
-      </div>
-    </Modal>
-  );
-}
 
 /** "Theo khoảng chương" in the "Tạo audio" menu: the count on the button comes from the main process. */
 function RangeForm({ slug, total, onMake }: { slug: string; total: number; onMake: (from: number, to: number) => void }) {
@@ -117,7 +73,8 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   const labels = useProviderLabels();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
-  const [editing, setEditing] = useState<StoryChapter | null>(null);
+  // The chapter open in the drawer; `edit` counts the requests for its "Sửa" tab.
+  const [open, setOpen] = useState<{ position: number; edit: number } | null>(null);
   const [editStory, setEditStory] = useState(false);
   const [dropping, setDropping] = useState(false);
   const dragId = useRef<number | null>(null);
@@ -189,6 +146,14 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
     handle.focus();
   }, [s, current]);
 
+  // The drawer went to a chapter of another page: the list follows (positions are pages only under "Tất cả").
+  useEffect(() => {
+    if (open && filter === "all" && Math.ceil(open.position / size) !== page) setView({ filter, size, page: Math.ceil(open.position / size) });
+  }, [open?.position]);
+  useEffect(() => {
+    if (open && current) listRef.current?.querySelector("li.open")?.scrollIntoView({ block: "nearest" });
+  }, [open?.position, current]);
+
   // "Chọn tất cả N chương khớp bộ lọc": only asked for once everything on the page is ticked.
   const order = (s?.chapters ?? []).filter((c) => c.selectable).map((c) => c.id);
   const onPage = selectAllState(order.filter((id) => selected.has(id)).length, order.length);
@@ -209,6 +174,11 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       for (const x of r.rejected) notify(`Không thêm được ${x.file}: ${x.error}`, "error");
       reload();
     });
+  const showJob = (id: number) => leave(() => openJob(id));
+  const openRow = (position: number, edit = false) => {
+    if (open?.position === position) return void (edit && setOpen({ position, edit: open.edit + 1 }));
+    leave(() => setOpen({ position, edit: edit ? 1 : 0 }));
+  };
   const pick = async () => {
     const paths = await api.pickTextFiles();
     if (paths?.length) await addFiles(paths);
@@ -218,7 +188,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       const r = await fn();
       notify(`${jobCreatedMessage(r, range)} ${skippedText(r.skipped)}`, r.skipped.length ? "warn" : "ok");
       setSelected(new Set());
-      openJob(r.jobId);
+      showJob(r.jobId);
     });
   const move = (id: number, to: number, keyboard = false) =>
     guard(async () => {
@@ -302,7 +272,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
         <div className="story-head-thumb"><Thumb slug={s.slug} rev={s.thumbnailRev} /></div>
         <div className="story-head-body">
           <div className="story-head-title">
-            <button className="icon ghost" onClick={back} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
+            <button className="icon ghost" onClick={() => leave(back)} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
             <h1>{s.name}</h1>
           </div>
           <div className="chips">
@@ -424,9 +394,9 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
                 <li
                   key={c.id}
                   data-id={c.id}
-                  className={[overId === c.id && "over", selected.has(c.id) && "sel", c.fetch === "bi-khoa" && "locked", flash === c.id && "flash"].filter(Boolean).join(" ")}
+                  className={[overId === c.id && "over", selected.has(c.id) && "sel", c.fetch === "bi-khoa" && "locked", flash === c.id && "flash", open?.position === c.position && "open"].filter(Boolean).join(" ")}
                   draggable={draggable}
-                  onClick={(e) => !(e.target as HTMLElement).closest("button, input") && setEditing(c)}
+                  onClick={(e) => !(e.target as HTMLElement).closest("button, input") && openRow(c.position)}
                   onDragStart={(e) => {
                     dragId.current = c.id;
                     e.dataTransfer.setData("application/x-n2a-chapter", String(c.id));
@@ -448,11 +418,11 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
                     <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
                   ) : <span />}
                   <span className="pos">{c.position}</span>
-                  <button className="link title" title={c.title} onClick={() => setEditing(c)}>{c.title}</button>
+                  <button className="link title" title={c.title} onClick={() => openRow(c.position)}>{c.title}</button>
                   <span className="chapter-meta">
                     {status &&
                       (c.job && (status.action === "open-job" || status.action === "retry-tts") ? (
-                        <button className={`link jobstate ${c.job.status}`} title={c.job.error ?? undefined} onClick={() => openJob(c.job!.jobId)}>
+                        <button className={`link jobstate ${c.job.status}`} title={c.job.error ?? undefined} onClick={() => showJob(c.job!.jobId)}>
                           <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
                         </button>
                       ) : (
@@ -478,7 +448,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
                         }}
                       ><GripVertical size={15} /></button>
                     )}
-                    <button className="icon ghost" onClick={() => setEditing(c)} aria-label={`Sửa chương ${c.position}`}><Pencil size={14} /></button>
+                    <button className="icon ghost" onClick={() => openRow(c.position, true)} aria-label={`Sửa chương ${c.position}`}><Pencil size={14} /></button>
                     <button className="icon ghost danger" disabled={locked} title={lockNote} onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}><Trash2 size={14} /></button>
                   </span>
                 </li>
@@ -498,7 +468,20 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
           onSize={(n) => setView({ filter, size: n, page: 1 })}
         />
       </div>
-      {editing && <ChapterEditor chapter={editing} onClose={() => (setEditing(null), reload())} />}
+      {open && (
+        <ChapterDrawer
+          slug={slug}
+          position={open.position}
+          total={counts.total}
+          sourceName={sourceName}
+          sourceUrl={s.sourceUrl}
+          locked={locked}
+          edit={open.edit}
+          onNavigate={(position) => setOpen({ position, edit: 0 })}
+          onClose={() => setOpen(null)}
+          openJob={openJob}
+        />
+      )}
       {editStory && <StoryDialog story={{ ...s, chapterCount: s.counts.total }} onClose={() => (setEditStory(false), reload())} />}
     </main>
   );

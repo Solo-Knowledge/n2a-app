@@ -157,6 +157,19 @@ main.story { height: 100%; display: flex; flex-direction: column; gap: 10px; }
 .range-form > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .range-form label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
 .range-form input { width: 76px; padding: 4px 8px; }
+.drawer-top { display: flex; gap: 4px; align-items: center; font-size: 12px; }
+.drawer h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.drawer-meta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.drawer-meta .progress { flex: 1; min-width: 120px; }
+.drawer-player { display: flex; gap: 8px; align-items: center; }
+.drawer-player audio { flex: 1; min-width: 0; height: 36px; }
+.drawer-tabs { display: flex; gap: 14px; border-bottom: 1px solid var(--line); }
+.drawer-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 4px; color: var(--muted); }
+.drawer-tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--accent); }
+.drawer-text { white-space: pre-wrap; line-height: 1.75; color: var(--label); font-size: 14.5px; overflow-wrap: anywhere; }
+.drawer-edit { display: flex; flex-direction: column; gap: 10px; }
+.drawer-edit textarea { resize: vertical; line-height: 1.6; }
+.drawer-empty { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 32px 0; }
 
 /* ---- job ---- */
 .jobs-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }

@@ -95,6 +95,19 @@ export function useCloseGuard(dirty: boolean, message: string): (close: () => vo
   );
 }
 
+// ---- leaving a screen that holds unsaved text ----
+let leaveGuard: ((go: () => void) => void) | null = null;
+/** Navigation goes through here: whatever holds unsaved text (the chapter drawer) asks first. */
+export const leave = (go: () => void): void => (leaveGuard ? leaveGuard(go) : go());
+export function useLeaveGuard(guard: (go: () => void) => void): void {
+  const latest = useRef(guard);
+  latest.current = guard;
+  useEffect(() => {
+    leaveGuard = (go) => latest.current(go);
+    return () => void (leaveGuard = null);
+  }, []);
+}
+
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 /** Open dialogs, drawers and menus, topmost last: only the topmost one reacts to the keyboard (Esc in a confirm must not close the form behind it). */
 const layers: symbol[] = [];

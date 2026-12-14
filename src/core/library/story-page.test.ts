@@ -192,5 +192,10 @@ describe("Library.storyPage", () => {
     const { lib, slug } = await story(2);
     expect(await lib.storyChapter(slug, 3)).toMatchObject({ position: 3, total: 5, selectable: false });
     await expect(lib.storyChapter(slug, 999)).rejects.toThrow(NotFound);
+    // by id it follows the chapter, wherever it is now
+    const { id } = await lib.storyChapter(slug, 4);
+    await lib.deleteChapter((await lib.storyChapter(slug, 1)).id);
+    expect(await lib.storyChapter(slug, 4, id)).toMatchObject({ id, position: 3 });
+    await expect(lib.storyChapter(slug, 4, 99999)).rejects.toThrow(NotFound);
   });
 });
