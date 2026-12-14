@@ -13,6 +13,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const { notify, confirm } = useUi();
   const { data: d, reload } = useLive(() => api.settings(), []);
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
+  const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), [], { queue: false });
   const [rate, setRate] = useState("");
   const [keepHours, setKeepHours] = useState("");
@@ -187,6 +188,15 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
         </div>
         {texts && texts.length > 0 ? <ul className="provider-list">{texts}</ul> : <p className="muted">Chưa có provider văn bản nào.</p>}
         {note("text")}
+      </section>
+      <section className="surface settings-section">
+        <h2>Nguồn truyện</h2>
+        <p className="muted">Các nguồn trong tab Discover. Tắt một nguồn thì không tìm, không đề xuất và không tải chương từ nguồn đó nữa.</p>
+        {sources?.map((s) => (
+          <label key={s.id} className="check" data-source={s.id}>
+            <input type="checkbox" checked={s.enabled} onChange={(e) => guard(async () => (await api.setSourceEnabled(s.id, e.target.checked), reloadSources()))} /> {s.name}
+          </label>
+        ))}
       </section>
       <section className="surface settings-section">
         <h2>Thư viện</h2>

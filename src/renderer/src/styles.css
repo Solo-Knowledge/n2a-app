@@ -225,3 +225,17 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .setup { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 100vh; text-align: center; }
 .setup > * { margin: 0; max-width: 560px; overflow-wrap: anywhere; }
 .logo-mark.big { width: 56px; height: 56px; border-radius: 14px; font-size: 18px; }
+.discover-search { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+.discover-search input { flex: 1; min-width: 0; }
+.discover-block { margin-bottom: 20px; }
+.discover-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; margin: 0; list-style: none; padding-left: 0; }
+.discover-card { flex: none; width: 128px; display: grid; gap: 6px; text-align: left; background: none; border: 0; padding: 0; color: inherit; }
+.discover-card .cover { width: 128px; height: 176px; border-radius: 8px; background: var(--line); object-fit: cover; display: block; }
+.discover-card .name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.discover-card .muted { font-size: 12px; }
+.discover-grid { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.story-detail { display: flex; gap: 16px; align-items: flex-start; }
+.story-detail .cover { flex: none; width: 140px; height: 192px; border-radius: 8px; background: var(--line); object-fit: cover; }
+.story-detail-body { display: grid; gap: 8px; min-width: 0; }
+.story-detail-body h3, .story-detail-body p { margin: 0; overflow-wrap: anywhere; }
+.story-detail-desc { max-height: 180px; overflow-y: auto; white-space: pre-wrap; }

@@ -1,3 +1,4 @@
+import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
 export type Badge = { tone: Tone; text: string };
@@ -399,4 +400,31 @@ export function keyDroppedByAddress(o: { hasKey: boolean; clearKey: boolean; api
   if (!o.hasKey || o.clearKey || o.apiKey !== "" || o.savedBaseUrl === undefined) return false;
   const norm = (u: string) => u.trim().replace(/\/+$/, "");
   return norm(o.savedBaseUrl) !== norm(o.baseUrl);
+}
+
+// ---- Discover ----
+
+/** The search box: trimmed; blank = null (back to the suggestions). */
+export const discoverQuery = (input: string): string | null => input.trim() || null;
+
+/** "Tác giả · Thể loại · 3.635 chương" (with "khoảng " when the count is approximate). */
+export function storyDetailLine(info: StoryInfo): string {
+  const n = `${info.chaptersApprox ? "khoảng " : ""}${info.chapters.toLocaleString("vi-VN")} chương`;
+  return [info.author, info.genres.join(", "), n].filter((x) => x).join(" · ");
+}
+
+export type SearchResult = { status: "loading" | "ok" | "error"; items?: StoryCard[]; error?: string };
+export type SearchBlock = { id: string; kind: "loading" | "error" | "empty" | "items"; items: StoryCard[]; message?: string };
+
+/** Per-source search results in one list of blocks: a failing source is its own block and hides nothing. */
+export function searchState(results: Record<string, SearchResult>): { blocks: SearchBlock[]; loading: boolean; found: number; nothing: boolean } {
+  const blocks: SearchBlock[] = Object.entries(results).map(([id, r]) => {
+    if (r.status === "loading") return { id, kind: "loading", items: [] };
+    if (r.status === "error") return { id, kind: "error", items: [], message: r.error ?? "Không tìm được." };
+    const items = r.items ?? [];
+    return { id, kind: items.length ? "items" : "empty", items };
+  });
+  const loading = blocks.some((b) => b.kind === "loading");
+  const found = blocks.reduce((n, b) => n + b.items.length, 0);
+  return { blocks, loading, found, nothing: blocks.length > 0 && !loading && found === 0 && blocks.every((b) => b.kind === "empty") };
 }

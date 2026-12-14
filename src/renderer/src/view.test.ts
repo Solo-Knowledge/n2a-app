@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   voiceCacheBadge,
+  discoverQuery,
+  storyDetailLine,
+  searchState,
   liveDelay,
   previewArgs,
   storyPatch,
@@ -378,4 +381,33 @@ describe("jobCreatedMessage", () => {
       "Đã tạo job #1 với 2 chương. Bỏ qua 1 chương đã có audio. Bỏ qua 4 chương chưa có nội dung.",
     );
   });
+});
+
+test("discoverQuery trims and empty means suggestions", () => {
+  expect(discoverQuery("  tiên hiệp  ")).toBe("tiên hiệp");
+  expect(discoverQuery("   ")).toBeNull();
+  expect(discoverQuery("")).toBeNull();
+});
+
+test("storyDetailLine shows khoảng for an approximate count and formats 3635 as 3.635", () => {
+  const info = { url: "u", name: "n", author: "Quý Việt Nhân", genres: ["Tiên Hiệp"], chapters: 3635, chaptersApprox: false };
+  expect(storyDetailLine(info)).toBe("Quý Việt Nhân · Tiên Hiệp · 3.635 chương");
+  expect(storyDetailLine({ ...info, chaptersApprox: true })).toBe("Quý Việt Nhân · Tiên Hiệp · khoảng 3.635 chương");
+  expect(storyDetailLine({ ...info, author: undefined, genres: [] })).toBe("3.635 chương");
+});
+
+test("searchState keeps a failed source apart from the others", () => {
+  const card = { url: "u", name: "n" };
+  const s = searchState({
+    a: { status: "ok", items: [card] },
+    b: { status: "error", error: "Nguồn hỏng" },
+    c: { status: "loading" },
+    d: { status: "ok", items: [] },
+  });
+  expect(s.blocks.map((b) => [b.id, b.kind])).toEqual([["a", "items"], ["b", "error"], ["c", "loading"], ["d", "empty"]]);
+  expect(s.blocks[1]!.message).toBe("Nguồn hỏng");
+  expect(s.loading).toBe(true);
+  expect(s.found).toBe(1);
+  expect(s.nothing).toBe(false);
+  expect(searchState({ a: { status: "ok", items: [] } }).nothing).toBe(true);
 });
