@@ -1,5 +1,5 @@
 // checkStory (spec phase 6b): toc check, new chapters, the lock wall, abort, deleted story.
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -271,7 +271,7 @@ describe("syncStory", () => {
     };
     const ev = await sync(src, id, slug, undefined, { from: 2, to: 2 });
     expect(await fileOf(slug, row(id, 2))).toBe(`${LONG}Người dùng sửa giữa chừng.`);
-    expect(summary(ev)).toMatchObject({ total: 1, updated: 0 });
+    expect(summary(ev)).toMatchObject({ total: 1, updated: 0, same: 1 });
     expect(row(id, 2).sync_wanted).toBe(0);
   });
 
@@ -325,6 +325,8 @@ describe("syncStory", () => {
     expect(await fileOf(slug, after)).toBe(B(3));
     expect(after.conflict_hash).toBeNull();
     expect(after.text_hash).toBe(after.source_hash);
+    const left = (await readdir(join(c!.lib.storyDir(slug), "text"))).filter((f) => f.startsWith(".new-"));
+    expect(left).toEqual([]);
     src.chapterFn = async () => ({ kind: "locked" });
     await expect(takeFromSource(c!.lib, src, r.id as number, { http, signal: new AbortController().signal, priority: "interactive" })).rejects.toThrow(/bị khoá ở nguồn/);
   });

@@ -174,7 +174,7 @@ export async function syncStory(
       else if (verdict === "failed") sum.failed++;
       else if (verdict === "update") sum.updated++;
       else if (verdict === "conflict") sum.conflicts++;
-      else if (verdict === "same" || verdict === "kept-edit") sum.same++;
+      else sum.same++; // same, kept-edit, or skipped (edited meanwhile)
       lib.clearSyncWanted(ch.id);
       o.onEvent({ type: "sync-chapter", slug, done: ++done, total });
     }

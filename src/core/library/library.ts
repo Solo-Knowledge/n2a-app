@@ -1234,10 +1234,20 @@ export class Library {
 
   /** "Dùng bản từ nguồn": overwrites the text with the source's (already normalized) and clears the conflict. */
   async replaceWithSource(chapterId: number, text: string): Promise<void> {
-    const ch = this.chapterRow(chapterId);
-    const story = this.storyById(ch.story_id);
+    const ch = this.db.get("SELECT id, story_id FROM chapters WHERE id = ?", chapterId);
+    const story = ch && this.db.get("SELECT slug FROM stories WHERE id = ?", ch.story_id);
+    if (!ch || !story) return; // deleted meanwhile: nothing to write
+    const slug = story.slug as string;
+    const tmp = join(this.storyDir(slug), "text", `.new-${randomUUID()}.txt`);
+    try {
+      await writeFile(tmp, text, "utf8"); // no mkdir: a story folder that is gone stays gone
+      await this.doRename(tmp, this.textPath(slug, chapterId));
+    } catch (e) {
+      await this.doRm(tmp).catch(() => {});
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return;
+      throw e;
+    }
     const hash = sha256(text);
-    await this.writeText(story.slug, chapterId, text);
     this.db.run(
       "UPDATE chapters SET text_hash = ?, source_hash = ?, conflict_hash = NULL, fetch_state = NULL, fetch_error = NULL, updated_at = ? WHERE id = ?",
       hash, hash, this.now(), chapterId,
