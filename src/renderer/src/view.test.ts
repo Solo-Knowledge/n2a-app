@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   voiceCacheBadge,
   fetchBadge,
+  selectableOrder,
   visibleWindow,
   sourceHeader,
   canSelectForAudio,
@@ -450,4 +451,11 @@ test("visibleWindow draws only the rows in view plus overscan, and stays inside 
   expect(visibleWindow(3635, 44, -500, 440, 5)).toEqual({ start: 0, end: 4 });
   expect(visibleWindow(3635, 44, 1e9, 440, 5)).toEqual({ start: 3635, end: 3635 });
   expect(visibleWindow(0, 44, 0, 440)).toEqual({ start: 0, end: 0 });
+});
+
+test("shift+click range skips chapters without text", () => {
+  const chapters = [{ id: 1, fetch: null }, { id: 2, fetch: "bi-khoa" }, { id: 3, fetch: null }, { id: 4, fetch: "chua-tai" }, { id: 5, fetch: null }];
+  const order = selectableOrder(chapters);
+  expect(order).toEqual([1, 3, 5]);
+  expect([...rangeToggle(new Set(), order, 1, 5)].sort()).toEqual([1, 3, 5]);
 });

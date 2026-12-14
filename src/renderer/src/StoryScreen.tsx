@@ -5,7 +5,7 @@ import { StoryDialog } from "./StoryDialog";
 import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
 import {
   voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel, rangeJobPreview, rangeToggle, jobCreatedMessage,
-  fetchBadge, sourceHeader, canSelectForAudio, editLockedWhileToc, visibleWindow, WINDOW_FROM, CHAPTER_ROW_HEIGHT,
+  fetchBadge, selectableOrder, sourceHeader, canSelectForAudio, editLockedWhileToc, visibleWindow, WINDOW_FROM, CHAPTER_ROW_HEIGHT,
 } from "./view";
 
 type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
@@ -162,7 +162,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   const sourceName = s.source ? (sources?.find((x) => x.id === s.source)?.name ?? s.source) : null;
   const dl = downloads?.find((d) => d.slug === slug);
   const tocLine = !s.tocDone && !s.fetchError ? (dl?.phase === "toc" && dl.pages ? `Đang tải mục lục ${dl.page ?? 0}/${dl.pages} …` : "Đang tải mục lục …") : null;
-  const order = s.chapterList.map((c) => c.id);
+  const order = selectableOrder(s.chapterList);
   const range = rangeJobPreview(s.chapterList, rangeFrom, rangeTo);
   const toggle = (id: number, shift: boolean) => {
     if (shift && anchor !== null && order.includes(anchor)) {
@@ -277,7 +277,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
                 aria-label={`Đổi thứ tự chương ${c.position}: dùng phím mũi tên lên/xuống`}
                 onKeyDown={(e) => {
                   if (locked) return;
-                if (e.key === "ArrowUp" && i > 0) (e.preventDefault(), void move(c.id, c.position - 1));
+                  if (e.key === "ArrowUp" && i > 0) (e.preventDefault(), void move(c.id, c.position - 1));
                   if (e.key === "ArrowDown" && i < s.chapterList.length - 1) (e.preventDefault(), void move(c.id, c.position + 1));
                 }}
               ><GripVertical size={16} /></button>

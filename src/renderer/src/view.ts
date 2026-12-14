@@ -227,6 +227,9 @@ export function sourceHeader(s: { sourceName: string; fetchCounts: { total: numb
 /** A chapter with no text cannot go into an audio job. */
 export const canSelectForAudio = (c: { fetch: string | null }): boolean => c.fetch === null;
 
+/** The ids shift+click may run over: chapters whose checkbox is on (those with text), in list order. */
+export const selectableOrder = (chapters: { id: number; fetch: string | null }[]): number[] => chapters.filter(canSelectForAudio).map((c) => c.id);
+
 /** While the first table of contents loads, removing, reordering and adding chapters by hand is off (spec 4.8). */
 export const editLockedWhileToc = (s: { source: string | null; tocDone: boolean }): boolean => s.source !== null && !s.tocDone;
 

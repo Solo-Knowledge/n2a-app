@@ -245,7 +245,8 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .fetch-alert { display: flex; gap: 10px; align-items: center; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 10px; background: rgb(245 158 11 / .08); }
 .fetch-alert > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chapters.windowed li { height: 44px; box-sizing: border-box; }
-.chapters.windowed .chapter-meta { flex-wrap: nowrap; overflow: hidden; }
+.chapters.windowed { overflow-anchor: none; }
+.chapters.windowed .chapter-meta { flex-wrap: nowrap; max-width: none; white-space: nowrap; }
 .chapters button:disabled, .toolbar button:disabled { opacity: .45; cursor: not-allowed; }
 .downloads-block { margin: 0 0 16px; padding: 8px 0; }
 .downloads-block h2 { margin: 0; padding: 0 12px 6px; font-size: 14px; }
