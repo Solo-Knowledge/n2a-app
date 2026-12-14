@@ -17,6 +17,7 @@ import {
 } from "../ai/index";
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
+import type { TocEntry } from "../sources/types";
 import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
@@ -483,6 +484,8 @@ export class Library {
     name: string;
     slug?: string;
     sourceUrl?: string;
+    /** Id of the story source it is saved from (phase 6a); only written when given. */
+    source?: string;
     thumbnail?: string;
     /** With `voice`; without `provider` it is the library default's provider. */
     provider?: string;
@@ -533,9 +536,9 @@ export class Library {
       const id = this.db.tx(() => {
         const order = (this.db.get("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM stories")!.n as number) ?? 1;
         return this.db.run(
-          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, provider, voice, rate, sort_order, created_at, description)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description,
+          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, provider, voice, rate, sort_order, created_at, description, source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description, p.source ?? null,
         ).id;
       });
       return { id, slug, name, description, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, warnings };
@@ -640,6 +643,9 @@ export class Library {
     },
   ) {
     const s = this.storyRow(slug);
+    if (p.sourceUrl !== undefined && s.source !== null && (p.sourceUrl === "" ? null : p.sourceUrl) !== s.source_url) {
+      throw new InputError("Không đổi được địa chỉ nguồn của truyện lưu từ nguồn.");
+    }
     const warnings: string[] = [];
     const pair = this.resolvePair(s, p);
     if (pair?.voice) await this.checkVoice(pair.provider!, pair.voice, warnings);
@@ -881,8 +887,14 @@ export class Library {
     return tmp;
   }
 
+  /** A sourced story whose table of contents is still loading cannot be edited by hand (spec 4.8). */
+  private assertTocDone(story: Row): void {
+    if (story.source !== null && !story.toc_done) throw new InputError("Truyện đang tải mục lục, thử lại khi tải xong.");
+  }
+
   async addChapter(slug: string, p: { input: string; title?: string; sourceUrl?: string }) {
     const story = this.storyRow(slug);
+    this.assertTocDone(story);
     const text = await this.readInput(p.input);
     const hash = sha256(text);
     const title = p.title?.normalize("NFC").trim() || undefined;
@@ -937,6 +949,116 @@ export class Library {
     return { id, slug, action: "added" as const, jobId, warnings };
   }
 
+
+  // ---- chapters and stories from a source (spec phase 6a, 4.4 and 4.5) ----
+  findSourced(source: string, url: string): { slug: string } | null {
+    const r = this.db.get("SELECT slug FROM stories WHERE source = ? AND source_url = ?", source, url);
+    return r ? { slug: r.slug as string } : null;
+  }
+
+  /** Adds the entries whose url is not there yet at the end, without text (`chua-tai`). One transaction; touches no job. */
+  appendTocEntries(storyId: number, entries: TocEntry[]): number {
+    return this.db.tx(() => {
+      let pos = this.db.get("SELECT COALESCE(MAX(position), 0) AS n FROM chapters WHERE story_id = ?", storyId)!.n as number;
+      let added = 0;
+      for (const e of entries) {
+        if (this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND source_url = ?", storyId, e.url)) continue;
+        const title = e.title.normalize("NFC").trim() || `Chương ${e.index}`;
+        this.db.run(
+          "INSERT INTO chapters (story_id, position, title, source_url, text_hash, fetch_state, created_at, updated_at) VALUES (?, ?, ?, ?, '', 'chua-tai', ?, ?)",
+          storyId, ++pos, title, e.url, this.now(), this.now(),
+        );
+        added++;
+      }
+      return added;
+    });
+  }
+
+  markTocDone(storyId: number): void {
+    this.db.run("UPDATE stories SET toc_done = 1 WHERE id = ?", storyId);
+  }
+
+  /**
+   * Stores downloaded text: a temporary file first, renamed to `text/<id>.txt`, then the row says it has text.
+   * Returns false, writing nothing, when the chapter or its story was deleted meanwhile.
+   */
+  async storeFetchedText(chapterId: number, text: string): Promise<boolean> {
+    const ch = this.db.get("SELECT id, story_id FROM chapters WHERE id = ?", chapterId);
+    const story = ch && this.db.get("SELECT slug FROM stories WHERE id = ?", ch.story_id);
+    if (!ch || !story) return false;
+    const slug = story.slug as string;
+    const dir = join(this.storyDir(slug), "text");
+    const tmp = join(dir, `.new-${randomUUID()}.txt`);
+    try {
+      await writeFile(tmp, text, "utf8"); // no mkdir: a story folder that is gone stays gone
+      await this.doRename(tmp, this.textPath(slug, chapterId));
+    } catch (e) {
+      await this.doRm(tmp).catch(() => {});
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return false;
+      throw e;
+    }
+    const r = this.db.run(
+      "UPDATE chapters SET text_hash = ?, fetch_state = NULL, fetch_error = NULL, fetched_at = ?, updated_at = ? WHERE id = ?",
+      sha256(text), this.now(), this.now(), chapterId,
+    );
+    if (r.changes === 0) {
+      await this.doRm(this.textPath(slug, chapterId)).catch(() => {});
+      return false;
+    }
+    return true;
+  }
+
+  setFetchState(chapterId: number, state: "bi-khoa" | "loi-tai", error?: string): void {
+    this.db.run("UPDATE chapters SET fetch_state = ?, fetch_error = ?, fetched_at = ? WHERE id = ?", state, state === "loi-tai" ? (error ?? null) : null, this.now(), chapterId);
+  }
+
+  /** Marks the `chua-tai` chapters after `afterPosition` as locked without opening them (`fetched_at` NULL = inferred). */
+  markRestLocked(storyId: number, afterPosition: number): number {
+    return this.db.run(
+      "UPDATE chapters SET fetch_state = 'bi-khoa', fetch_error = NULL, fetched_at = NULL WHERE story_id = ? AND position > ? AND fetch_state = 'chua-tai'",
+      storyId, afterPosition,
+    ).changes;
+  }
+
+  setStoryFetchError(storyId: number, message: string | null): void {
+    this.db.run("UPDATE stories SET fetch_error = ? WHERE id = ?", message, storyId);
+  }
+
+  /** Stories with something to download, oldest first. */
+  downloadWork(): { storyId: number; slug: string; source: string; sourceUrl: string; tocDone: boolean }[] {
+    return this.db
+      .all(
+        `SELECT id, slug, source, source_url, toc_done FROM stories
+         WHERE source IS NOT NULL AND fetch_error IS NULL
+           AND (toc_done = 0 OR EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.fetch_state = 'chua-tai'))
+         ORDER BY created_at, id`,
+      )
+      .map((r) => ({ storyId: r.id as number, slug: r.slug as string, source: r.source as string, sourceUrl: r.source_url as string, tocDone: !!r.toc_done }));
+  }
+
+  nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string } | null {
+    const r = this.db.get("SELECT id, position, source_url FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' ORDER BY position LIMIT 1", storyId);
+    return r ? { id: r.id as number, position: r.position as number, sourceUrl: r.source_url as string } : null;
+  }
+
+  retryFetch(chapterId: number): void {
+    this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE id = ? AND fetch_state = 'loi-tai'", chapterId);
+  }
+
+  retryFetchFailed(slug: string): number {
+    const s = this.storyRow(slug);
+    return this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE story_id = ? AND fetch_state = 'loi-tai'", s.id).changes;
+  }
+
+  /** "Tải tiếp": clears the story's error and puts its failed chapters back to `chua-tai`. */
+  resumeFetch(slug: string): void {
+    const s = this.storyRow(slug);
+    this.db.tx(() => {
+      this.db.run("UPDATE stories SET fetch_error = NULL WHERE id = ?", s.id);
+      this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE story_id = ? AND fetch_state = 'loi-tai'", s.id);
+    });
+  }
+
   /** Puts the chapter in the open auto job (status `cho`, not yet started), creating it if needed. */
   private addToAutoJob(chapterId: number): number {
     let job = this.db.get("SELECT id FROM jobs WHERE kind = 'auto' AND status = 'cho' AND closed = 0 ORDER BY id LIMIT 1");
@@ -972,6 +1094,7 @@ export class Library {
 
   async moveChapter(id: number, to: number) {
     const ch = this.chapterRow(id);
+    this.assertTocDone(this.storyById(ch.story_id));
     const ids = this.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", ch.story_id).map((r) => r.id as number);
     if (!Number.isInteger(to) || to < 1 || to > ids.length) throw new InputError(`Vị trí phải từ 1 đến ${ids.length}.`);
     this.db.tx(() => {
@@ -985,6 +1108,7 @@ export class Library {
   async deleteChapter(id: number) {
     const ch = this.chapterRow(id);
     const story = this.storyById(ch.story_id);
+    this.assertTocDone(story);
     this.db.tx(() => {
       this.db.run("UPDATE job_items SET status = 'bo-qua', chapter_id = NULL, note = 'chương đã bị xoá' WHERE chapter_id = ?", id);
       this.db.run("DELETE FROM chapters WHERE id = ?", id);
