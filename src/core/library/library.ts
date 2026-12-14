@@ -810,7 +810,7 @@ export class Library {
     this.db.tx(() => {
       for (const id of ids) this.db.run("DELETE FROM job_items WHERE chapter_id = ?", id);
       // A job left with no chapters held only this story's: cancel and remove it.
-      this.db.run("DELETE FROM jobs WHERE id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
+      this.db.run("DELETE FROM jobs WHERE kind != 'video' AND id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
       this.db.run("DELETE FROM stories WHERE id = ?", s.id);
     });
     const warnings: string[] = [];
@@ -1049,7 +1049,7 @@ export class Library {
       this.db.tx(() => {
         this.db.run("DELETE FROM job_items WHERE chapter_id = ?", id);
         this.db.run("DELETE FROM chapters WHERE id = ?", id);
-        this.db.run("DELETE FROM jobs WHERE id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
+        this.db.run("DELETE FROM jobs WHERE kind != 'video' AND id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
       });
       await this.doRm(tmp).catch(() => {});
       throw e;
@@ -1818,11 +1818,14 @@ export class Library {
   }
 
   private cacheInUse(): Set<string> {
-    return new Set(
+    const names = new Set(
       this.db
         .all("SELECT DISTINCT ji.chapter_id AS id FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.status IN ('cho','dang-chay','tam-dung') AND ji.chapter_id IS NOT NULL")
         .map((r) => String(r.id)),
     );
+    // `.work/video-<id>` belongs to a video job only while it runs; any other one is a leftover of a dead process.
+    for (const r of this.db.all("SELECT id FROM jobs WHERE kind = 'video' AND status = 'dang-chay'")) names.add(`video-${r.id}`);
+    return names;
   }
 
   /** Empties `.work/.trash` (what an earlier clean could not finish deleting). Failures stay for the next time. */

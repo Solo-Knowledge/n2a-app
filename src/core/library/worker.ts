@@ -11,6 +11,7 @@ import { Busy } from "./errors";
 import { chapterFileName } from "./naming";
 import type { Library } from "./library";
 import type { Row } from "./store";
+import { endVideoJobStoryDeleted, runVideoJob } from "./video";
 
 export type QueueEvent =
   | { event: "job-started"; jobId: number; chapters: number }
@@ -20,6 +21,10 @@ export type QueueEvent =
   | { event: "chapter-failed"; jobId: number; chapterId: number; error: string }
   | { event: "job-done"; jobId: number; status: "xong" | "xong-co-loi" }
   | { event: "queue-paused"; reason: string }
+  | { event: "video-started"; jobId: number; story: string }
+  | { event: "video-progress"; jobId: number; doneMs: number; totalMs: number }
+  | { event: "video-done"; jobId: number; file: string }
+  | { event: "video-failed"; jobId: number; error: string }
   | ({ event: "stopped" } & RunSummary);
 
 export type RunSummary = {
@@ -149,8 +154,26 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
         if (announcedJob !== job.id) {
           announcedJob = job.id;
           summary.jobs++;
-          emit({ event: "job-started", jobId: job.id, chapters: db.get("SELECT COUNT(*) AS n FROM job_items WHERE job_id = ? AND status = 'cho'", job.id)!.n });
+          // A video job has no chapters of its own: it announces itself with video-started.
+          if (job.kind !== "video") emit({ event: "job-started", jobId: job.id, chapters: db.get("SELECT COUNT(*) AS n FROM job_items WHERE job_id = ? AND status = 'cho'", job.id)!.n });
         }
+      }
+      // Before the job_items lookup: a video job has none and would otherwise be finished at once.
+      if (job.kind === "video") {
+        const r = await runVideo(job.id);
+        if (r === "lost") {
+          summary.lostLock = true;
+          return finish();
+        } else if (r === "interrupt") {
+          summary.interrupted = true;
+          break;
+        } else if (r === "pause") {
+          summary.paused = true;
+          summary.pauseReason = "tay";
+          emit({ event: "queue-paused", reason: summary.pauseReason });
+          break;
+        }
+        continue;
       }
       const item = db.get(
         `SELECT ji.id AS item_id, ji.chapter_id FROM job_items ji JOIN chapters c ON c.id = ji.chapter_id JOIN stories s ON s.id = c.story_id
@@ -232,22 +255,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     };
     const onAbort = () => halt("interrupt");
     o.signal?.addEventListener("abort", onAbort, { once: true });
-    let lastBeat = lib.now();
-    const timer = setInterval(() => {
-      try {
-        if (!owns()) return halt("lost");
-        if (lib.now() - lastBeat >= (o.heartbeatMs ?? 10_000)) {
-          lastBeat = lib.now();
-          if (!heartbeat()) return halt("lost");
-        }
-        if (lib.settingsRow().queue_paused) return halt("pause");
-        const it = db.get("SELECT ji.status, ji.chapter_id, j.status AS job_status FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE ji.id = ?", itemId);
-        if (!it || it.job_status === "da-huy") return halt("cancel");
-        if (it.chapter_id === null || it.status === "bo-qua") return halt("deleted");
-      } catch {
-        // a busy database: try again at the next tick
-      }
-    }, o.pollMs ?? 1000);
+    const watcher = watch(jobId, itemId, halt);
 
     let lastProgress = 0;
     const work = lib.workDir(chapterId);
@@ -322,7 +330,99 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       emit({ event: "chapter-failed", jobId, chapterId, error: message });
       return "failed";
     } finally {
-      clearInterval(timer);
+      watcher.stop();
+      o.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  /**
+   * The timer every running piece of work shares: lost lock, heartbeat, queue paused, job cancelled, and its
+   * subject gone (the chapter for an item, the story for a video job: `itemId` null). `check` runs one tick now.
+   */
+  function watch(jobId: number, itemId: number | null, halt: (why: Stop) => void): { check: () => void; stop: () => void } {
+    let lastBeat = lib.now();
+    const check = () => {
+      try {
+        if (!owns()) return halt("lost");
+        if (lib.now() - lastBeat >= (o.heartbeatMs ?? 10_000)) {
+          lastBeat = lib.now();
+          if (!heartbeat()) return halt("lost");
+        }
+        if (lib.settingsRow().queue_paused) return halt("pause");
+        if (itemId === null) {
+          const j = db.get("SELECT j.status, v.story_id FROM jobs j LEFT JOIN video_jobs v ON v.job_id = j.id WHERE j.id = ?", jobId);
+          if (!j || j.status === "da-huy") return halt("cancel");
+          if (j.story_id === null) return halt("deleted");
+          return;
+        }
+        const it = db.get("SELECT ji.status, ji.chapter_id, j.status AS job_status FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE ji.id = ?", itemId);
+        if (!it || it.job_status === "da-huy") return halt("cancel");
+        if (it.chapter_id === null || it.status === "bo-qua") return halt("deleted");
+      } catch {
+        // a busy database: try again at the next tick
+      }
+    };
+    const timer = setInterval(check, o.pollMs ?? 1000);
+    return { check, stop: () => clearInterval(timer) };
+  }
+
+  /** A video job (spec 4.4): same lock, timer and stop rules as a chapter; the work itself is in video.ts. */
+  async function runVideo(jobId: number): Promise<"done" | "failed" | "lost" | "pause" | "interrupt" | "cancel" | "deleted"> {
+    const ctl = new AbortController();
+    let stop: Stop | null = null;
+    const halt = (why: Stop) => {
+      if (stop === null) {
+        stop = why;
+        ctl.abort();
+      }
+    };
+    const onAbort = () => halt("interrupt");
+    o.signal?.addEventListener("abort", onAbort, { once: true });
+    if (o.signal?.aborted) halt("interrupt");
+    const watcher = watch(jobId, null, halt);
+    const ended = () => {
+      const status = db.get("SELECT status FROM jobs WHERE id = ?", jobId)?.status as string | undefined;
+      if (status === "xong" || status === "xong-co-loi") {
+        lib.pruneHistory();
+        emit({ event: "job-done", jobId, status });
+      }
+    };
+    try {
+      const r = await runVideoJob(lib, jobId, {
+        tools: o.tools,
+        signal: ctl.signal,
+        // One tick right before publishing: a pause or cancel made a moment ago is not missed.
+        owns: () => {
+          watcher.check();
+          return owns();
+        },
+        emit,
+      });
+      if (r !== "lost") ended();
+      return r;
+    } catch (e) {
+      const why = stop as Stop | null;
+      if (why === "lost") return "lost";
+      if (why === null && !o.signal?.aborted) throw e;
+      const reason = why ?? "interrupt";
+      if (reason === "pause" || reason === "blocked") {
+        db.run("UPDATE video_jobs SET progress_ms = 0 WHERE job_id = ?", jobId);
+        db.run("UPDATE jobs SET status = 'tam-dung' WHERE id = ? AND status = 'dang-chay'", jobId);
+        return "pause";
+      }
+      if (reason === "interrupt") {
+        db.run("UPDATE video_jobs SET progress_ms = 0 WHERE job_id = ?", jobId);
+        requeueHead(jobId);
+        return "interrupt";
+      }
+      if (reason === "deleted") {
+        endVideoJobStoryDeleted(lib, jobId);
+        ended();
+        return "deleted";
+      }
+      return "cancel";
+    } finally {
+      watcher.stop();
       o.signal?.removeEventListener("abort", onAbort);
     }
   }

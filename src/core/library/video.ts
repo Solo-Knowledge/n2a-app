@@ -1,9 +1,16 @@
 // Composed videos (spec phase 7a, 4.2-4.3): range preview, the video job and the list of finished videos.
 import { existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CHAPTER_GAP_MS } from "../media/video";
+import type { FfmpegTools } from "../media/ffmpeg";
+import { chapterSpans, ffmetadata } from "../media/timeline";
+import { CHAPTER_GAP_MS, renderVideo } from "../media/video";
+import { concatSrt } from "../subtitles/srt";
+import { type AssetKind, assetDir } from "./assets";
 import { InputError, NotFound } from "./errors";
 import type { Library } from "./library";
+import type { Row } from "./store";
+import type { QueueEvent } from "./worker";
 
 export type VideoMix = { videos: number[]; sounds: number[]; voice: number; sound: number; original: number };
 export const DEFAULT_MIX: VideoMix = { videos: [], sounds: [], voice: 100, sound: 25, original: 0 };
@@ -151,4 +158,211 @@ export function videoFileName(lib: Library, storyId: number, slug: string, from:
   let name = base;
   for (let n = 2; taken(name); n++) name = `${base} (${n})`;
   return name;
+}
+
+// ---- the video job (spec 4.4), run by the worker ----
+
+/** What a video job records when its story was deleted: it ends `xong`, nothing is published. */
+export const STORY_DELETED_NOTE = "truyện đã bị xoá";
+
+/** Ends a running video job whose story is gone: `xong` with the note in `video_jobs.error`. */
+export function endVideoJobStoryDeleted(lib: Library, jobId: number): void {
+  lib.db.tx(() => {
+    lib.db.run("UPDATE video_jobs SET error = ?, progress_ms = 0 WHERE job_id = ?", STORY_DELETED_NOTE, jobId);
+    lib.db.run("UPDATE jobs SET status = 'xong', finished_at = ? WHERE id = ? AND status = 'dang-chay'", lib.now(), jobId);
+  });
+}
+
+/** The folder a video job works in; removed when the job ends, and by `sweepWork` when its job is not running. */
+export const videoWorkDir = (lib: Library, jobId: number) => join(lib.root, ".work", `video-${jobId}`);
+
+type Layer = { path: string; durationS: number };
+
+/** Step 1: every rule of 4.3 again, from the DB and the disk. Problems are listed, never skipped. */
+function recheck(lib: Library, vj: Row, story: Row) {
+  const { db } = lib;
+  const problems: string[] = [];
+  const defaults = lib.settingsRow();
+  const active = new Set<string>();
+  const keys = new Map<string, string | null>();
+  const chapters: Row[] = [];
+  let deleted = 0;
+  for (const id of JSON.parse(vj.chapter_ids as string) as number[]) {
+    const ch = db.get("SELECT * FROM chapters WHERE id = ? AND story_id = ?", id, story.id);
+    if (!ch) {
+      deleted++;
+      continue;
+    }
+    const label = `chương ${ch.position}`;
+    if (ch.fetch_state !== null && ch.fetch_state !== undefined) problems.push(`${label} không còn nội dung`);
+    else if (lib.chapterStatus(ch, story, defaults, active, keys).state !== "co-audio") problems.push(`${label} không còn audio khớp`);
+    else if (!existsSync(join(lib.outDir(story.slug as string), `${ch.audio_file}.srt`))) problems.push(`${label} thiếu file phụ đề`);
+    else chapters.push(ch);
+  }
+  if (deleted > 0) problems.push(`${deleted} chương đã bị xoá`);
+  const mix = JSON.parse(vj.mix as string) as VideoMix;
+  const layers: Record<AssetKind, Layer[]> = { video: [], sound: [] };
+  for (const [kind, ids] of [["video", mix.videos], ["sound", mix.sounds]] as const) {
+    for (const id of ids) {
+      const a = db.get("SELECT * FROM assets WHERE id = ?", id);
+      if (!a || a.kind !== kind || a.state !== "san-sang" || !a.file) {
+        problems.push(a ? `tài nguyên "${a.name}" chưa sẵn sàng` : `tài nguyên #${id} đã bị xoá`);
+        continue;
+      }
+      const path = join(assetDir(lib, kind), a.file as string);
+      if (!existsSync(path)) problems.push(`không tìm thấy file của tài nguyên "${a.name}"`);
+      else layers[kind].push({ path, durationS: a.duration as number });
+    }
+  }
+  return { problems, chapters, mix, videos: layers.video, sounds: layers.sound };
+}
+
+const sentence = (parts: string[]) => {
+  const text = parts.join("; ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+};
+
+/**
+ * Runs one video job (spec 4.4, steps 1-8). Every end is written to the DB here: `xong`, `xong-co-loi` with
+ * `video_jobs.error`, or `xong` with STORY_DELETED_NOTE. An abort throws `signal.reason` and leaves the job's
+ * status to the worker (pause, interrupt, cancel). `.work/video-<jobId>` is removed in every case.
+ */
+export async function runVideoJob(
+  lib: Library,
+  jobId: number,
+  o: { tools: FfmpegTools; signal: AbortSignal; owns: () => boolean; emit: (e: QueueEvent) => void },
+): Promise<"done" | "failed" | "lost"> {
+  const { db } = lib;
+  const work = videoWorkDir(lib, jobId);
+  const published: string[] = [];
+  const fail = (message: string): "failed" => {
+    db.tx(() => {
+      db.run("UPDATE video_jobs SET error = ?, progress_ms = 0 WHERE job_id = ?", message, jobId);
+      db.run("UPDATE jobs SET status = 'xong-co-loi', finished_at = ? WHERE id = ? AND status = 'dang-chay'", lib.now(), jobId);
+    });
+    o.emit({ event: "video-failed", jobId, error: message });
+    return "failed";
+  };
+  const storyOf = () => {
+    const v = db.get("SELECT story_id FROM video_jobs WHERE job_id = ?", jobId);
+    return v && v.story_id !== null ? db.get("SELECT * FROM stories WHERE id = ?", v.story_id) : undefined;
+  };
+  const dropPublished = async () => {
+    for (const p of published.splice(0)) await rm(p, { force: true }).catch(() => {});
+  };
+  try {
+    const vj = db.get("SELECT * FROM video_jobs WHERE job_id = ?", jobId);
+    if (!vj) return fail("Không tìm thấy thông tin của job video.");
+    const story = storyOf();
+    if (!story) {
+      endVideoJobStoryDeleted(lib, jobId);
+      return "done";
+    }
+    db.run("UPDATE video_jobs SET progress_ms = 0, error = NULL WHERE job_id = ?", jobId);
+
+    // 1. Check again.
+    const check = recheck(lib, vj, story);
+    if (check.problems.length > 0) return fail(sentence(check.problems));
+    o.emit({ event: "video-started", jobId, story: story.name as string });
+
+    // 2. Snapshot the inputs: renaming or re-rendering a chapter from now on does not touch this job.
+    await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    await mkdir(work, { recursive: true });
+    const out = lib.outDir(story.slug as string);
+    const srts: string[] = [];
+    const files: { file: string; durationMs: number; title: string }[] = [];
+    for (const [i, ch] of check.chapters.entries()) {
+      const base = `c${String(i + 1).padStart(4, "0")}`;
+      await copyFile(join(out, `${ch.audio_file}.mp3`), join(work, `${base}.mp3`));
+      await copyFile(join(out, `${ch.audio_file}.srt`), join(work, `${base}.srt`));
+      srts.push(await readFile(join(work, `${base}.srt`), "utf8"));
+      files.push({ file: `${base}.mp3`, durationMs: Math.round((ch.audio_duration as number) * 1000), title: ch.title as string });
+      o.signal.throwIfAborted();
+    }
+
+    // 3. Chapter marks and the joined subtitles, computed from the lengths.
+    const { spans, totalMs } = chapterSpans(files.map((f) => ({ title: f.title, durationMs: f.durationMs })));
+    await writeFile(join(work, "out.part.srt"), concatSrt(srts.map((srt, i) => ({ srt, offsetMs: spans[i]!.startMs }))));
+    db.run("UPDATE video_jobs SET total_ms = ? WHERE job_id = ?", totalMs, jobId);
+
+    // 4-6. Loop lists, one ffmpeg run, the output check (all in renderVideo).
+    let lastWrite = Number.NEGATIVE_INFINITY;
+    const result = await renderVideo(
+      o.tools,
+      {
+        workDir: work,
+        chapters: files.map((f) => ({ file: f.file, durationMs: f.durationMs })),
+        videos: check.videos,
+        sounds: check.sounds,
+        volume: { voice: check.mix.voice, sound: check.mix.sound, original: check.mix.original },
+        ffmeta: ffmetadata(spans),
+        totalMs,
+        output: join(work, "out.part.mp4"),
+      },
+      {
+        onProgress: (doneMs) => {
+          const done = Math.round(doneMs);
+          o.emit({ event: "video-progress", jobId, doneMs: done, totalMs });
+          if (lib.now() - lastWrite >= 1000) {
+            lastWrite = lib.now();
+            db.run("UPDATE video_jobs SET progress_ms = ? WHERE job_id = ?", done, jobId);
+          }
+        },
+      },
+      o.signal,
+    );
+
+    // 7. Publish: out.part.* → video/<name>.part.* → video/<name>.*, then one guarded transaction.
+    if (!o.owns()) return "lost";
+    o.signal.throwIfAborted();
+    if (!storyOf()) {
+      endVideoJobStoryDeleted(lib, jobId);
+      return "done";
+    }
+    const name = videoFileName(lib, story.id as number, story.slug as string, vj.from_pos as number, vj.to_pos as number);
+    const dir = lib.videoDir(story.slug as string);
+    await mkdir(dir, { recursive: true });
+    for (const ext of ["mp4", "srt"]) {
+      const part = join(dir, `${name}.part.${ext}`);
+      published.push(part);
+      await lib.doRename(join(work, `out.part.${ext}`), part);
+    }
+    for (const ext of ["mp4", "srt"]) {
+      const final = join(dir, `${name}.${ext}`);
+      published.push(final);
+      await lib.doRename(join(dir, `${name}.part.${ext}`), final);
+    }
+    const outcome = db.tx(() => {
+      if (!o.owns()) return "lost" as const;
+      if (!storyOf()) return "deleted" as const;
+      if (db.get("SELECT status FROM jobs WHERE id = ?", jobId)?.status !== "dang-chay") return "stopped" as const;
+      const videoId = db.run(
+        "INSERT INTO videos (story_id, file, from_pos, to_pos, chapters, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        story.id, name, vj.from_pos, vj.to_pos, result.chapters, result.durationS, lib.now(),
+      ).id;
+      db.run("UPDATE video_jobs SET video_id = ?, progress_ms = total_ms, error = NULL WHERE job_id = ?", videoId, jobId);
+      db.run("UPDATE jobs SET status = 'xong', finished_at = ? WHERE id = ?", lib.now(), jobId);
+      return "ok" as const;
+    });
+    if (outcome !== "ok") {
+      // Nothing recorded: the files must not stay behind either.
+      await dropPublished();
+      if (outcome === "deleted") endVideoJobStoryDeleted(lib, jobId);
+      return outcome === "lost" ? "lost" : "done";
+    }
+    published.length = 0;
+    o.emit({ event: "video-done", jobId, file: `${name}.mp4` });
+    return "done";
+  } catch (e) {
+    await dropPublished();
+    if (o.signal.aborted) throw o.signal.reason;
+    if (!storyOf()) {
+      endVideoJobStoryDeleted(lib, jobId);
+      return "done";
+    }
+    return fail((e as Error).message || String(e));
+  } finally {
+    // 8. Clean up, whatever happened.
+    await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+  }
 }
