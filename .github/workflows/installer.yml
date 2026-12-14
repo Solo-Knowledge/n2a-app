@@ -3,7 +3,19 @@ name: Installer
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths-ignore:
+      # Docs, agent skills/notes and other workflows' files: none of them reach the installer.
+      - "docs/**"
+      - "**/*.md"
+      - ".claude/**"
+      - ".superpowers/**"
+      - ".archify/**"
+      - ".gitignore"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/claude-code.yml"
+      - ".github/workflows/network.yml"
+      - ".github/workflows/execute-plan.yml"
+      - ".github/actions/**"
   # Pull requests only when they touch the packaging: a run takes about 15 minutes on windows-latest.
   pull_request:
     paths:

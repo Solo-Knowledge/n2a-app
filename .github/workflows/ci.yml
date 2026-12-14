@@ -3,27 +3,22 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
+    paths-ignore: &non-code
+      # Docs, agent skills/notes and other workflows' files: none of them reach the build or the tests.
       - "docs/**"
       - "**/*.md"
+      - ".claude/**"
+      - ".superpowers/**"
+      - ".archify/**"
       - ".gitignore"
       - ".gitattributes"
       - ".github/workflows/claude-code.yml"
       - ".github/workflows/network.yml"
       - ".github/workflows/execute-plan.yml"
       - ".github/workflows/installer.yml"
-      - ".github/actions/plan-runner-setup/**"
+      - ".github/actions/**"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
-      - ".gitignore"
-      - ".gitattributes"
-      - ".github/workflows/claude-code.yml"
-      - ".github/workflows/network.yml"
-      - ".github/workflows/execute-plan.yml"
-      - ".github/workflows/installer.yml"
-      - ".github/actions/plan-runner-setup/**"
+    paths-ignore: *non-code
   workflow_dispatch:
 
 concurrency:
