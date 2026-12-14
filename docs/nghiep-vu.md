@@ -163,8 +163,8 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 |---|---|
 | BR-13 | Mục lục chỉ được tin khi không trống, không có địa chỉ trùng và còn khớp ít nhất một nửa số chương đang có ở nguồn. Mục lục không đáng tin thì không ghi gì và báo lỗi cho truyện |
 | BR-14 | Chương mới (địa chỉ chưa có và không nằm trong bia mộ) được thêm đúng chỗ theo thứ tự nguồn; chương không còn trong mục lục chỉ bị đánh dấu "Không còn ở nguồn", không bao giờ bị xoá; có lại thì bỏ dấu. Tiêu đề do người dùng sửa được giữ |
-| BR-15 | Tường khoá: sau mỗi lần kiểm, các chương `bi-khoa` liền nhau được thử mở lại từ đầu; gặp 5 chương còn khoá liên tiếp thì dừng. Chương nay miễn phí được tải và đánh dấu mới |
-| BR-16 | Tự tạo audio chương mới (tuỳ chọn của từng truyện) chỉ lấy tối đa 50 chương mỗi lần kiểm; phần vượt quá không tạo và được nói trong tóm tắt |
+| BR-15 | Tường khoá: sau mỗi lần kiểm, các chương `bi-khoa` liền nhau được thử mở lại từ đầu; gặp 5 chương còn khoá liên tiếp thì dừng. Chương nay miễn phí được tải và đánh dấu mới. Chương trả 404 thì thành `loi-tai`, lần mở tường đi tiếp và chương đó được tính vào chuỗi 5 |
+| BR-16 | Tự tạo audio chương mới (tuỳ chọn của từng truyện) chỉ lấy tối đa 50 chương mỗi lần kiểm; phần vượt quá không tạo và được nói trong tóm tắt. Tắt tuỳ chọn thì các chương đang chờ có chữ cũng thôi được tạo audio |
 | BR-17 | Đồng bộ nội dung so hash `h` của bản nguồn với `text_hash` (bản trong thư viện) và `source_hash` (bản nguồn lần trước): `h = text_hash` thì giống hệt; `h = source_hash` thì nguồn không đổi, giữ bản đã sửa; `text_hash = source_hash` thì ghi bản mới (audio cũ thành "lệch", không tự tạo lại); còn lại thì "Khác nguồn", không ghi đè. Chọn "Dùng bản từ nguồn" hoặc "Giữ bản của tôi" để giải quyết |
 | BR-18 | Chương nay bị khoá ở nguồn khi đồng bộ thì giữ bản đã có. Đồng bộ không đọc mục lục |
 | BR-19 | Tự kiểm: truyện có `auto_check` được kiểm khi mở app và định kỳ nếu lần kiểm gần nhất quá 12 giờ; lần kiểm lỗi tạm thời vẫn ghi `checked_at` để không kiểm lại liên tục. Đóng app giữa chừng không để lại thay đổi nửa vời: mục lục chỉ được ghi trong một giao dịch |

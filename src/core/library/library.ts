@@ -1365,6 +1365,8 @@ export class Library {
     const s = this.sourcedStory(slug);
     if (p.autoCheck !== undefined) this.db.run("UPDATE stories SET auto_check = ? WHERE id = ?", p.autoCheck ? 1 : 0, s.id);
     if (p.autoAudio !== undefined) this.db.run("UPDATE stories SET auto_audio = ? WHERE id = ?", p.autoAudio ? 1 : 0, s.id);
+    // Turned off: the chapters still waiting for their text (locked ones) must not be queued when it comes later.
+    if (p.autoAudio === false) this.db.run("UPDATE chapters SET auto_audio = 0 WHERE story_id = ?", s.id);
   }
 
   markNewSeen(slug: string): void {

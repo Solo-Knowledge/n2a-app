@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { SourceRefused, SourceTransient } from "../sources/errors";
+import { SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
 import { type DownloadEvent, runDownloads, TRANSIENT_STREAK } from "./downloads";
@@ -169,6 +169,40 @@ describe("checkStory", () => {
     src.entries = entriesTo(14);
     const events = await check(src, id, slug);
     expect(done(events)!.queued).toBe(0);
+    expect(autoItems()).toBe(0);
+  });
+
+  test("a locked chapter that answers 404 is marked loi-tai and the walk goes on", async () => {
+    const { src, id, slug } = await setup();
+    src.chapterFn = async (n) => {
+      if (n === 7) throw new SourceNotFound("x", "HTTP 404");
+      return n <= 9 ? { kind: "ok", text: LONG } : { kind: "locked" };
+    };
+    const events = await check(src, id, slug);
+    expect(rows(id).slice(6, 9).map((x) => x.f)).toEqual(["loi-tai", null, null]);
+    expect(done(events)).toMatchObject({ unlocked: 2 });
+    expect(story(id).check_error).toBeNull();
+  });
+
+  test("chapters answering 404 count towards the streak that ends the walk", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    src.chapterFn = async () => {
+      throw new SourceNotFound("x", "HTTP 404");
+    };
+    const events = await check(src, id, slug);
+    expect(src.calls.chapter).toEqual([7, 8, 9, 10, 11]);
+    expect(done(events)).toMatchObject({ unlocked: 0 });
+  });
+
+  test("turning auto_audio off drops the flags waiting on locked chapters", async () => {
+    const { src, id, slug } = await setup({ autoAudio: true });
+    src.entries = entriesTo(13); // chapter 13 is new and still locked, so its flag waits
+    await check(src, id, slug);
+    c!.lib.setSourceOptions(slug, { autoAudio: false });
+    src.chapterFn = async () => ({ kind: "ok", text: LONG });
+    c!.lib.retryLocked(c!.lib.db.get("SELECT id FROM chapters WHERE story_id = ? AND position = 13", id)!.id as number);
+    await runDownloads(c!.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    expect(rows(id)[12]!.f).toBeNull();
     expect(autoItems()).toBe(0);
   });
 

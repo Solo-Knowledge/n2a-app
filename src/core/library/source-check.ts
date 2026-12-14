@@ -77,7 +77,14 @@ export async function checkStory(
         r = await source.chapter(w.sourceUrl, ctx);
       } catch (e) {
         if (gone()) return;
-        if (e instanceof SourceTransient || e instanceof SourceNotFound) {
+        if (e instanceof SourceNotFound) {
+          // That chapter only, as in the download: stopping here would meet the same page first on every check. It
+          // counts towards the streak so that a source answering 404 everywhere does not make the walk open them all.
+          lib.setFetchState(w.id, "loi-tai", e.message);
+          streak++;
+          continue;
+        }
+        if (e instanceof SourceTransient) {
           lib.setCheckError(storyId, e.message);
           o.onEvent({ type: "check-error", slug, message: e.message });
           return;
