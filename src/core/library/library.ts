@@ -18,6 +18,7 @@ import {
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import type { TocEntry } from "../sources/types";
+import { AUTO_AUDIO_CAP, type KnownChapter, planTocApply, tocTrustProblem } from "./source-sync";
 import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
@@ -107,6 +108,8 @@ export function normalizeRate(rate: number): number {
   if (!Number.isFinite(rate) || rate <= 0) throw new InputError("Tốc độ phải là số lớn hơn 0 (1.0 = bình thường).");
   return Math.round(rate * 100) / 100;
 }
+
+export type TocApplyResult = { added: number; retitled: number; gone: number; back: number; reordered: boolean; skippedAudio: number; renameWarnings: string[] };
 
 export class Library {
   readonly now: () => number;
@@ -1074,6 +1077,54 @@ export class Library {
       }
       return added;
     });
+  }
+
+  /**
+   * Applies a freshly read table of contents in one transaction. State is read again inside it: a chapter the user deleted
+   * (tombstone) is not added back, a title the user edited is kept. An untrusted toc writes nothing.
+   */
+  async applyToc(storyId: number, entries: TocEntry[], sourceName: string): Promise<TocApplyResult | { untrusted: string }> {
+    const outcome = this.db.tx((): (Omit<TocApplyResult, "renameWarnings"> & { rename: boolean }) | { untrusted: string } => {
+      const story = this.storyById(storyId);
+      const known: KnownChapter[] = this.db
+        .all("SELECT id, position, source_url, title, source_title, gone_at FROM chapters WHERE story_id = ?", storyId)
+        .map((r) => ({ id: r.id as number, position: r.position as number, sourceUrl: (r.source_url as string | null) ?? null, title: r.title as string, sourceTitle: (r.source_title as string | null) ?? null, gone: r.gone_at != null }));
+      const problem = tocTrustProblem(entries, known);
+      if (problem !== null) return { untrusted: `${sourceName}: ${problem}` };
+      const removed = new Set(this.db.all("SELECT source_url FROM source_removed WHERE story_id = ?", storyId).map((r) => r.source_url as string));
+      const plan = planTocApply(known, entries, removed);
+      const now = this.now();
+      const indexOf = new Map(entries.map((e) => [e.url, e.index]));
+
+      const newIds = new Map<string, number>();
+      let tmpPos = known.reduce((m, c) => Math.max(m, c.position), 0);
+      let skippedAudio = 0;
+      plan.add.forEach((a, i) => {
+        const title = a.title || `Chương ${indexOf.get(a.url)}`;
+        const auto = story.auto_audio === 1 && i < AUTO_AUDIO_CAP ? 1 : 0;
+        if (story.auto_audio === 1 && !auto) skippedAudio++;
+        const r = this.db.run(
+          "INSERT INTO chapters (story_id, position, title, source_url, source_title, text_hash, fetch_state, is_new, auto_audio, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 'chua-tai', 1, ?, ?, ?)",
+          storyId, ++tmpPos, title, a.url, title, auto, now, now,
+        );
+        newIds.set(a.url, r.id);
+      });
+      for (const t of plan.retitle) {
+        if (t.title !== null) this.db.run("UPDATE chapters SET title = ?, source_title = ?, updated_at = ? WHERE id = ?", t.title, t.sourceTitle, now, t.id);
+        else this.db.run("UPDATE chapters SET source_title = ? WHERE id = ?", t.sourceTitle, t.id);
+      }
+      for (const id of plan.gone) this.db.run("UPDATE chapters SET gone_at = ? WHERE id = ?", now, id);
+      for (const id of plan.back) this.db.run("UPDATE chapters SET gone_at = NULL WHERE id = ?", id);
+      plan.order.forEach((x, i) => this.db.run("UPDATE chapters SET position = ? WHERE id = ?", i + 1, typeof x === "number" ? x : newIds.get(x.url)!));
+      this.db.run("UPDATE stories SET checked_at = ?, check_error = NULL, check_wanted = 0 WHERE id = ?", now, storyId);
+      return {
+        added: plan.add.length, retitled: plan.retitle.length, gone: plan.gone.length, back: plan.back.length,
+        reordered: plan.reordered, skippedAudio, rename: plan.reordered || plan.retitle.some((t) => t.title !== null),
+      };
+    });
+    if ("untrusted" in outcome) return outcome;
+    const { rename, ...result } = outcome;
+    return { ...result, renameWarnings: rename ? await this.syncNames(storyId) : [] };
   }
 
   markTocDone(storyId: number): void {

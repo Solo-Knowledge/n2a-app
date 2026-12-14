@@ -1,6 +1,6 @@
 // Stories saved from a source and their chapters without text (spec phase 6a, 4.4, 4.5, 4.8).
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import type { PoliteClient } from "../sources/http";
@@ -317,5 +317,73 @@ describe("phase 6b: source_hash, tombstones, gone, auto_audio", () => {
     expect(st()).toMatchObject({ gone: false, conflict: false, isNew: false });
     c.lib.db.run("UPDATE chapters SET gone_at = 5, conflict_hash = 'x', is_new = 1 WHERE id = ?", a);
     expect(st()).toMatchObject({ gone: true, conflict: true, isNew: true });
+  });
+});
+
+describe("applyToc", () => {
+  const ids = (ctx: Ctx, sid: number) => ctx.lib.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", sid).map((r) => r.id as number);
+  async function three(ctx: Ctx) {
+    const s = await sourcedStory(ctx);
+    ctx.lib.appendTocEntries(s.id, entries(1, 2, 3));
+    ctx.lib.markTocDone(s.id);
+    return s;
+  }
+
+  test("applyToc adds, retitles, marks gone and reorders in one go; out/ files are renamed", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const [, b] = ids(c, s.id);
+    const out = await c.lib.ensureOutDir(s.slug);
+    writeFileSync(join(out, "00002 - Hồi 2.mp3"), "a");
+    writeFileSync(join(out, "00002 - Hồi 2.srt"), "a");
+    c.lib.db.run("UPDATE chapters SET audio_file = '00002 - Hồi 2' WHERE id = ?", b);
+    const toc = [entries(1)[0]!, { url: "https://example.test/c/2", title: "Hồi hai mới", index: 2 }, entries(4)[0]!];
+    const r = await c.lib.applyToc(s.id, toc, "Fake");
+    expect(r).toMatchObject({ added: 1, retitled: 1, gone: 1, back: 0 });
+    const rows = c.lib.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id);
+    expect(rows.map((x) => x.source_url)).toEqual(["https://example.test/c/1", "https://example.test/c/2", "https://example.test/c/3", "https://example.test/c/4"]);
+    expect(rows[1]).toMatchObject({ title: "Hồi hai mới", source_title: "Hồi hai mới" });
+    expect(rows[2]!.gone_at).not.toBeNull();
+    expect(rows[3]).toMatchObject({ is_new: 1, fetch_state: "chua-tai", text_hash: "" });
+    expect(readdirSync(out).sort()).toEqual(["00002 - Hồi hai mới.mp3", "00002 - Hồi hai mới.srt"]);
+    expect(c.lib.storyById(s.id).checked_at).not.toBeNull();
+  });
+
+  test("untrusted toc writes nothing", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const before = c.lib.db.all("SELECT * FROM chapters");
+    const r = await c.lib.applyToc(s.id, [], "Fake");
+    expect(r).toEqual({ untrusted: expect.stringMatching(/^Fake: /) });
+    expect(c.lib.db.all("SELECT * FROM chapters")).toEqual(before);
+  });
+
+  test("a chapter deleted after the toc was read is not added back", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const [, b] = ids(c, s.id);
+    await c.lib.deleteChapter(b);
+    await c.lib.applyToc(s.id, entries(1, 2, 3), "Fake");
+    expect(c.lib.db.all("SELECT source_url FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((r) => r.source_url)).toEqual(["https://example.test/c/1", "https://example.test/c/3"]);
+  });
+
+  test("a title renamed by the user after the toc was read is kept", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const [a] = ids(c, s.id);
+    await c.lib.setChapter(a, { title: "Tên của tôi" });
+    const toc = entries(1, 2, 3);
+    toc[0]!.title = "Hồi một mới";
+    await c.lib.applyToc(s.id, toc, "Fake");
+    expect(c.lib.chapterRow(a)).toMatchObject({ title: "Tên của tôi", source_title: "Hồi một mới" });
+  });
+
+  test("auto_audio: only the first 50 new chapters are flagged, skippedAudio counts the rest", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    c.lib.db.run("UPDATE stories SET auto_audio = 1 WHERE id = ?", s.id);
+    const r = await c.lib.applyToc(s.id, entries(...Array.from({ length: 63 }, (_, i) => i + 1)), "Fake");
+    expect(r).toMatchObject({ added: 60, skippedAudio: 10 });
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND auto_audio = 1", s.id)!.n).toBe(50);
   });
 });
