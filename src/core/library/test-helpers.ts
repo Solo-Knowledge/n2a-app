@@ -1,10 +1,11 @@
 // Shared by the library tests: a temp library, the fake provider, real ffmpeg.
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type FfmpegTools, resolveFfmpeg } from "../media/ffmpeg";
 import { FakeProvider, type FakeOptions } from "../providers/fake";
 import { initLibrary, Library, type LibraryOptions } from "./library";
+import { createDbAtStep, type Db } from "./store";
 import { runQueue, type QueueEvent, type RunOptions, type RunSummary } from "./worker";
 
 export const FONT = resolve(__dirname, "../../../assets/fonts/DejaVuSans.ttf");
@@ -58,4 +59,16 @@ export async function run(
     ...o,
   });
   return { summary, events, provider };
+}
+
+/** A library folder as the phase-5 n2a left it: schema 9 (the first migration only), closed. `seed` fills it through the Db wrapper. */
+export async function makeV9Library(root: string, seed?: (db: Db) => void, o: { wal?: boolean } = {}): Promise<void> {
+  await mkdir(root, { recursive: true });
+  const db = createDbAtStep(join(root, "library.db"), 1, o.wal ?? false);
+  try {
+    seed?.(db);
+    if (o.wal) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
 }

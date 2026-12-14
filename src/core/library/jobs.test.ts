@@ -789,3 +789,61 @@ describe("cache leftovers after renders (spec dot3 F5, F6)", () => {
     expect(await hashDirs(ids[0]!)).toHaveLength(1);
   });
 });
+
+describe("chapters without text", () => {
+  const strip = async (slug: string, id: number) => {
+    const { rm } = await import("node:fs/promises");
+    await rm(c.lib.textPath(slug, id), { force: true });
+    c.lib.db.run("UPDATE chapters SET fetch_state = 'chua-tai', text_hash = '' WHERE id = ?", id);
+  };
+
+  test("range and missing jobs skip chapters without text and count them", async () => {
+    const { s, ids } = await story(5, false);
+    await strip(s.slug, ids[1]!);
+    await strip(s.slug, ids[3]!);
+    const j = c.lib.createJob({ story: s.slug, range: { from: 1, to: 5 } });
+    expect(j.chapters).toEqual([ids[0], ids[2], ids[4]]);
+    expect(j.noText).toBe(2);
+    expect(j.alreadyDone).toBe(0);
+    expect(() => c.lib.createJob({ story: s.slug, chapters: [ids[1]!] })).toThrow(/chưa có nội dung/);
+  });
+
+  test("missing and whole-story jobs report noText; all without text is an InputError", async () => {
+    const { s, ids } = await story(2, false);
+    await strip(s.slug, ids[0]!);
+    expect(c.lib.createJob({ story: s.slug, missing: true }).noText).toBe(1);
+    await strip(s.slug, ids[1]!);
+    expect(() => c.lib.createJob({ story: s.slug, range: { from: 1, to: 2 } })).toThrow(/chưa có nội dung/);
+    expect(() => c.lib.createJob({ story: s.slug })).toThrow(/chưa có nội dung/);
+    expect(() => c.lib.createJob({ story: s.slug, missing: true })).toThrow(/chưa có nội dung/);
+    expect(() => c.lib.createJob({ story: s.slug, chapters: [ids[0]!] })).toThrow(InputError);
+  });
+
+  test("a range job over 3635 chapters is created in under a second", async () => {
+    let built = 0;
+    const own = await makeLibrary({ voiceProvider: () => (built++, new FakeProvider()) });
+    try {
+      const lib = own.lib;
+      const s = await lib.addStory({ name: "Dài" });
+      const story = lib.storyRow(s.slug);
+      lib.db.tx(() => {
+        for (let i = 1; i <= 3635; i++) {
+          lib.db.run(
+            "INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, work_text_hash, work_provider, work_voice, work_rate, work_cache_key) VALUES (?, ?, ?, ?, 1, 1, ?, 'edge', 'vi-VN-HoaiMyNeural', 1, 'k')",
+            story.id, i, `Chương ${i}`, `h${i}`, `h${i}`,
+          );
+        }
+      });
+      const { mkdir } = await import("node:fs/promises");
+      for (const r of lib.db.all("SELECT id FROM chapters WHERE position <= 3")) await mkdir(lib.workDir(r.id as number), { recursive: true });
+      const t0 = performance.now();
+      const j = lib.createJob({ story: s.slug, range: { from: 1, to: 3635 } });
+      const ms = performance.now() - t0;
+      expect(j.chapters.length).toBe(3635);
+      expect(ms).toBeLessThan(1000);
+      expect(built).toBe(1); // one provider for the whole run, not one per chapter
+    } finally {
+      await own.cleanup();
+    }
+  });
+});

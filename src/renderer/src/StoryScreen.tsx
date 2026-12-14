@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
-import { voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel, rangeJobPreview, rangeToggle } from "./view";
+import { voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel, rangeJobPreview, rangeToggle, jobCreatedMessage } from "./view";
 
 type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
 
@@ -75,18 +75,17 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
     const paths = await api.pickTextFiles();
     if (paths?.length) await addFiles(paths);
   };
-  const job = (fn: () => Promise<{ jobId: number; chapters: number[]; skipped: { chapterId: number; jobId: number }[] }>) =>
+  const job = (fn: () => Promise<{ jobId: number; chapters: number[]; skipped: { chapterId: number; jobId: number }[]; alreadyDone: number; noText: number }>) =>
     guard(async () => {
       const r = await fn();
-      notify(`Đã tạo job #${r.jobId} với ${r.chapters.length} chương. ${skippedText(r.skipped)}`, r.skipped.length ? "warn" : "ok");
+      notify(`${jobCreatedMessage(r)} ${skippedText(r.skipped)}`, r.skipped.length ? "warn" : "ok");
       setSelected(new Set());
       openJob(r.jobId);
     });
   const rangeJob = (from: number, to: number) =>
     guard(async () => {
       const r = await api.createRangeJob(slug, from, to);
-      const parts = [`Đã tạo job #${r.jobId} với ${r.chapters.length} chương (chương ${from}–${to}).`];
-      if (r.alreadyDone > 0) parts.push(`Bỏ qua ${r.alreadyDone} chương đã có audio.`);
+      const parts = [jobCreatedMessage(r, { from, to })];
       if (r.skipped.length) parts.push(skippedText(r.skipped));
       notify(parts.join(" "), r.skipped.length ? "warn" : "ok");
       openJob(r.jobId);

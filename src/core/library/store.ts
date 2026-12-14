@@ -13,7 +13,8 @@ export type Row = Record<string, any>;
  */
 export const BASE_VERSION = 9;
 
-const MIGRATIONS: string[] = [
+/** Exported only so tests can build a library at an older version (`makeV9Library`). */
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -103,6 +104,17 @@ const MIGRATIONS: string[] = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     path TEXT NOT NULL UNIQUE
   );
+  `,
+  // Step 1 (9 -> 10): story sources and chapters that have no text yet (phase 6a, spec 4.1).
+  // Invariant: fetch_state IS NULL <=> the chapter has text (text_hash is its hash); otherwise text_hash = '' and no file.
+  `
+  ALTER TABLE stories ADD COLUMN source TEXT;
+  ALTER TABLE stories ADD COLUMN toc_done INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE stories ADD COLUMN fetch_error TEXT;
+  CREATE UNIQUE INDEX stories_source ON stories(source, source_url) WHERE source IS NOT NULL;
+  ALTER TABLE chapters ADD COLUMN fetch_state TEXT;
+  ALTER TABLE chapters ADD COLUMN fetch_error TEXT;
+  ALTER TABLE chapters ADD COLUMN fetched_at INTEGER;
   `,
 ];
 
@@ -204,6 +216,20 @@ export function openDb(path: string, create: boolean): Db {
     db.close();
     throw e;
   }
+  return db;
+}
+
+/**
+ * Test helper: a database holding only the first `steps` migrations (1 = the phase-5 schema, version 9), as an older
+ * n2a left it. Rollback journal unless `wal`. Lives here because only this module may import node:sqlite.
+ */
+export function createDbAtStep(path: string, steps: number, wal: boolean): Db {
+  const raw = new DatabaseSync(path);
+  const db = new Db(raw);
+  raw.exec(`PRAGMA journal_mode = ${wal ? "WAL" : "DELETE"}`);
+  raw.exec("PRAGMA foreign_keys = ON");
+  for (let i = 0; i < steps; i++) raw.exec(MIGRATIONS[i]!);
+  raw.exec(`PRAGMA user_version = ${BASE_VERSION + steps - 1}`);
   return db;
 }
 

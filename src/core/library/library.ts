@@ -71,7 +71,13 @@ export type ChapterStatus = {
   voiceCache: VoiceCacheState;
   /** When the kept voice expires (for san-sang and mot-phan), else null. */
   voiceCacheExpiresAt: number | null;
+  /** NULL = the chapter has text; otherwise why it has none yet (spec 6a 4.1). */
+  fetch: FetchState | null;
+  fetchError: string | null;
+  /** `bi-khoa` that was deduced (a run of locked chapters), the page was never opened. */
+  fetchInferred: boolean;
 };
+export type FetchState = "chua-tai" | "bi-khoa" | "loi-tai";
 
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
 type ImageInfo = NonNullable<Awaited<ReturnType<typeof probeImage>>>;
@@ -195,6 +201,9 @@ export class Library {
       renamePending: !!ch.rename_pending,
       voiceCache,
       voiceCacheExpiresAt,
+      fetch: (ch.fetch_state ?? null) as FetchState | null,
+      fetchError: (ch.fetch_error ?? null) as string | null,
+      fetchInferred: ch.fetch_state === "bi-khoa" && ch.fetched_at === null,
     };
   }
 
@@ -555,7 +564,20 @@ export class Library {
 
   private storyInfo(s: Row) {
     const eff = this.effective(s);
+    const fetchCounts = { total: 0, fetched: 0, locked: 0, failed: 0, pending: 0 };
+    for (const r of this.db.all("SELECT fetch_state AS f, COUNT(*) AS n FROM chapters WHERE story_id = ? GROUP BY fetch_state", s.id)) {
+      const n = r.n as number;
+      fetchCounts.total += n;
+      if (r.f === null) fetchCounts.fetched += n;
+      else if (r.f === "bi-khoa") fetchCounts.locked += n;
+      else if (r.f === "loi-tai") fetchCounts.failed += n;
+      else fetchCounts.pending += n;
+    }
     return {
+      source: (s.source ?? null) as string | null,
+      tocDone: !!s.toc_done,
+      fetchError: (s.fetch_error ?? null) as string | null,
+      fetchCounts,
       id: s.id as number,
       slug: s.slug as string,
       name: s.name as string,
@@ -935,7 +957,8 @@ export class Library {
     const hash = sha256(text);
     if (hash === ch.text_hash) return { id, action: "unchanged" as const, state: this.chapterStatus(ch, story, this.settingsRow()).state };
     await this.writeText(story.slug, id, text);
-    this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ? WHERE id = ?", hash, this.now(), id);
+    // A chapter that had no text (not downloaded, locked, failed) has text now.
+    this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ?, fetch_state = NULL, fetch_error = NULL WHERE id = ?", hash, this.now(), id);
     return { id, action: "updated" as const, state: this.chapterStatus(this.chapterRow(id), story, this.settingsRow()).state };
   }
 
@@ -1477,7 +1500,10 @@ export class Library {
     chapters: number[];
     skipped: { chapterId: number; jobId: number; reason: string }[];
     alreadyDone: number;
+    noText: number;
   } {
+    // Chapters without text (`fetch_state` not NULL) never go into a job; they are counted in `noText`.
+    const noTextError = (what: string) => new InputError(`${what} chưa có nội dung.`);
     if (p.range) {
       if (p.story === undefined) throw new InputError("Cần chọn truyện để tạo job theo khoảng chương.");
       const s = this.storyRow(p.story);
@@ -1488,36 +1514,49 @@ export class Library {
       }
       const defaults = this.settingsRow();
       const active = this.cacheInUse();
+      const keys = new Map<string, string | null>();
       const rows = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND position BETWEEN ? AND ? ORDER BY position", s.id, from, to);
-      const ids = rows.filter((c) => this.chapterStatus(c, s, defaults, active).state !== "co-audio").map((c) => c.id as number);
-      if (ids.length === 0) throw new InputError(`Các chương ${from}–${to} đều đã có audio.`);
-      return { ...this.createJobFrom(ids), alreadyDone: rows.length - ids.length };
+      const withText = rows.filter((c) => c.fetch_state === null);
+      const noText = rows.length - withText.length;
+      const ids = withText.filter((c) => this.chapterStatus(c, s, defaults, active, keys).state !== "co-audio").map((c) => c.id as number);
+      if (ids.length === 0) throw withText.length === 0 ? noTextError(`Các chương ${from}–${to}`) : new InputError(`Các chương ${from}–${to} đều đã có audio.`);
+      return { ...this.createJobFrom(ids), alreadyDone: withText.length - ids.length, noText };
     }
     let ids: number[];
+    let noText = 0;
     if (p.missing) {
-      const sql = "SELECT c.id FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.audio_file IS NULL";
+      const sql = "SELECT c.id, c.fetch_state AS f FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.audio_file IS NULL";
+      let rows: Row[];
       if (p.story !== undefined) {
         const s = this.storyRow(p.story);
-        ids = this.db.all(`${sql}) AND s.id = ? ORDER BY c.position`, s.id).map((r) => r.id);
-      } else ids = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`).map((r) => r.id);
+        rows = this.db.all(`${sql}) AND s.id = ? ORDER BY c.position`, s.id);
+      } else rows = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`);
+      noText = rows.filter((r) => r.f !== null).length;
+      ids = rows.filter((r) => r.f === null).map((r) => r.id as number);
       // Chapters whose file vanished also have no audio to play.
       const defaults = this.settingsRow();
       const active = this.cacheInUse();
+      const keys = new Map<string, string | null>();
       for (const s of p.story !== undefined ? [this.storyRow(p.story)] : this.db.all("SELECT * FROM stories ORDER BY sort_order")) {
-        for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL ORDER BY position", s.id)) {
-          if (this.chapterStatus(c, s, defaults, active).state === "mat-file") ids.push(c.id);
+        for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL AND fetch_state IS NULL ORDER BY position", s.id)) {
+          if (this.chapterStatus(c, s, defaults, active, keys).state === "mat-file") ids.push(c.id);
         }
       }
     } else {
       if (p.story === undefined) throw new InputError("Cần --story <slug> hoặc --missing.");
       const s = this.storyRow(p.story);
-      const all = this.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((r) => r.id as number);
+      const all = this.db.all("SELECT id, fetch_state AS f FROM chapters WHERE story_id = ? ORDER BY position", s.id);
+      let wanted: Row[] = all;
       if (p.chapters) {
-        for (const c of p.chapters) if (!all.includes(c)) throw new InputError(`Chương #${c} không thuộc truyện '${p.story}'.`);
-        ids = [...new Set(p.chapters)];
-      } else ids = all;
+        const byId = new Map(all.map((r) => [r.id as number, r]));
+        for (const c of p.chapters) if (!byId.has(c)) throw new InputError(`Chương #${c} không thuộc truyện '${p.story}'.`);
+        wanted = [...new Set(p.chapters)].map((c) => byId.get(c)!);
+      }
+      noText = wanted.filter((r) => r.f !== null).length;
+      ids = wanted.filter((r) => r.f === null).map((r) => r.id as number);
     }
-    return { ...this.createJobFrom(ids), alreadyDone: 0 };
+    if (ids.length === 0 && noText > 0) throw noTextError(`Các chương đã chọn (${noText})`);
+    return { ...this.createJobFrom(ids), alreadyDone: 0, noText };
   }
 
   /** Puts failed chapters (or one chapter) back to `cho`; a finished job goes to the end of the queue. */

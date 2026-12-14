@@ -41,6 +41,7 @@ import {
   voiceLabel,
   rangeToggle,
   rangeJobPreview,
+  jobCreatedMessage,
 } from "./view";
 
 test("chapterBadge", () => {
@@ -365,5 +366,16 @@ describe("rangeJobPreview", () => {
       expect(rangeJobPreview(five, from, to), `${from}-${to}`).toEqual({ ok: false });
     }
     expect(rangeJobPreview([], "1", "1")).toEqual({ ok: false });
+  });
+});
+
+describe("jobCreatedMessage", () => {
+  test("says what was left out", () => {
+    expect(jobCreatedMessage({ jobId: 7, chapters: [1, 2, 3], alreadyDone: 0, noText: 0 })).toBe("Đã tạo job #7 với 3 chương.");
+    expect(jobCreatedMessage({ jobId: 2, chapters: [1, 2, 3], alreadyDone: 1, noText: 0 }, { from: 1, to: 4 })).toBe("Đã tạo job #2 với 3 chương (chương 1–4). Bỏ qua 1 chương đã có audio.");
+    expect(jobCreatedMessage({ chapters: [1], alreadyDone: 2, noText: 0 })).toBe("Đã tạo job với 1 chương. Bỏ qua 2 chương đã có audio.");
+    expect(jobCreatedMessage({ jobId: 1, chapters: [1, 2], alreadyDone: 1, noText: 4 })).toBe(
+      "Đã tạo job #1 với 2 chương. Bỏ qua 1 chương đã có audio. Bỏ qua 4 chương chưa có nội dung.",
+    );
   });
 });

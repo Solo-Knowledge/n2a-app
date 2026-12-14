@@ -197,6 +197,14 @@ export function rangeJobPreview(chapters: { position: number; state: string }[],
   return { ok: true, todo: inRange.length - done, done };
 }
 
+/** What the story screen says after a job was made: its size, then what was left out and why. */
+export function jobCreatedMessage(r: { jobId?: number; chapters: number[]; alreadyDone: number; noText: number }, range?: { from: number; to: number }): string {
+  const parts = [`Đã tạo job${r.jobId === undefined ? "" : ` #${r.jobId}`} với ${r.chapters.length} chương${range ? ` (chương ${range.from}–${range.to})` : ""}.`];
+  if (r.alreadyDone > 0) parts.push(`Bỏ qua ${r.alreadyDone} chương đã có audio.`);
+  if (r.noText > 0) parts.push(`Bỏ qua ${r.noText} chương chưa có nội dung.`);
+  return parts.join(" ");
+}
+
 /** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
 export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" | undefined): Badge {
   if (p.builtin) return { tone: "ok", text: "Sẵn sàng" };
