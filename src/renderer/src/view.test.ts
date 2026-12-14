@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { skippedText,
+  chapterRuns,
+  videoButtonLabel,
+  videoProgressLabel,
+  approxDuration,
   voiceCacheBadge,
   editLockedWhileToc,
   discoverQuery,
@@ -517,4 +521,25 @@ test("assetStateLabel", () => {
 test("formatDuration", () => {
   expect(formatDuration(185)).toBe("3:05");
   expect(formatDuration(15120)).toBe("4:12:00");
+});
+
+test("chapterRuns gathers consecutive positions into ranges", () => {
+  expect(chapterRuns([7, 12, 18, 19, 20])).toBe("7, 12, 18–20");
+  expect(chapterRuns([3, 1, 2])).toBe("1–3");
+  expect(chapterRuns([5])).toBe("5");
+  expect(chapterRuns([])).toBe("");
+});
+
+test("videoButtonLabel and videoProgressLabel", () => {
+  expect(videoButtonLabel(0)).toBe("Tạo video");
+  expect(videoButtonLabel(3)).toBe("Tạo video (bỏ qua 3 chương)");
+  expect(videoProgressLabel(4325000, 15120000)).toBe("1:12:05 / 4:12:00");
+  expect(videoProgressLabel(0, 65000)).toBe("0:00 / 1:05");
+});
+
+test("approxDuration", () => {
+  expect(approxDuration(15120)).toBe("≈ 4 giờ 12 phút");
+  expect(approxDuration(7200)).toBe("≈ 2 giờ");
+  expect(approxDuration(185)).toBe("≈ 3 phút");
+  expect(approxDuration(20)).toBe("≈ 1 phút");
 });

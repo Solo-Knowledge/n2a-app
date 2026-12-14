@@ -365,3 +365,12 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .source-line .sm { margin-left: 8px; }
 .story-badge.new { left: auto; right: 8px; }
 .new-dot { margin-left: 8px; padding: 0 6px; border-radius: 999px; background: var(--ok); color: #0b1220; font-size: 11px; font-style: normal; font-weight: 600; }
+
+/* Composed videos (phase 7a) */
+.video-range { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.video-range label { display: inline-flex; gap: 6px; align-items: center; }
+.video-range input { width: 80px; padding: 4px 8px; }
+.video-note { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.video-layers li { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.video-list { flex: none; max-height: 30vh; overflow: auto; }
+.video-list .set-row { font-size: 13px; }

@@ -30,6 +30,12 @@ describe("queueNotification", () => {
     expect(queueNotification(stopped({ done: 0, failed: 0 }), hidden)).toBeNull();
     for (const o of [{ paused: true }, { interrupted: true }, { lostLock: true }]) expect(queueNotification(stopped(o), hidden)).toBeNull();
   });
+  it("video-done và video-failed", () => {
+    expect(queueNotification({ event: "video-done", jobId: 4, file: "Chương 00001–00020.mp4" }, hidden)?.body).toBe("Đã tạo video Chương 00001–00020.mp4");
+    expect(queueNotification({ event: "video-failed", jobId: 4, error: "hết chỗ trống" }, hidden)?.body).toBe("Tạo video lỗi: hết chỗ trống");
+    expect(queueNotification({ event: "video-done", jobId: 4, file: "a.mp4" }, { windowHidden: false, labelOf })).toBeNull();
+    expect(queueNotification({ event: "video-progress", jobId: 4, doneMs: 1, totalMs: 2 }, hidden)).toBeNull();
+  });
   it("sự kiện khác không báo", () => {
     expect(queueNotification({ event: "progress", jobId: 1, chapterId: 1, done: 1, total: 2 }, hidden)).toBeNull();
     expect(queueNotification({ event: "chapter-done", jobId: 1, chapterId: 1, file: "a", durationS: 1 }, hidden)).toBeNull();

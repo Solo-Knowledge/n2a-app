@@ -1,12 +1,13 @@
-import { ArrowLeft, ExternalLink, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Film, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, fmtClock, leave, Thumb, useUi } from "./ui";
+import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
+import { VideoDialog } from "./VideoDialog";
 import {
-  checkLine, editLockedWhileToc, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
+  checkLine, editLockedWhileToc, formatDuration, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
 export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
@@ -95,6 +96,8 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   // The chapter open in the drawer; `edit` counts the requests for its "Sửa" tab.
   const [open, setOpen] = useState<{ position: number; edit: number } | null>(null);
   const [editStory, setEditStory] = useState(false);
+  const [makeVideo, setMakeVideo] = useState(false);
+  const { data: videos, reload: reloadVideos } = useLive(() => api.listVideos(slug), [slug]);
   const [dropping, setDropping] = useState(false);
   const dragId = useRef<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
@@ -254,7 +257,9 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       if (!s) return;
       const card = (await api.story(slug)).chapterList;
       const withAudio = card.filter((c) => c.audioFile).length;
-      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${card.length} chương và ${withAudio} file audio, cùng thư mục của truyện.`, "Xoá truyện")) {
+      const nVideos = (await api.listVideos(slug)).length;
+      const what = `${card.length} chương${nVideos > 0 ? `, ${withAudio} file audio và ${nVideos} video` : ` và ${withAudio} file audio`}`;
+      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${what}, cùng thư mục của truyện.`, "Xoá truyện")) {
         await api.deleteStory(slug);
         back();
       }
@@ -403,6 +408,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
               }
             />
             <button onClick={() => void guard(() => api.openStoryFolder(slug))}><FolderOpen size={15} />Mở thư mục audio</button>
+            <button disabled={counts.total === 0} onClick={() => setMakeVideo(true)}><Film size={15} />Tạo video</button>
             <button onClick={() => setEditStory(true)}><Pencil size={15} />Sửa truyện</button>
             <span className="grow" />
             <MenuButton
@@ -560,6 +566,26 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
           onSize={(n) => setView({ filter, size: n, page: 1 })}
         />
       </div>
+      {videos && videos.length > 0 && (
+        <section className="surface video-list" aria-label="Video đã tạo">
+          <div className="set-row">
+            <h2>Video đã tạo</h2>
+            <button className="sm" onClick={() => void guard(() => api.openVideoFolder(slug))}><FolderOpen size={13} />Mở thư mục video</button>
+          </div>
+          {videos.map((v) => (
+            <div className="set-row" key={v.id}>
+              <strong className="grow">{v.file}</strong>
+              <span className="muted">chương {v.fromPos}–{v.toPos} · {vn(v.chapters)} chương · {formatDuration(v.durationS)} · {fmtTime(v.createdAt)}</span>
+              {v.missing && (
+                <>
+                  <span className="warn-text">không còn file</span>
+                  <button className="sm" onClick={() => void guard(async () => (await api.dropVideo(v.id), reloadVideos()))}>Bỏ khỏi danh sách</button>
+                </>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
       {open && (
         <ChapterDrawer
           slug={slug}
@@ -573,6 +599,9 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
           onClose={() => setOpen(null)}
           openJob={openJob}
         />
+      )}
+      {makeVideo && (
+        <VideoDialog slug={slug} name={s.name} total={counts.total} onClose={() => setMakeVideo(false)} onCreated={(id) => (setMakeVideo(false), showJob(id))} />
       )}
       {editStory && <StoryDialog story={{ ...s, chapterCount: s.counts.total }} onClose={() => (setEditStory(false), reload())} />}
     </main>

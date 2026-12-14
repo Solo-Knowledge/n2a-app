@@ -28,6 +28,7 @@ import { InputError, NotFound, ProcessingError } from "./errors";
 import { type JobFilter, jobGroup, type JobItemFilter, JOBS_PER_PAGE, jobScope } from "./job-page";
 import { type ChapterFilter, checkPageSize, filterCounts, inFilter, isSelectable, paginate, progressCounts, rangePreview } from "./story-page";
 import { type AssetKind, assetDir, resetInterruptedAssets, sweepAssetParts } from "./assets";
+import type { VideoMix } from "./video";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
 import { renderThumbnail } from "./thumbnail";
@@ -1973,7 +1974,19 @@ export class Library {
   private videoJobInfo(jobId: number) {
     const v = this.db.get("SELECT * FROM video_jobs WHERE job_id = ?", jobId);
     if (!v) return null;
+    // The mix as names (an asset removed since shows as null) and the published file, for the job detail.
+    let raw: Partial<VideoMix> = {};
+    try {
+      raw = JSON.parse(v.mix as string) as Partial<VideoMix>;
+    } catch {
+      raw = {};
+    }
+    const named = (ids: unknown) =>
+      (Array.isArray(ids) ? ids : []).filter((i): i is number => typeof i === "number").map((id) => ({ id, name: (this.db.get("SELECT name FROM assets WHERE id = ?", id)?.name as string | undefined) ?? null }));
+    const video = v.video_id === null ? undefined : this.db.get("SELECT file FROM videos WHERE id = ?", v.video_id);
     return {
+      mix: { videos: named(raw.videos), sounds: named(raw.sounds), voice: raw.voice ?? null, sound: raw.sound ?? null, original: raw.original ?? null },
+      file: (video?.file as string | undefined) ?? null,
       fromPos: v.from_pos as number,
       toPos: v.to_pos as number,
       chapters: (JSON.parse(v.chapter_ids as string) as number[]).length,

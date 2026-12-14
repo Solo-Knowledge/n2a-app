@@ -518,3 +518,33 @@ export function formatDuration(s: number): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`;
 }
+
+// ---- composed videos (phase 7a) ----
+
+/** Chapter positions as "7, 12, 18–20" (consecutive ones become a range). */
+export function chapterRuns(positions: number[]): string {
+  const sorted = [...new Set(positions)].sort((a, b) => a - b);
+  const out: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
+    out.push(j > i ? `${sorted[i]}–${sorted[j]}` : String(sorted[i]));
+    i = j + 1;
+  }
+  return out.join(", ");
+}
+
+/** The create button of the video dialog: it says how many chapters without text are left out. */
+export const videoButtonLabel = (skipped: number): string => (skipped > 0 ? `Tạo video (bỏ qua ${skipped} chương)` : "Tạo video");
+
+/** Progress of a video job by duration: "1:12:05 / 4:12:00". */
+export const videoProgressLabel = (doneMs: number, totalMs: number): string => `${formatDuration(doneMs / 1000)} / ${formatDuration(totalMs / 1000)}`;
+
+/** A rough length for the video dialog: "≈ 4 giờ 12 phút", "≈ 3 phút" (never under a minute). */
+export function approxDuration(s: number): string {
+  const min = Math.max(1, Math.round(s / 60));
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h === 0) return `≈ ${m} phút`;
+  return m === 0 ? `≈ ${h} giờ` : `≈ ${h} giờ ${m} phút`;
+}
