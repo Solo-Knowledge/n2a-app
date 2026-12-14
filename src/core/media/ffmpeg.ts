@@ -111,10 +111,11 @@ export function runTool(
   args: string[],
   signal?: AbortSignal,
   onStdout?: (chunk: Buffer) => void,
+  cwd?: string,
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    const child = spawn(path, args, { signal, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(path, args, { signal, cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout.on("data", (b: Buffer) => {

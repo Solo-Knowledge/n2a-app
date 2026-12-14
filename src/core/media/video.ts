@@ -1,6 +1,7 @@
 // Normalizes source videos and background sounds so every asset has the same format and can be joined with `-c copy`.
 // Never imports core/library. Children run through `runTool` (argument arrays, no shell).
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { FfmpegError, type FfmpegTools, runTool } from "./ffmpeg";
 
 export const VIDEO_W = 1280;
@@ -145,4 +146,144 @@ export async function normalizeSound(
   ];
   await encode(tools, args, o.output, info.durationS, o.onProgress, signal);
   return { durationS: await verify(tools, o.output, "audio", signal) };
+}
+
+export type RenderInput = {
+  workDir: string;
+  chapters: { file: string; durationMs: number }[];
+  videos: { path: string; durationS: number }[];
+  sounds: { path: string; durationS: number }[];
+  volume: { voice: number; sound: number; original: number };
+  ffmeta: string;
+  totalMs: number;
+  output: string;
+};
+
+/** Text of a concat-demuxer list that repeats `items` in order until their total length reaches `totalS`. */
+export function loopList(items: { path: string; durationS: number }[], totalS: number): string {
+  let out = "ffconcat version 1.0\n";
+  if (items.length === 0 || !items.some((i) => i.durationS > 0)) return out;
+  let sum = 0;
+  for (let i = 0; sum < totalS; i = (i + 1) % items.length) {
+    const it = items[i]!;
+    out += `file '${it.path.replace(/'/g, "'\\''")}'\n`;
+    sum += it.durationS;
+  }
+  return out;
+}
+
+const sec = (ms: number) => (ms / 1000).toFixed(3);
+const vol = (v: number) => (v / 100).toFixed(4);
+
+/** `filter_complex` text: voice chapters joined with gaps, mixed with the optional layers, output label `[mix]`. */
+export function audioGraph(o: {
+  chapters: number;
+  durationsMs: number[];
+  gapMs: number;
+  volume: RenderInput["volume"];
+  hasSound: boolean;
+}): string {
+  const first = o.hasSound ? 2 : 1;
+  const lines: string[] = [];
+  for (let i = 0; i < o.chapters; i++) {
+    const len = sec(o.durationsMs[i]! + (i === o.chapters - 1 ? 0 : o.gapMs));
+    lines.push(`[${first + i}:a]aresample=${MIX_RATE},aformat=channel_layouts=stereo,apad=whole_dur=${len},atrim=0:${len}[c${i}]`);
+  }
+  const names = Array.from({ length: o.chapters }, (_, i) => `[c${i}]`).join("");
+  lines.push(`${names}concat=n=${o.chapters}:v=0:a=1,volume=${vol(o.volume.voice)}[voice]`);
+  const layers = ["[voice]"];
+  if (o.hasSound && o.volume.sound > 0) {
+    lines.push(`[1:a]aresample=${MIX_RATE},aformat=channel_layouts=stereo,volume=${vol(o.volume.sound)}[bg]`);
+    layers.push("[bg]");
+  }
+  if (o.volume.original > 0) {
+    lines.push(`[0:a]aresample=${MIX_RATE},aformat=channel_layouts=stereo,volume=${vol(o.volume.original)}[orig]`);
+    layers.push("[orig]");
+  }
+  lines.push(`${layers.join("")}amix=inputs=${layers.length}:normalize=0:duration=first,alimiter=limit=0.95[mix]`);
+  return `${lines.join(";\n")}\n`;
+}
+
+async function checkFfmpeg7(tools: FfmpegTools, signal?: AbortSignal): Promise<void> {
+  const text = (await runTool("ffmpeg", tools.ffmpeg, ["-version"], signal)).toString("utf8");
+  const m = /version\s+[nN]?(\d+)/.exec(text);
+  // Builds named "git-..." or "N-..." carry no number; those are recent enough.
+  if (m && Number(m[1]) < 7) throw new FfmpegError("Cần ffmpeg 7 trở lên.");
+}
+
+/** Joins the chapters' voice with looped source video (copied, not re-encoded) into `input.output`. */
+export async function renderVideo(
+  tools: FfmpegTools,
+  input: RenderInput,
+  o: { onProgress?: (doneMs: number) => void },
+  signal?: AbortSignal,
+): Promise<{ durationS: number; chapters: number }> {
+  const { workDir, chapters } = input;
+  const totalS = input.totalMs / 1000;
+  await checkFfmpeg7(tools, signal);
+  const hasSound = input.sounds.length > 0;
+  const graph = audioGraph({
+    chapters: chapters.length,
+    durationsMs: chapters.map((c) => c.durationMs),
+    gapMs: CHAPTER_GAP_MS,
+    volume: input.volume,
+    hasSound,
+  });
+  await writeFile(join(workDir, "video.list"), loopList(input.videos, totalS));
+  if (hasSound) await writeFile(join(workDir, "sound.list"), loopList(input.sounds, totalS));
+  await writeFile(join(workDir, "chapters.ffmeta"), input.ffmeta);
+  await writeFile(join(workDir, "graph.txt"), graph);
+
+  const args = ["-v", "error", "-y", "-nostdin", "-f", "concat", "-safe", "0", "-i", "video.list"];
+  if (hasSound) args.push("-f", "concat", "-safe", "0", "-i", "sound.list");
+  for (const c of chapters) args.push("-i", c.file);
+  args.push("-i", "chapters.ffmeta");
+  const metaIndex = (hasSound ? 2 : 1) + chapters.length;
+  args.push(
+    "-/filter_complex", "graph.txt",
+    "-map", "0:v", "-map", "[mix]", "-c:v", "copy",
+    "-c:a", "aac", "-b:a", `${OUT_AUDIO_KBPS}k`, "-ar", String(MIX_RATE), "-ac", "2",
+    "-map_chapters", String(metaIndex), "-map_metadata", "-1",
+    "-t", totalS.toFixed(3), "-f", "mp4",
+    "-progress", "pipe:1", "-nostats", input.output,
+  );
+  let pending = "";
+  const onStdout = (b: Buffer) => {
+    pending += b.toString("utf8");
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      const m = /^out_time_us=(\d+)$/.exec(line.trim());
+      if (m) o.onProgress?.(Math.min(Number(m[1]) / 1000, input.totalMs));
+    }
+  };
+  const fail = async (reason: string): Promise<never> => {
+    await rm(input.output, { force: true });
+    throw new FfmpegError(reason);
+  };
+  try {
+    await runTool("ffmpeg", tools.ffmpeg, args, signal, onStdout, workDir);
+  } catch (e) {
+    await rm(input.output, { force: true });
+    throw e;
+  }
+  let json: { streams?: { codec_type?: string }[]; chapters?: unknown[]; format?: { duration?: string } };
+  try {
+    const out = await runTool("ffprobe", tools.ffprobe, ["-v", "error", "-show_streams", "-show_chapters", "-show_format", "-of", "json", input.output], signal);
+    json = JSON.parse(out.toString("utf8"));
+  } catch (e) {
+    await rm(input.output, { force: true });
+    throw e;
+  }
+  const durationS = Number.parseFloat(json.format?.duration ?? "");
+  if (!Number.isFinite(durationS) || Math.abs(durationS - totalS) > DURATION_TOLERANCE_S) {
+    return fail(`Video dựng ra dài ${Number.isFinite(durationS) ? durationS.toFixed(1) : "?"} giây, lệch so với ${totalS.toFixed(1)} giây dự kiến.`);
+  }
+  const found = json.chapters?.length ?? 0;
+  if (found !== chapters.length) return fail(`Video dựng ra có ${found} mốc chương, cần ${chapters.length}.`);
+  const kinds = (json.streams ?? []).map((s) => s.codec_type);
+  if (kinds.filter((k) => k === "video").length !== 1 || kinds.filter((k) => k === "audio").length !== 1) {
+    return fail("Video dựng ra phải có đúng một luồng hình và một luồng tiếng.");
+  }
+  return { durationS, chapters: found };
 }
