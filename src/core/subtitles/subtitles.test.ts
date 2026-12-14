@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildCues, formatSrt, formatTimestamp, MAX_LINE, splitForCues } from "./srt";
+import { buildCues, concatSrt, formatSrt, formatTimestamp, MAX_LINE, parseSrt, splitForCues } from "./srt";
 import { alignSentences, timeChunk } from "./timeline";
 
 const cp = (s: string) => Array.from(s).length;
@@ -132,5 +132,25 @@ describe("cues", () => {
 
   test("formatTimestamp rounds to the millisecond", () => {
     expect(formatTimestamp(59_999.5)).toBe("00:01:00,000");
+  });
+});
+
+describe("parseSrt / concatSrt", () => {
+  const cues = [
+    { startMs: 0, endMs: 1500, lines: ["Một", "hai"] },
+    { startMs: 2000, endMs: 3123, lines: ["Ba"] },
+  ];
+  test("parseSrt reads formatSrt output, with CRLF, LF and BOM", () => {
+    const s = formatSrt(cues);
+    expect(parseSrt(s)).toEqual(cues);
+    expect(parseSrt("﻿" + s.replace(/\r\n/g, "\n"))).toEqual(cues);
+  });
+  test("concatSrt shifts and renumbers", () => {
+    const out = concatSrt([{ srt: formatSrt(cues), offsetMs: 0 }, { srt: formatSrt(cues), offsetMs: 2500 }]);
+    const back = parseSrt(out);
+    expect(back).toHaveLength(4);
+    expect(back[2]).toEqual({ startMs: 2500, endMs: 4000, lines: ["Một", "hai"] });
+    expect(back[3].endMs).toBe(5623);
+    expect(out.split("\r\n").filter((l) => /^\d+$/.test(l))).toEqual(["1", "2", "3", "4"]);
   });
 });
