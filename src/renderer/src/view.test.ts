@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
+import { skippedText,
   voiceCacheBadge,
   editLockedWhileToc,
   discoverQuery,
@@ -443,4 +443,12 @@ test("selectionPages counts the pages the ticked chapters are on, 0 when one was
   expect(selectionPages(new Set([10, 12, 13]), positions, 50)).toBe(3);
   expect(selectionPages(new Set([10, 12, 13]), positions, 200)).toBe(1);
   expect(selectionPages(new Set([10, 99]), positions, 50)).toBe(0);
+});
+
+describe("skippedText", () => {
+  test("says how many chapters were skipped and which jobs hold them, without listing database ids", () => {
+    expect(skippedText([])).toBe("");
+    const many = Array.from({ length: 300 }, (_, i) => ({ chapterId: 18000 + i, jobId: i < 200 ? 3 : 5 }));
+    expect(skippedText(many)).toBe("Bỏ qua 300 chương đã nằm trong job khác (job #3, #5).");
+  });
 });

@@ -2,8 +2,8 @@ import { ArrowUpToLine, ListRestart, Pause, Play, RotateCw, Trash2, X } from "lu
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { FilterTabs, PageHead, Pager, SegmentBar, StatusDot } from "./kit";
-import { Empty, fmtTime, ITEM_STATUS, JOB_STATUS, Progress, skippedText, useUi } from "./ui";
-import { type DotTone, jobCounts, storiesLabel } from "./view";
+import { Empty, fmtTime, ITEM_STATUS, JOB_STATUS, Progress, useUi } from "./ui";
+import { type DotTone, jobCounts, storiesLabel, skippedText } from "./view";
 
 type JobFilter = "active" | "done" | "failed" | "all";
 type ItemFilter = "all" | "failed" | "open";

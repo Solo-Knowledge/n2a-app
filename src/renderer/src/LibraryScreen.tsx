@@ -2,8 +2,8 @@ import { Library, Plus, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, Pill, Progress, skippedText, Thumb, useUi } from "./ui";
-import { cardFacts, jobCreatedMessage } from "./view";
+import { Empty, Pill, Progress, Thumb, useUi } from "./ui";
+import { cardFacts, jobCreatedMessage, skippedText } from "./view";
 
 export function LibraryScreen({ open, openJob }: { open: (slug: string) => void; openJob: (id: number) => void }) {
   const { notify } = useUi();

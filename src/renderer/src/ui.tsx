@@ -189,7 +189,3 @@ export { ITEM_STATUS, JOB_STATUS, REASON } from "./view";
 export const fmtTime = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString("vi-VN") : "—");
 export const fmtClock = (ms: number) => new Date(ms).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 export const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-
-/** "Chương 7 đã nằm trong job #3" lines for the chapters a job request skipped. */
-export const skippedText = (skipped: { chapterId: number; jobId: number }[]) =>
-  skipped.length ? `Bỏ qua ${skipped.length} chương đã nằm trong job khác: ${skipped.map((s) => `chương #${s.chapterId} (job #${s.jobId})`).join(", ")}.` : "";

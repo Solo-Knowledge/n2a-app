@@ -155,6 +155,13 @@ export function jobCreatedMessage(r: { jobId?: number; chapters: number[]; alrea
   return parts.join(" ");
 }
 
+/** The chapters a job request left out because another job holds them: how many, and which jobs (not their database ids). */
+export function skippedText(skipped: { jobId: number }[]): string {
+  if (!skipped.length) return "";
+  const jobs = [...new Set(skipped.map((s) => s.jobId))].sort((a, b) => a - b);
+  return `Bỏ qua ${skipped.length} chương đã nằm trong job khác (job ${jobs.map((j) => `#${j}`).join(", ")}).`;
+}
+
 // ---- chapters and stories saved from a source (phase 6a) ----
 
 /** While the first table of contents loads, removing, reordering and adding chapters by hand is off (spec 4.8). */

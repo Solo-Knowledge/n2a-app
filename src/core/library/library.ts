@@ -677,6 +677,14 @@ export class Library {
     return chapterList.filter((c) => inFilter(c, filter) && isSelectable(c)).map((c) => c.id);
   }
 
+  /** The page of a filter that holds the chapter at `position`; null when the filter leaves that chapter out. */
+  async chapterPageOf(slug: string, position: number, filter: ChapterFilter, size: number): Promise<number | null> {
+    const pageSize = checkPageSize(size);
+    const { chapterList } = await this.storyView(slug);
+    const i = chapterList.filter((c) => inFilter(c, filter)).findIndex((c) => c.position === position);
+    return i < 0 ? null : Math.floor(i / pageSize) + 1;
+  }
+
   /** Those of `ids` that are still chapters of the story, in the order given. */
   keptChapterIds(slug: string, ids: number[]): number[] {
     const there = new Set(this.db.all("SELECT id FROM chapters WHERE story_id = ?", this.storyRow(slug).id).map((r) => r.id as number));

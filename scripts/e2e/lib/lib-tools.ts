@@ -53,6 +53,10 @@ export function setSettings(lib: string, p: { autoJob?: boolean; workKeepHours?:
   return withLibrary(lib, env, (l) => l.setSettings(p));
 }
 
+export function deleteStory(lib: string, slug: string, env: Env) {
+  return withLibrary(lib, env, (l) => l.deleteStory(slug));
+}
+
 export function deleteChapter(lib: string, id: number, env: Env) {
   return withLibrary(lib, env, (l) => l.deleteChapter(id));
 }

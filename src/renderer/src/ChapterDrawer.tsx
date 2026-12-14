@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { audioUrl } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
 import { Drawer, MenuButton, type MenuItem, StatusDot } from "./kit";
-import { Modal, Pill, Progress, skippedText, useCloseGuard, useLeaveGuard, useUi } from "./ui";
-import { closeMessage, jobCreatedMessage, statusOf, voiceCacheBadge } from "./view";
+import { Modal, Pill, Progress, useCloseGuard, useLeaveGuard, useUi } from "./ui";
+import { closeMessage, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
 
 type Draft = { id: number; title?: string; text?: string };
 
@@ -32,16 +32,14 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
     [slug, position],
     { keep: true },
   );
-  const c = data && (data.position === position || data.id === pin.current?.id) ? data : undefined;
+  // `data` is kept while the next answer is on its way: show it only when it is what `position` asks for (the pinned
+  // chapter when the pin is for this position), never the chapter just left.
+  const c = data && (pin.current?.position === position ? data.id === pin.current.id : data.position === position) ? data : undefined;
   useEffect(() => {
     if (!c) return;
     pin.current = { position: c.position, id: c.id };
     if (c.position !== position) onNavigate(c.position);
   }, [c]);
-  useEffect(() => {
-    if (error) onClose(); // the chapter is gone
-  }, [error]);
-
   const hasText = c?.fetch === null;
   const { data: loaded } = useLive(
     async () => (c && c.fetch === null ? { id: c.id, text: (await api.chapterText(c.id)).text } : null),
@@ -64,6 +62,10 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
   const body = mine?.text ?? text ?? "";
   const dirty = !!mine && ((mine.title !== undefined && mine.title !== c!.title) || (mine.text !== undefined && mine.text !== text));
   const ask = useCloseGuard(dirty, closeMessage("chapter"));
+  // The chapter cannot be loaded (gone, or the library did not answer): close, unless that would lose typed text.
+  useEffect(() => {
+    if (error && !dirty) onClose();
+  }, [error, dirty]);
   /** Runs `go` once there is nothing to lose (asking first when there is). */
   const guard = (go: () => void) => ask(() => (setDraft(null), go()));
   useLeaveGuard(guard);

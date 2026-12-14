@@ -68,13 +68,32 @@ const flow = async (h) => {
   await shown("Hiển thị 1–50 / 120");
   await toPage(2);
   await shown("Hiển thị 51–100 / 120");
+  // under a filter too, the list follows the drawer onto the page that holds its chapter
+  await page.getByRole("tab", { name: /^Chưa có audio/ }).click();
+  await shown("Hiển thị 1–50 / 120");
+  await rows.nth(49).locator(".title").click();
+  await page.getByRole("dialog", { name: "Chương 50", exact: true }).getByText("Đây là chương số 50.", { exact: false }).waitFor({ timeout: 10_000 });
+  await page.keyboard.press("j");
+  await shown("Hiển thị 51–100 / 120");
+  await page.locator(".chapters li.open .pos", { hasText: /^51$/ }).waitFor();
+  ok((await page.getByRole("tab", { name: /^Chưa có audio/ }).getAttribute("aria-selected")) === "true", "đang lọc 'Chưa có audio': J sang trang sau, giữ bộ lọc và tô dòng đang mở");
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: /^Tất cả/ }).click();
+
   // ---- the chapter drawer ----
   await toPage(1);
   await shown("Hiển thị 1–50 / 120");
   await rows.nth(49).locator(".title").click();
   const drawer = (n) => page.getByRole("dialog", { name: `Chương ${n}`, exact: true });
   await drawer(50).getByText("Đây là chương số 50.", { exact: false }).waitFor({ timeout: 10_000 });
-  await page.keyboard.press("j");
+  // J pressed and read back before the answer for chapter 51 can have arrived: nothing of chapter 50 may show under it
+  const stale = await page.evaluate(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    const d = document.querySelector('[role="dialog"][aria-label="Chương 51"]');
+    return d ? { text: d.querySelector(".drawer-text")?.textContent ?? "", footer: d.querySelector(".drawer-foot button")?.textContent ?? "" } : null;
+  });
+  ok(stale !== null && !stale.text.includes("số 50") && stale.footer === "", `vừa bấm J: ngăn "Chương 51" không còn nội dung hay nút của chương 50 (${JSON.stringify(stale).slice(0, 80)})`);
   await drawer(51).waitFor();
   await shown("Hiển thị 51–100 / 120");
   await page.locator(".chapters li.open .pos", { hasText: /^51$/ }).waitFor();
@@ -124,6 +143,15 @@ const flow = async (h) => {
   await shown("Hiển thị 51–100 / 100");
   await head.getByText("đã chọn").waitFor({ state: "detached", timeout: 10_000 });
   ok(true, "xoá hết trang 3: danh sách lùi về trang 2, chương đã xoá rơi khỏi lựa chọn");
+
+  // the drawer's chapter and the page can no longer be loaded: what was typed stays on screen
+  await rows.nth(49).locator(".title").click();
+  await drawer(100).getByRole("tab", { name: "Sửa" }).click();
+  await drawer(100).getByLabel("Nội dung").pressSequentially("chưa lưu ");
+  await tools.deleteStory(lib, "truyen-thu", env);
+  await page.getByText(/Không có truyện 'truyen-thu'/).first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1000);
+  ok((await drawer(100).count()) === 1 && (await drawer(100).getByLabel("Nội dung").inputValue()).includes("chưa lưu"), "tải lại hỏng khi đang sửa dở: ngăn và chữ vừa gõ còn nguyên");
 };
 flow.opts = { withChapter: false };
 await run("d7-phan-trang", flow);

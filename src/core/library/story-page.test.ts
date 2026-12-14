@@ -198,4 +198,13 @@ describe("Library.storyPage", () => {
     expect(await lib.storyChapter(slug, 4, id)).toMatchObject({ id, position: 3 });
     await expect(lib.storyChapter(slug, 4, 99999)).rejects.toThrow(NotFound);
   });
+
+  test("chapterPageOf gives the page of a chapter under a filter, or null when the filter leaves it out", async () => {
+    const { lib, slug } = await story(2);
+    // position 1 is locked, 3 still to be downloaded, 4 has text
+    expect(await lib.chapterPageOf(slug, 4, "todo", 50)).toBe(1);
+    expect(await lib.chapterPageOf(slug, 1, "locked", 50)).toBe(1);
+    expect(await lib.chapterPageOf(slug, 3, "todo", 50)).toBeNull();
+    expect(await lib.chapterPageOf(slug, 999, "all", 50)).toBeNull();
+  });
 });

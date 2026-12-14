@@ -4,10 +4,9 @@ import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, leave, skippedText, Thumb, useUi } from "./ui";
+import { Empty, leave, Thumb, useUi } from "./ui";
 import {
-  editLockedWhileToc, jobCreatedMessage, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel,
-} from "./view";
+  editLockedWhileToc, jobCreatedMessage, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
 export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
@@ -146,9 +145,17 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
     handle.focus();
   }, [s, current]);
 
-  // The drawer went to a chapter of another page: the list follows (positions are pages only under "Tất cả").
+  // The drawer went to a chapter of another page: the list follows. Under "Tất cả" positions are pages; under another
+  // filter the main process says where the chapter is (nowhere: the list stays).
   useEffect(() => {
-    if (open && filter === "all" && Math.ceil(open.position / size) !== page) setView({ filter, size, page: Math.ceil(open.position / size) });
+    if (!open) return;
+    let live = true;
+    const go = (to: number | null) => {
+      if (live && to !== null && to !== page) setView({ filter, size, page: to });
+    };
+    if (filter === "all") go(Math.ceil(open.position / size));
+    else void api.chapterPageOf(slug, open.position, filter, size).then(go, () => {});
+    return () => void (live = false);
   }, [open?.position]);
   useEffect(() => {
     if (open && current) listRef.current?.querySelector("li.open")?.scrollIntoView({ block: "nearest" });
@@ -190,6 +197,15 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       setSelected(new Set());
       showJob(r.jobId);
     });
+  // "Chọn tất cả" can sweep up finished chapters: say how many will be rendered again before doing it.
+  const jobFromSelection = () =>
+    guard(async () => {
+      const ids = [...selected];
+      const done = new Set(await api.chapterIds(slug, "ok"));
+      const redo = ids.filter((id) => done.has(id)).length;
+      if (redo > 0 && !(await confirm(`${vn(redo)} chương đã chọn đã có audio và sẽ được làm lại. Tiếp tục?`, "Tạo audio"))) return;
+      await job(() => api.createJob(slug, ids));
+    });
   const move = (id: number, to: number, keyboard = false) =>
     guard(async () => {
       await api.moveChapter(id, to);
@@ -227,8 +243,8 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
     setJump({ position: target.position });
   };
 
-  if (error) return <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main>;
-  if (!s) return <main />;
+  // A failed reload keeps what is on screen (the drawer may hold unsaved text): the error goes above it.
+  if (!s) return error ? <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main> : <main />;
   const locked = editLockedWhileToc(s);
   const lockNote = locked ? "Đang tải mục lục" : undefined;
   const sourceName = s.source ? (sources?.find((x) => x.id === s.source)?.name ?? s.source) : null;
@@ -268,6 +284,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
         else notify("Chỉ thêm được file .txt.", "warn");
       }}
     >
+      {error && <p className="error" role="alert">{error}</p>}
       <section className="page-head story-head">
         <div className="story-head-thumb"><Thumb slug={s.slug} rev={s.thumbnailRev} /></div>
         <div className="story-head-body">
@@ -365,7 +382,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
             <>
               <span>{vn(selected.size)} chương đã chọn{spread > 1 ? ` · trên ${spread} trang` : ""}</span>
               <span className="grow" />
-              <button className="primary sm" onClick={() => void job(() => api.createJob(slug, [...selected]))}>Tạo audio</button>
+              <button className="primary sm" onClick={() => void jobFromSelection()}>Tạo audio</button>
               <button className="ghost sm" onClick={() => setSelected(new Set())}>Bỏ chọn</button>
             </>
           ) : (

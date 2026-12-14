@@ -42,6 +42,21 @@ const flow = async (h) => {
   await page.locator(".chapters-head").getByText("3 chương đã chọn").waitFor({ timeout: 5000 });
   const checked = await page.evaluate(() => [...document.querySelectorAll('.chapters input[type="checkbox"]')].map((c) => c.checked));
   ok(JSON.stringify(checked) === JSON.stringify([true, true, true, false]), `shift+click chọn liền chương 1–3: ${checked.join(",")}`);
+
+  // A selection holding finished chapters says so before rendering them again (the voice may be a paid one).
+  const head = page.locator(".chapters-head");
+  const jobs = () => h.db((d) => d.prepare("SELECT count(*) n FROM jobs").get().n);
+  const before = jobs();
+  await head.getByRole("button", { name: "Tạo audio", exact: true }).click();
+  const ask = page.getByRole("dialog", { name: "Xác nhận" });
+  await ask.getByText("3 chương đã chọn đã có audio", { exact: false }).waitFor({ timeout: 5000 });
+  await ask.getByRole("button", { name: "Huỷ" }).click();
+  await head.getByText("3 chương đã chọn").waitFor();
+  ok(jobs() === before, "chọn chương đã có audio: hỏi trước; Huỷ thì không tạo job, còn nguyên lựa chọn");
+  await head.getByRole("button", { name: "Tạo audio", exact: true }).click();
+  await ask.getByRole("button", { name: "Tạo audio" }).click();
+  await page.getByText(/Đã tạo job #\d+ với 3 chương\./).waitFor({ timeout: 10_000 });
+  ok(jobs() === before + 1, "đồng ý thì tạo job làm lại 3 chương");
 };
 flow.opts = { withChapter: false }; // the 4 chapters are added below, after the auto job is turned off
 await run("d4-khoang-chuong", flow);
