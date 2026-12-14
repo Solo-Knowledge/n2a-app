@@ -5,11 +5,10 @@
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
 import { _electron as electron } from "playwright-core";
-import { fileURLToPath } from "node:url";
 import { libToolsFile } from "../paths.mjs";
 import { startFixtureServer } from "./lib/fixture-server.mjs";
 

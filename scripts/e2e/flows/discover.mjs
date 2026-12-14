@@ -57,7 +57,7 @@ const flow = async (h) => {
   page.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`));
   await nav(page, "Thư viện");
   await page.locator(".story-card", { hasText: "Huyền Giám Tiên Tộc" }).first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".chapters li").length > 20, null, { timeout: 60_000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelectorAll(".chapters li").length >= 20, null, { timeout: 60_000 });
   const t1 = Date.now();
   while (texts() < 20) { if (Date.now() - t1 > 120_000) throw new Error(`chỉ có ${texts()}/20 chương sau khi mở lại`); await new Promise((r) => setTimeout(r, 200)); }
   ok(true, "mở lại thì tải tiếp: chương 1–20 đều có văn bản");
