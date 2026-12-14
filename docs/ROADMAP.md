@@ -12,7 +12,7 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 6b (giữ truyện khớp với nguồn: đã làm xong, chờ review và kiểm `test:network` tay) |
+| **Giai đoạn đang làm** | 7a (video ghép: đã làm xong, chờ review); 6b đã làm xong, chờ review và kiểm `test:network` tay |
 | **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
@@ -86,7 +86,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 ```
 <thư mục thư viện>/
   library.db
-  assets/video/ · assets/sound/        # kho video nguồn (đã chuẩn hoá) và âm thanh nền
+  _assets/video/<id>.mp4 · _assets/sound/<id>.m4a  # kho video nguồn (đã chuẩn hoá) và âm thanh nền; `_` để không trùng slug truyện
   <slug-truyện>/
     thumbnail.*                        # ảnh hiện trong app
     text/<id-chương>.txt
@@ -114,7 +114,8 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 6a | Discover + nguồn webnovel.vn: đưa truyện vào thư viện | ✅ Xong (2026-12-14) |
 | — | Làm lại giao diện: trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt | ✅ Xong (PR #19, 2026-12-14) |
 | 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ✅ Làm xong (2026-12-14), chờ review |
-| 7 | Video ghép | ⬜ |
+| 7a | Video ghép: kho tài nguyên, hộp "Tạo video", job video, danh sách video đã tạo | ✅ Làm xong (2026-12-14), chờ review |
+| 7b | Video ghép: nghe thử 30 giây, đo và kiểm trên Windows thật | ⬜ |
 
 **Thứ tự:**
 - Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng (đã xong 4 và 3c').
@@ -192,12 +193,22 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-desi
 
 ### Giai đoạn 7 — Video ghép
 Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · [plan 7a](superpowers/plans/2026-12-14-giai-doan-7a-video-ghep.md) (plan 7b viết sau khi 7a merge) · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Chia 7a (làm trọn đường tạo video) và 7b (nghe thử 30 giây, đo và kiểm trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện.
-- [x] Viết spec và plan 7a (2026-12-14, chờ người dùng review)
-- [ ] Kho tài nguyên (`_assets/`): thêm, chuẩn hoá ở nền, đổi tên, xoá video nguồn và âm thanh nền
-- [ ] Hộp "Tạo video": khoảng chương, danh sách hình và nền, ba thanh âm lượng, nghe thử 30 giây, nhớ bản trộn của từng truyện
-- [ ] Job video trong hàng chờ: nối và lặp lớp hình bằng chép thẳng luồng, trộn âm thanh, mốc chương, `.srt` nối liền, ghi file tạm rồi đổi tên
-- [ ] Danh sách video đã tạo trên màn hình truyện, nút mở thư mục `video/`
-- [ ] Kiểm hiệu năng (video 4 giờ tạo trong vài phút) và tua trên VLC, MPC-HC
+- [x] Viết spec và plan 7a (2026-12-14)
+
+**7a:**
+- [x] Schema 12: bảng `assets`, `videos`, `video_jobs`, cột `stories.video_mix` (job video là `jobs.kind = 'video'`); thư viện 9, 10, 11 được nâng lên 12 (2026-12-14)
+- [x] `core/media/video.ts`: chuẩn hoá video nguồn (1280×720, 30 fps, H.264, AAC) và âm thanh nền (`.m4a`), probe, dựng video bằng chép thẳng luồng hình (2026-12-14)
+- [x] Kho tài nguyên (`_assets/`), tab "Tài nguyên": thêm, chuẩn hoá ở nền, đổi tên, thử lại, xoá video nguồn và âm thanh nền (2026-12-14)
+- [x] Mốc chương (`ffmetadata`) và `.srt` nối liền (`concatSrt`), khoảng lặng 1,5 giây giữa chương (2026-12-14)
+- [x] Hộp "Tạo video": khoảng chương, chương chưa có audio (nút tạo audio), chương bỏ qua, danh sách hình và nền, ba thanh âm lượng, nhớ bản trộn của từng truyện (2026-12-14)
+- [x] Job video trong hàng chờ: kiểm lại khi chạy, chụp đầu vào vào `.work/video-<job>/`, nối và lặp lớp hình bằng chép thẳng luồng, trộn âm thanh, kiểm đầu ra, ghi file tạm rồi đổi tên, không ghi đè (2026-12-14)
+- [x] Danh sách "Video đã tạo" trên màn hình truyện, nút "Mở thư mục video", dòng job video trên màn hình Job (2026-12-14)
+- [x] E2e `scripts/e2e/flows/video.mjs` (2026-12-14)
+
+**7b:**
+- [ ] Nghe thử 30 giây trong hộp "Tạo video"
+- [ ] Kiểm hiệu năng (video 4 giờ tạo trong vài phút) trên Windows thật, ghi thời gian vào đây
+- [ ] Tua và nhảy mốc chương trên VLC, MPC-HC; nghe ở chỗ nối và chỗ quay vòng
 
 ### Sau này
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).
@@ -235,6 +246,8 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-14 | Xong 6a: tab Discover, nguồn webnovel.vn (chỉ chương miễn phí), hàng chờ tải chương, schema 10 |
 | 2026-12-14 | Xong 6b: kiểm tra chương mới, đồng bộ nội dung, nhãn "Khác nguồn" và "Không còn ở nguồn", schema 11 |
 | 2026-12-14 | Làm lại giao diện ngoài kế hoạch (trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt), merge cùng 6a trong PR #19. Bắt đầu spec 6b |
+| 2026-12-14 | Chia giai đoạn 7 thành 7a (làm trọn đường tạo video) và 7b (nghe thử, đo trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện |
+| 2026-12-14 | Xong 7a: kho tài nguyên, hộp "Tạo video", job video trong hàng chờ, danh sách video đã tạo, schema 12 |
 
 ## 7. Tài liệu
 
@@ -259,5 +272,6 @@ Spec còn giữ:
 - [Giai đoạn 5](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-design.md): audio `.mp3` + `.srt` theo chương, schema 9, khoảng chương.
 - [Giai đoạn 6a](superpowers/specs/2026-12-13-giai-doan-6a-discover-design.md): Discover, nguồn webnovel.vn, hàng chờ tải chương, schema 10.
 - [Làm lại giao diện](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md): trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt (kèm hai bản xem trước `.html`).
+- [Giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md): video ghép, kho `_assets/`, job video, schema 12.
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.

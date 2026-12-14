@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { type LibraryOptions, openLibrary, registerLibrary, runQueue, type RunSummary } from "../../../src/core/library/index";
 import { createDbAtStep } from "../../../src/core/library/store";
 import { resolveFfmpeg } from "../../../src/core/media/ffmpeg";
+import { makeMedia as makeMediaWith } from "../../../src/core/media/test-media";
 import { getProvider } from "../../../src/core/providers/index";
 
 export type Env = Record<string, string | undefined>;
@@ -63,6 +64,11 @@ export function deleteChapter(lib: string, id: number, env: Env) {
 
 export function createJob(lib: string, p: { story?: string; chapters?: number[]; missing?: boolean; range?: { from: number; to: number } }, env: Env) {
   return withLibrary(lib, env, (l) => l.createJob(p));
+}
+
+/** A small media file made by ffmpeg's lavfi sources (`video: false` = audio only), for the video e2e flow. */
+export async function makeMedia(path: string, o: Parameters<typeof makeMediaWith>[2], env: Env): Promise<void> {
+  await makeMediaWith(await resolveFfmpeg({ env }), path, o);
 }
 
 /** A library folder as the phase-5 n2a left it (schema 9) with one story and one chapter that has audio; closed. */

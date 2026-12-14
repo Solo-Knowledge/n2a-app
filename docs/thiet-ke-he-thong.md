@@ -329,3 +329,23 @@ Spec: [giai đoạn 6b](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-
 - **`is_new`** là nguồn duy nhất của nhãn "+N mới" (thẻ thư viện) lẫn chấm "mới" trong danh sách; nút "Đã xem" đặt về 0. **`force_open`** là cờ của nút "Thử mở lại": tải chương dù đang trong chuỗi khoá.
 - **App**: `Controller` có bộ hẹn giờ `DUE_SCAN_MS` đặt `check_wanted` cho truyện đến hạn (`auto_check = 1`, quá 12 giờ kể từ `checked_at`, nguồn đang bật); lệnh `checkSource`, `previewSync`, `syncSource`, `stopSourceWork`, `setSourceOptions`, `markNewSeen` nằm trong `main/api.ts`; thông báo hệ thống khi có chương mới và cửa sổ đang ẩn.
 - **E2e**: flow `scripts/e2e/flows/source-check.mjs`; `fixture-server.mjs` có `setState({ lastChapter, openUpTo, gone, changed })` và sinh mục lục theo trạng thái đó (20 chương mỗi trang).
+
+## 11. Video ghép (giai đoạn 7a)
+
+Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · plan: [plan 7a](superpowers/plans/2026-12-14-giai-doan-7a-video-ghep.md).
+
+| Đường dẫn | Vai trò |
+|---|---|
+| `core/media/video.ts` | Hằng số chuẩn hoá (1280×720, 30 fps, GOP 60, CRF 23, AAC 48 kHz), `probeAsset`, `normalizeVideo`, `normalizeSound`, danh sách lặp `loopList`, chuỗi lọc âm thanh `audioGraph`, `renderVideo` (một lượt ffmpeg, chép thẳng luồng hình, `-/filter_complex` từ file, tiến độ từ `-progress`). Không import `core/library` |
+| `core/media/timeline.ts` | Mốc chương từ độ dài (`chapterSpans`, khoảng lặng `CHAPTER_GAP_MS` = 1500 sau mỗi chương trừ chương cuối) và file `;FFMETADATA1` (`ffmetadata`, thoát `=`, `;`, `#`, `\`, xuống dòng) |
+| `core/subtitles/srt.ts` | `concatSrt`: nối `.srt` các chương theo giờ bắt đầu, đánh số lại từ 1 (hàm thuần) |
+| `core/library/assets.ts` | Kho `<thư viện>/_assets/video/<id>.mp4` và `_assets/sound/<id>.m4a`: thêm, đổi tên, thử lại, xoá (từ chối khi đang dùng trong job video chưa xong), `runAssetPrep` (chuẩn hoá ở nền, ghi `.part.*` rồi đổi tên), `resetInterruptedAssets` |
+| `core/library/video.ts` | `VideoMix`, `videoPreview` (ready / needAudio / skipped, một lượt đọc DB), `createVideoJob` (kiểm lại quy tắc trong một giao dịch, ghi `stories.video_mix`), `runVideoJob` (kiểm lại, chụp đầu vào vào `.work/video-<job>/`, dựng, kiểm đầu ra, xuất vào `<truyện>/video/` không ghi đè), `listVideos`, `dropVideo` |
+| `core/library/worker.ts` | `runQueue` có nhánh job `kind = 'video'` gọi `runVideoJob`, dùng chung khoá worker, nhịp tim, tạm dừng, huỷ, ngắt |
+| `main/controller.ts` | `scheduleAssetPrep` / `stopAssetPrep` (theo mẫu `runDownloads`); chỉ controller của main mở thư viện với `LibraryOptions.resetAssets` |
+| `renderer/src/AssetsScreen.tsx`, `VideoDialog.tsx` | Tab "Tài nguyên"; hộp "Tạo video" (khoảng chương, hình, nền, ba thanh âm lượng); mục "Video đã tạo" trong `StoryScreen.tsx`, dòng job video trong `JobsScreen.tsx` |
+
+- **Schema 12** (`store.ts`, migration thứ tư, 11 → 12): bảng `assets`, `video_jobs` (phần riêng của một dòng `jobs` có `kind = 'video'`), `videos`; cột `stories.video_mix`. Bỏ một dòng `videos` không xoá file.
+- **Tên file**: `Chương <from>–<to>` (số đệm 5 chữ số, gạch en dash), trùng thì thêm ` (2)`, ` (3)`…
+- **Dọn**: `.work/video-<job>/` bị xoá khi job kết thúc; `sweepWork` xoá thư mục `video-*` của job không còn chạy.
+- **E2e**: flow `scripts/e2e/flows/video.mjs` (file media tạo lúc chạy bằng `makeMedia` của `lib-tools.ts`, không commit file media).

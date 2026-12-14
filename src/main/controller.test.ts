@@ -1709,10 +1709,13 @@ describe("video", () => {
     const [asset] = await call("addAssets", "video");
     await until(() => events.some((e) => e.type === "assets" && e.event.event === "asset-done"));
 
+    events.length = 0;
     const p = await call("videoPreview", "truyen-a", 1, 2);
     expect(p.ready.map((c: any) => c.position)).toEqual([1, 2]);
     expect(p.needAudio).toEqual([]);
     expect(await call("listVideos", "truyen-a")).toEqual([]);
+    // Reads: no "changed" (the Tạo video dialog reloads its preview on "changed", which would loop).
+    expect(events.filter((e) => e.type === "changed")).toEqual([]);
     const mix = { ...p.mix, videos: [asset.id] };
     expect((await ctl.invoke("createVideoJob", ["truyen-a", { from: 1, to: 2, mix: { ...mix, voice: "a" } }])).ok).toBe(false);
     expect((await ctl.invoke("createVideoJob", ["truyen-a", 1])).ok).toBe(false);

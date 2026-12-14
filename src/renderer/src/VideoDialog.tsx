@@ -70,9 +70,13 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
         (e) => n === seq.current && setPreviewError(errorText(e)),
       );
     };
+    // A steady stream of "changed" must not keep pushing the load back: a pending load is never postponed.
     const later = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(load, 300);
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        load();
+      }, 300);
     };
     later();
     const off = window.n2a.onEvent((e) => e.type === "changed" && later());

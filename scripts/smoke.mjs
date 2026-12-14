@@ -33,7 +33,7 @@ try {
   const out = existsSync(join(lib, story.slug, "out")) ? readdirSync(join(lib, story.slug, "out")) : [];
   expectThat("out", out.some((n) => n.endsWith(".mp3")) && out.some((n) => n.endsWith(".srt")), ".mp3 + .srt trong out/", out);
   expectThat("thumbnail", existsSync(join(lib, story.slug, story.thumbnail)), "có file thumbnail", story.thumbnail);
-  // A phase-5 library (schema 9) is lifted to 11 with its data intact.
+  // A phase-5 library (schema 9) is lifted to 12 with its data intact.
   const old = join(dir, "v9");
   t.makeV9Library(old);
   const f = await t.v10Facts(old, env);
