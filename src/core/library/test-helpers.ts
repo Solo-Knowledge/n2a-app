@@ -72,3 +72,15 @@ export async function makeV9Library(root: string, seed?: (db: Db) => void, o: { 
     db.close();
   }
 }
+
+/** A library folder as phase 6a left it: schema 10 (steps 1 and 2 of the migrations), closed. */
+export async function makeV10Library(root: string, seed?: (db: Db) => void, o: { wal?: boolean } = {}): Promise<void> {
+  await mkdir(root, { recursive: true });
+  const db = createDbAtStep(join(root, "library.db"), 2, o.wal ?? false);
+  try {
+    seed?.(db);
+    if (o.wal) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+}

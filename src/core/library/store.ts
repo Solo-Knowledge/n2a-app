@@ -116,6 +116,35 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE chapters ADD COLUMN fetch_error TEXT;
   ALTER TABLE chapters ADD COLUMN fetched_at INTEGER;
   `,
+  // Step 2 (10 -> 11): keeping sourced stories in step with their source (phase 6b, spec 4.1).
+  // chapters.is_new replaces the spec's stories.new_chapters ("+N new" = COUNT(is_new)).
+  `
+  ALTER TABLE stories ADD COLUMN auto_check INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE stories ADD COLUMN auto_audio INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE stories ADD COLUMN check_wanted INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE stories ADD COLUMN checked_at INTEGER;
+  ALTER TABLE stories ADD COLUMN check_error TEXT;
+  ALTER TABLE chapters ADD COLUMN source_hash TEXT;
+  ALTER TABLE chapters ADD COLUMN source_title TEXT;
+  ALTER TABLE chapters ADD COLUMN gone_at INTEGER;
+  ALTER TABLE chapters ADD COLUMN conflict_hash TEXT;
+  ALTER TABLE chapters ADD COLUMN sync_wanted INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chapters ADD COLUMN auto_audio INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chapters ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE chapters ADD COLUMN force_open INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE source_removed (
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    source_url TEXT NOT NULL,
+    PRIMARY KEY (story_id, source_url)
+  );
+  UPDATE chapters SET source_hash = text_hash, source_title = title
+    WHERE fetch_state IS NULL AND source_url IS NOT NULL
+      AND story_id IN (SELECT id FROM stories WHERE source IS NOT NULL);
+  UPDATE chapters SET source_title = title
+    WHERE source_title IS NULL AND source_url IS NOT NULL
+      AND story_id IN (SELECT id FROM stories WHERE source IS NOT NULL);
+  UPDATE stories SET checked_at = created_at WHERE source IS NOT NULL AND toc_done = 1;
+  `,
 ];
 
 export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;
