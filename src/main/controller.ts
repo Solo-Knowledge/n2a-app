@@ -14,6 +14,8 @@ import {
   openLibrary,
   type QueueEvent,
   readConfiguredLibrary,
+  runDownloads,
+  type DownloadEvent,
   writeConfiguredLibrary,
 } from "../core/library/index";
 import type { TTSProvider } from "../core/providers/base";
@@ -21,8 +23,13 @@ import type { CustomImageConfig, CustomTextConfig, CustomTTSConfig } from "../co
 import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
-import type { AppEvent, AppState, Envelope } from "../shared/ipc";
+import { sourceEnabled } from "../core/sources/config";
+import { PoliteClient } from "../core/sources/http";
+import { builtinSources } from "../core/sources/index";
+import type { Source } from "../core/sources/types";
+import type { AppEvent, AppState, DownloadStatus, Envelope } from "../shared/ipc";
 import { makeApi } from "./api";
+import { VERSION } from "./version";
 
 export type WorkerHandle = { stop(): void; exited: Promise<void> };
 export type Dialogs = {
@@ -54,6 +61,10 @@ export type ControllerDeps = {
   };
   /** Poll period for changes made by other processes (spec 3.2: 3–5 s). */
   pollMs?: number;
+  /** The story sources (tests pass fakes). Default: `builtinSources(env)`. */
+  sources?: () => Source[];
+  /** The polite HTTP client for sources (tests pass one with a fake `fetch`). Default: `n2a/<version>`. */
+  http?: PoliteClient;
 };
 
 /** A lock heartbeat older than this means the owner is gone (the worker beats every 10 s). */
@@ -70,6 +81,12 @@ export class Controller {
   private dataVersion = -1;
   private busy = false;
   private workerFailures = 0;
+  private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
+  private progress = new Map<string, { phase: "toc" | "text"; page?: number; pages?: number }>();
+  /** Calls that read or save for the renderer (Discover): aborted, then awaited, before the library closes. */
+  private io = new AbortController();
+  private ioPending = new Set<Promise<unknown>>();
+  private httpClient: PoliteClient | null = null;
   readonly env: Record<string, string | undefined>;
   readonly api = makeApi(this);
 
@@ -90,6 +107,7 @@ export class Controller {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     await this.stopWorker();
+    await this.stopDownloads();
     await this.stopSweep();
     this.library?.close();
     this.library = null;
@@ -118,6 +136,7 @@ export class Controller {
   /** Opens the folder as the current library, or records why it cannot be opened. Never throws. */
   async tryOpen(path: string): Promise<void> {
     await this.stopWorker();
+    await this.stopDownloads();
     await this.stopSweep();
     this.library?.close();
     this.library = null;
@@ -148,6 +167,7 @@ export class Controller {
             : { kind: "failed", path, message: (e as Error)?.message ?? String(e) };
     }
     this.deps.emit({ type: "state" });
+    this.wakeDownloads();
     void this.tick();
   }
 
@@ -165,6 +185,7 @@ export class Controller {
       throw e;
     }
     await this.stopWorker();
+    await this.stopDownloads();
     await this.stopSweep();
     this.library?.close();
     this.library = library;
@@ -176,6 +197,7 @@ export class Controller {
     await library.cleanCoverTmp();
     this.scheduleSweep(library);
     this.deps.emit({ type: "state" });
+    this.wakeDownloads();
     void this.tick();
     return this.state;
   }
@@ -183,6 +205,96 @@ export class Controller {
   async retryOpen(): Promise<AppState> {
     if (this.state.kind === "missing" || this.state.kind === "too-new" || this.state.kind === "too-old" || this.state.kind === "failed") await this.tryOpen(this.state.path);
     return this.state;
+  }
+
+  // ---- sources and downloads (phase 6a) ----
+  sources(): Source[] {
+    return this.deps.sources ? this.deps.sources() : builtinSources(this.env);
+  }
+
+  http(): PoliteClient {
+    return this.deps.http ?? (this.httpClient ??= new PoliteClient({ userAgent: `n2a/${VERSION}` }));
+  }
+
+  /** Signal for one Discover call: aborted when the library is about to close or the app quits. */
+  get ioSignal(): AbortSignal {
+    return this.io.signal;
+  }
+
+  /** Runs `fn` as a tracked Discover call (see `ioPending`). */
+  async tracked<T>(fn: () => Promise<T>): Promise<T> {
+    const p = fn();
+    this.ioPending.add(p);
+    try {
+      return await p;
+    } finally {
+      this.ioPending.delete(p);
+    }
+  }
+
+  get downloadsRunning(): boolean {
+    return this.downloading !== null;
+  }
+
+  downloadsStatus(): DownloadStatus[] {
+    const lib = this.library;
+    if (!lib) return [];
+    const out: DownloadStatus[] = [];
+    for (const [slug, p] of this.progress) {
+      try {
+        const s = lib.fetchSummary(slug);
+        out.push({ slug, name: s.name, phase: p.phase, page: p.page, pages: p.pages, counts: s.counts });
+      } catch {
+        // the story was deleted meanwhile
+      }
+    }
+    return out;
+  }
+
+  /** Starts `runDownloads` when the library is open and it is not running yet. Never throws. */
+  wakeDownloads(): void {
+    const lib = this.library;
+    if (!lib || this.downloading || this.state.kind !== "ready") return;
+    const ac = new AbortController();
+    let sawWork = false;
+    const onEvent = (e: DownloadEvent) => {
+      if (this.library !== lib || ac.signal.aborted) return;
+      if (e.type === "idle") {
+        this.progress.clear();
+        if (!sawWork) return;
+      } else sawWork = true;
+      if (e.type === "story-start") this.progress.set(e.slug, { phase: e.phase });
+      else if (e.type === "toc-page") this.progress.set(e.slug, { phase: "toc", page: e.page, pages: e.pages });
+      else if (e.type === "story-done" || e.type === "story-error") this.progress.delete(e.slug);
+      this.deps.emit({ type: "downloads", event: e });
+      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error") this.deps.emit({ type: "changed" });
+    };
+    const done = (async () => {
+      try {
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent });
+      } catch (e) {
+        if (!ac.signal.aborted) console.warn(`Tải chương dừng: ${(e as Error)?.message ?? e}`);
+      }
+    })();
+    const rec = { lib, ctl: ac, done };
+    this.downloading = rec;
+    void done.finally(() => {
+      if (this.downloading === rec) this.downloading = null;
+    });
+  }
+
+  /** Aborts the downloads (and, unless `io: false`, the Discover calls in flight) and waits until they have really stopped. */
+  async stopDownloads(o: { io?: boolean } = {}): Promise<void> {
+    const d = this.downloading;
+    const pending = o.io === false ? [] : [...this.ioPending];
+    if (o.io !== false) {
+      this.io.abort();
+      this.io = new AbortController();
+    }
+    if (d) d.ctl.abort();
+    await Promise.allSettled([...(d ? [d.done] : []), ...pending]);
+    if (d && this.downloading === d) this.downloading = null;
+    this.progress.clear();
   }
 
   // ---- worker ----
@@ -272,6 +384,7 @@ export class Controller {
   async tick(): Promise<void> {
     const lib = this.library;
     if (!lib || this.busy) return;
+    this.wakeDownloads();
     this.busy = true;
     try {
       const v = Number(lib.db.get("PRAGMA data_version")?.data_version);
@@ -329,6 +442,7 @@ export class Controller {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
+  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings",

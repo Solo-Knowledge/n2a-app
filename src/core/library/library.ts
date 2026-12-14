@@ -565,10 +565,10 @@ export class Library {
     });
   }
 
-  private storyInfo(s: Row) {
-    const eff = this.effective(s);
+  /** How many chapters of a story are downloaded, locked, failed or still waiting (`fetched` = has text). */
+  private fetchCounts(storyId: number) {
     const fetchCounts = { total: 0, fetched: 0, locked: 0, failed: 0, pending: 0 };
-    for (const r of this.db.all("SELECT fetch_state AS f, COUNT(*) AS n FROM chapters WHERE story_id = ? GROUP BY fetch_state", s.id)) {
+    for (const r of this.db.all("SELECT fetch_state AS f, COUNT(*) AS n FROM chapters WHERE story_id = ? GROUP BY fetch_state", storyId)) {
       const n = r.n as number;
       fetchCounts.total += n;
       if (r.f === null) fetchCounts.fetched += n;
@@ -576,6 +576,18 @@ export class Library {
       else if (r.f === "loi-tai") fetchCounts.failed += n;
       else fetchCounts.pending += n;
     }
+    return fetchCounts;
+  }
+
+  /** The name and the download counts of a story, without its chapter list. */
+  fetchSummary(slug: string) {
+    const s = this.storyRow(slug);
+    return { name: s.name as string, counts: this.fetchCounts(s.id as number) };
+  }
+
+  private storyInfo(s: Row) {
+    const eff = this.effective(s);
+    const fetchCounts = this.fetchCounts(s.id as number);
     return {
       source: (s.source ?? null) as string | null,
       tocDone: !!s.toc_done,
