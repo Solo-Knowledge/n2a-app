@@ -90,10 +90,14 @@ const flow = async (h) => {
 
   // 6. Close the app in the middle of a check: nothing half done, and the check finishes after reopening.
   server.setState({ lastChapter: 3639 });
+  server.setDelay(300);
+  server.setTocDelay(150); // 182 pages: the 'Kiểm mục lục' line stays for about half a minute
   const before = count();
   await page.getByRole("button", { name: "Kiểm tra chương mới" }).click();
   await page.locator(".source-line", { hasText: /kiểm mục lục/i }).waitFor({ timeout: 30_000 });
   await h.app.close();
+  server.setDelay(0);
+  server.setTocDelay(0);
   ok(count() === before, `đóng app khi đang 'Kiểm mục lục': số chương không đổi (${before})`);
   h.app = await electron.launch({ args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(h.dir, "ud")}`, resolve(outRoot, "app", "main", "index.js")], env: h.env });
   page = await h.app.firstWindow();

@@ -1,6 +1,6 @@
 // A local stand-in for webnovel.vn for the e2e: serves the real-structure fixtures of src/core/sources/fixtures/webnovel-vn
 // with every absolute address of the site rewritten to this server. Middle toc pages answer story.html, chapters 1-20 are open,
-// the rest locked, the cover is a tiny webp. `setDelay(ms)` slows every chapter answer (to close the app mid-download).
+// the rest locked, the cover is a tiny webp. `setDelay(ms)` slows every chapter answer (to close the app mid-download), `setTocDelay(ms)` every toc page answer (to close it mid-check).
 // `setState({ lastChapter, openUpTo, gone, changed })` changes the "site" between checks (phase 6b): the toc pages are generated
 // (20 chapters per page, titles "Chương giả N", `gone` chapters left out, the last page holds the chapters after 3620 up to
 // `lastChapter`), chapters up to `openUpTo` are open, a `changed` chapter answers another dummy text.
@@ -13,10 +13,11 @@ const SLUG = "/huyen-giam-tien-toc/";
 const LAST_PAGE = 182;
 const PER_PAGE = 20;
 
-/** @returns {Promise<{ base: string; requests: string[]; setDelay(ms: number): void; setState(s: { lastChapter?: number; openUpTo?: number; gone?: number[]; changed?: number[] }): void; close(): Promise<void> }>} */
+/** @returns {Promise<{ base: string; requests: string[]; setDelay(ms: number): void; setTocDelay(ms: number): void; setState(s: { lastChapter?: number; openUpTo?: number; gone?: number[]; changed?: number[] }): void; close(): Promise<void> }>} */
 export async function startFixtureServer(dir) {
   const requests = [];
   let delay = 0;
+  let tocDelay = 0;
   const state = { lastChapter: 3635, openUpTo: 20, gone: new Set(), changed: new Set() };
   let base = "";
   const file = (n) => readFileSync(join(dir, n), "utf8");
@@ -42,9 +43,10 @@ export async function startFixtureServer(dir) {
     if (p.startsWith("/cdn/")) return send(200, "image/webp", WEBP);
     if (p === "/") return html("home.html");
     if (p === "/tim-kiem/") return html((u.searchParams.get("tukhoa") ?? "").normalize("NFC").toLowerCase().includes("huyền giám") ? "search.html" : "search-empty.html");
-    if (p === SLUG) return send(200, "text/html; charset=utf-8", rewrite(tocPage(1)));
+    const tocSend = (k) => void setTimeout(() => send(200, "text/html; charset=utf-8", rewrite(tocPage(k))), tocDelay);
+    if (p === SLUG) return tocSend(1);
     const page = new RegExp(`^${SLUG}(\\d+)/$`).exec(p);
-    if (page) return send(200, "text/html; charset=utf-8", rewrite(tocPage(Math.min(Number(page[1]), LAST_PAGE))));
+    if (page) return tocSend(Math.min(Number(page[1]), LAST_PAGE));
     const chap = new RegExp(`^${SLUG}chuong-(\\d+)/$`).exec(p);
     if (chap) {
       const n = Number(chap[1]);
@@ -61,6 +63,7 @@ export async function startFixtureServer(dir) {
     base,
     requests,
     setDelay: (ms) => { delay = ms; },
+    setTocDelay: (ms) => { tocDelay = ms; },
     setState: (s) => {
       if (s.lastChapter !== undefined) state.lastChapter = s.lastChapter;
       if (s.openUpTo !== undefined) state.openUpTo = s.openUpTo;

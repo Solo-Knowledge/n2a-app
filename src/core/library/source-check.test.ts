@@ -1,12 +1,12 @@
 // checkStory (spec phase 6b): toc check, new chapters, the lock wall, abort, deleted story.
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
-import { type DownloadEvent, runDownloads } from "./downloads";
+import { type DownloadEvent, runDownloads, TRANSIENT_STREAK } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { AUTO_AUDIO_CAP } from "./source-sync";
 import { checkStory, syncStory, takeFromSource, type CheckSummary, type SyncSummary } from "./source-check";
@@ -282,6 +282,34 @@ describe("syncStory", () => {
     expect(summary(ev)).toMatchObject({ locked: 1, same: 11 });
     expect(row(id, 5).fetch_state).toBeNull();
     expect(await fileOf(slug, row(id, 5))).toBe(A(5));
+  });
+
+  test("a local write error fails that chapter only: its flag is cleared and the run goes on", async () => {
+    c = await makeLibrary({ now: () => 1000, fsOps: { rename: async (a, b) => { if (blocked && b.endsWith(`${sep}${blocked}.txt`)) throw Object.assign(new Error("EPERM"), { code: "EPERM" }); return (await import("node:fs/promises")).rename(a, b); } } });
+    let blocked = "";
+    const src = fakeSource();
+    src.chapterFn = async (n) => ({ kind: "ok", text: A(n) });
+    const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
+    const id = c.lib.storyRow(added.slug).id as number;
+    await runDownloads(c.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    src.chapterFn = async (n) => ({ kind: "ok", text: B(n) });
+    src.calls.chapter.length = 0;
+    blocked = String(row(id, 2).id);
+    const ev = await sync(src, id, added.slug);
+    expect(summary(ev)).toMatchObject({ failed: 1, updated: 11 });
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE sync_wanted = 1")!.n).toBe(0);
+    expect(src.calls.chapter.filter((n) => n === 2)).toHaveLength(1);
+    expect(await fileOf(added.slug, row(id, 2))).toBe(A(2));
+  });
+
+  test("a long outage stops the sync and keeps the flags of the chapters not done", async () => {
+    const { src, id, slug } = await open();
+    src.chapterFn = async () => { throw new SourceTransient("Fake", "mạng"); };
+    const ev = await sync(src, id, slug);
+    expect(summary(ev)).toBeUndefined();
+    expect(ev.some((e) => e.type === "story-error")).toBe(true);
+    expect(c!.lib.storyById(id).fetch_error).toBeTruthy();
+    expect(c!.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND sync_wanted = 1", id)!.n).toBe(12 - (TRANSIENT_STREAK - 1));
   });
 
   test("abort mid-sync keeps sync_wanted on the rest", async () => {

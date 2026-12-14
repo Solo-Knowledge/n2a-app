@@ -1,7 +1,7 @@
 // Checking a story saved from a source against it (spec phase 6b): the table of contents, new chapters, the lock wall.
 import { SourceNotFound, SourceTransient } from "../sources/errors";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
-import { acceptChapterText, drainPending, isStop, LOCKED_STREAK, type RunOptions, storyExists } from "./downloads";
+import { acceptChapterText, drainPending, isStop, LOCKED_STREAK, type RunOptions, storyExists, TRANSIENT_STREAK } from "./downloads";
 import { InputError } from "./errors";
 import { normalizeStoredText, type Library } from "./library";
 import { AUTO_AUDIO_CAP, type SyncDecision } from "./source-sync";
@@ -145,6 +145,7 @@ export async function syncStory(
   const total = lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND sync_wanted = 1 AND fetch_state IS NULL AND source_url IS NOT NULL", storyId)!.n as number;
   const sum: SyncSummary = { total, updated: 0, outdatedAudio: 0, conflicts: 0, same: 0, locked: 0, failed: 0 };
   let done = 0;
+  let transient = 0; // consecutive chapters that failed because the source cannot be reached
   try {
     for (;;) {
       if (gone()) return;
@@ -153,6 +154,7 @@ export async function syncStory(
       let verdict: "locked" | "failed" | SyncDecision | "skipped";
       try {
         const r = await source.chapter(ch.sourceUrl, ctx);
+        transient = 0;
         if (gone()) return;
         if (r.kind === "locked") verdict = "locked";
         else {
@@ -166,8 +168,18 @@ export async function syncStory(
         }
       } catch (e) {
         if (gone()) return;
-        if (e instanceof SourceNotFound || e instanceof SourceTransient) verdict = "failed";
-        else throw e;
+        if (isStop(e)) throw e;
+        // Not found, unreachable, or a local write error (EPERM, EBUSY, disk full): this chapter failed, the flag is
+        // cleared below so the same chapter is not read again and again.
+        verdict = "failed";
+        transient = e instanceof SourceTransient ? transient + 1 : 0;
+        if (transient >= TRANSIENT_STREAK) {
+          // A long outage: stop here and keep the flags of the chapters not done, instead of burning all of them.
+          const message = `Mất kết nối tới nguồn, bấm Tải tiếp để làm tiếp.`;
+          lib.setStoryFetchError(storyId, message);
+          o.onEvent({ type: "story-error", slug, message });
+          return;
+        }
       }
       if (gone()) return;
       if (verdict === "locked") sum.locked++;

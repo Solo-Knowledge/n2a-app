@@ -416,6 +416,19 @@ describe("source story commands", () => {
     expect(c.lib.flagDueChecks(now, () => true)).toBe(1); // only "off" is newly flagged
   });
 
+  test("markTocDone sets checked_at once, so a fresh story is not due at once", async () => {
+    const H = 3600 * 1000;
+    c = await makeLibrary({ now: () => 100 * H });
+    const r = await saveFromSource(c.lib, source({ name: "m", url: "https://example.test/m" }), "https://example.test/m", ctxWith(async () => { throw new Error("x"); }));
+    const id = c.lib.storyRow(r.slug).id as number;
+    c.lib.markTocDone(id);
+    expect(c.lib.storyById(id).checked_at).toBe(100 * H);
+    expect(c.lib.flagDueChecks(100 * H + 11 * H, () => true)).toBe(0); // 11 hours later: 12 hours not yet over
+    c.lib.db.run("UPDATE stories SET checked_at = 5 WHERE id = ?", id);
+    c.lib.markTocDone(id);
+    expect(c.lib.storyById(id).checked_at).toBe(5);
+  });
+
   test("stopSourceWork clears the flags", async () => {
     c = await makeLibrary();
     const s = await sourcedStory(c);

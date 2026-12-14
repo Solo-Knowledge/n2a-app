@@ -1129,7 +1129,8 @@ export class Library {
   }
 
   markTocDone(storyId: number): void {
-    this.db.run("UPDATE stories SET toc_done = 1 WHERE id = ?", storyId);
+    // checked_at: the toc just read counts as a first check, so the due scan does not check it again at once.
+    this.db.run("UPDATE stories SET toc_done = 1, checked_at = COALESCE(checked_at, ?) WHERE id = ?", this.now(), storyId);
   }
 
   /** Chapters a content sync may touch: from the source, with text, still listed, in the (optional) position range. */
