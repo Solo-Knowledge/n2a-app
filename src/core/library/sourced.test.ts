@@ -298,10 +298,14 @@ describe("phase 6b: source_hash, tombstones, gone, auto_audio", () => {
     const s = await sourcedStory(c);
     c.lib.appendTocEntries(s.id, entries(1));
     const [a] = ids(c, s.id);
-    c.lib.db.run("UPDATE stories SET auto_audio = 1 WHERE id = ?", s.id);
+    c.lib.db.run("UPDATE chapters SET auto_audio = 1 WHERE id = ?", a);
+    const items = () => c!.lib.db.get("SELECT COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.kind = 'auto' AND ji.chapter_id = ?", a)!.n;
     expect(await c.lib.storeFetchedText(a, "Nội dung.")).toBe(true);
-    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.kind = 'auto' AND ji.chapter_id = ?", a)!.n).toBe(1);
+    expect(items()).toBe(1);
+    expect(c.lib.chapterRow(a).auto_audio).toBe(0);
     expect(c.lib.storyById(s.id).auto_audio).toBe(0);
+    expect(await c.lib.storeFetchedText(a, "Lần nữa.")).toBe(false);
+    expect(items()).toBe(1);
   });
 
   test("chapterStatus exposes gone, conflict and isNew", async () => {

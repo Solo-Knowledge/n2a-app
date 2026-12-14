@@ -1107,7 +1107,7 @@ export class Library {
         hash, hash, this.now(), this.now(), chapterId,
       );
       if (r.changes > 0) {
-        const u = this.db.run("UPDATE stories SET auto_audio = 0 WHERE id = ? AND auto_audio = 1", ch.story_id);
+        const u = this.db.run("UPDATE chapters SET auto_audio = 0 WHERE id = ? AND auto_audio = 1", chapterId);
         if (u.changes > 0) this.addToAutoJob(chapterId);
       }
       return r.changes;
