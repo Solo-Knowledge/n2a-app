@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>Trang truyện v3 – danh sách cuộn bên trong</title>
+<style>
+:root{--bg:#0f0f23;--side:#0b0b1c;--surface:#17172f;--sel:#1e1b4b;--line:#26264a;--fg:#e8e8f2;--strong:#fff;--muted:#9a9ab5;--label:#c9c9e0;--accent:#f97316;--on-accent:#1a0e05;--accent-text:#fdba74;--ok:#4ade80;--warn:#fbbf24;--err:#f87171;--head-grad:linear-gradient(120deg,#1e1b4b,#2a1a3a 60%,#3a1e22);font-family:"Be Vietnam Pro","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-size:14px;display:flex;height:100vh;overflow:hidden}
+aside{width:180px;background:var(--side);padding:16px 12px;flex:none;position:sticky;top:0;height:100vh}aside .logo{display:flex;gap:8px;align-items:center;font-weight:700;margin-bottom:18px}aside .logo b{background:var(--accent);color:var(--on-accent);border-radius:6px;padding:2px 5px;font-size:11px}
+aside a{display:block;padding:8px 10px;border-radius:8px;color:var(--muted);margin-bottom:2px}aside a.on{background:var(--sel);color:var(--strong)}
+main{flex:1;padding:20px 32px 20px;height:100vh;display:flex;flex-direction:column;max-width:1180px;margin:0 auto;min-width:0;transition:margin .2s}
+body.drawer-open main{margin-right:470px}
+button{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+button:hover{border-color:#3a3a6a}button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}button.ghost{background:none;border-color:transparent}button.icon{padding:6px}button.sm{padding:4px 9px;font-size:12px}button:disabled{opacity:.35;cursor:default}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.head{flex:none;background:var(--head-grad);border-radius:14px;padding:18px;display:flex;gap:18px}
+.thumb{width:150px;height:96px;border-radius:10px;background:linear-gradient(160deg,#5b7aa6,#2b3b52 60%,#334a2c);flex:none}
+.head h1{margin:0;font-size:21px;color:var(--strong);display:flex;align-items:center;gap:8px}
+.meta{color:var(--muted);font-size:13px;margin:6px 0 10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}.meta a{color:var(--accent-text);text-decoration:none}
+.chip{background:#ffffff10;border-radius:999px;padding:3px 10px;font-size:12px;color:var(--label)}
+.headrow{display:flex;gap:8px;align-items:center;margin-top:12px}.grow{flex:1}.muted{color:var(--muted)}
+.bar{height:8px;border-radius:99px;background:#ffffff10;display:flex;overflow:hidden}.bar i{display:block;height:100%}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:7px;flex-wrap:wrap}.legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:var(--c)}.legend b{color:var(--fg);font-weight:600}
+.toolbar{display:flex;gap:10px;align-items:center;margin:14px 0 10px;flex:none}
+.seg{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:3px}.seg button{border:0;background:none;padding:5px 11px;color:var(--muted);font-size:13px}.seg button.on{background:var(--sel);color:var(--strong)}.seg em{font-style:normal;opacity:.7;margin-left:4px}
+.jump{width:130px}
+.dd{position:relative}.menu{position:absolute;right:0;top:calc(100% + 6px);background:#1b1b38;border:1px solid var(--line);border-radius:10px;padding:6px;width:300px;display:none;box-shadow:0 12px 30px #0008;z-index:20}.dd.open .menu{display:block}.menu .item{padding:9px 10px;border-radius:7px;cursor:pointer}.menu .item:hover{background:var(--sel)}.menu small{display:block;color:var(--muted);margin-top:2px}.menu .range{display:flex;gap:6px;align-items:center;padding:6px 0 4px}.menu input{width:70px;padding:5px 7px}
+.list{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}#list::-webkit-scrollbar{width:10px}#list::-webkit-scrollbar-thumb{background:#33335a;border-radius:9px;border:2px solid var(--surface)}
+.lhead.selmode{background:#2a1d1a;color:var(--fg)}.lhead .acts{display:flex;gap:8px;align-items:center}
+.lhead{flex:none;display:grid;grid-template-columns:34px 64px 1fr auto;align-items:center;height:38px;padding:0 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);background:#ffffff04}
+.banner{flex:none;background:#f9731614;border-bottom:1px solid #f9731640;padding:8px 14px;font-size:13px;display:flex;gap:10px;align-items:center}.banner a{color:var(--accent-text);cursor:pointer;font-weight:600}
+.row{display:grid;grid-template-columns:34px 64px 1fr auto 90px;align-items:center;height:42px;padding:0 10px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:last-child{border-bottom:0}.row:hover{background:#ffffff06}.row.sel{background:#2a1d1a}.row.open{background:var(--sel);box-shadow:inset 3px 0 var(--accent)}.row.flash{animation:fl 1.6s}
+@keyframes fl{0%,40%{background:#f9731640}100%{background:transparent}}
+.row .pos{color:var(--muted);text-align:right;padding-right:16px;font-variant-numeric:tabular-nums}
+.row .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--strong)}
+.row.locked .t,.row.locked .pos{color:#6c6c8c}.row.locked .t::before{content:"🔒 ";font-size:11px;opacity:.6}
+.st{font-size:12px;display:inline-flex;align-items:center;gap:6px;color:var(--muted);white-space:nowrap}.st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c,transparent)}
+.st.ok{--c:var(--ok);color:#a7f3c0}.st.warn{--c:var(--warn);color:var(--warn)}.st.run{--c:var(--accent);color:var(--accent-text)}.st.err{--c:var(--err);color:var(--err)}.st.lock{--c:#ffffff30}
+.tools{display:flex;justify-content:flex-end;gap:2px;opacity:0}.row:hover .tools{opacity:1}.tools button{padding:4px 6px;font-size:12px;background:none;border:0;color:var(--muted)}
+input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;cursor:pointer}
+.pager{flex:none;display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--line);font-size:13px;background:#ffffff04}.pager .pg{min-width:34px;justify-content:center;padding:5px 8px}.pager .pg.on{background:var(--sel);border-color:#4b4b8a;color:var(--strong)}.pager .dots{color:var(--muted);padding:0 4px}
+.selbar{position:fixed;left:50%;bottom:24px;transform:translate(-50%,160%);transition:transform .2s;background:#1b1b38;border:1px solid #3a3a6a;border-radius:12px;padding:10px 12px 10px 18px;display:flex;gap:12px;align-items:center;box-shadow:0 16px 40px #000a;z-index:25}.selbar.show{transform:translate(-50%,0)}
+/* drawer */
+.drawer{position:fixed;right:0;top:0;bottom:0;width:460px;background:#14142c;border-left:1px solid var(--line);box-shadow:-20px 0 40px #0008;transform:translateX(100%);transition:transform .2s;z-index:30;display:flex;flex-direction:column}
+.drawer.show{transform:none}
+.dtop{padding:14px 16px 0;display:flex;gap:6px;align-items:center}.dtop .crumb{font-size:12px;color:var(--muted)}
+.dhead{padding:6px 18px 12px;border-bottom:1px solid var(--line)}.dhead h3{margin:0 0 6px;font-size:18px;color:var(--strong)}
+.dmeta{display:flex;gap:12px;align-items:center;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.player{margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;gap:10px;align-items:center;font-size:12px}
+.player .pb{flex:1;height:4px;border-radius:9px;background:#ffffff15;overflow:hidden}.player .pb i{display:block;height:100%;width:30%;background:var(--accent)}
+.tabs{display:flex;gap:4px;padding:10px 18px 0}.tabs button{border:0;background:none;color:var(--muted);border-bottom:2px solid transparent;border-radius:0;padding:6px 4px;margin-right:12px}.tabs button.on{color:var(--strong);border-color:var(--accent)}
+.dbody{flex:1;overflow:auto;padding:14px 18px;line-height:1.75;color:var(--label);font-size:14.5px}.dbody p{margin:0 0 12px}
+.dbody .edit{display:none}.dbody.editing .read{display:none}.dbody.editing .edit{display:flex;flex-direction:column;gap:10px;height:100%}.edit textarea{flex:1;min-height:300px;line-height:1.6;resize:none}
+.dfoot{border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:8px;align-items:center}
+.lockbox{text-align:center;padding:50px 20px;color:var(--muted)}.lockbox .big{font-size:34px;opacity:.5}
+kbd{font:11px ui-monospace,monospace;background:#ffffff12;border:1px solid #ffffff20;border-radius:4px;padding:0 4px}
+.note{position:fixed;right:16px;top:16px;width:300px;background:#fff;color:#222;border-radius:10px;padding:14px 16px;font-size:12.5px;line-height:1.5;box-shadow:0 10px 30px #0008;z-index:50}.note h4{margin:0 0 6px;font-size:13px}.note ol{margin:0;padding-left:18px}.note .x{float:right;cursor:pointer;color:#888}
+</style></head><body>
+<aside><div class="logo"><b>n2a</b>n2a</div><a class="on">Thư viện</a><a>Discover</a><a>Job</a><a>Cài đặt</a></aside>
+<main>
+  <section class="head">
+    <div class="thumb"></div>
+    <div style="flex:1;min-width:0">
+      <h1><button class="ghost icon">←</button>Huyền Giám Tiên Tộc</h1>
+      <div class="meta">webnovel.vn <a href="#">↗ mở trang gốc</a><span class="chip">🎙 Edge · HoaiMyNeural (mặc định)</span><span class="chip">⏱ Tốc độ 1 (mặc định)</span></div>
+      <div class="bar" id="pbar"></div><div class="legend" id="plegend"></div>
+      <div class="headrow">
+        <div class="dd" id="dd"><button class="primary" onclick="dd.classList.toggle('open')">✦ Tạo audio ▾</button>
+          <div class="menu"><div class="item" id="mAll">Mọi chương chưa có audio<small id="mAllN"></small></div>
+            <div class="item" style="cursor:default">Theo khoảng chương<div class="range">từ <input placeholder="1"> đến <input placeholder="100"><button class="primary sm">Tạo</button></div><small>Hoặc tick chọn chương trong danh sách</small></div></div></div>
+        <button>📂 Mở thư mục audio</button><button>✎ Sửa truyện</button><span class="grow"></span>
+        <div class="dd" id="more"><button class="ghost" onclick="more.classList.toggle('open')">⋯</button><div class="menu" style="width:220px"><div class="item">＋ Thêm chương .txt</div><div class="item">↻ Tải lại mục lục</div><div class="item" style="color:var(--err)">🗑 Xoá truyện</div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <div class="seg" id="seg"></div><span class="grow"></span>
+    <input class="jump" id="jump" placeholder="Đến chương #" title="Enter để nhảy tới">
+  </div>
+
+  <div class="list">
+    <div class="lhead" id="lhead"><input type="checkbox" id="pageAll" title="Chọn cả trang"><span style="text-align:right;padding-right:16px" id="hNum">#</span><span id="hName">Tên chương</span><span id="rangeLbl"></span></div>
+    <div id="banner"></div>
+    <div id="list"></div>
+    <div class="pager" id="pager"></div>
+  </div>
+</main>
+
+
+
+<aside class="drawer" id="drawer" aria-label="Nội dung chương">
+  <div class="dtop"><button class="sm" id="prev" title="Chương trước (K)">‹</button><button class="sm" id="next" title="Chương sau (J)">›</button><span class="crumb" id="crumb"></span><span class="grow"></span>
+    <div class="dd" id="dmore"><button class="ghost icon" onclick="dmore.classList.toggle('open')">⋯</button><div class="menu" style="width:230px"><div class="item">⇧ Upload lại file .txt</div><div class="item">↻ Tải lại từ nguồn</div><div class="item">⇅ Chuyển đến vị trí…</div><div class="item" style="color:var(--err)">🗑 Xoá chương</div></div></div>
+    <button class="ghost icon" onclick="closeDrawer()" title="Đóng (Esc)">✕</button></div>
+  <div class="dhead"><h3 id="dtitle"></h3><div class="dmeta" id="dmeta"></div><div id="dplayer"></div></div>
+  <div class="tabs" id="tabs"><button class="on" data-t="read">Đọc</button><button data-t="edit">Sửa</button></div>
+  <div class="dbody" id="dbody"></div>
+  <div class="dfoot" id="dfoot"></div>
+</aside>
+
+<div class="note" id="note"><span class="x" onclick="note.remove()">✕</span><h4>Bản v3 — trang không cuộn, chỉ danh sách cuộn. Thử: (dữ liệu minh hoạ: 160 chương đã tải)</h4><ol>
+<li>Thu nhỏ cửa sổ: khung đầu + bộ lọc đứng yên, danh sách co giãn, <b>thanh trang luôn ở đáy</b>. Tick chương → đầu bảng biến thành thanh thao tác.</li><li><b>Phân trang</b> ở đáy danh sách, 50/100/200 mỗi trang. Đổi bộ lọc → về trang 1.</li>
+<li>Gõ <b>350</b> vào “Đến chương #” rồi Enter → nhảy trang, nháy sáng dòng.</li>
+<li>Tick ô đầu bảng → chọn cả trang, rồi bấm “chọn tất cả … khớp bộ lọc”. Lựa chọn giữ nguyên khi sang trang.</li>
+<li>Bấm <b>tên chương</b> → ngăn bên phải: đọc / sửa, nghe audio, ‹ › hoặc phím J/K sang chương kề (tự sang trang), Esc để đóng.</li>
+<li>Chương bị khoá mở ra thấy hướng dẫn thay vì nội dung trống.</li></ol></div>
+
+<script>
+const TOTAL=3635,FETCHED=160;
+const base=["Lần đầu tiến vào","Lý gia","Cái gương","Lý Diệp Thịnh","Lý Diệp Thịnh (2)","Tiên duyên khó gặp","Ngọc Thạch","Pháp Quyết","Pháp Quyết (2)","Tiếp Dẫn Pháp","Bạch Hoàn","Kết thân","Kết thân (2)","Hạ Chí","Kim Quang Thuật","Giết Người","Giết Người (2)","Trường Hồ và Hạng Bình","Nạn dân","Nạn dân (2)","Nghiệt Duyên","Nghiệt Duyên (2)"];
+const ch=Array.from({length:TOTAL},(_,k)=>{const i=k+1;let s=i<=3?"ok":i===4?"warn":i===5?"run":i===6?"err":i<=FETCHED?"todo":"lock";return{i,t:base[k]||("Chương "+i+(i%3?"":" (2)")),s}});
+const LBL={ok:"Có audio · 12:04",warn:"Lệch nội dung",run:"Đang tạo · job #14",err:"Lỗi TTS",todo:"",lock:"Bị khoá"};
+const FIL=[["all","Tất cả",()=>true],["todo","Chưa có audio",c=>c.s==="todo"],["ok","Có audio",c=>c.s==="ok"],["attn","Cần xử lý",c=>c.s==="warn"||c.s==="err"],["lock","Bị khoá",c=>c.s==="lock"]];
+const selectable=c=>c.s!=="lock"&&c.s!=="run";
+let f="all",page=1,size=50,sel=new Set(),anchor=null,openI=null,flash=null;
+const fmt=n=>n.toLocaleString("vi-VN");
+const rows=()=>ch.filter(FIL.find(x=>x[0]===f)[2]);
+function head(){const c=k=>ch.filter(x=>x.s===k).length,okN=c("ok"),todo=c("todo")+c("warn")+c("err"),lock=c("lock");
+ pbar.innerHTML=`<i style="width:${okN/TOTAL*100}%;background:var(--ok)"></i><i style="width:${todo/TOTAL*100}%;background:var(--accent)"></i><i style="width:${lock/TOTAL*100}%;background:repeating-linear-gradient(45deg,#ffffff18 0 4px,#ffffff0c 4px 8px)"></i>`;
+ plegend.innerHTML=`<span style="--c:var(--ok)"><b>${okN}</b> có audio</span><span style="--c:var(--accent)"><b>${todo}</b> đã tải, chưa có audio</span><span style="--c:#ffffff30"><b>${fmt(lock)}</b> bị khoá</span><span style="--c:var(--err)"><b>0</b> lỗi tải</span><span style="margin-left:auto">${fmt(TOTAL)} chương</span>`;
+ mAllN.textContent=`${c("todo")} chương sẵn sàng · bỏ qua chương bị khoá`;
+ seg.innerHTML=FIL.map(x=>`<button data-f="${x[0]}" class="${x[0]===f?"on":""}">${x[1]}<em>${fmt(ch.filter(x[2]).length)}</em></button>`).join("")}
+function render(){const all=rows(),pages=Math.max(1,Math.ceil(all.length/size));page=Math.min(page,pages);const from=(page-1)*size,cur=all.slice(from,from+size);
+ rangeLbl.textContent=all.length?`${fmt(from+1)}–${fmt(from+cur.length)} / ${fmt(all.length)}`:"";
+ list.innerHTML=cur.length?cur.map(c=>`<div class="row ${c.s==="lock"?"locked":""} ${sel.has(c.i)?"sel":""} ${openI===c.i?"open":""} ${flash===c.i?"flash":""}" data-i="${c.i}"><span>${selectable(c)?`<input type=checkbox data-c=${c.i} ${sel.has(c.i)?"checked":""}>`:""}</span><span class=pos>${c.i}</span><span class=t>${c.t}</span><span class="st ${c.s==="lock"?"lock":c.s}">${LBL[c.s]}${c.s==="warn"?' <button class="sm ghost" style="color:var(--accent-text)">Tạo lại</button>':c.s==="err"?' <button class="sm ghost" style="color:var(--accent-text)">Thử lại</button>':""}</span><span class=tools>${c.s==="lock"?"":"<button title='Sửa'>✎</button><button title='Xoá'>🗑</button>"}</span></div>`).join(""):`<div style="padding:30px;text-align:center" class=muted>Không có chương nào.</div>`;
+ const selCur=cur.filter(selectable),allOn=selCur.length&&selCur.every(c=>sel.has(c.i));pageAll.checked=!!allOn;pageAll.indeterminate=!allOn&&selCur.some(c=>sel.has(c.i));
+ const matchSel=all.filter(selectable);banner.innerHTML=allOn&&matchSel.length>selCur.length&&!matchSel.every(c=>sel.has(c.i))?`<div class=banner>Đã chọn ${selCur.length} chương trên trang này. <a id=selAllMatch>Chọn tất cả ${fmt(matchSel.length)} chương khớp bộ lọc “${FIL.find(x=>x[0]===f)[1]}”</a></div>`:"";
+ const p=[];const add=x=>p.push(x);add(1);for(let x=Math.max(2,page-2);x<=Math.min(pages-1,page+2);x++)add(x);if(pages>1)add(pages);
+ let html=`<span class=muted>Hiển thị ${all.length?fmt(from+1):0}–${fmt(from+cur.length)} / ${fmt(all.length)}</span><span class=grow></span><button class="sm" data-p="${page-1}" ${page<=1?"disabled":""}>‹</button>`,last=0;
+ for(const x of [...new Set(p)].sort((a,b)=>a-b)){if(x-last>1)html+=`<span class=dots>…</span>`;html+=`<button class="sm pg ${x===page?"on":""}" data-p="${x}">${x}</button>`;last=x}
+ html+=`<button class="sm" data-p="${page+1}" ${page>=pages?"disabled":""}>›</button><span class=grow></span><select id=size>${[50,100,200].map(s=>`<option ${s===size?"selected":""} value=${s}>${s} / trang</option>`).join("")}</select>`;
+ pager.innerHTML=html;size_.call();
+ const pgs=new Set([...sel].map(i=>Math.floor(ch.findIndex(c=>c.i===i)/size)));
+ lhead.classList.toggle("selmode",sel.size>0);
+ if(sel.size){hNum.innerHTML="";hName.innerHTML=`<span class=acts><b>${fmt(sel.size)}</b> chương đã chọn${pgs.size>1?` <span class=muted>· trên ${pgs.size} trang</span>`:""}<button class="primary sm">✦ Tạo audio</button><button class="sm ghost" onclick="clearSel()">Bỏ chọn</button></span>`}else{hNum.textContent="#";hName.textContent="Tên chương"}
+ flash=null}
+function size_(){const s=document.getElementById("size");s.onchange=()=>{size=+s.value;page=1;render()}}
+seg.onclick=e=>{const b=e.target.closest("button");if(!b)return;f=b.dataset.f;page=1;head();render()};
+pager.onclick=e=>{const b=e.target.closest("button[data-p]");if(!b||b.disabled)return;page=+b.dataset.p;render();list.scrollTop=0};
+pageAll.onchange=()=>{const all=rows(),cur=all.slice((page-1)*size,page*size).filter(selectable);cur.forEach(c=>pageAll.checked?sel.add(c.i):sel.delete(c.i));render()};
+banner.onclick=e=>{if(e.target.id==="selAllMatch"){rows().filter(selectable).forEach(c=>sel.add(c.i));render()}};
+list.onclick=e=>{const cb=e.target.closest("input[type=checkbox]");if(cb){const i=+cb.dataset.c;
+  if(e.shiftKey&&anchor){const cur=rows().slice((page-1)*size,page*size).filter(selectable).map(c=>c.i);const a=cur.indexOf(anchor),b=cur.indexOf(i);if(a>=0&&b>=0)cur.slice(Math.min(a,b),Math.max(a,b)+1).forEach(x=>sel.add(x))}else{sel.has(i)?sel.delete(i):sel.add(i);anchor=i}render();return}
+ if(e.target.closest("button"))return;const r=e.target.closest(".row");if(r)openCh(+r.dataset.i)};
+function clearSel(){sel.clear();render()}
+jump.onkeydown=e=>{if(e.key!=="Enter")return;const x=+jump.value;if(!(x>=1&&x<=TOTAL))return;f="all";page=Math.ceil(x/size);flash=x;head();render();document.querySelector(`.row[data-i="${x}"]`)?.scrollIntoView({block:"center"})};
+document.addEventListener("click",e=>{for(const d of[dd,more,dmore])if(!d.contains(e.target))d.classList.remove("open")});
+/* drawer */
+const para=["Lý Mộc Điền ngồi xổm bên bờ ruộng, ngẩng đầu nhìn mặt trời đã ngả về tây. Nước trong ruộng lúa phản chiếu ánh chiều, lấp lánh như vảy cá.","Hắn đưa tay vuốt mồ hôi trên trán, trong lòng tính toán số lúa năm nay. Nếu trời thương, mùa thu này Lý gia có thể dư ra mấy thạch gạo.","Đúng lúc ấy, từ phía đầu thôn vang lên tiếng gọi gấp gáp. Một đứa trẻ chạy như bay tới, vừa chạy vừa la: “Cha! Cha ơi! Đại ca nhặt được một cái gương ở bờ sông!”","Lý Mộc Điền khẽ nhíu mày. Gương đồng là thứ quý hiếm, người trong thôn cả đời cũng chưa chắc đã thấy một lần…"];
+function openCh(i){openI=i;const c=ch[i-1];document.body.classList.add("drawer-open");drawer.classList.add("show");
+ const all=rows();const idx=all.findIndex(x=>x.i===i);prev.disabled=i<=1;next.disabled=i>=TOTAL;
+ crumb.textContent=`Chương ${fmt(i)} / ${fmt(TOTAL)}`;dtitle.textContent=c.t;
+ const lk=c.s==="lock";
+ dmeta.innerHTML=lk?`<span class="st lock">Bị khoá trên nguồn</span>`:`<span class="st ${c.s==="todo"?"":c.s}">${c.s==="todo"?"Chưa có audio":LBL[c.s]}</span><span>· 2.814 chữ</span><span>· tải từ webnovel.vn 13/12 21:04</span>`;
+ dplayer.innerHTML=c.s==="ok"||c.s==="warn"?`<div class=player><button class="sm">▶</button><span>3:41</span><div class=pb><i></i></div><span>12:04</span><button class="sm ghost" title="Mở file">📂</button></div>`:c.s==="run"?`<div class=player><span class="st run">Đang đọc đoạn 14/38</span><div class=pb><i style="width:37%"></i></div></div>`:c.s==="err"?`<div class=player style="border-color:#f8717150"><span class="st err">Lỗi: quá thời gian chờ provider (job #12)</span></div>`:"";
+ tabs.style.display=lk?"none":"flex";[...tabs.children].forEach((b,k)=>b.classList.toggle("on",k===0));dbody.classList.remove("editing");
+ dbody.innerHTML=lk?`<div class=lockbox><div class=big>🔒</div><p>Chương này bị khoá trên webnovel.vn nên n2a không tải được nội dung.</p><p><button>↗ Mở trên trang gốc</button></p><p style="font-size:12px">Nếu bạn có nội dung, dùng ⋯ → Upload file .txt để thay.</p></div>`
+  :`<div class=read>${para.map(p=>`<p>${p}</p>`).join("")}</div><div class=edit><input value="${c.t}"><textarea>${para.join("\n\n")}</textarea><div class="muted" style="font-size:12px">Lưu nội dung mới sẽ làm audio hiện có thành “lệch”.</div></div>`;
+ dfoot.innerHTML=lk?`<span class="muted" style="font-size:12px"><kbd>J</kbd>/<kbd>K</kbd> chương sau/trước · <kbd>Esc</kbd> đóng</span>`
+  :`<span class="muted" style="font-size:12px"><kbd>J</kbd>/<kbd>K</kbd> · <kbd>Esc</kbd></span><span class=grow></span>${c.s==="run"?`<button>Xem job #14</button>`:`<button class="primary" id="fa">${c.s==="ok"?"↻ Tạo lại audio":c.s==="warn"?"↻ Tạo lại audio":c.s==="err"?"↻ Thử lại":"✦ Tạo audio chương này"}</button>`}`;
+ if(idx>=0){const pg=Math.floor(idx/size)+1;if(pg!==page)page=pg}render();document.querySelector(`.row[data-i="${i}"]`)?.scrollIntoView({block:"nearest"})}
+function closeDrawer(){drawer.classList.remove("show");document.body.classList.remove("drawer-open");openI=null;render()}
+tabs.onclick=e=>{const b=e.target.closest("button");if(!b)return;[...tabs.children].forEach(x=>x.classList.toggle("on",x===b));const ed=b.dataset.t==="edit";dbody.classList.toggle("editing",ed);
+ const c=ch[openI-1];if(ed)dfoot.innerHTML=`<button>Huỷ</button><span class=grow></span><button class="primary">Lưu</button>`;else openCh(openI)};
+prev.onclick=()=>openI>1&&openCh(openI-1);next.onclick=()=>openI<TOTAL&&openCh(openI+1);
+document.addEventListener("keydown",e=>{if(!openI||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.key==="Escape")closeDrawer();if(e.key==="j")next.click();if(e.key==="k")prev.click()});
+head();render();
+</script></body></html>
