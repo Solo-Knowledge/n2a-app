@@ -158,7 +158,7 @@ export class Controller {
     try {
       if (!existsSync(join(path, "library.db"))) this.state = { kind: "missing", path };
       else {
-        this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app" });
+        this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app", resetAssets: true });
         await this.library.retryPending();
         await this.library.cleanCoverTmp();
         this.state = { kind: "ready", path };

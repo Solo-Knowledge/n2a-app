@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { makeMedia } from "../media/test-media";
-import { type AssetEvent, addAssets, listAssets, removeAsset, renameAsset, resetInterruptedAssets, retryAsset, runAssetPrep } from "./assets";
+import { type AssetEvent, addAssets, listAssets, removeAsset, renameAsset, resetInterruptedAssets, retryAsset, sweepAssetParts, runAssetPrep } from "./assets";
 import { InputError } from "./errors";
 import { slugify, validateCustomSlug } from "./naming";
 import { openLibrary } from "./library";
@@ -103,7 +103,16 @@ describe("assets", () => {
     const dir = join(c.lib.root, "_assets", "video");
     await mkdir(dir, { recursive: true });
     writeFileSync(join(dir, `${a!.id}.part.mp4`), "half");
-    const lib2 = openLibrary(c.lib.root);
+    const off = openLibrary(c.lib.root);
+    try {
+      expect(off.db.get("SELECT state FROM assets WHERE id = ?", a!.id)!.state).toBe("dang-xu-ly");
+      expect(readdirSync(dir)).toEqual([`${a!.id}.part.mp4`]);
+      sweepAssetParts(off); // the row is busy: its .part stays
+      expect(readdirSync(dir)).toEqual([`${a!.id}.part.mp4`]);
+    } finally {
+      off.close();
+    }
+    const lib2 = openLibrary(c.lib.root, { resetAssets: true });
     try {
       expect(lib2.db.get("SELECT state FROM assets WHERE id = ?", a!.id)!.state).toBe("cho");
       expect(readdirSync(dir)).toEqual([]);

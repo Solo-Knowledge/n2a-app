@@ -37,6 +37,8 @@ export const UNFINISHED = ["cho", "dang-chay", "tam-dung"] as const;
 export const HISTORY_LIMIT = 200;
 
 export type LibraryOptions = {
+  /** Only the process that owns asset prep (the app's main process) sets this: opening then resets rows left `dang-xu-ly` and removes `.part.*`. Default false. */
+  resetAssets?: boolean;
   /** ffmpeg/ffprobe, needed to check images. */
   tools?: () => Promise<FfmpegTools>;
   /** Font file for the generated thumbnail. */
@@ -2259,7 +2261,7 @@ export function openLibrary(root: string, opts: LibraryOptions = {}): Library {
   const dbPath = join(root, "library.db");
   if (!existsSync(dbPath)) throw new InputError(`Thư mục không phải thư viện n2a (thiếu library.db): ${root}`);
   const lib = new Library(root, openDb(dbPath, false), opts);
-  resetInterruptedAssets(lib);
+  if (opts.resetAssets) resetInterruptedAssets(lib);
   return lib;
 }
 

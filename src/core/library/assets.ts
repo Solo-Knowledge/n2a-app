@@ -39,7 +39,7 @@ export function addAssets(lib: Library, kind: AssetKind, paths: string[]): Asset
   for (const p of abs) if (!existsSync(p)) throw new InputError(`Không tìm thấy file: ${p}`);
   return lib.db.tx(() =>
     abs.map((p) => {
-      const name = basename(p, extname(p)).normalize("NFC").trim().slice(0, ASSET_NAME_MAX) || "tài nguyên";
+      const name = [...basename(p, extname(p)).normalize("NFC").trim()].slice(0, ASSET_NAME_MAX).join("") || "tài nguyên";
       const id = lib.db.run("INSERT INTO assets (kind, name, state, src_path, added_at) VALUES (?, ?, 'cho', ?, ?)", kind, name, p, lib.now()).id;
       return toAsset(lib, lib.db.get("SELECT * FROM assets WHERE id = ?", id)!);
     }),
@@ -100,6 +100,7 @@ export async function removeAsset(lib: Library, id: number): Promise<void> {
   }
 }
 
+/** `loi` → `cho`; a no-op in any other state. */
 export function retryAsset(lib: Library, id: number): void {
   const r = assetRow(lib, id);
   if (r.state !== "loi") return;
@@ -113,9 +114,10 @@ export function resetInterruptedAssets(lib: Library): void {
   sweepAssetParts(lib);
 }
 
-/** Removes every `_assets/<kind>/*.part.*`. */
+/** Removes every `_assets/<kind>/*.part.*`, except those of a row that is `dang-xu-ly` right now (another process may be preparing it). */
 export function sweepAssetParts(lib: Library): void {
   if (preparing.has(lib)) return; // a running prep owns its `.part.*`
+  const busy = new Set(lib.db.all("SELECT id FROM assets WHERE state = 'dang-xu-ly'").map((r) => `${r.id}`));
   for (const kind of KINDS) {
     let names: string[];
     try {
@@ -123,11 +125,11 @@ export function sweepAssetParts(lib: Library): void {
     } catch {
       continue;
     }
-    for (const n of names) if (/\.part\./.test(n)) rmSync(join(assetDir(lib, kind), n), { force: true });
+    for (const n of names) if (/\.part\./.test(n) && !busy.has(n.split(".")[0]!)) rmSync(join(assetDir(lib, kind), n), { force: true });
   }
 }
 
-/** Prepares the `cho` rows one by one (by id) until none is left or `signal` aborts. An abort leaves the row `dang-xu-ly`. */
+/** Prepares the `cho` rows one by one (by id) until none is left or `signal` aborts. An abort leaves the row `dang-xu-ly`. Callers must serialize calls (one run at a time per library). */
 export async function runAssetPrep(lib: Library, o: { tools: FfmpegTools; signal?: AbortSignal; onEvent?: (e: AssetEvent) => void }): Promise<void> {
   const progress = progressOf.get(lib) ?? new Map<number, number>();
   progressOf.set(lib, progress);
