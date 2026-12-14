@@ -528,6 +528,14 @@ describe("story description", () => {
     expect((await c.lib.addStory({ name: "Không mô tả" })).description).toBeNull();
   });
 
+  test("listStories counts the chapters that are new (is_new = 1)", async () => {
+    const s = await c.lib.addStory({ name: "Có chương mới" });
+    await addChapters(s.slug, 3);
+    expect((await c.lib.listStories())[0]!.newChapters).toBe(0);
+    c.lib.db.run("UPDATE chapters SET is_new = 1 WHERE story_id = ? AND position <= 2", s.id);
+    expect((await c.lib.listStories())[0]!.newChapters).toBe(2);
+  });
+
   test("a description in NFD is stored as NFC", async () => {
     const s = await c.lib.addStory({ name: "A", description: "Truyện hay".normalize("NFD") });
     expect((await c.lib.showStory(s.slug)).description).toBe("Truyện hay".normalize("NFC"));

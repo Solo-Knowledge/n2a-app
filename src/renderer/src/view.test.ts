@@ -454,6 +454,10 @@ describe("checkLine", () => {
     expect(checkLine(info(), sum, clock)).toBe("Đã kiểm 07:10: không có gì mới");
     expect(checkLine(info(), { ...sum, added: 2 }, clock)).toBe("Đã kiểm 07:10: +2 chương mới");
   });
+  test("gone, back and reordered", () => {
+    expect(checkLine(info(), { ...sum, gone: 2, back: 1, reordered: true }, clock)).toBe("Đã kiểm 07:10: 2 chương không còn ở nguồn, 1 chương có lại ở nguồn, nguồn đổi thứ tự chương");
+  });
+  test("an error with no time", () => expect(checkLine(info({ checkedAt: null, checkError: "Mất mạng" }), null, clock)).toBe("Lần kiểm không xong: Mất mạng"));
   test("an error", () => expect(checkLine(info({ checkError: "Mất mạng" }), sum, clock)).toBe("Lần kiểm 07:10 không xong: Mất mạng"));
   test("without a summary", () => {
     expect(checkLine(info(), null, clock)).toBe("Đã kiểm 07:10");
