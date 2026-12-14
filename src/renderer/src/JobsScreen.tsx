@@ -88,7 +88,7 @@ function DownloadsBlock({ openStory }: { openStory: (slug: string) => void }) {
             <button onClick={() => openStory(d.slug)}>
               <strong>{d.name}</strong>
               <span className="muted">
-                {d.phase === "toc" ? `Đang tải mục lục${d.pages ? ` ${d.page ?? 0}/${d.pages}` : ""} …` : `Đang tải chương: ${d.counts.fetched}/${d.counts.total} đã tải`}
+                {d.phase === "toc" ? `Đang tải mục lục${d.pages ? ` ${d.page ?? 0}/${d.pages}` : ""} · ${d.counts.fetched} chương đã tải` : `Đang tải chương: ${d.counts.fetched}/${d.counts.total} đã tải`}
                 {d.counts.locked > 0 ? ` · ${d.counts.locked} bị khoá` : ""}
                 {d.counts.failed > 0 ? ` · ${d.counts.failed} lỗi` : ""}
               </span>

@@ -1375,7 +1375,7 @@ describe("discover", () => {
     const r = await call("discoverSave", "fake", `${ROOT}a/`);
     await until(() => src.chapterCalls > 0);
     const st = await call("downloadsStatus");
-    expect(st).toEqual([expect.objectContaining({ slug: r.slug, name: "Truyện giả", phase: "text", counts: expect.objectContaining({ total: 3 }) })]);
+    expect(st).toEqual([expect.objectContaining({ slug: r.slug, name: "Truyện giả", phase: "toc", counts: expect.objectContaining({ total: 3 }) })]);
     src.open();
     await until(() => downloads().some((e) => e.type === "idle"));
     expect(await call("downloadsStatus")).toEqual([]);

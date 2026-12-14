@@ -153,7 +153,7 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 |---|---|
 | BR-08 | Chỉ tải chương miễn phí. Chương bị khoá không bao giờ được mở khoá hay đoán nội dung |
 | BR-09 | Kiểm nội dung trước khi nhận: chương không có chữ nào, hoặc dưới 300 ký tự (không tính khoảng trắng), thành "Lỗi tải" kèm lý do, không ghi file; thử lại được từng chương hoặc cả truyện |
-| BR-10 | Gặp 5 chương khoá liên tiếp thì phần còn lại của truyện được coi là khoá, không mở thêm trang nào. Làm tiếp sau khi tắt app vẫn đếm tiếp chuỗi khoá |
+| BR-10 | Mục lục và chương được tải xen kẽ: xong một trang mục lục thì tải các chương của trang đó rồi mới sang trang sau. Gặp 5 chương khoá liên tiếp thì phần còn lại của truyện được coi là khoá, không mở thêm trang chương nào; mục lục vẫn tải tiếp và chương mới từ mục lục cũng được coi là khoá. Làm tiếp sau khi tắt app vẫn đếm tiếp chuỗi khoá |
 | BR-11 | Nhịp tải lịch sự: mỗi trang web một lượt một lúc, cách nhau tối thiểu 1 giây, theo `robots.txt`, lùi lại 5/15/45/120 giây khi bị 429, lỗi 5xx, lỗi mạng hoặc hết giờ; sau 5 chương liên tiếp hỏng vì không kết nối được nguồn thì dừng truyện đó trong lượt này, ghi lỗi vào truyện (các chương còn lại vẫn `chua-tai`), bấm "Tải tiếp" để làm tiếp; mục lục hỏng sau khi đã thử lại cũng ghi lỗi vào truyện như vậy; bị từ chối hoặc giao diện trang đổi thì dừng nguồn đó và báo, không đoán |
 | BR-12 | Tải chương không tạo job audio. Job audio theo khoảng bỏ qua chương chưa có nội dung và báo "Bỏ qua N chương chưa có nội dung" |
 

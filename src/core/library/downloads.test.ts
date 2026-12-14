@@ -17,26 +17,30 @@ const LONG = "Đây là một câu khá dài của truyện giả để đủ đ
 const chUrl = (n: number) => `https://example.test/c/${n}`;
 const fakeInfo = (url: string): StoryInfo => ({ url, name: url, genres: [], chapters: 12, chaptersApprox: false });
 
-type Fake = Source & { calls: { chapter: number[]; toc: number; ctxs: SourceCtx[] }; chapterFn: (n: number, ctx: SourceCtx) => Promise<ChapterResult>; tocFn: (page: number) => void };
+type Fake = Source & { pages: number; order: string[]; calls: { chapter: number[]; toc: number; ctxs: SourceCtx[] }; chapterFn: (n: number, ctx: SourceCtx) => Promise<ChapterResult>; tocFn: (page: number) => void };
 function fakeSource(id = "fake-src"): Fake {
   const f: Fake = {
     id, name: id, home: "https://example.test", owns: () => true,
     suggestions: async () => [], search: async () => [], story: async (u) => fakeInfo(u),
+    pages: 3,
+    order: [],
     calls: { chapter: [], toc: 0, ctxs: [] },
     tocFn: () => {},
     chapterFn: async (n) => (n <= 6 ? { kind: "ok", text: LONG } : { kind: "locked" }),
     toc: async (_u, ctx, onPage) => {
       f.calls.toc++;
       f.calls.ctxs.push(ctx);
-      for (let p = 1; p <= 3; p++) {
+      for (let p = 1; p <= f.pages; p++) {
         f.tocFn(p);
+        f.order.push(`toc:${p}`);
         const es: TocEntry[] = [1, 2, 3, 4].map((i) => ({ url: chUrl((p - 1) * 4 + i), title: `Hồi ${(p - 1) * 4 + i}`, index: (p - 1) * 4 + i }));
-        await onPage(es, p, 3);
+        await onPage(es, p, f.pages);
       }
     },
     chapter: async (url, ctx) => {
       const n = Number(url.split("/").pop());
       f.calls.chapter.push(n);
+      f.order.push(`ch:${n}`);
       f.calls.ctxs.push(ctx);
       return f.chapterFn(n, ctx);
     },
@@ -85,6 +89,51 @@ describe("runDownloads", () => {
     expect(c.lib.db.get("SELECT COUNT(*) AS n FROM jobs")!.n).toBe(0);
     expect(src.calls.ctxs.every((x) => x.priority === "background")).toBe(true);
     expect(events.at(-1)).toEqual({ type: "idle" });
+  });
+
+  test("interleaves: the chapters of a toc page are downloaded before the next toc page", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    await save(c, src, "a");
+    await run(c, [src]).p;
+    expect(src.order).toEqual(["toc:1", "ch:1", "ch:2", "ch:3", "ch:4", "toc:2", "ch:5", "ch:6", "ch:7", "ch:8", "toc:3", "ch:9", "ch:10", "ch:11"]);
+  });
+
+  test("after LOCKED_STREAK locked chapters only the toc goes on; later pages add inferred bi-khoa without a request", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.pages = 5;
+    src.chapterFn = async (n) => (n <= 2 ? { kind: "ok", text: LONG } : { kind: "locked" });
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    expect(src.calls.chapter).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(src.order.filter((x) => x.startsWith("toc:"))).toHaveLength(5);
+    const st = states(c, id);
+    expect(st).toHaveLength(20);
+    expect(st.slice(2, 7).every((r) => r.f === "bi-khoa" && r.t !== null)).toBe(true);
+    expect(st.slice(7).every((r) => r.f === "bi-khoa" && r.t === null)).toBe(true);
+    expect(c.lib.storyById(id).toc_done).toBe(1);
+  });
+
+  test("a resumed toc after the locked streak opens no chapter page", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    src.pages = 5;
+    src.chapterFn = async (n) => (n <= 2 ? { kind: "ok", text: LONG } : { kind: "locked" });
+    let fail = true;
+    src.tocFn = (p) => {
+      if (fail && p === 4) throw new SourceTransient("Fake", "mạng");
+    };
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    expect(c.lib.storyById(id).toc_done).toBe(0);
+    expect(src.calls.chapter).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    fail = false;
+    c.lib.resumeFetch(c.lib.storyById(id).slug);
+    await run(c, [src]).p;
+    expect(src.calls.chapter).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(states(c, id).slice(7).every((r) => r.f === "bi-khoa" && r.t === null)).toBe(true);
+    expect(c.lib.storyById(id).toc_done).toBe(1);
   });
 
   test("a locked chapter between ok ones resets the streak", async () => {
@@ -230,7 +279,8 @@ describe("runDownloads", () => {
     expect(c.lib.storyById(id).fetch_error).toMatch(/tạm thời không phản hồi/);
     expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", id)!.n).toBe(8);
     expect(first.events.some((e) => e.type === "story-error")).toBe(true);
-    expect(src.calls.chapter).toEqual([]);
+    // Interleaved: the chapters of pages 1-2 were already fetched before page 3 failed.
+    expect(src.calls.chapter).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     // Persisted: the next run leaves the story alone until "Tải tiếp".
     await run(c, [src]).p;
     expect(src.calls.toc).toBe(1);
@@ -268,7 +318,10 @@ describe("runDownloads", () => {
     expect(c.lib.storyById(id).fetch_error).toBe("Mất kết nối tới Nguồn thử, bấm Tải tiếp để làm tiếp.");
     const st = states(c, id);
     expect(st.filter((r) => r.f === "loi-tai")).toHaveLength(5);
-    expect(st.filter((r) => r.f === "chua-tai")).toHaveLength(7);
+    // The outage hit while toc page 2 was in hand: the toc stops too and is taken up again on "Tải tiếp".
+    expect(st.filter((r) => r.f === "chua-tai")).toHaveLength(3);
+    expect(src.order).not.toContain("toc:3");
+    expect(c.lib.storyById(id).toc_done).toBe(0);
     expect(events.filter((e) => e.type === "story-error")).toHaveLength(1);
   });
 
@@ -296,7 +349,7 @@ describe("runDownloads", () => {
     const { p, events } = run(c, [src]);
     await p;
     const kinds = events.map((e) => (e.type === "story-start" ? `${e.type}:${e.slug}:${e.phase}` : e.type === "story-done" ? `${e.type}:${e.slug}` : e.type));
-    expect(kinds.filter((k) => k.startsWith("story-"))).toEqual(["story-start:a:toc", "story-start:a:text", "story-done:a", "story-start:b:toc", "story-start:b:text", "story-done:b"]);
+    expect(kinds.filter((k) => k.startsWith("story-"))).toEqual(["story-start:a:toc", "story-done:a", "story-start:b:toc", "story-done:b"]);
     expect(kinds.at(-1)).toBe("idle");
     expect(events.filter((e) => e.type === "toc-page")).toHaveLength(6);
     expect(events.filter((e) => e.type === "chapter-done")).toHaveLength(24);

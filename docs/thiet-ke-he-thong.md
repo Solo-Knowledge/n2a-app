@@ -307,7 +307,7 @@ main/ (app) ─▶ core/library (downloads.ts) ─▶ core/sources ─▶ core/t
 | `core/sources/webnovel-vn.ts` | Nguồn webnovel.vn: đọc HTML bằng `node-html-parser`; thiếu selector bắt buộc thì ném `SourceLayoutChanged`, không trả danh sách rỗng |
 | `core/sources/config.ts` | Bật/tắt nguồn: `sources.<id>.enabled` trong `config.json` (thiếu = bật) |
 | `core/sources/index.ts` | `builtinSources(env)`; địa chỉ gốc thay được bằng `N2A_SOURCE_BASE_WEBNOVEL_VN` chỉ khi `N2A_E2E=1` |
-| `core/library/downloads.ts` | `runDownloads`: lần lượt từng truyện lưu từ nguồn (cũ trước), tải mục lục từng trang rồi tải chương; chạy nền, làm tiếp được, không bao giờ tạo job audio |
+| `core/library/downloads.ts` | `runDownloads`: lần lượt từng truyện lưu từ nguồn (cũ trước), tải mục lục từng trang, xong mỗi trang thì tải luôn chương của trang đó (sau 5 chương khoá liên tiếp chỉ còn tải mục lục); chạy nền, làm tiếp được, không bao giờ tạo job audio |
 
 - **Schema 10** (`store.ts`, migration thứ hai): `stories.source/toc_done/fetch_error`, chỉ mục duy nhất `(source, source_url)`; `chapters.fetch_state/fetch_error/fetched_at`. Bất biến: `fetch_state IS NULL` khi và chỉ khi chương đã có văn bản. Thư viện schema 9 (giai đoạn 5) được nâng, không bị từ chối (smoke kiểm 9 → 10).
 - **Luật import** (`src/boundaries/scan.ts`): `node-html-parser` chỉ được import trong `core/sources/`; `core/sources` không import `core/library` (ngược lại `core/library/downloads.ts` import `core/sources`).

@@ -135,6 +135,14 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
   if (!o.signal.aborted) o.onEvent({ type: "idle" });
 }
 
+/** Thrown inside a toc page callback to end the story quietly: its error, if any, is already recorded. */
+class StoryStopped extends Error {}
+
+/**
+ * One story: the table of contents page by page, and right after each page the text of its chapters still `chua-tai`
+ * (one request at a time, so a toc page and its chapters alternate). After `LOCKED_STREAK` locked chapters in a row no
+ * chapter page is opened any more: the chapters after them, and those later toc pages add, are inferred `bi-khoa`.
+ */
 async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: RunOptions, stopped: Set<string>): Promise<void> {
   const { slug, storyId } = w;
   const fail = (e: unknown) => {
@@ -142,46 +150,24 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
     stopped.add(source.id);
     o.onEvent({ type: "story-error", slug, message: (e as Error).message });
   };
-  try {
-    if (!w.tocDone) {
-      o.onEvent({ type: "story-start", slug, phase: "toc" });
-      try {
-        await source.toc(w.sourceUrl, ctx, async (entries, page, pages) => {
-          if (o.signal.aborted) return;
-          if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
-          lib.appendTocEntries(storyId, entries);
-          o.onEvent({ type: "toc-page", slug, page, pages });
-        });
-      } catch (e) {
-        // The client has already retried. Without a persisted error the next tick would restart the toc from page 1 for ever;
-        // "Tải tiếp" clears it. Only this story stops: the next one may be fine.
-        if (!o.signal.aborted && (e instanceof SourceTransient || e instanceof SourceNotFound) && storyExists(lib, storyId)) {
-          lib.setStoryFetchError(storyId, e.message);
-          o.onEvent({ type: "story-error", slug, message: e.message });
-          return;
-        }
-        throw e;
-      }
-      if (o.signal.aborted || !storyExists(lib, storyId)) return;
-      lib.markTocDone(storyId);
-    }
-    if (!lib.nextPendingChapter(storyId)) {
-      o.onEvent({ type: "story-done", slug });
-      return;
-    }
-    o.onEvent({ type: "story-start", slug, phase: "text" });
-    let streak: number | null = null;
-    let transient = 0; // consecutive chapters lost to an unreachable source
+  let streak: number | null = null; // locked chapters in a row
+  let transient = 0; // consecutive chapters lost to an unreachable source
+  /** Downloads the chapters still `chua-tai`. False when the story must stop (abort, deleted, outage already recorded). */
+  const drain = async (): Promise<boolean> => {
     for (;;) {
-      if (o.signal.aborted || !storyExists(lib, storyId)) return;
+      if (o.signal.aborted || !storyExists(lib, storyId)) return false;
       const ch = lib.nextPendingChapter(storyId);
-      if (!ch) break;
+      if (!ch) return true;
       streak ??= lockedBefore(lib, storyId, ch.position);
+      if (streak >= LOCKED_STREAK) {
+        lib.markRestLocked(storyId, ch.position - 1);
+        return true;
+      }
       o.onEvent({ type: "chapter-start", slug, chapterId: ch.id });
       let result: "ok" | "bi-khoa" | "loi-tai";
       try {
         const r = await source.chapter(ch.sourceUrl, ctx);
-        if (o.signal.aborted) return;
+        if (o.signal.aborted) return false;
         if (r.kind === "locked") {
           lib.setFetchState(ch.id, "bi-khoa");
           result = "bi-khoa";
@@ -194,11 +180,11 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
           } else if (await lib.storeFetchedText(ch.id, text)) {
             result = "ok";
           } else {
-            return; // the story was deleted meanwhile
+            return false; // the story was deleted meanwhile
           }
         }
       } catch (e) {
-        if (o.signal.aborted) return;
+        if (o.signal.aborted) return false;
         if (isStop(e)) throw e;
         lib.setFetchState(ch.id, "loi-tai", (e as Error).message);
         result = "loi-tai";
@@ -211,7 +197,7 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
           lib.setStoryFetchError(storyId, message);
           stopped.add(source.id);
           o.onEvent({ type: "story-error", slug, message });
-          return;
+          return false;
         }
         continue;
       }
@@ -222,6 +208,36 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
       } else if (result === "ok") {
         streak = 0;
       }
+    }
+  };
+  try {
+    if (!w.tocDone) {
+      o.onEvent({ type: "story-start", slug, phase: "toc" });
+      try {
+        await source.toc(w.sourceUrl, ctx, async (entries, page, pages) => {
+          if (o.signal.aborted) return;
+          if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
+          lib.appendTocEntries(storyId, entries);
+          o.onEvent({ type: "toc-page", slug, page, pages });
+          if (!(await drain())) throw new StoryStopped();
+        });
+      } catch (e) {
+        if (e instanceof StoryStopped) return;
+        // The client has already retried. Without a persisted error the next tick would restart the toc from page 1 for ever;
+        // "Tải tiếp" clears it. Only this story stops: the next one may be fine.
+        if (!o.signal.aborted && (e instanceof SourceTransient || e instanceof SourceNotFound) && storyExists(lib, storyId)) {
+          lib.setStoryFetchError(storyId, e.message);
+          o.onEvent({ type: "story-error", slug, message: e.message });
+          return;
+        }
+        throw e;
+      }
+      if (o.signal.aborted || !storyExists(lib, storyId)) return;
+      lib.markTocDone(storyId);
+    }
+    if (lib.nextPendingChapter(storyId)) {
+      o.onEvent({ type: "story-start", slug, phase: "text" });
+      if (!(await drain())) return;
     }
     o.onEvent({ type: "story-done", slug });
   } catch (e) {
