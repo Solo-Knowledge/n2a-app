@@ -17,7 +17,8 @@ import type { Source } from "../core/sources/types";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
-import { Controller, DUE_SCAN_MS, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
+import { DUE_SCAN_MS } from "../core/library/source-sync";
+import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 
 let dir: string;
 let events: AppEvent[];

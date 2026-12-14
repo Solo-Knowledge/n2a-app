@@ -23,6 +23,7 @@ import type { CustomImageConfig, CustomTextConfig, CustomTTSConfig } from "../co
 import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
+import { DUE_SCAN_MS } from "../core/library/source-sync";
 import { sourceEnabled } from "../core/sources/config";
 import { PoliteClient } from "../core/sources/http";
 import { builtinSources } from "../core/sources/index";
@@ -73,8 +74,6 @@ export type ControllerDeps = {
 const LOCK_STALE_MS = 30_000;
 /** This many failed worker runs in a row pause the queue (reason "loi-worker"): no endless relaunch every poll. */
 export const WORKER_FAIL_LIMIT = 3;
-/** How often the library is scanned for stories whose automatic check is due. */
-export const DUE_SCAN_MS = 10 * 60 * 1000;
 
 export class Controller {
   state: AppState = { kind: "none" };
