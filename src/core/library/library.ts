@@ -1178,7 +1178,7 @@ export class Library {
   /** Marks the `chua-tai` chapters after `afterPosition` as locked without opening them (`fetched_at` NULL = inferred). */
   markRestLocked(storyId: number, afterPosition: number): number {
     return this.db.run(
-      "UPDATE chapters SET fetch_state = 'bi-khoa', fetch_error = NULL, fetched_at = NULL WHERE story_id = ? AND position > ? AND fetch_state = 'chua-tai'",
+      "UPDATE chapters SET fetch_state = 'bi-khoa', fetch_error = NULL, fetched_at = NULL WHERE story_id = ? AND position > ? AND fetch_state = 'chua-tai' AND force_open = 0",
       storyId, afterPosition,
     ).changes;
   }
@@ -1199,9 +1199,40 @@ export class Library {
       .map((r) => ({ storyId: r.id as number, slug: r.slug as string, source: r.source as string, sourceUrl: r.source_url as string, tocDone: !!r.toc_done }));
   }
 
-  nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string } | null {
-    const r = this.db.get("SELECT id, position, source_url FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' AND gone_at IS NULL ORDER BY position LIMIT 1", storyId);
-    return r ? { id: r.id as number, position: r.position as number, sourceUrl: r.source_url as string } : null;
+  nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string; forceOpen: boolean } | null {
+    const r = this.db.get("SELECT id, position, source_url, force_open FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' AND gone_at IS NULL ORDER BY position LIMIT 1", storyId);
+    return r ? { id: r.id as number, position: r.position as number, sourceUrl: r.source_url as string, forceOpen: r.force_open === 1 } : null;
+  }
+
+  clearForceOpen(chapterId: number): void {
+    this.db.run("UPDATE chapters SET force_open = 0 WHERE id = ?", chapterId);
+  }
+
+  /** The locked chapters of a story (not gone), in order: the "lock wall" a check walks along. */
+  lockWall(storyId: number): { id: number; sourceUrl: string; position: number }[] {
+    return this.db
+      .all("SELECT id, source_url, position FROM chapters WHERE story_id = ? AND fetch_state = 'bi-khoa' AND gone_at IS NULL AND source_url IS NOT NULL ORDER BY position", storyId)
+      .map((r) => ({ id: r.id as number, sourceUrl: r.source_url as string, position: r.position as number }));
+  }
+
+  /** The chapter was opened and is still locked. */
+  noteStillLocked(chapterId: number): void {
+    this.db.run("UPDATE chapters SET fetched_at = ? WHERE id = ? AND fetch_state = 'bi-khoa'", this.now(), chapterId);
+  }
+
+  /** A locked chapter turned out to be open: it is new to the reader, and may join the auto job once its text is stored. */
+  markUnlocked(chapterId: number, autoAudio: boolean): void {
+    this.db.run("UPDATE chapters SET is_new = 1, auto_audio = ? WHERE id = ? AND fetch_state IS NOT NULL", autoAudio ? 1 : 0, chapterId);
+  }
+
+  /** A check that could not finish: the reason is shown, the request is cleared and the next one waits for the interval. */
+  setCheckError(storyId: number, message: string): void {
+    this.db.run("UPDATE stories SET check_error = ?, checked_at = ?, check_wanted = 0 WHERE id = ?", message, this.now(), storyId);
+  }
+
+  /** Rows in auto jobs, to count what a check queued. */
+  autoItemCount(): number {
+    return this.db.get("SELECT COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.kind = 'auto'")!.n as number;
   }
 
   retryFetch(chapterId: number): void {

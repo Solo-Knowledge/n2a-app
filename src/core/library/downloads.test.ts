@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
 import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
-import type { ChapterResult, Source, SourceCtx, StoryInfo, TocEntry } from "../sources/types";
+import type { ChapterResult, Source } from "../sources/types";
 import { acceptChapterText, type DownloadEvent, LOCKED_STREAK, runDownloads } from "./downloads";
+import { chUrl, fakeSource, LONG } from "./fake-source";
 import { type Ctx, makeLibrary } from "./test-helpers";
 
 let c: Ctx | undefined;
@@ -12,41 +13,6 @@ afterEach(async () => {
   await c?.cleanup();
   c = undefined;
 });
-
-const LONG = "Đây là một câu khá dài của truyện giả để đủ độ dài. ".repeat(10);
-const chUrl = (n: number) => `https://example.test/c/${n}`;
-const fakeInfo = (url: string): StoryInfo => ({ url, name: url, genres: [], chapters: 12, chaptersApprox: false });
-
-type Fake = Source & { pages: number; order: string[]; calls: { chapter: number[]; toc: number; ctxs: SourceCtx[] }; chapterFn: (n: number, ctx: SourceCtx) => Promise<ChapterResult>; tocFn: (page: number) => void };
-function fakeSource(id = "fake-src"): Fake {
-  const f: Fake = {
-    id, name: id, home: "https://example.test", owns: () => true,
-    suggestions: async () => [], search: async () => [], story: async (u) => fakeInfo(u),
-    pages: 3,
-    order: [],
-    calls: { chapter: [], toc: 0, ctxs: [] },
-    tocFn: () => {},
-    chapterFn: async (n) => (n <= 6 ? { kind: "ok", text: LONG } : { kind: "locked" }),
-    toc: async (_u, ctx, onPage) => {
-      f.calls.toc++;
-      f.calls.ctxs.push(ctx);
-      for (let p = 1; p <= f.pages; p++) {
-        f.tocFn(p);
-        f.order.push(`toc:${p}`);
-        const es: TocEntry[] = [1, 2, 3, 4].map((i) => ({ url: chUrl((p - 1) * 4 + i), title: `Hồi ${(p - 1) * 4 + i}`, index: (p - 1) * 4 + i }));
-        await onPage(es, p, f.pages);
-      }
-    },
-    chapter: async (url, ctx) => {
-      const n = Number(url.split("/").pop());
-      f.calls.chapter.push(n);
-      f.order.push(`ch:${n}`);
-      f.calls.ctxs.push(ctx);
-      return f.chapterFn(n, ctx);
-    },
-  };
-  return f;
-}
 
 async function save(ctx: Ctx, src: Source, name: string): Promise<number> {
   const added = await ctx.lib.addStory({ name, sourceUrl: `https://example.test/${name}`, source: src.id });

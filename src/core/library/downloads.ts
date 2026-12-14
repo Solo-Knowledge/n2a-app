@@ -7,6 +7,7 @@ import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } f
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx } from "../sources/types";
 import { type Library, normalizeStoredText } from "./library";
+import type { CheckSummary, SyncSummary } from "./source-check";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
 async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[]): Promise<string> {
@@ -68,6 +69,12 @@ export type DownloadEvent =
   | { type: "chapter-done"; slug: string; chapterId: number; result: "ok" | "bi-khoa" | "loi-tai" }
   | { type: "story-error"; slug: string; message: string }
   | { type: "story-done"; slug: string }
+  | { type: "check-start"; slug: string }
+  | { type: "check-page"; slug: string; page: number; pages: number }
+  | { type: "check-done"; slug: string; summary: CheckSummary }
+  | { type: "check-error"; slug: string; message: string }
+  | { type: "sync-chapter"; slug: string; done: number; total: number }
+  | { type: "sync-done"; slug: string; summary: SyncSummary }
   | { type: "idle" };
 
 /** Consecutive locked chapters after which the rest of the story is taken as locked without opening it. */
@@ -85,7 +92,7 @@ export function acceptChapterText(text: string): string | null {
   return null;
 }
 
-type RunOptions = {
+export type RunOptions = {
   sources: Source[];
   http: PoliteClient;
   enabled: (sourceId: string) => boolean;
@@ -94,8 +101,8 @@ type RunOptions = {
 };
 type Work = ReturnType<Library["downloadWork"]>[number];
 
-const storyExists = (lib: Library, id: number) => !!lib.db.get("SELECT 1 FROM stories WHERE id = ?", id);
-const isStop = (e: unknown) => e instanceof SourceRefused || e instanceof SourceLayoutChanged;
+export const storyExists = (lib: Library, id: number) => !!lib.db.get("SELECT 1 FROM stories WHERE id = ?", id);
+export const isStop = (e: unknown) => e instanceof SourceRefused || e instanceof SourceLayoutChanged;
 
 /** Locked chapters right before `position`, so a resumed run keeps counting the streak. */
 function lockedBefore(lib: Library, storyId: number, position: number): number {
@@ -135,6 +142,80 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
   if (!o.signal.aborted) o.onEvent({ type: "idle" });
 }
 
+/**
+ * Downloads the chapters still `chua-tai`, one request at a time, keeping the locked streak. "stopped" when the story
+ * must stop (abort, deleted, an outage already recorded). A chapter with `force_open` is always opened: it does not
+ * count in the streak, and it is not marked locked without a request. Throws `SourceRefused`/`SourceLayoutChanged`.
+ */
+export type DrainMemo = { streak: number | null; transient: number };
+
+export async function drainPending(lib: Library, source: Source, story: { storyId: number; slug: string }, ctx: SourceCtx, o: Pick<RunOptions, "signal" | "onEvent">, memo: DrainMemo = { streak: null, transient: 0 }): Promise<"done" | "stopped"> {
+  const { storyId, slug } = story;
+  const m = memo;
+  for (;;) {
+    if (o.signal.aborted || !storyExists(lib, storyId)) return "stopped";
+    const ch = lib.nextPendingChapter(storyId);
+    if (!ch) return "done";
+    if (!ch.forceOpen) {
+      m.streak ??= lockedBefore(lib, storyId, ch.position);
+      if (m.streak >= LOCKED_STREAK) {
+        lib.markRestLocked(storyId, ch.position - 1);
+        continue; // only chapters with force_open are left
+      }
+    }
+    o.onEvent({ type: "chapter-start", slug, chapterId: ch.id });
+    let result: "ok" | "bi-khoa" | "loi-tai";
+    try {
+      const r = await source.chapter(ch.sourceUrl, ctx);
+      if (o.signal.aborted) return "stopped";
+      if (r.kind === "locked") {
+        lib.setFetchState(ch.id, "bi-khoa");
+        result = "bi-khoa";
+      } else {
+        const text = normalizeStoredText(r.text);
+        const why = acceptChapterText(text);
+        if (why) {
+          lib.setFetchState(ch.id, "loi-tai", why);
+          result = "loi-tai";
+        } else if (await lib.storeFetchedText(ch.id, text)) {
+          result = "ok";
+        } else {
+          return "stopped"; // the story was deleted meanwhile
+        }
+      }
+    } catch (e) {
+      if (o.signal.aborted) return "stopped";
+      if (isStop(e)) throw e;
+      lib.setFetchState(ch.id, "loi-tai", (e as Error).message);
+      result = "loi-tai";
+      if (ch.forceOpen) lib.clearForceOpen(ch.id);
+      else if (e instanceof SourceTransient) m.transient++;
+      else m.transient = 0;
+      o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
+      if (m.transient >= TRANSIENT_STREAK) {
+        // A long outage: stop here and leave the rest chua-tai, instead of turning the whole story into loi-tai.
+        const message = `Mất kết nối tới ${source.name}, bấm Tải tiếp để làm tiếp.`;
+        lib.setStoryFetchError(storyId, message);
+        o.onEvent({ type: "story-error", slug, message });
+        return "stopped";
+      }
+      continue;
+    }
+    if (ch.forceOpen) {
+      lib.clearForceOpen(ch.id);
+      o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
+      continue;
+    }
+    m.transient = 0;
+    o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
+    if (result === "bi-khoa") {
+      if (++m.streak! >= LOCKED_STREAK) lib.markRestLocked(storyId, ch.position);
+    } else if (result === "ok") {
+      m.streak = 0;
+    }
+  }
+}
+
 /** Thrown inside a toc page callback to end the story quietly: its error, if any, is already recorded. */
 class StoryStopped extends Error {}
 
@@ -150,66 +231,7 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
     stopped.add(source.id);
     o.onEvent({ type: "story-error", slug, message: (e as Error).message });
   };
-  let streak: number | null = null; // locked chapters in a row
-  let transient = 0; // consecutive chapters lost to an unreachable source
-  /** Downloads the chapters still `chua-tai`. False when the story must stop (abort, deleted, outage already recorded). */
-  const drain = async (): Promise<boolean> => {
-    for (;;) {
-      if (o.signal.aborted || !storyExists(lib, storyId)) return false;
-      const ch = lib.nextPendingChapter(storyId);
-      if (!ch) return true;
-      streak ??= lockedBefore(lib, storyId, ch.position);
-      if (streak >= LOCKED_STREAK) {
-        lib.markRestLocked(storyId, ch.position - 1);
-        return true;
-      }
-      o.onEvent({ type: "chapter-start", slug, chapterId: ch.id });
-      let result: "ok" | "bi-khoa" | "loi-tai";
-      try {
-        const r = await source.chapter(ch.sourceUrl, ctx);
-        if (o.signal.aborted) return false;
-        if (r.kind === "locked") {
-          lib.setFetchState(ch.id, "bi-khoa");
-          result = "bi-khoa";
-        } else {
-          const text = normalizeStoredText(r.text);
-          const why = acceptChapterText(text);
-          if (why) {
-            lib.setFetchState(ch.id, "loi-tai", why);
-            result = "loi-tai";
-          } else if (await lib.storeFetchedText(ch.id, text)) {
-            result = "ok";
-          } else {
-            return false; // the story was deleted meanwhile
-          }
-        }
-      } catch (e) {
-        if (o.signal.aborted) return false;
-        if (isStop(e)) throw e;
-        lib.setFetchState(ch.id, "loi-tai", (e as Error).message);
-        result = "loi-tai";
-        if (e instanceof SourceTransient) transient++;
-        else transient = 0;
-        o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
-        if (transient >= TRANSIENT_STREAK) {
-          // A long outage: stop here and leave the rest chua-tai, instead of turning the whole story into loi-tai.
-          const message = `Mất kết nối tới ${source.name}, bấm Tải tiếp để làm tiếp.`;
-          lib.setStoryFetchError(storyId, message);
-          stopped.add(source.id);
-          o.onEvent({ type: "story-error", slug, message });
-          return false;
-        }
-        continue;
-      }
-      transient = 0;
-      o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
-      if (result === "bi-khoa") {
-        if (++streak >= LOCKED_STREAK) lib.markRestLocked(storyId, ch.position);
-      } else if (result === "ok") {
-        streak = 0;
-      }
-    }
-  };
+  const memo: DrainMemo = { streak: null, transient: 0 }; // the streaks go on across toc pages
   try {
     if (!w.tocDone) {
       o.onEvent({ type: "story-start", slug, phase: "toc" });
@@ -219,10 +241,13 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
           if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
           lib.appendTocEntries(storyId, entries);
           o.onEvent({ type: "toc-page", slug, page, pages });
-          if (!(await drain())) throw new StoryStopped();
+          if ((await drainPending(lib, source, w, ctx, o, memo)) === "stopped") throw new StoryStopped();
         });
       } catch (e) {
-        if (e instanceof StoryStopped) return;
+        if (e instanceof StoryStopped) {
+          if (storyExists(lib, storyId) && lib.storyById(storyId).fetch_error) stopped.add(source.id);
+          return;
+        }
         // The client has already retried. Without a persisted error the next tick would restart the toc from page 1 for ever;
         // "Tải tiếp" clears it. Only this story stops: the next one may be fine.
         if (!o.signal.aborted && (e instanceof SourceTransient || e instanceof SourceNotFound) && storyExists(lib, storyId)) {
@@ -237,7 +262,11 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
     }
     if (lib.nextPendingChapter(storyId)) {
       o.onEvent({ type: "story-start", slug, phase: "text" });
-      if (!(await drain())) return;
+      if ((await drainPending(lib, source, w, ctx, o, memo)) === "stopped") {
+        // A long outage ended the story for this source: do not hammer it with the next story.
+        if (storyExists(lib, storyId) && lib.storyById(storyId).fetch_error) stopped.add(source.id);
+        return;
+      }
     }
     o.onEvent({ type: "story-done", slug });
   } catch (e) {

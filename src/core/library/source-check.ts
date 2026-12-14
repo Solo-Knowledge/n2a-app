@@ -1,0 +1,128 @@
+// Checking a story saved from a source against it (spec phase 6b): the table of contents, new chapters, the lock wall.
+import { SourceNotFound, SourceTransient } from "../sources/errors";
+import type { Source, SourceCtx, TocEntry } from "../sources/types";
+import { acceptChapterText, drainPending, isStop, LOCKED_STREAK, type RunOptions, storyExists } from "./downloads";
+import { normalizeStoredText, type Library } from "./library";
+import { AUTO_AUDIO_CAP } from "./source-sync";
+
+export type CheckSummary = { added: number; addedLocked: number; unlocked: number; retitled: number; gone: number; back: number; reordered: boolean; queued: number; skippedAudio: number };
+export type SyncSummary = { total: number; updated: number; outdatedAudio: number; conflicts: number; same: number; locked: number; failed: number };
+
+/**
+ * One check: read the toc, apply it, download the new chapters, then open the locked chapters from the first one on to
+ * see whether the wall moved. An abort before the toc is applied changes nothing and keeps `check_wanted`; after it,
+ * the applied part stays (`applyToc` cleared the request) and the new chapters are left `chua-tai` for the normal
+ * download. A story deleted meanwhile writes nothing and throws nothing.
+ */
+export async function checkStory(
+  lib: Library,
+  source: Source,
+  story: { storyId: number; slug: string; sourceUrl: string },
+  ctx: SourceCtx,
+  o: Pick<RunOptions, "signal" | "onEvent">,
+): Promise<void> {
+  const { storyId, slug } = story;
+  const gone = () => o.signal.aborted || !storyExists(lib, storyId);
+  const stop = (e: Error) => {
+    lib.setStoryFetchError(storyId, e.message);
+    o.onEvent({ type: "story-error", slug, message: e.message });
+  };
+  const queuedBefore = lib.autoItemCount();
+  try {
+    o.onEvent({ type: "check-start", slug });
+    // 1. the table of contents
+    const entries: TocEntry[] = [];
+    try {
+      await source.toc(story.sourceUrl, ctx, async (es, page, pages) => {
+        if (gone()) return;
+        entries.push(...es);
+        o.onEvent({ type: "check-page", slug, page, pages });
+      });
+    } catch (e) {
+      if (gone()) return;
+      if (e instanceof SourceTransient || e instanceof SourceNotFound) {
+        lib.setCheckError(storyId, e.message);
+        o.onEvent({ type: "check-error", slug, message: e.message });
+        return;
+      }
+      throw e;
+    }
+    if (gone()) return;
+
+    // 2. apply it
+    const maxBefore = lib.db.get("SELECT COALESCE(MAX(id), 0) AS n FROM chapters")!.n as number;
+    const autoStory = lib.storyById(storyId).auto_audio === 1;
+    const applied = await lib.applyToc(storyId, entries, source.name);
+    if ("untrusted" in applied) {
+      stop(new Error(applied.untrusted));
+      return;
+    }
+    let budget = autoStory ? AUTO_AUDIO_CAP - (applied.added - applied.skippedAudio) : 0;
+    let skippedAudio = applied.skippedAudio;
+
+    // 3. the new chapters
+    if ((await drainPending(lib, source, story, ctx, o)) === "stopped") return;
+
+    const addedLocked = lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND id > ? AND fetch_state = 'bi-khoa'", storyId, maxBefore)!.n as number;
+
+    // 4. the lock wall
+    let unlocked = 0;
+    let streak = 0;
+    for (const w of lib.lockWall(storyId)) {
+      if (streak >= LOCKED_STREAK) break;
+      if (gone()) return;
+      let r;
+      try {
+        r = await source.chapter(w.sourceUrl, ctx);
+      } catch (e) {
+        if (gone()) return;
+        if (e instanceof SourceTransient || e instanceof SourceNotFound) {
+          lib.setCheckError(storyId, e.message);
+          o.onEvent({ type: "check-error", slug, message: e.message });
+          return;
+        }
+        throw e;
+      }
+      if (gone()) return;
+      if (r.kind === "locked") {
+        lib.noteStillLocked(w.id);
+        streak++;
+        continue;
+      }
+      streak = 0;
+      const text = normalizeStoredText(r.text);
+      const why = acceptChapterText(text);
+      if (why) {
+        lib.setFetchState(w.id, "loi-tai", why);
+        continue;
+      }
+      let auto = false;
+      if (autoStory) {
+        if (budget > 0) {
+          budget--;
+          auto = true;
+        } else skippedAudio++;
+      }
+      lib.markUnlocked(w.id, auto);
+      if (!(await lib.storeFetchedText(w.id, text))) return;
+      unlocked++;
+    }
+
+    // 5. done
+    o.onEvent({
+      type: "check-done",
+      slug,
+      summary: {
+        added: applied.added, addedLocked, unlocked, retitled: applied.retitled, gone: applied.gone, back: applied.back,
+        reordered: applied.reordered, queued: lib.autoItemCount() - queuedBefore, skippedAudio,
+      },
+    });
+  } catch (e) {
+    if (gone()) return;
+    if (isStop(e)) {
+      stop(e as Error);
+      return;
+    }
+    throw e;
+  }
+}
