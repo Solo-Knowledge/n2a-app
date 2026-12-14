@@ -1310,16 +1310,83 @@ export class Library {
     this.db.run("UPDATE stories SET fetch_error = ? WHERE id = ?", message, storyId);
   }
 
-  /** Stories with something to download, oldest first. */
-  downloadWork(): { storyId: number; slug: string; source: string; sourceUrl: string; tocDone: boolean }[] {
-    return this.db
-      .all(
-        `SELECT id, slug, source, source_url, toc_done FROM stories
-         WHERE source IS NOT NULL AND fetch_error IS NULL
-           AND (toc_done = 0 OR EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.fetch_state = 'chua-tai' AND c.gone_at IS NULL))
-         ORDER BY created_at, id`,
-      )
-      .map((r) => ({ storyId: r.id as number, slug: r.slug as string, source: r.source as string, sourceUrl: r.source_url as string, tocDone: !!r.toc_done }));
+  /**
+   * What the source worker has to do, in the order it takes it: every download, then every check, then every sync, each
+   * group oldest story first. The work is derived from the database (flags and chapter states), there is no queue table.
+   */
+  sourceWork(): { storyId: number; slug: string; source: string; sourceUrl: string; tocDone: boolean; kind: "download" | "check" | "sync" }[] {
+    const pick = (kind: "download" | "check" | "sync", where: string) =>
+      this.db
+        .all(`SELECT id, slug, source, source_url, toc_done FROM stories WHERE source IS NOT NULL AND fetch_error IS NULL AND ${where} ORDER BY created_at, id`)
+        .map((r) => ({ storyId: r.id as number, slug: r.slug as string, source: r.source as string, sourceUrl: r.source_url as string, tocDone: !!r.toc_done, kind }));
+    return [
+      ...pick("download", "(toc_done = 0 OR EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.fetch_state = 'chua-tai' AND c.gone_at IS NULL))"),
+      ...pick("check", "check_wanted = 1 AND toc_done = 1"),
+      ...pick("sync", "EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.sync_wanted = 1 AND c.fetch_state IS NULL AND c.source_url IS NOT NULL)"),
+    ];
+  }
+
+  private sourcedStory(slug: string): Row {
+    const s = this.storyRow(slug);
+    if (s.source === null) throw new InputError("Truyện này không lấy từ nguồn.");
+    return s;
+  }
+
+  requestCheck(slug: string): void {
+    const s = this.sourcedStory(slug);
+    if (!s.toc_done) throw new InputError("Truyện chưa tải xong mục lục.");
+    this.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", s.id);
+  }
+
+  /** Flags the stories whose automatic check is due (auto_check, toc done, last check over 12 hours ago, source enabled). */
+  flagDueChecks(now: number, enabled: (sourceId: string) => boolean): number {
+    const limit = now - 12 * 3600 * 1000;
+    const due = this.db
+      .all("SELECT id, source FROM stories WHERE source IS NOT NULL AND auto_check = 1 AND toc_done = 1 AND check_wanted = 0 AND (checked_at IS NULL OR checked_at < ?)", limit)
+      .filter((r) => enabled(r.source as string));
+    this.db.tx(() => {
+      for (const r of due) this.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", r.id);
+    });
+    return due.length;
+  }
+
+  /** "Dừng": clears the check request and every sync request of the story. */
+  stopSourceWork(slug: string): void {
+    const s = this.sourcedStory(slug);
+    this.db.tx(() => {
+      this.db.run("UPDATE stories SET check_wanted = 0 WHERE id = ?", s.id);
+      this.db.run("UPDATE chapters SET sync_wanted = 0 WHERE story_id = ?", s.id);
+    });
+  }
+
+  setSourceOptions(slug: string, p: { autoCheck?: boolean; autoAudio?: boolean }): void {
+    const s = this.sourcedStory(slug);
+    if (p.autoCheck !== undefined) this.db.run("UPDATE stories SET auto_check = ? WHERE id = ?", p.autoCheck ? 1 : 0, s.id);
+    if (p.autoAudio !== undefined) this.db.run("UPDATE stories SET auto_audio = ? WHERE id = ?", p.autoAudio ? 1 : 0, s.id);
+  }
+
+  markNewSeen(slug: string): void {
+    const s = this.sourcedStory(slug);
+    this.db.run("UPDATE chapters SET is_new = 0 WHERE story_id = ?", s.id);
+  }
+
+  /** "Thử mở lại": a locked chapter goes back to `chua-tai` and is opened even after a locked streak. */
+  retryLocked(chapterId: number): void {
+    const ch = this.chapterRow(chapterId);
+    this.sourcedStory(this.storyById(ch.story_id).slug as string);
+    if (ch.fetch_state !== "bi-khoa") throw new InputError("Chương này không bị khoá.");
+    this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL, fetched_at = NULL, force_open = 1 WHERE id = ?", chapterId);
+  }
+
+  /** Forgets the chapters the user deleted and asks for a check, which brings them back. Returns how many were forgotten. */
+  restoreRemoved(slug: string): number {
+    const s = this.sourcedStory(slug);
+    if (!s.toc_done) throw new InputError("Truyện chưa tải xong mục lục.");
+    return this.db.tx(() => {
+      const n = this.db.run("DELETE FROM source_removed WHERE story_id = ?", s.id).changes;
+      this.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", s.id);
+      return n;
+    });
   }
 
   nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string; forceOpen: boolean } | null {

@@ -333,3 +333,66 @@ describe("runDownloads", () => {
     expect(c.lib.db.get("SELECT COUNT(*) AS n FROM job_items")!.n).toBe(0);
   });
 });
+
+describe("runDownloads: three kinds of work", () => {
+  const slugOf = (ctx: Ctx, id: number) => ctx.lib.storyById(id).slug as string;
+  const flags = (ctx: Ctx, id: number) => ({
+    check: ctx.lib.storyById(id).check_wanted as number,
+    sync: ctx.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND sync_wanted = 1", id)!.n as number,
+  });
+
+  test("download work comes before checks and checks before syncs, across stories", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    const a = await save(c, src, "a");
+    const b = await save(c, src, "b");
+    await run(c, [src]).p; // a and b fully downloaded
+    const d = await save(c, src, "d"); // new: has download work
+    c.lib.requestCheck(slugOf(c, a));
+    c.lib.requestSync(slugOf(c, b));
+    const { p, events } = run(c, [src]);
+    await p;
+    const at = (f: (e: DownloadEvent) => boolean) => events.findIndex(f);
+    const dl = at((e) => e.type === "story-start" && e.slug === slugOf(c!, d));
+    const ck = at((e) => e.type === "check-start" && e.slug === slugOf(c!, a));
+    const sy = at((e) => e.type === "sync-chapter" && e.slug === slugOf(c!, b));
+    expect(dl).toBeGreaterThanOrEqual(0);
+    expect(dl).toBeLessThan(ck);
+    expect(ck).toBeLessThan(sy);
+    expect(flags(c, a).check).toBe(0);
+    expect(flags(c, b).sync).toBe(0);
+  });
+
+  test("a story downloaded in this run is checked in the same run when check_wanted", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    const id = await save(c, src, "a");
+    c.lib.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", id);
+    const { p, events } = run(c, [src]);
+    await p;
+    const types = events.map((e) => e.type);
+    expect(types.indexOf("story-done")).toBeGreaterThanOrEqual(0);
+    expect(types.indexOf("check-start")).toBeGreaterThan(types.indexOf("story-done"));
+    expect(types).toContain("check-done");
+    expect(flags(c, id).check).toBe(0);
+  });
+
+  test("a disabled source keeps check_wanted and sync_wanted and is not called; enabling runs them", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    c.lib.requestCheck(slugOf(c, id));
+    c.lib.requestSync(slugOf(c, id));
+    const before = { toc: src.calls.toc, ch: src.calls.chapter.length };
+    const off = run(c, [src], { enabled: () => false });
+    await off.p;
+    expect(src.calls.toc).toBe(before.toc);
+    expect(src.calls.chapter).toHaveLength(before.ch);
+    expect(flags(c, id)).toEqual({ check: 1, sync: 6 });
+    const on = run(c, [src]);
+    await on.p;
+    expect(on.events.map((e) => e.type)).toEqual(expect.arrayContaining(["check-done", "sync-done"]));
+    expect(flags(c, id)).toEqual({ check: 0, sync: 0 });
+  });
+});

@@ -7,7 +7,7 @@ import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } f
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx } from "../sources/types";
 import { type Library, normalizeStoredText } from "./library";
-import type { CheckSummary, SyncSummary } from "./source-check";
+import { checkStory, type CheckSummary, syncStory, type SyncSummary } from "./source-check";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
 async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[]): Promise<string> {
@@ -99,7 +99,7 @@ export type RunOptions = {
   signal: AbortSignal;
   onEvent: (e: DownloadEvent) => void;
 };
-type Work = ReturnType<Library["downloadWork"]>[number];
+type Work = ReturnType<Library["sourceWork"]>[number];
 
 export const storyExists = (lib: Library, id: number) => !!lib.db.get("SELECT 1 FROM stories WHERE id = ?", id);
 export const isStop = (e: unknown) => e instanceof SourceRefused || e instanceof SourceLayoutChanged;
@@ -122,17 +122,23 @@ function lockedBefore(lib: Library, storyId: number, position: number): number {
 export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
   const ctx: SourceCtx = { http: o.http, signal: o.signal, priority: "background" };
   const stopped = new Set<string>(); // sources that refused this run
-  const skipped = new Set<number>(); // stories given up this run
+  const skipped = new Set<string>(); // `${storyId}:${kind}` taken this run
   for (;;) {
     if (o.signal.aborted) return;
     const w = lib
-      .downloadWork()
-      .find((x) => !stopped.has(x.source) && !skipped.has(x.storyId) && o.enabled(x.source) && o.sources.some((s) => s.id === x.source));
+      .sourceWork() // chosen again after every story turn: a story downloaded now may be checked now
+      .find((x) => !stopped.has(x.source) && !skipped.has(`${x.storyId}:${x.kind}`) && o.enabled(x.source) && o.sources.some((s) => s.id === x.source));
     if (!w) break;
     const source = o.sources.find((s) => s.id === w.source)!;
-    skipped.add(w.storyId); // a story is taken once per run; what is left is for the next run
+    skipped.add(`${w.storyId}:${w.kind}`); // a kind of work is taken once per story per run; what is left is for the next run
     try {
-      await downloadStory(lib, source, w, ctx, o, stopped);
+      if (w.kind === "download") await downloadStory(lib, source, w, ctx, o, stopped);
+      else {
+        if (w.kind === "check") await checkStory(lib, source, w, ctx, o);
+        else await syncStory(lib, source, w, ctx, o);
+        // A refusal or an untrusted toc is recorded as the story's error: do not hammer this source with the next story.
+        if (!o.signal.aborted && storyExists(lib, w.storyId) && lib.storyById(w.storyId).fetch_error) stopped.add(source.id);
+      }
     } catch (e) {
       if (o.signal.aborted) return;
       if (!storyExists(lib, w.storyId)) continue;
