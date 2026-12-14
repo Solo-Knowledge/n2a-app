@@ -231,3 +231,87 @@ describe("chapters from a source", () => {
     expect(c.lib.chapterRow(a)).toMatchObject({ fetch_state: null, fetch_error: null });
   });
 });
+
+describe("phase 6b: source_hash, tombstones, gone, auto_audio", () => {
+  const ids = (ctx: Ctx, sid: number) => ctx.lib.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", sid).map((r) => r.id as number);
+
+  test("storeFetchedText records source_hash", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    await c.lib.storeFetchedText(a, "Nội dung.");
+    const row = c.lib.chapterRow(a);
+    expect(row.source_hash).toBe(row.text_hash);
+    expect(row.source_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("updateChapter leaves source_hash, so the chapter counts as edited", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    await c.lib.storeFetchedText(a, "Nội dung.");
+    c.lib.markTocDone(s.id);
+    await c.lib.updateChapter(a, await textFile(c.dir, "new.txt", "Đã sửa."));
+    const row = c.lib.chapterRow(a);
+    expect(row.text_hash).not.toBe(row.source_hash);
+  });
+
+  test("appendTocEntries records source_title", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    expect(c.lib.chapterRow(a).source_title).toBe("Hồi 1");
+  });
+
+  test("deleting a sourced chapter writes a tombstone; deleting a hand-added one does not", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    c.lib.markTocDone(s.id);
+    const [a] = ids(c, s.id);
+    await c.lib.deleteChapter(a);
+    expect(c.lib.db.all("SELECT source_url FROM source_removed WHERE story_id = ?", s.id).map((r) => r.source_url)).toEqual(["https://example.test/c/1"]);
+    await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "h.txt", "Tay."), title: "Tay" });
+    const [h] = ids(c, s.id);
+    await c.lib.deleteChapter(h);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM source_removed")!.n).toBe(1);
+  });
+
+  test("nextPendingChapter and downloadWork skip a chua-tai chapter with gone_at", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    c.lib.markTocDone(s.id);
+    const [a] = ids(c, s.id);
+    expect(c.lib.nextPendingChapter(s.id)).not.toBeNull();
+    c.lib.db.run("UPDATE chapters SET gone_at = 1 WHERE id = ?", a);
+    expect(c.lib.nextPendingChapter(s.id)).toBeNull();
+    expect(c.lib.downloadWork()).toEqual([]);
+  });
+
+  test("a chapter with auto_audio gets into the auto job when its text is stored, once", async () => {
+    c = await makeLibrary();
+    c.lib.setSettings({ autoJob: false });
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    c.lib.db.run("UPDATE stories SET auto_audio = 1 WHERE id = ?", s.id);
+    expect(await c.lib.storeFetchedText(a, "Nội dung.")).toBe(true);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.kind = 'auto' AND ji.chapter_id = ?", a)!.n).toBe(1);
+    expect(c.lib.storyById(s.id).auto_audio).toBe(0);
+  });
+
+  test("chapterStatus exposes gone, conflict and isNew", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    const st = () => c!.lib.chapterStatus(c!.lib.chapterRow(a), c!.lib.storyById(s.id), c!.lib.settingsRow());
+    expect(st()).toMatchObject({ gone: false, conflict: false, isNew: false });
+    c.lib.db.run("UPDATE chapters SET gone_at = 5, conflict_hash = 'x', is_new = 1 WHERE id = ?", a);
+    expect(st()).toMatchObject({ gone: true, conflict: true, isNew: true });
+  });
+});

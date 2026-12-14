@@ -208,3 +208,14 @@ describe("Library.storyPage", () => {
     expect(await lib.chapterPageOf(slug, 999, "all", 50)).toBeNull();
   });
 });
+
+describe("phase 6b groups", () => {
+  test("conflict goes to attn", () => {
+    expect(chapterGroup({ state: "co-audio", fetch: null, job: null, conflict: true })).toBe("attn");
+  });
+  test("gone without text goes to attn, gone with text keeps its audio group", () => {
+    expect(chapterGroup({ state: "chua-co-audio", fetch: "bi-khoa", job: null, gone: true })).toBe("attn");
+    expect(chapterGroup({ state: "chua-co-audio", fetch: "chua-tai", job: null, gone: true })).toBe("attn");
+    expect(chapterGroup({ state: "co-audio", fetch: null, job: null, gone: true })).toBe("ok");
+  });
+});

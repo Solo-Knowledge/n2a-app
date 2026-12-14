@@ -9,9 +9,10 @@ export const PAGE_SIZES = [50, 100, 200] as const;
 export const DEFAULT_PAGE_SIZE = 50;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
-export type GroupInput = { state: string; fetch: "chua-tai" | "bi-khoa" | "loi-tai" | null; job: { status: string } | null };
+export type GroupInput = { state: string; fetch: "chua-tai" | "bi-khoa" | "loi-tai" | null; job: { status: string } | null; gone?: boolean; conflict?: boolean };
 
 export function chapterGroup(c: GroupInput): ChapterGroup {
+  if (c.conflict || (c.gone && c.fetch !== null)) return "attn";
   if (c.fetch === "bi-khoa") return "locked";
   if (c.fetch === "chua-tai") return "pending";
   if (c.fetch === "loi-tai" || c.job?.status === "loi" || c.state === "lech" || c.state === "mat-file") return "attn";
