@@ -1489,19 +1489,26 @@ describe("discover", () => {
     expect(ctl.downloadsRunning).toBe(false);
     const calls = src.chapterCalls;
     const orig = ctl.stopSweep.bind(ctl);
-    let wakes = 0;
+    let entered!: () => void;
+    let release!: () => void;
+    const inClose = new Promise<void>((r) => (entered = r));
+    const gate = new Promise<void>((r) => (release = r));
     vi.spyOn(ctl, "stopSweep").mockImplementation(async () => {
       await orig();
-      await new Promise((r) => setTimeout(r, 30));
+      entered();
+      await gate;
     });
     const switching = ctl.chooseLibrary(join(dir, "lib2"));
-    await new Promise((r) => setTimeout(r, 10));
-    ctl.wakeDownloads();
-    await ctl.tick();
-    wakes++;
-    expect(ctl.downloadsRunning).toBe(false);
-    await switching;
-    expect(wakes).toBe(1);
+    // wait for the close itself, not for a fixed time: creating lib2 may take long on a slow disk
+    await inClose;
+    try {
+      ctl.wakeDownloads();
+      await ctl.tick();
+      expect(ctl.downloadsRunning).toBe(false);
+    } finally {
+      release();
+      await switching;
+    }
     expect(src.chapterCalls).toBe(calls);
   });
 
