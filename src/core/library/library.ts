@@ -24,6 +24,7 @@ import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
 import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
+import { type JobFilter, jobGroup, type JobItemFilter, JOBS_PER_PAGE, jobScope } from "./job-page";
 import { type ChapterFilter, checkPageSize, filterCounts, inFilter, isSelectable, paginate, progressCounts, rangePreview } from "./story-page";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
@@ -1639,6 +1640,73 @@ export class Library {
         note: (i.note as string | null) ?? null,
       }));
     return { ...this.jobSummary(j), items };
+  }
+
+  /** Story names and the scope line of the given jobs. */
+  private jobLabels<J extends { id: number; kind: string }>(jobs: J[]) {
+    const ids = jobs.map((j) => j.id);
+    const inIds = `job_id IN (${ids.map(() => "?").join(",")})`;
+    const from = "FROM job_items ji LEFT JOIN chapters c ON c.id = ji.chapter_id LEFT JOIN stories s ON s.id = c.story_id";
+    const spans = new Map<number, Row>(
+      ids.length === 0 ? [] : this.db.all(`SELECT ji.job_id AS job, COUNT(*) AS n, MIN(c.position) AS lo, MAX(c.position) AS hi ${from} WHERE ji.${inIds} GROUP BY ji.job_id`, ...ids).map((r) => [r.job as number, r]),
+    );
+    const stories = new Map<number, { slug: string; name: string }[]>();
+    for (const r of ids.length === 0 ? [] : this.db.all(`SELECT ji.job_id AS job, s.slug, s.name ${from} WHERE ji.${inIds} AND s.id IS NOT NULL GROUP BY ji.job_id, s.id ORDER BY s.sort_order`, ...ids)) {
+      const list = stories.get(r.job as number) ?? [];
+      list.push({ slug: r.slug as string, name: r.name as string });
+      stories.set(r.job as number, list);
+    }
+    return jobs.map((j) => {
+      const span = spans.get(j.id);
+      const of = stories.get(j.id) ?? [];
+      const scope = jobScope({ kind: j.kind, count: (span?.n as number) ?? 0, minPos: (span?.lo as number | null) ?? null, maxPos: (span?.hi as number | null) ?? null, stories: of.length });
+      return { ...j, stories: of, scope };
+    });
+  }
+
+  /** The job screen's list: `limit` jobs of a filter from `offset`, and totals over all jobs. */
+  jobPage(q: { filter: JobFilter; limit?: number; offset: number }) {
+    const limit = q.limit ?? JOBS_PER_PAGE;
+    const all = this.db.all("SELECT * FROM jobs ORDER BY id DESC");
+    const filterCounts = { active: 0, done: 0, failed: 0, all: all.length };
+    for (const j of all) {
+      const g = jobGroup(j.status as string);
+      if (g) filterCounts[g]++;
+    }
+    const matching = q.filter === "all" ? all : all.filter((j) => jobGroup(j.status as string) === q.filter);
+    const active = { done: 0, running: 0, waiting: 0, failed: 0 };
+    const key: Record<string, keyof typeof active> = { xong: "done", "dang-lam": "running", cho: "waiting", loi: "failed" };
+    for (const r of this.db.all(
+      "SELECT ji.status, COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.status IN ('cho','dang-chay','tam-dung') GROUP BY ji.status",
+    )) {
+      const k = key[r.status as string];
+      if (k) active[k] += r.n as number;
+    }
+    const running = all.find((j) => j.status === "dang-chay");
+    return {
+      jobs: this.jobLabels(matching.slice(q.offset, q.offset + limit).map((j) => this.jobSummary(j))),
+      filterCounts,
+      active,
+      runningJob: running ? this.jobLabels([this.jobSummary(running)])[0]! : null,
+      hasMore: matching.length > q.offset + limit,
+    };
+  }
+
+  /** One job with one page of its chapters of a filter. */
+  jobItems(id: number, q: { filter: JobItemFilter; page: number; size: number }) {
+    const size = checkPageSize(q.size);
+    const { items, ...job } = this.getJob(id);
+    const matches = { all: () => true, failed: (i: (typeof items)[number]) => i.status === "loi", open: (i: (typeof items)[number]) => i.status !== "xong" };
+    const p = paginate(items.filter(matches[q.filter]), q.page, size);
+    return {
+      ...this.jobLabels([job])[0]!,
+      counts: { all: items.length, failed: items.filter(matches.failed).length, open: items.filter(matches.open).length },
+      page: p.page,
+      pages: p.pages,
+      size,
+      total: p.total,
+      items: p.items,
+    };
   }
 
   /** chapter id → id of the unfinished job that holds it (a job's own chapters are not blocked by that job). */

@@ -97,10 +97,11 @@ const ints = (v: unknown, what: string): number[] => {
   if (!Array.isArray(v)) throw new InputError(`${what} không hợp lệ.`);
   return v.map((x) => int(x, what));
 };
-const chapterFilter = (v: unknown): ChapterFilter => {
-  if (!["all", "todo", "ok", "attn", "locked"].includes(v as string)) throw new InputError("Bộ lọc không hợp lệ.");
-  return v as ChapterFilter;
+const oneOf = <T extends string>(v: unknown, values: readonly T[]): T => {
+  if (!values.includes(v as T)) throw new InputError("Bộ lọc không hợp lệ.");
+  return v as T;
 };
+const chapterFilter = (v: unknown): ChapterFilter => oneOf(v, ["all", "todo", "ok", "attn", "locked"] as const);
 /** The id a provider being tried before it is saved goes by. */
 const DRAFT_ID = "c-nhap00";
 const IMAGE_MIME = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" } as const;
@@ -402,6 +403,9 @@ export function makeApi(c: Controller) {
     createMissingJob: (story: unknown) => lib().createJob({ story: optStr(story), missing: true }),
     jobs: () => lib().listJobs(),
     job: (id: unknown) => lib().getJob(int(id, "Job")),
+    jobPage: (filter: unknown, offset: unknown) => lib().jobPage({ filter: oneOf(filter, ["active", "done", "failed", "all"] as const), offset: int(offset, "Vị trí") }),
+    jobItems: (id: unknown, filter: unknown, page: unknown, size: unknown) =>
+      lib().jobItems(int(id, "Job"), { filter: oneOf(filter, ["all", "failed", "open"] as const), page: int(page, "Trang"), size: int(size, "Cỡ trang") }),
     retryJob: (id: unknown) => lib().retryJob(int(id, "Job")),
     retryChapter: (id: unknown, chapterId: unknown) => lib().retryJob(int(id, "Job"), int(chapterId, "Chương")),
     retryFailed: (id: unknown) => lib().retryFailed(int(id, "Job")),
