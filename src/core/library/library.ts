@@ -18,7 +18,7 @@ import {
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import type { TocEntry } from "../sources/types";
-import { AUTO_AUDIO_CAP, type KnownChapter, planTocApply, type SyncDecision, syncDecision, tocTrustProblem } from "./source-sync";
+import { AUTO_AUDIO_CAP, CHECK_INTERVAL_MS, type KnownChapter, planTocApply, type SyncDecision, syncDecision, tocTrustProblem } from "./source-sync";
 import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
@@ -1340,7 +1340,7 @@ export class Library {
 
   /** Flags the stories whose automatic check is due (auto_check, toc done, last check over 12 hours ago, source enabled). */
   flagDueChecks(now: number, enabled: (sourceId: string) => boolean): number {
-    const limit = now - 12 * 3600 * 1000;
+    const limit = now - CHECK_INTERVAL_MS;
     const due = this.db
       .all("SELECT id, source FROM stories WHERE source IS NOT NULL AND auto_check = 1 AND toc_done = 1 AND check_wanted = 0 AND (checked_at IS NULL OR checked_at < ?)", limit)
       .filter((r) => enabled(r.source as string));

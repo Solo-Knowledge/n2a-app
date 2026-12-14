@@ -17,9 +17,11 @@ export type AppEvent =
 export type DownloadStatus = {
   slug: string;
   name: string;
-  phase: "toc" | "text";
+  phase: "toc" | "text" | "check" | "sync";
   page?: number;
   pages?: number;
+  done?: number;
+  total?: number;
   counts: { total: number; fetched: number; locked: number; failed: number; pending: number };
 };
 

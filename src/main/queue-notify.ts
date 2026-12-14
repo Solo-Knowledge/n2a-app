@@ -25,3 +25,12 @@ export function workerNotification(e: { message: string; paused: boolean }, o: {
   if (!o.windowHidden || !e.paused) return null;
   return { title: "n2a: hàng chờ đã dừng", body: `Tiến trình nền lỗi nhiều lần: ${e.message}` };
 }
+
+/** Chapters found by automatic checks while the window was hidden (gathered by `index.ts` over 60 seconds). */
+export function sourceCheckNotification(batch: { name: string; added: number; unlocked: number }[], o: { windowHidden: boolean }): Notice | null {
+  if (!o.windowHidden) return null;
+  const found = batch.filter((b) => b.added + b.unlocked > 0);
+  if (found.length === 0) return null;
+  if (found.length === 1) return { title: "n2a: có chương mới", body: `${found[0]!.name}: +${found[0]!.added + found[0]!.unlocked} chương mới` };
+  return { title: "n2a: có chương mới", body: `${found.length} truyện có chương mới` };
+}

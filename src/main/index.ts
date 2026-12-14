@@ -12,7 +12,7 @@ import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { COMMIT, VERSION } from "./version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 import { appMenu, type MenuSpec } from "./app-menu";
-import { type Notice, queueNotification, workerNotification } from "./queue-notify";
+import { type Notice, queueNotification, sourceCheckNotification, workerNotification } from "./queue-notify";
 import { guardNavigation } from "./window-policy";
 
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
@@ -145,6 +145,25 @@ function launchWorker(
 }
 
 const activity = new Activity();
+/** `check-done` results of the last 60 seconds, told as one notification (only while the window is hidden). */
+const checkBatch: { name: string; added: number; unlocked: number }[] = [];
+let checkTimer: NodeJS.Timeout | null = null;
+function noteCheckDone(slug: string, summary: { added: number; unlocked: number }): void {
+  let name = slug;
+  try {
+    name = controller.library?.fetchSummary(slug).name ?? slug;
+  } catch {
+    // the story was deleted meanwhile
+  }
+  checkBatch.push({ name, added: summary.added, unlocked: summary.unlocked });
+  if (checkTimer) return;
+  checkTimer = setTimeout(() => {
+    checkTimer = null;
+    const batch = checkBatch.splice(0);
+    notify(sourceCheckNotification(batch, { windowHidden: windowHidden() }));
+  }, 60_000);
+  checkTimer.unref?.();
+}
 const controller = new Controller({
   libraryOptions: () => ({
     tools: resolveFfmpeg,
@@ -158,7 +177,8 @@ const controller = new Controller({
     if (e.type === "queue") {
       activity.apply(e.event);
       notify(queueNotification(e.event, { windowHidden: windowHidden(), labelOf: (id) => readCustomProvider(id)?.label ?? id }));
-    } else if (e.type === "worker-error") notify(workerNotification(e, { windowHidden: windowHidden() }));
+    } else if (e.type === "downloads" && e.event.type === "check-done") noteCheckDone(e.event.slug, e.event.summary);
+    else if (e.type === "worker-error") notify(workerNotification(e, { windowHidden: windowHidden() }));
     win?.webContents.send("n2a:event", e);
     refreshTray();
   },
