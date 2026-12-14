@@ -223,7 +223,10 @@ export class Controller {
   }
 
   http(): PoliteClient {
-    return this.deps.http ?? (this.httpClient ??= new PoliteClient({ userAgent: `n2a/${VERSION}` }));
+    // The 1 s gap per host may be shortened for the e2e only (N2A_E2E=1); a user's build never sets it.
+    const gap = Number(this.env.N2A_SOURCE_MIN_GAP_MS);
+    const minGapMs = this.env.N2A_E2E === "1" && Number.isFinite(gap) && gap >= 0 && this.env.N2A_SOURCE_MIN_GAP_MS !== undefined ? gap : undefined;
+    return this.deps.http ?? (this.httpClient ??= new PoliteClient({ userAgent: `n2a/${VERSION}`, minGapMs }));
   }
 
   /** Signal for one Discover call: aborted when the library is about to close or the app quits. */

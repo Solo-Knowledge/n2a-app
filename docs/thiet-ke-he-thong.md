@@ -291,3 +291,25 @@ Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới khôn
 - **Khoảng chương** (`createJob({ story, range: { from, to } })`, app `createRangeJob`): lấy chương ở vị trí `from..to` mà chưa ở trạng thái `co-audio`; chương đã có audio đúng không vào job và được đếm ở `alreadyDone`. Khoảng sai (không nguyên, `from > to`, ngoài số chương) hoặc mọi chương đã có audio → `InputError`.
 - `pipeline.convert` có thêm callback `onChunkResult` ("ok", "permanent", "transient") để worker đếm đoạn thất bại liên tiếp (dấu hiệu edge bị chặn). Không có thay đổi nào khác ở pipeline.
 - Chương được làm trong `.work/<id>/` (cache chunk ở thư mục con theo hash, kết quả tạm ở `audio.mp3`/`.srt`), rồi chuyển vào `out/` với tên tính tại thời điểm xong. Sau khi xong, `.work/<id>/` **được giữ lại** (chỉ còn cache chunk) để render lại mà không phải đọc lại giọng, trừ khi `settings.work_keep_hours = 0` (spec 2026-12-04-file-tam-giu-lai). Hạn mặc định 48 giờ tính từ lần cuối chương được dùng đến (`chapters.work_used_at`); `Library.sweepWork()` dọn quá hạn khi mở thư viện và khi hàng đợi chạy xong, `cleanCache()` dọn tất cả. Cả hai chỉ đụng `.work/`, bỏ qua chương trong job `cho`/`dang-chay`/`tam-dung`, kiểm tra lại ngay trước khi dọn từng chương và đổi tên vào `.work/.trash/` trước khi xoá (xoá dở thì ghi `pending_deletes`). Các cột `chapters.work_*` là ảnh chụp văn bản/giọng/tốc độ mà cache đang giữ; `chapterStatus` dùng nó và một lần `existsSync` để trả `voiceCache`. `pipeline.convert` có thêm `onVoiceReady` (gọi một lần khi mọi chunk đã có audio) để worker ghi `work_complete`.
+
+## 9. Nguồn truyện và tải chương (giai đoạn 6a)
+
+Spec: [giai đoạn 6a](superpowers/specs/2026-12-13-giai-doan-6a-discover-design.md).
+
+```
+main/ (app) ─▶ core/library (downloads.ts) ─▶ core/sources ─▶ core/text/loader (InputError)
+```
+
+| Đường dẫn | Vai trò |
+|---|---|
+| `core/sources/types.ts` | Hợp đồng `Source` (`suggestions`, `search`, `story`, `toc`, `chapter`, `owns`), `StoryCard`, `StoryInfo`, `ChapterResult` (`ok` hoặc `locked`) |
+| `core/sources/http.ts` | `PoliteClient`: mỗi host một lượt một lúc, cách nhau 1 giây, theo `robots.txt` (lỗi tải robots không mở cửa), lùi lại 5/15/45/120 giây khi 429/5xx (`Retry-After` tối đa 120 giây), chặn chuyển hướng ra trang đăng nhập. `getBytes` kiểm loại và cỡ trước khi đọc thân |
+| `core/sources/webnovel-vn.ts` | Nguồn webnovel.vn: đọc HTML bằng `node-html-parser`; thiếu selector bắt buộc thì ném `SourceLayoutChanged`, không trả danh sách rỗng |
+| `core/sources/config.ts` | Bật/tắt nguồn: `sources.<id>.enabled` trong `config.json` (thiếu = bật) |
+| `core/sources/index.ts` | `builtinSources(env)`; địa chỉ gốc thay được bằng `N2A_SOURCE_BASE_WEBNOVEL_VN` chỉ khi `N2A_E2E=1` |
+| `core/library/downloads.ts` | `runDownloads`: lần lượt từng truyện lưu từ nguồn (cũ trước), tải mục lục từng trang rồi tải chương; chạy nền, làm tiếp được, không bao giờ tạo job audio |
+
+- **Schema 10** (`store.ts`, migration thứ hai): `stories.source/toc_done/fetch_error`, chỉ mục duy nhất `(source, source_url)`; `chapters.fetch_state/fetch_error/fetched_at`. Bất biến: `fetch_state IS NULL` khi và chỉ khi chương đã có văn bản. Thư viện schema 9 (giai đoạn 5) được nâng, không bị từ chối (smoke kiểm 9 → 10).
+- **Luật import** (`src/boundaries/scan.ts`): `node-html-parser` chỉ được import trong `core/sources/`; `core/sources` không import `core/library` (ngược lại `core/library/downloads.ts` import `core/sources`).
+- **App**: `Controller` giữ một `PoliteClient` và một vòng `runDownloads` riêng, tách khỏi hàng chờ TTS; lệnh Discover (`discoverSuggestions/Search/Story/Cover/Save`, `retryFetch`, `resumeFetch`, `setSourceEnabled`) nằm trong `main/api.ts`. Khi thư viện đóng, việc tải bị huỷ và chờ xong trước. Biến `N2A_SOURCE_MIN_GAP_MS` rút ngắn khoảng cách 1 giây giữa hai lượt, chỉ có tác dụng khi `N2A_E2E=1`.
+- **E2e**: `scripts/e2e/lib/fixture-server.mjs` phát lại fixture thật cấu trúc (`core/sources/fixtures/webnovel-vn/`, đã thay nội dung) trên 127.0.0.1; flow `scripts/e2e/flows/discover.mjs`.

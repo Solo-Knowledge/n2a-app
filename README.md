@@ -16,6 +16,7 @@ Cài đè bản mới lên bản cũ không làm mất cấu hình, và giữ đ
 
 - **Thư viện:** chọn một thư mục làm thư viện; mỗi truyện có thư mục riêng (`text/`, `out/`, ảnh bìa).
 - **Thêm truyện và chương:** tạo truyện, rồi thêm chương từ file `.txt` hoặc dán văn bản.
+- **Discover:** tab Discover có các hàng đề xuất và ô tìm truyện trên mọi nguồn (hiện có webnovel.vn). Mở một truyện, bấm **Lưu vào thư viện**: n2a tải mục lục và các chương **miễn phí** (thường khoảng 20 chương đầu) ở nền; chương bị khoá hiện "Bị khoá" và không được tải. Chương tải lỗi có nút **Thử lại**. Tải chương không tự tạo audio: bạn chọn chương rồi tạo audio như thường. Bật hoặc tắt từng nguồn trong Cài đặt, mục "Nguồn truyện".
 - **Hàng chờ:** chương mới vào hàng chờ và được làm lần lượt; có thể tạm dừng, tiếp tục, làm lại một chương.
 - **Tạo audio theo khoảng chương:** ở màn hình truyện nhập "Từ chương … đến …" rồi bấm **Tạo audio**; chương đã có audio đúng được bỏ qua. Giữ Shift khi tích ô chương để chọn liền một dải.
 - **Nghe truyện:** n2a không có trình phát riêng. Ở màn hình truyện, bấm **Mở thư mục audio** để mở thư mục `out/` rồi mở các file `.mp3` (tên `00001 - <tiêu đề>.mp3`…) bằng trình phát bạn thích (VLC, MPC-HC…). Phụ đề `.srt` cùng tên nằm cạnh nên trình phát tự nạp.

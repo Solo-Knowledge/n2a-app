@@ -3,7 +3,7 @@
 `n2a` turns a Vietnamese `.txt` novel (UTF-8) into audio. It is an Electron
 desktop app written in TypeScript (the CLI was removed in phase 4; see
 `docs/ROADMAP.md`: goals, phases and progress; keep its checklists up to date).
-Phases 0, 1a, 1b, 2, 3a, 4 and 5 are done (3b was dropped); 3c (installer, tray) is implemented
+Phases 0, 1a, 1b, 2, 3a, 4, 5 and 6a (Discover, 2026-12-14) are done (3b was dropped); 3c (installer, tray) is implemented
 but not yet verified on a real Windows machine (3c'). The app manages many
 stories and chapters in a library; 3b's in-app player was later removed: audio is played in an external player, and the story screen's "Mở thư mục audio" opens the story's `out/` folder (`openStoryFolder` → `Library.ensureOutDir` + `shell.openPath`). The earlier Python MVP is only on the `backup` branch.
 **New direction (2026-12-13, `docs/superpowers/specs/2026-12-13-dinh-huong-moi-design.md`):** the CLI and the crawler plan are dropped (phase 4 removed `src/cli`, the Go launcher, the `PATH` entry and the zip package); chapters produce `.mp3` + `.srt` instead of `.mp4` (done in phase 5, see below); a Discover tab (story sources in `src/core/sources/`, first webnovel.vn, free chapters only) and a separate multi-chapter video composer come next. There is no CLI: do not add one. The notes below describe the code as it is today.
@@ -51,7 +51,7 @@ npm ci
 - ffmpeg/ffprobe come from `ffmpeg-static`/`ffprobe-static` (downloaded by
   `npm ci`, so it needs network). Lookup order: `N2A_FFMPEG`/`N2A_FFPROBE` →
   bundled → `PATH`.
-- Story sources (phase 6a): `src/core/sources/webnovel-vn.ts` parses pages saved in `src/core/sources/fixtures/webnovel-vn/`, made by `scripts/capture-fixtures-webnovel.mjs` (run by hand, polite). **Fixtures hold no real story text**: the open chapter's body and every description are dummy text ("Đoạn giả số N", "Mô tả giả."); after recapturing, grep them for names from the real story. `N2A_SOURCE_BASE_WEBNOVEL_VN` is honoured only with `N2A_E2E=1`.
+- Story sources (phase 6a): `src/core/sources/webnovel-vn.ts` parses pages saved in `src/core/sources/fixtures/webnovel-vn/`, made by `scripts/capture-fixtures-webnovel.mjs` (run by hand, polite). **Fixtures hold no real story text**: the open chapter's body and every description are dummy text ("Đoạn giả số N", "Mô tả giả."); after recapturing, grep them for names from the real story. `N2A_SOURCE_BASE_WEBNOVEL_VN` (and `N2A_SOURCE_MIN_GAP_MS`, which shortens the 1 s gap per host) are honoured only with `N2A_E2E=1`. E2e: `scripts/e2e/lib/fixture-server.mjs` serves those fixtures (middle toc pages = `story.html`, chapters ≤ 20 open, the rest locked) to `scripts/e2e/flows/discover.mjs`, `scripts/e2e/packaged.mjs` checks `discoverSuggestions` in the packaged app, and `smoke.mjs` lifts a schema-9 library to 10 (`makeV9Library` in `scripts/e2e/lib/lib-tools.ts`).
 - Tests that call a real service (edge-tts, an OpenAI-compatible gateway, webnovel.vn via `src/core/sources/webnovel-vn.network.test.ts`) end in
   `.network.test.ts` and run only with `npm run test:network` (manual workflow
   `Network tests` on CI). The gateway one reads `N2A_OAI_BASE_URL` (e.g.

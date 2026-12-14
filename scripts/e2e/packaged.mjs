@@ -9,11 +9,18 @@ import { pathToFileURL } from "node:url";
 import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
 import { _electron as electron } from "playwright-core";
+import { fileURLToPath } from "node:url";
 import { libToolsFile } from "../paths.mjs";
+import { startFixtureServer } from "./lib/fixture-server.mjs";
 
 const exe = process.argv[2] ?? resolve("dist/packaged-linux/linux-unpacked/n2a");
 const dir = mkdtempSync(join(tmpdir(), "n2a-pk-"));
-const env = { ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake", N2A_FFMPEG: ffmpegStatic, N2A_FFPROBE: ffprobeStatic.path };
+// A local server plays webnovel.vn so the packaged app can parse a real-structure page (node-html-parser must be in the package).
+const fixtures = await startFixtureServer(fileURLToPath(new URL("../../src/core/sources/fixtures/webnovel-vn", import.meta.url)));
+const env = {
+  ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake", N2A_FFMPEG: ffmpegStatic, N2A_FFPROBE: ffprobeStatic.path,
+  N2A_E2E: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: fixtures.base, N2A_SOURCE_MIN_GAP_MS: "20",
+};
 delete env.N2A_LIBRARY;
 const t = await import(pathToFileURL(resolve(libToolsFile)).href);
 const lib = join(dir, "lib");
@@ -75,8 +82,14 @@ try {
   const uiSlug = (await t.status(lib, undefined, env)).stories.find((s) => s.name === "Truyện giao diện")?.slug;
   const uiThumb = uiSlug && (await t.showStory(lib, uiSlug, env)).thumbnail;
   ok(!!uiThumb && existsSync(join(lib, uiSlug, uiThumb)), `truyện tạo trong app đóng gói có thumbnail tự tạo bằng font của app: ${uiThumb}`);
+
+  // Discover: the packaged app reads the source's page (suggestions) through its bundled HTML parser.
+  await page.getByRole("navigation").getByRole("button", { name: /^Discover/ }).click();
+  const rows = await page.getByText("Bảng xếp hạng", { exact: false }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  ok(rows, "Discover trong bản đóng gói đọc được đề xuất từ nguồn (node-html-parser có trong gói)");
 } finally {
   await app?.close().catch(() => {});
+  await fixtures.close();
 }
 if (failed) { console.error(`packaged e2e: ${failed} bước hỏng`); process.exit(1); }
 console.log("packaged e2e OK");

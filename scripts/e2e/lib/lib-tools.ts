@@ -1,8 +1,10 @@
 // Thin calls into core/library for the smoke test and the e2e scripts (replaces the old CLI).
 // Every function opens the library, does one thing and closes it.
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type LibraryOptions, openLibrary, registerLibrary, runQueue, type RunSummary } from "../../../src/core/library/index";
+import { createDbAtStep } from "../../../src/core/library/store";
 import { resolveFfmpeg } from "../../../src/core/media/ffmpeg";
 import { getProvider } from "../../../src/core/providers/index";
 
@@ -53,4 +55,25 @@ export function setSettings(lib: string, p: { autoJob?: boolean; workKeepHours?:
 
 export function createJob(lib: string, p: { story?: string; chapters?: number[]; missing?: boolean; range?: { from: number; to: number } }, env: Env) {
   return withLibrary(lib, env, (l) => l.createJob(p));
+}
+
+/** A library folder as the phase-5 n2a left it (schema 9) with one story and one chapter that has audio; closed. */
+export function makeV9Library(root: string): void {
+  mkdirSync(root, { recursive: true });
+  const db = createDbAtStep(join(root, "library.db"), 1, false);
+  try {
+    db.run("INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, sort_order, created_at) VALUES ('t', 'Truyện', 'https://example.test/t/', 'thumbnail.png', 1, 1, 1)");
+    db.run("INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, audio_file) VALUES (1, 1, 'Một', 'abc', 1, 1, '00001 - Một')");
+  } finally {
+    db.close();
+  }
+}
+
+/** Opens the library (this migrates an older one) and reads back what the v9 -> v10 check needs. */
+export function v10Facts(lib: string, env: Env) {
+  return withLibrary(lib, env, (l) => ({
+    userVersion: Number(l.db.get("PRAGMA user_version")!.user_version),
+    story: l.db.get("SELECT slug, name, source_url, source, toc_done FROM stories"),
+    chapter: l.db.get("SELECT title, text_hash, audio_file, fetch_state FROM chapters"),
+  }));
 }

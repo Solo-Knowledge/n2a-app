@@ -12,8 +12,8 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 6a (đưa truyện từ nguồn vào thư viện: có spec và plan, chưa làm) |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18) |
+| **Giai đoạn đang làm** | 6b (giữ truyện khớp với nguồn: chưa có spec) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Không có |
@@ -111,7 +111,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 4 | **Bỏ CLI** | ✅ Xong |
 | 3c' | Đóng 3c (rút gọn): bộ cài trên Windows | ✅ Xong (kiểm bằng CI `windows-latest`) |
 | 5 | Audio theo chương | ✅ Xong (PR #18) |
-| 6a | Discover + nguồn webnovel.vn: đưa truyện vào thư viện | ⬜ |
+| 6a | Discover + nguồn webnovel.vn: đưa truyện vào thư viện | ✅ Xong (2026-12-14) |
 | 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ⬜ |
 | 7 | Video ghép | ⬜ |
 
@@ -163,13 +163,14 @@ Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-5-audio-theo-chuong-d
 ### Giai đoạn 6a — Discover và nguồn webnovel.vn: đưa truyện vào thư viện
 Spec / plan: [spec](superpowers/specs/2026-12-13-giai-doan-6a-discover-design.md) · [plan](superpowers/plans/2026-12-13-giai-doan-6a-discover.md) · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)
 - [x] Viết spec và plan (2026-12-13)
-- [ ] Schema 10: migration thật từ 9 (thư viện giai đoạn 5 phải được giữ khi cài đè, không bị từ chối)
-- [ ] `src/core/sources/`: giao diện nguồn, HTTP lịch sự (user-agent `n2a`, `robots.txt`, giới hạn số lượt cùng lúc, lùi lại khi bị từ chối)
-- [ ] Nguồn `webnovel-vn`: đề xuất, tìm kiếm, thông tin truyện, mục lục nhiều trang, nội dung chương, nhận diện chương khoá, lọc rác; fixture HTML đã thay nội dung
-- [ ] Tab Discover: các hàng đề xuất, tìm kiếm trên mọi nguồn, chi tiết truyện, lưu vào thư viện; bật/tắt nguồn trong Cài đặt
-- [ ] Hàng chờ tải chương (tách khỏi hàng chờ TTS, làm tiếp được, kiểm nội dung trước khi nhận)
-- [ ] Trạng thái chương: chưa tải, đang tải, bị khoá, lỗi tải (thử lại)
-- [ ] Job theo khoảng chạy được với truyện hàng nghìn chương (`chapterStatus` dùng chung `keys`, việc để lại từ PR #18)
+- [x] Schema 10: migration thật từ 9 (thư viện giai đoạn 5 phải được giữ khi cài đè, không bị từ chối) (2026-12-14)
+- [x] `src/core/sources/`: giao diện nguồn, HTTP lịch sự (user-agent `n2a`, `robots.txt`, giới hạn số lượt cùng lúc, lùi lại khi bị từ chối) (2026-12-14)
+- [x] Nguồn `webnovel-vn`: đề xuất, tìm kiếm, thông tin truyện, mục lục nhiều trang, nội dung chương, nhận diện chương khoá, lọc rác; fixture HTML đã thay nội dung (2026-12-14)
+- [x] Tab Discover: các hàng đề xuất, tìm kiếm trên mọi nguồn, chi tiết truyện, lưu vào thư viện; bật/tắt nguồn trong Cài đặt (2026-12-14)
+- [x] Hàng chờ tải chương (tách khỏi hàng chờ TTS, làm tiếp được, kiểm nội dung trước khi nhận) (2026-12-14)
+- [x] Trạng thái chương: chưa tải, đang tải, bị khoá, lỗi tải (thử lại) (2026-12-14)
+- [x] Job theo khoảng chạy được với truyện hàng nghìn chương (`chapterStatus` dùng chung `keys`, việc để lại từ PR #18) (2026-12-14)
+- [x] E2e `scripts/e2e/flows/discover.mjs` (máy chủ giả `scripts/e2e/lib/fixture-server.mjs`), smoke nâng schema 9 → 10, `packaged.mjs` kiểm `discoverSuggestions` (2026-12-14)
 
 ### Giai đoạn 6b — Giữ truyện khớp với nguồn
 Spec / plan: *chưa có* · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Phụ thuộc: 6a
@@ -220,6 +221,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-04 | Review tổng hợp, sửa trong 4 đợt; giữ cache giọng đọc; xuất/nhập cài đặt |
 | 2026-12-13 | **Bỏ CLI và crawler.** Thêm tab Discover (nguồn webnovel.vn, chỉ chương miễn phí). Mỗi chương ra `.mp3` + `.srt`. Video ghép thành bước riêng. Không chuyển đổi thư viện cũ ([định hướng mới](superpowers/specs/2026-12-13-dinh-huong-moi-design.md)) |
 | 2026-12-13 | Chia giai đoạn 6 thành 6a (đưa truyện vào thư viện) và 6b (chương mới, đồng bộ) |
+| 2026-12-14 | Xong 6a: tab Discover, nguồn webnovel.vn (chỉ chương miễn phí), hàng chờ tải chương, schema 10 |
 
 ## 7. Tài liệu
 
