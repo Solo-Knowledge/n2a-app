@@ -2,8 +2,9 @@
 import { SourceNotFound, SourceTransient } from "../sources/errors";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
 import { acceptChapterText, drainPending, isStop, LOCKED_STREAK, type RunOptions, storyExists } from "./downloads";
+import { InputError } from "./errors";
 import { normalizeStoredText, type Library } from "./library";
-import { AUTO_AUDIO_CAP } from "./source-sync";
+import { AUTO_AUDIO_CAP, type SyncDecision } from "./source-sync";
 
 export type CheckSummary = { added: number; addedLocked: number; unlocked: number; retitled: number; gone: number; back: number; reordered: boolean; queued: number; skippedAudio: number };
 export type SyncSummary = { total: number; updated: number; outdatedAudio: number; conflicts: number; same: number; locked: number; failed: number };
@@ -125,4 +126,78 @@ export async function checkStory(
     }
     throw e;
   }
+}
+
+/**
+ * Content sync: for each `sync_wanted` chapter in position order, reads the page and applies it by the sync table
+ * (`Library.applyToc`-style conditional writes, never over an edit made meanwhile). Locked, missing or unacceptable
+ * pages keep the text. An abort keeps the flag of the chapters not done; a deleted story writes nothing.
+ */
+export async function syncStory(
+  lib: Library,
+  source: Source,
+  story: { storyId: number; slug: string },
+  ctx: SourceCtx,
+  o: Pick<RunOptions, "signal" | "onEvent">,
+): Promise<void> {
+  const { storyId, slug } = story;
+  const gone = () => o.signal.aborted || !storyExists(lib, storyId);
+  const total = lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND sync_wanted = 1 AND fetch_state IS NULL AND source_url IS NOT NULL", storyId)!.n as number;
+  const sum: SyncSummary = { total, updated: 0, outdatedAudio: 0, conflicts: 0, same: 0, locked: 0, failed: 0 };
+  let done = 0;
+  try {
+    for (;;) {
+      if (gone()) return;
+      const ch = lib.nextSyncChapter(storyId);
+      if (!ch) break;
+      let verdict: "locked" | "failed" | SyncDecision | "skipped";
+      try {
+        const r = await source.chapter(ch.sourceUrl, ctx);
+        if (gone()) return;
+        if (r.kind === "locked") verdict = "locked";
+        else {
+          const text = normalizeStoredText(r.text);
+          if (acceptChapterText(text)) verdict = "failed";
+          else {
+            const hadAudio = lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", ch.id)?.audio_file != null;
+            verdict = await lib.applySyncedText(ch.id, text, ch.textHash);
+            if (verdict === "update" && hadAudio) sum.outdatedAudio++;
+          }
+        }
+      } catch (e) {
+        if (gone()) return;
+        if (e instanceof SourceNotFound || e instanceof SourceTransient) verdict = "failed";
+        else throw e;
+      }
+      if (gone()) return;
+      if (verdict === "locked") sum.locked++;
+      else if (verdict === "failed") sum.failed++;
+      else if (verdict === "update") sum.updated++;
+      else if (verdict === "conflict") sum.conflicts++;
+      else if (verdict === "same" || verdict === "kept-edit") sum.same++;
+      lib.clearSyncWanted(ch.id);
+      o.onEvent({ type: "sync-chapter", slug, done: ++done, total });
+    }
+    o.onEvent({ type: "sync-done", slug, summary: sum });
+  } catch (e) {
+    if (gone()) return;
+    if (isStop(e)) {
+      lib.setStoryFetchError(storyId, (e as Error).message);
+      o.onEvent({ type: "story-error", slug, message: (e as Error).message });
+      return;
+    }
+    throw e;
+  }
+}
+
+/** "Dùng bản từ nguồn": one interactive read, then the source text replaces the chapter's. */
+export async function takeFromSource(lib: Library, source: Source, chapterId: number, ctx: SourceCtx): Promise<void> {
+  const ch = lib.chapterRow(chapterId);
+  if (!ch.source_url) throw new InputError("Chương này không lấy từ nguồn.");
+  const r = await source.chapter(ch.source_url as string, ctx);
+  if (r.kind === "locked") throw new InputError("Chương này nay bị khoá ở nguồn, không lấy được bản nguồn.");
+  const text = normalizeStoredText(r.text);
+  const why = acceptChapterText(text);
+  if (why) throw new InputError(why);
+  await lib.replaceWithSource(chapterId, text);
 }

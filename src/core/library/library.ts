@@ -18,7 +18,7 @@ import {
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import type { TocEntry } from "../sources/types";
-import { AUTO_AUDIO_CAP, type KnownChapter, planTocApply, tocTrustProblem } from "./source-sync";
+import { AUTO_AUDIO_CAP, type KnownChapter, planTocApply, type SyncDecision, syncDecision, tocTrustProblem } from "./source-sync";
 import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
@@ -1129,6 +1129,119 @@ export class Library {
 
   markTocDone(storyId: number): void {
     this.db.run("UPDATE stories SET toc_done = 1 WHERE id = ?", storyId);
+  }
+
+  /** Chapters a content sync may touch: from the source, with text, still listed, in the (optional) position range. */
+  syncTargets(slug: string, range?: { from: number; to: number }): number[] {
+    const s = this.storyRow(slug);
+    let from = 1;
+    let to = Number.MAX_SAFE_INTEGER;
+    if (range) {
+      const n = this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", s.id)!.n as number;
+      if (!Number.isInteger(range.from) || !Number.isInteger(range.to) || range.from < 1 || range.from > range.to || range.to > n) {
+        throw new InputError(`Khoảng chương phải từ 1 đến ${n}.`);
+      }
+      ({ from, to } = range);
+    }
+    return this.db
+      .all(
+        "SELECT id FROM chapters WHERE story_id = ? AND source_url IS NOT NULL AND fetch_state IS NULL AND gone_at IS NULL AND position BETWEEN ? AND ? ORDER BY position",
+        s.id, from, to,
+      )
+      .map((r) => r.id as number);
+  }
+
+  /** The count and a time estimate (one request a second per host) shown before a sync. */
+  previewSync(slug: string, range?: { from: number; to: number }): { chapters: number; seconds: number } {
+    const chapters = this.syncTargets(slug, range).length;
+    return { chapters, seconds: chapters };
+  }
+
+  requestSync(slug: string, range?: { from: number; to: number }): number {
+    const ids = this.syncTargets(slug, range);
+    this.db.tx(() => {
+      for (const id of ids) this.db.run("UPDATE chapters SET sync_wanted = 1 WHERE id = ?", id);
+    });
+    return ids.length;
+  }
+
+  nextSyncChapter(storyId: number): { id: number; sourceUrl: string; textHash: string; sourceHash: string | null } | null {
+    const r = this.db.get(
+      "SELECT id, source_url, text_hash, source_hash FROM chapters WHERE story_id = ? AND sync_wanted = 1 AND fetch_state IS NULL AND source_url IS NOT NULL ORDER BY position LIMIT 1",
+      storyId,
+    );
+    return r ? { id: r.id as number, sourceUrl: r.source_url as string, textHash: r.text_hash as string, sourceHash: (r.source_hash as string | null) ?? null } : null;
+  }
+
+  clearSyncWanted(chapterId: number): void {
+    this.db.run("UPDATE chapters SET sync_wanted = 0 WHERE id = ?", chapterId);
+  }
+
+  /**
+   * Applies source text (already normalized) to a chapter by the sync table. Every write is conditional on the
+   * `text_hash` the caller read, so an edit made meanwhile is never overwritten: then (or when the chapter or its story
+   * is gone) the answer is "skipped". Audio is never regenerated: a changed text only makes the audio outdated.
+   */
+  async applySyncedText(chapterId: number, text: string, expectedTextHash: string): Promise<SyncDecision | "skipped"> {
+    const ch = this.db.get("SELECT id, story_id, text_hash, source_hash FROM chapters WHERE id = ? AND fetch_state IS NULL", chapterId);
+    const story = ch && this.db.get("SELECT slug FROM stories WHERE id = ?", ch.story_id);
+    if (!ch || !story || ch.text_hash !== expectedTextHash) return "skipped";
+    const h = sha256(text);
+    const decision = syncDecision(h, ch.text_hash as string, (ch.source_hash as string | null) ?? null);
+    const cond = "WHERE id = ? AND text_hash = ? AND fetch_state IS NULL";
+    if (decision === "same") {
+      return this.db.run(`UPDATE chapters SET source_hash = ?, conflict_hash = NULL ${cond}`, h, chapterId, expectedTextHash).changes ? decision : "skipped";
+    }
+    if (decision === "kept-edit") {
+      return this.db.run(`UPDATE chapters SET conflict_hash = NULL ${cond}`, chapterId, expectedTextHash).changes ? decision : "skipped";
+    }
+    if (decision === "conflict") {
+      return this.db.run(`UPDATE chapters SET conflict_hash = ? ${cond}`, h, chapterId, expectedTextHash).changes ? decision : "skipped";
+    }
+    // update: the row first (conditional), then the file; a failed rename puts the row back.
+    const slug = story.slug as string;
+    const dir = join(this.storyDir(slug), "text");
+    const tmp = join(dir, `.new-${randomUUID()}.txt`);
+    try {
+      await writeFile(tmp, text, "utf8"); // no mkdir: a story folder that is gone stays gone
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return "skipped";
+      throw e;
+    }
+    const changed = this.db.run(
+      `UPDATE chapters SET text_hash = ?, source_hash = ?, conflict_hash = NULL, updated_at = ? ${cond}`,
+      h, h, this.now(), chapterId, expectedTextHash,
+    ).changes;
+    if (!changed) {
+      await this.doRm(tmp).catch(() => {});
+      return "skipped";
+    }
+    try {
+      await this.doRename(tmp, this.textPath(slug, chapterId));
+    } catch (e) {
+      await this.doRm(tmp).catch(() => {});
+      this.db.run("UPDATE chapters SET text_hash = ?, source_hash = ? WHERE id = ? AND text_hash = ?", expectedTextHash, ch.source_hash, chapterId, h);
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return "skipped";
+      throw e;
+    }
+    return "update";
+  }
+
+  /** "Giữ bản của tôi": the source's current version counts as seen. */
+  resolveConflict(chapterId: number, _choice: "mine"): void {
+    this.db.run("UPDATE chapters SET source_hash = conflict_hash, conflict_hash = NULL WHERE id = ? AND conflict_hash IS NOT NULL", chapterId);
+  }
+
+  /** "Dùng bản từ nguồn": overwrites the text with the source's (already normalized) and clears the conflict. */
+  async replaceWithSource(chapterId: number, text: string): Promise<void> {
+    const ch = this.chapterRow(chapterId);
+    const story = this.storyById(ch.story_id);
+    const hash = sha256(text);
+    await this.writeText(story.slug, chapterId, text);
+    this.db.run(
+      "UPDATE chapters SET text_hash = ?, source_hash = ?, conflict_hash = NULL, fetch_state = NULL, fetch_error = NULL, updated_at = ? WHERE id = ?",
+      hash, hash, this.now(), chapterId,
+    );
   }
 
   /**
