@@ -1711,11 +1711,14 @@ export class Library {
   jobItems(id: number, q: { filter: JobItemFilter; page: number; size: number }) {
     const size = checkPageSize(q.size);
     const { items, ...job } = this.getJob(id);
+    const byStatus: Record<string, number> = {};
+    for (const i of items) byStatus[i.status] = (byStatus[i.status] ?? 0) + 1;
     const matches = { all: () => true, failed: (i: (typeof items)[number]) => i.status === "loi", open: (i: (typeof items)[number]) => i.status !== "xong" };
     const p = paginate(items.filter(matches[q.filter]), q.page, size);
     return {
       ...this.jobLabels([job])[0]!,
       counts: { all: items.length, failed: items.filter(matches.failed).length, open: items.filter(matches.open).length },
+      byStatus,
       page: p.page,
       pages: p.pages,
       size,

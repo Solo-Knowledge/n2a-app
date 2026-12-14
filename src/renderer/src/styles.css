@@ -172,21 +172,32 @@ main.story { height: 100%; display: flex; flex-direction: column; gap: 10px; }
 .drawer-empty { display: grid; gap: 8px; justify-items: center; text-align: center; padding: 32px 0; }
 
 /* ---- job ---- */
-.jobs-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
-.job-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.job-item { display: grid; gap: 6px; width: 100%; padding: 10px 12px; border-radius: 12px; text-align: left; justify-content: stretch; }
-.job-item[aria-current="true"] { background: var(--sel); border-color: var(--accent); }
-.job-item-top { display: flex; gap: 8px; align-items: center; }
-.job-item-sub { font-size: 12px; overflow-wrap: anywhere; }
+.jobs-screen { display: flex; flex-direction: column; gap: 14px; }
+.section-title { margin: 6px 0 -4px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.rows { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.rows > li { border-bottom: 1px solid var(--line); }
+.rows > li:last-child { border-bottom: 0; }
+.download-row { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; width: 100%; justify-content: flex-start; text-align: left; border: 0; border-radius: 0; background: none; padding: 9px 14px; font-size: 12px; }
+.download-row strong { font-size: 13.5px; font-weight: 500; }
+.download-row .progress { width: 120px; }
+.jobs-layout { display: grid; grid-template-columns: minmax(230px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.job-list-box { display: grid; gap: 8px; }
+.job-item { display: grid; gap: 4px; width: 100%; padding: 10px 14px; text-align: left; justify-content: stretch; border: 0; border-radius: 0; background: none; }
+.job-item[aria-current="true"] { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.job-item-top { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.job-item-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; margin-right: auto; font-weight: 600; color: var(--strong); }
+.job-item-sub { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; color: var(--muted); font-weight: 400; }
+.job-detail { display: flex; flex-direction: column; gap: 10px; }
+.job-detail p { margin: 0; overflow-wrap: anywhere; }
 .job-detail-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .job-detail-head h2 { margin: 0; }
-.job-summary { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; margin: 10px 0; }
-.job-items { list-style: none; margin: 0; padding: 0; }
-.job-items li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.job-detail .filter-tabs { align-self: flex-start; }
+.job-items li { display: grid; grid-template-columns: 3em minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 8px 12px; min-height: 40px; }
 .job-item-title { display: grid; min-width: 0; overflow-wrap: anywhere; }
-.job-item-progress { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; font-size: 12px; }
-.job-item-progress .progress { flex: 1; max-width: 240px; }
-.job-item-note { grid-column: 1 / -1; font-size: 12px; overflow-wrap: anywhere; }
+.job-item-title span { font-size: 12px; }
+.job-item-progress { display: inline-flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.job-item-progress .progress { width: 100px; }
+.job-item-note { grid-column: 2 / -1; font-size: 12px; overflow-wrap: anywhere; }
 
 /* ---- hộp thoại và form ---- */
 .form { display: grid; gap: 10px; }
@@ -272,11 +283,6 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .source-line { margin: 6px 0 0; font-size: 13px; overflow-wrap: anywhere; }
 .fetch-alert { display: flex; gap: 10px; align-items: center; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 10px; background: rgb(245 158 11 / .08); }
 .fetch-alert > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.downloads-block { margin: 0 0 16px; padding: 8px 0; }
-.downloads-block h2 { margin: 0; padding: 0 12px 6px; font-size: 14px; }
-.downloads-block ul { list-style: none; margin: 0; padding: 0; }
-.downloads-block li button { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; width: 100%; text-align: left; padding: 8px 12px; background: none; border: 0; }
-.downloads-block .grow { flex: 1; }
 .source-tag { margin-left: 6px; font-size: 11px; }
 
 /* ---- kit dùng chung: khung đầu, thanh đoạn, bộ lọc, chấm trạng thái, thanh trang, ngăn phải, menu ---- */

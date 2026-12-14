@@ -245,6 +245,29 @@ try {
     await buttonsInside("Truyện (có lỗi job dài)");
   });
 
+  await check("Màn Job: tên truyện, lọc job, phân trang chương của job", async () => {
+    const db = new DatabaseSync(join(lib, "library.db"));
+    try {
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.prepare("UPDATE jobs SET status = 'xong-co-loi' WHERE id = (SELECT job_id FROM job_items WHERE status = 'loi' LIMIT 1)").run();
+    } finally {
+      db.close();
+    }
+    await nav.getByRole("button", { name: /^Job/ }).click();
+    const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) });
+    await tab("Đang hoạt động").waitFor();
+    await tab("Tất cả").first().click();
+    await page.locator(".job-item", { hasText: "Truyện thử" }).first().waitFor({ timeout: 10_000 });
+    await tab("Xong").click();
+    await page.getByText("Không có job nào trong mục này.").waitFor({ timeout: 10_000 });
+    await tab("Có lỗi").click();
+    await page.waitForFunction(() => document.querySelectorAll(".job-item").length === 1, null, { timeout: 10_000 });
+    await page.locator(".job-item").first().click();
+    await page.getByText("Hiển thị 1–").waitFor();
+    await noHScroll("Job (chi tiết)");
+    await buttonsInside("Job (chi tiết)");
+  });
+
   // Thả file vào popup sửa truyện không được thêm chương (SD-01): chỗ trống của popup, và ảnh thả vào ô ảnh.
   await check("Sửa truyện: thả file vào popup không thêm chương và không báo gì", async () => {
     await openStory();

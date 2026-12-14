@@ -28,7 +28,6 @@ import {
   importDefaultChecked,
   importNeedKeyLabels,
   jobCounts,
-  jobsHeadline,
   nameLookup,
   parseExtra,
   parseVoices,
@@ -65,11 +64,6 @@ test("cardFacts", () => {
   expect(cardFacts({ slug: "a", chapters: 58, withAudio: 42, outdated: 1 }, "a")).toEqual({ ratio: 42 / 58, full: false, running: true });
   expect(cardFacts({ slug: "b", chapters: 30, withAudio: 30, outdated: 0 }, null)).toEqual({ ratio: 1, full: true, running: false });
   expect(cardFacts({ slug: "c", chapters: 0, withAudio: 0, outdated: 0 }, "a")).toEqual({ ratio: 0, full: false, running: false });
-});
-test("jobsHeadline", () => {
-  expect(jobsHeadline([{ status: "dang-chay" }, { status: "cho" }, { status: "xong" }])).toBe("1 đang chạy, 1 đang chờ");
-  expect(jobsHeadline([{ status: "cho" }, { status: "cho" }])).toBe("2 đang chờ");
-  expect(jobsHeadline([{ status: "xong" }])).toBe("");
 });
 test("jobCounts", () => {
   expect(jobCounts({ items: { xong: 9, loi: 1 } })).toEqual({ done: 9, failed: 1, total: 10, ratio: 0.9 });

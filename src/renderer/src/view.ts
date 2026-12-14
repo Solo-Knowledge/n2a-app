@@ -61,8 +61,6 @@ export const JOB_STATUS: Record<string, string> = {
   "da-huy": "đã huỷ",
 };
 export const ITEM_STATUS: Record<string, string> = { cho: "chờ", "dang-lam": "đang làm", xong: "xong", loi: "lỗi", "bo-qua": "bỏ qua" };
-export const JOB_TONE: Record<string, Tone> = { cho: "none", "dang-chay": "run", "tam-dung": "warn", xong: "ok", "xong-co-loi": "err", "da-huy": "none" };
-export const ITEM_TONE: Record<string, Tone> = { cho: "none", "dang-lam": "run", xong: "ok", loi: "err", "bo-qua": "warn" };
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
 
@@ -85,12 +83,6 @@ export function voiceCacheBadge(c: { voiceCache: string; voiceCacheExpiresAt: nu
 
 export function cardFacts(s: { slug: string; chapters: number; withAudio: number; outdated: number }, runningSlug: string | null) {
   return { ratio: ratio(s.withAudio, s.chapters), full: s.chapters > 0 && s.withAudio === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
-}
-
-export function jobsHeadline(jobs: { status: string }[]): string {
-  const running = jobs.filter((j) => j.status === "dang-chay").length;
-  const waiting = jobs.filter((j) => j.status === "cho").length;
-  return [running && `${running} đang chạy`, waiting && `${waiting} đang chờ`].filter(Boolean).join(", ");
 }
 
 export function jobCounts(j: { items: Record<string, number> }) {

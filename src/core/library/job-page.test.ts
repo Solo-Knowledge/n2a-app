@@ -69,6 +69,7 @@ describe("Library.jobPage and jobItems", () => {
     c.lib.db.run("UPDATE job_items SET status = 'xong' WHERE job_id = ? AND chapter_id = ?", id, ids[2]!);
     const all = c.lib.jobItems(id, { filter: "all", page: 2, size: 50 });
     expect(all).toMatchObject({ id, counts: { all: 60, failed: 2, open: 59 }, page: 2, pages: 2, total: 60, scope: "ch. 1–60", stories: [{ slug, name: "Truyện thử" }] });
+    expect(all.byStatus).toEqual({ loi: 2, xong: 1, cho: 57 });
     expect(all.items).toHaveLength(10);
     expect(all.items[0]).toEqual(c.lib.getJob(id).items[50]);
     expect(c.lib.jobItems(id, { filter: "failed", page: 1, size: 50 }).items.map((x) => x.position)).toEqual([1, 2]);
