@@ -1662,12 +1662,26 @@ describe("assets", () => {
 
   test("closing the library aborts asset prep and awaits it", async () => {
     await ready();
-    const src = join(dir, "clip.mp4");
-    await makeMedia(await getTools(), src, { seconds: 2 });
-    videoPick = [src];
-    await call("addAssets", "video");
-    await ctl.stopAssetPrep();
-    expect((ctl as any).assetPrep).toBeNull();
-    await ctl.shutdown();
+    const lib = (ctl as any).library as Library;
+    const assets = await import("../core/library/assets");
+    let signal: AbortSignal | undefined;
+    let settled = false;
+    const spy = vi.spyOn(assets, "runAssetPrep").mockImplementation(async (_l, o) => {
+      signal = o.signal;
+      await new Promise<void>((r) => o.signal?.addEventListener("abort", () => r()));
+      await new Promise((r) => setTimeout(r, 100));
+      settled = true;
+    });
+    try {
+      ctl.scheduleAssetPrep(lib);
+      await until(() => signal !== undefined);
+      expect(signal!.aborted).toBe(false);
+      await ctl.stopAssetPrep();
+      expect(signal!.aborted).toBe(true);
+      expect(settled).toBe(true);
+      expect((ctl as any).assetPrep).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

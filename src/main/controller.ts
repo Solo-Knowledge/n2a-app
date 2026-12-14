@@ -154,7 +154,6 @@ export class Controller {
       await this.stopWorker();
       await this.stopSweep();
       await this.stopAssetPrep();
-    await this.stopAssetPrep();
       await this.stopDownloads();
       this.library?.close();
       this.library = null;
@@ -211,7 +210,6 @@ export class Controller {
       await this.stopWorker();
       await this.stopSweep();
       await this.stopAssetPrep();
-    await this.stopAssetPrep();
       await this.stopDownloads();
       this.library?.close();
       this.library = library;
@@ -380,6 +378,7 @@ export class Controller {
    * another pass after it. Closing or replacing the library aborts the run and waits for it (`stopAssetPrep`).
    */
   scheduleAssetPrep(lib: Library): void {
+    if (this.closing || this.library !== lib) return;
     const cur = this.assetPrep;
     if (cur?.lib === lib) {
       cur.again = true;
@@ -388,21 +387,27 @@ export class Controller {
     const ac = new AbortController();
     const rec: { lib: Library; ctl: AbortController; again: boolean; done: Promise<void> } = { lib, ctl: ac, again: false, done: Promise.resolve() };
     rec.done = (async () => {
-      await new Promise<void>((r) => setImmediate(r));
-      do {
-        rec.again = false;
-        if (ac.signal.aborted) return;
-        try {
-          const tools = this.deps.libraryOptions().tools;
-          if (!tools) return;
-          await runAssetPrep(lib, { tools: await tools(), signal: ac.signal, onEvent: (event) => this.deps.emit({ type: "assets", event }) });
-        } catch (e) {
-          console.warn(`Không chuẩn hoá được tài nguyên: ${(e as Error)?.message ?? e}`);
-        }
-      } while (rec.again && !ac.signal.aborted);
-    })().finally(() => {
-      if (this.assetPrep === rec) this.assetPrep = null;
-    });
+      try {
+        await new Promise<void>((r) => setImmediate(r));
+        do {
+          rec.again = false;
+          if (ac.signal.aborted) return;
+          try {
+            const tools = this.deps.libraryOptions().tools;
+            if (!tools) {
+              console.warn("Không chuẩn hoá được tài nguyên: chưa cấu hình ffmpeg.");
+              return;
+            }
+            await runAssetPrep(lib, { tools: await tools(), signal: ac.signal, onEvent: (event) => this.deps.emit({ type: "assets", event }) });
+          } catch (e) {
+            console.warn(`Không chuẩn hoá được tài nguyên: ${(e as Error)?.message ?? e}`);
+          }
+        } while (rec.again && !ac.signal.aborted);
+      } finally {
+        // Same synchronous step as the last `again` check: a schedule call can never see a finished run.
+        if (this.assetPrep === rec) this.assetPrep = null;
+      }
+    })();
     this.assetPrep = rec;
   }
 
