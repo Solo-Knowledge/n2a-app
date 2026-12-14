@@ -109,7 +109,7 @@ export function JobsScreen({ selected, select, openStory }: { selected: number |
   const headline = jobs ? jobsHeadline(jobs) : "";
   return (
     <main>
-      <div className="page-head">
+      <div className="screen-head">
         <h1>Job</h1>
         {headline && <span className="muted">· {headline}</span>}
       </div>

@@ -1,3 +1,4 @@
+import type { StoryChapter } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
@@ -468,4 +469,65 @@ export function searchState(results: Record<string, SearchResult>): { blocks: Se
   const loading = blocks.some((b) => b.kind === "loading");
   const found = blocks.reduce((n, b) => n + b.items.length, 0);
   return { blocks, loading, found, nothing: blocks.length > 0 && !loading && found === 0 && blocks.every((b) => b.kind === "empty") };
+}
+
+// ---- redesigned screens: paging, status dots ----
+
+/** The page numbers of the pager: the first, the last, two on each side of `page`, "…" over a gap. */
+export function pageButtons(page: number, pages: number): (number | "…")[] {
+  const out: (number | "…")[] = [];
+  let last = 0;
+  for (let p = 1; p <= pages; p++) {
+    if (p !== 1 && p !== pages && Math.abs(p - page) > 2) continue;
+    if (p - last > 1) out.push("…");
+    out.push(p);
+    last = p;
+  }
+  return out;
+}
+
+/** What "Đến chương #" goes to; null for anything but a whole chapter number of the story. */
+export function jumpTarget(input: string, total: number, size: number): { position: number; page: number } | null {
+  const text = input.trim();
+  const position = /^\d+$/.test(text) ? Number(text) : 0;
+  return position >= 1 && position <= total ? { position, page: Math.ceil(position / size) } : null;
+}
+
+export type DotTone = "ok" | "warn" | "run" | "err" | "lock" | "none";
+export type ChapterStatusView = { tone: DotTone; text: string; action?: "redo" | "retry-tts" | "retry-fetch" | "open-job" };
+
+const clockTime = (seconds: number) => {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** The quiet status of a chapter row; null = nothing to say (has text, no audio, no job). */
+export function statusOf(c: StoryChapter & { selectable: boolean }, downloadingId: number | null): ChapterStatusView | null {
+  if (c.fetch === "bi-khoa") return { tone: "lock", text: "Bị khoá" };
+  if (c.fetch === "loi-tai") return { tone: "err", text: "Lỗi tải", action: "retry-fetch" };
+  if (c.fetch === "chua-tai") return c.id === downloadingId ? { tone: "run", text: "Đang tải" } : { tone: "none", text: "Chưa tải" };
+  if (c.job?.status === "cho") return { tone: "run", text: `Chờ ở job #${c.job.jobId}`, action: "open-job" };
+  if (c.job?.status === "dang-lam") return { tone: "run", text: `Đang tạo · đoạn ${c.job.done}/${c.job.total}`, action: "open-job" };
+  if (c.job?.status === "loi") return { tone: "err", text: "Lỗi TTS", action: "retry-tts" };
+  if (c.state === "lech") return { tone: "warn", text: `Lệch ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}`, action: "redo" };
+  if (c.state === "mat-file") return { tone: "warn", text: "Mất file audio", action: "redo" };
+  if (c.state === "co-audio") return { tone: "ok", text: c.durationS === null ? "Có audio" : `Có audio · ${clockTime(c.durationS)}` };
+  return null;
+}
+
+/** The stories of a job, in one line. */
+export function storiesLabel(stories: { name: string }[]): string {
+  if (stories.length === 0) return "(truyện đã xoá)";
+  return stories.length === 1 ? stories[0]!.name : `${stories[0]!.name} và ${stories.length - 1} truyện khác`;
+}
+
+/** On how many pages the ticked chapters are (`positions`: id → position of those seen); 0 when one was never seen. */
+export function selectionPages(ids: Set<number>, positions: Map<number, number>, size: number): number {
+  const pages = new Set<number>();
+  for (const id of ids) {
+    const position = positions.get(id);
+    if (position === undefined) return 0;
+    pages.add(Math.ceil(position / size));
+  }
+  return pages.size;
 }

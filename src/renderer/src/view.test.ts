@@ -51,6 +51,11 @@ import {
   rangeToggle,
   rangeJobPreview,
   jobCreatedMessage,
+  pageButtons,
+  jumpTarget,
+  statusOf,
+  storiesLabel,
+  selectionPages,
 } from "./view";
 
 test("chapterBadge", () => {
@@ -462,4 +467,56 @@ test("shift+click range skips chapters without text", () => {
   const order = selectableOrder(chapters);
   expect(order).toEqual([1, 3, 5]);
   expect([...rangeToggle(new Set(), order, 1, 5)].sort()).toEqual([1, 3, 5]);
+});
+
+test("pageButtons keeps the first, the last and two on each side of the current page", () => {
+  expect(pageButtons(4, 73)).toEqual([1, 2, 3, 4, 5, 6, "…", 73]);
+  expect(pageButtons(1, 1)).toEqual([1]);
+  expect(pageButtons(37, 73)).toEqual([1, "…", 35, 36, 37, 38, 39, "…", 73]);
+  expect(pageButtons(2, 3)).toEqual([1, 2, 3]);
+});
+
+test("jumpTarget takes a whole chapter number of the story and finds its page", () => {
+  expect(jumpTarget("350", 3635, 50)).toEqual({ position: 350, page: 7 });
+  expect(jumpTarget(" 51 ", 3635, 50)).toEqual({ position: 51, page: 2 });
+  for (const bad of ["0", "abc", "", "4000", "1.5", "-2"]) expect(jumpTarget(bad, 3635, 50), bad).toBeNull();
+});
+
+describe("statusOf", () => {
+  const base = { id: 1, state: "chua-co-audio", reasons: [] as string[], fetch: null, durationS: null, job: null };
+  const of = (o: object, downloading: number | null = null) => statusOf({ ...base, ...o } as never, downloading);
+  test("a chapter with text, no audio and no job says nothing", () => expect(of({})).toBeNull());
+  test("audio states", () => {
+    expect(of({ state: "co-audio", durationS: 754.6 })).toEqual({ tone: "ok", text: "Có audio · 12:35" });
+    expect(of({ state: "co-audio" })).toEqual({ tone: "ok", text: "Có audio" });
+    expect(of({ state: "lech", reasons: ["noi-dung"] })).toEqual({ tone: "warn", text: "Lệch nội dung", action: "redo" });
+    expect(of({ state: "lech", reasons: ["noi-dung", "giong-toc-do"] })).toEqual({ tone: "warn", text: "Lệch nội dung, giọng/tốc độ", action: "redo" });
+    expect(of({ state: "mat-file" })).toEqual({ tone: "warn", text: "Mất file audio", action: "redo" });
+  });
+  test("job states win over audio states", () => {
+    const job = (status: string) => ({ jobId: 4, status, done: 2, total: 9, error: null });
+    expect(of({ state: "lech", job: job("cho") })).toEqual({ tone: "run", text: "Chờ ở job #4", action: "open-job" });
+    expect(of({ job: job("dang-lam") })).toEqual({ tone: "run", text: "Đang tạo · đoạn 2/9", action: "open-job" });
+    expect(of({ state: "co-audio", job: job("loi") })).toEqual({ tone: "err", text: "Lỗi TTS", action: "retry-tts" });
+  });
+  test("chapters with no text yet", () => {
+    expect(of({ fetch: "bi-khoa" })).toEqual({ tone: "lock", text: "Bị khoá" });
+    expect(of({ fetch: "loi-tai" })).toEqual({ tone: "err", text: "Lỗi tải", action: "retry-fetch" });
+    expect(of({ fetch: "chua-tai" }, 1)).toEqual({ tone: "run", text: "Đang tải" });
+    expect(of({ fetch: "chua-tai" }, 2)).toEqual({ tone: "none", text: "Chưa tải" });
+  });
+});
+
+test("storiesLabel names one story, or the first and how many more", () => {
+  expect(storiesLabel([])).toBe("(truyện đã xoá)");
+  expect(storiesLabel([{ name: "Kiếm Lai" }])).toBe("Kiếm Lai");
+  expect(storiesLabel([{ name: "Kiếm Lai" }, { name: "B" }, { name: "C" }])).toBe("Kiếm Lai và 2 truyện khác");
+});
+
+test("selectionPages counts the pages the ticked chapters are on, 0 when one was never shown", () => {
+  const positions = new Map([[10, 1], [11, 50], [12, 51], [13, 120]]);
+  expect(selectionPages(new Set([10, 11]), positions, 50)).toBe(1);
+  expect(selectionPages(new Set([10, 12, 13]), positions, 50)).toBe(3);
+  expect(selectionPages(new Set([10, 12, 13]), positions, 200)).toBe(1);
+  expect(selectionPages(new Set([10, 99]), positions, 50)).toBe(0);
 });

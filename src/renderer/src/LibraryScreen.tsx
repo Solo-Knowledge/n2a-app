@@ -26,7 +26,7 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
   const runningSlug = queue?.current?.story ?? null;
   return (
     <main>
-      <div className="page-head">
+      <div className="screen-head">
         <h1>Thư viện</h1>
         {data && <span className="muted">· {data.stories.length} truyện</span>}
         <span className="grow" />

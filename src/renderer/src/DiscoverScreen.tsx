@@ -77,7 +77,7 @@ export function DiscoverScreen({ openStory }: { openStory: (slug: string) => voi
 
   return (
     <main>
-      <div className="page-head">
+      <div className="screen-head">
         <h1>Discover</h1>
         {sources && (
           <button className="sm" onClick={() => loadSuggestions(sources, true)} aria-label="Làm mới đề xuất">

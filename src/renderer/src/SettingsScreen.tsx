@@ -155,7 +155,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
 
   return (
     <main>
-      <div className="page-head"><h1>Cài đặt</h1></div>
+      <div className="screen-head"><h1>Cài đặt</h1></div>
       <section className="surface settings-section">
         <h2>Giọng mặc định</h2>
         <p>{d ? voiceLabel(d.provider, d.voice, labels) : "…"}</p>
