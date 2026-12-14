@@ -1,0 +1,164 @@
+import { describe, expect, test } from "vitest";
+import { SourceNotFound, SourceRefused, SourceTransient } from "./errors";
+import { PoliteClient } from "./http";
+
+type Call = { url: string; at: number; ua: string | null };
+type Handler = (url: string, n: number) => Response | Promise<Response>;
+
+function rig(handler: Handler, extra: Partial<ConstructorParameters<typeof PoliteClient>[0]> = {}) {
+  let clock = 0;
+  const calls: Call[] = [];
+  const sleeps: number[] = [];
+  const counts = new Map<string, number>();
+  const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const n = (counts.get(url) ?? 0) + 1;
+    counts.set(url, n);
+    calls.push({ url, at: clock, ua: new Headers(init?.headers).get("user-agent") });
+    clock += 10;
+    return handler(url, n);
+  }) as typeof fetch;
+  const client = new PoliteClient({
+    userAgent: "n2a/1.2.3",
+    fetch: fetchFn,
+    now: () => clock,
+    sleep: async (ms, signal) => {
+      if (signal?.aborted) throw Object.assign(new Error("x"), { name: "AbortError" });
+      sleeps.push(ms);
+      clock += ms;
+    },
+    ...extra,
+  });
+  return { client, calls, sleeps };
+}
+
+const page = (url: string) => (url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : new Response("hi"));
+const A = "https://a.test/x";
+
+describe("PoliteClient", () => {
+  test("sends User-Agent n2a/<version> and nothing browser-like", async () => {
+    const { client, calls } = rig(page);
+    await client.getText(A, { priority: "interactive" });
+    expect(calls.every((c) => c.ua === "n2a/1.2.3")).toBe(true);
+    expect(calls.every((c) => !/mozilla|chrome/i.test(c.ua ?? ""))).toBe(true);
+  });
+
+  test("one request at a time per host, at least 1000 ms apart", async () => {
+    const { client, calls } = rig(page);
+    await Promise.all([1, 2, 3].map((i) => client.getText(`${A}${i}`, { priority: "background" })));
+    const pages = calls.filter((c) => !c.url.endsWith("robots.txt"));
+    expect(pages).toHaveLength(3);
+    for (let i = 1; i < calls.length; i++) expect(calls[i]!.at - (calls[i - 1]!.at + 10)).toBeGreaterThanOrEqual(1000 - 0);
+  });
+
+  test("two hosts do not wait for each other", async () => {
+    const { client, calls } = rig(page);
+    await Promise.all([client.getText("https://a.test/1", { priority: "background" }), client.getText("https://b.test/1", { priority: "background" })]);
+    const urls = calls.map((c) => c.url);
+    // b's robots.txt goes out before a's page: b never queued behind a's gap
+    expect(urls.indexOf("https://b.test/robots.txt")).toBeLessThan(urls.indexOf("https://a.test/1"));
+  });
+
+  test("interactive requests jump the background queue", async () => {
+    const { client, calls } = rig(page);
+    const ps = [
+      client.getText(`${A}1`, { priority: "background" }),
+      client.getText(`${A}2`, { priority: "background" }),
+      client.getText(`${A}3`, { priority: "background" }),
+      client.getText(`${A}9`, { priority: "interactive" }),
+    ];
+    await Promise.all(ps);
+    expect(calls.map((c) => c.url).filter((u) => !u.endsWith("robots.txt"))).toEqual([`${A}1`, `${A}9`, `${A}2`, `${A}3`]);
+  });
+
+  test("429 with Retry-After waits that long; without it backs off 5/15/45/120 s then SourceTransient", async () => {
+    const withHeader = rig((u, n) => (u.endsWith("robots.txt") ? page(u) : n === 1 ? new Response("", { status: 429, headers: { "retry-after": "7" } }) : new Response("ok")));
+    await withHeader.client.getText(A, { priority: "interactive" });
+    expect(withHeader.sleeps).toContain(7000);
+
+    const never = rig((u) => (u.endsWith("robots.txt") ? page(u) : new Response("", { status: 503 })));
+    await expect(never.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
+    expect(never.calls.filter((c) => c.url === A)).toHaveLength(5);
+    expect(never.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000, 45000, 120000]);
+  });
+
+  test("robots disallow gives SourceRefused without sending the request", async () => {
+    const { client, calls } = rig((u) => (u.endsWith("robots.txt") ? new Response("User-agent: *\nDisallow: /pub/\n") : new Response("x")));
+    await expect(client.getText("https://a.test/pub/1", { priority: "interactive" })).rejects.toBeInstanceOf(SourceRefused);
+    expect(calls.map((c) => c.url)).toEqual(["https://a.test/robots.txt"]);
+  });
+
+  test("robots.txt is fetched once per host per 24 h; 404 robots allows all", async () => {
+    let t = 0;
+    const { client, calls } = rig(page, { now: () => t });
+    // the rig's own clock is ignored here: use a client with a manual clock
+    const fetched: string[] = [];
+    const c2 = new PoliteClient({
+      userAgent: "n2a/1",
+      now: () => t,
+      sleep: async (ms) => void (t += ms),
+      fetch: (async (u: string | URL | Request) => {
+        fetched.push(String(u));
+        return page(String(u));
+      }) as typeof fetch,
+    });
+    await c2.getText(`${A}1`, { priority: "interactive" });
+    await c2.getText(`${A}2`, { priority: "interactive" });
+    expect(fetched.filter((u) => u.endsWith("robots.txt"))).toHaveLength(1);
+    t += 24 * 3600 * 1000;
+    await c2.getText(`${A}3`, { priority: "interactive" });
+    expect(fetched.filter((u) => u.endsWith("robots.txt"))).toHaveLength(2);
+    void client;
+    void calls;
+  });
+
+  test("403 gives SourceRefused; 404 SourceNotFound; redirect to another host or a login path gives SourceRefused", async () => {
+    const h: Handler = (u) => {
+      if (u.endsWith("robots.txt")) return page(u);
+      if (u.endsWith("/403")) return new Response("", { status: 403 });
+      if (u.endsWith("/404")) return new Response("", { status: 404 });
+      if (u.endsWith("/away")) return new Response("", { status: 302, headers: { location: "https://other.test/" } });
+      if (u.endsWith("/login")) return new Response("", { status: 302, headers: { location: "/dang-nhap?next=1" } });
+      if (u.endsWith("/same")) return new Response("", { status: 301, headers: { location: "/final" } });
+      return new Response("done");
+    };
+    const { client } = rig(h);
+    const get = (p: string) => client.getText(`https://a.test${p}`, { priority: "interactive" });
+    await expect(get("/403")).rejects.toBeInstanceOf(SourceRefused);
+    await expect(get("/404")).rejects.toBeInstanceOf(SourceNotFound);
+    await expect(get("/away")).rejects.toBeInstanceOf(SourceRefused);
+    await expect(get("/login")).rejects.toBeInstanceOf(SourceRefused);
+    expect((await get("/same")).text).toBe("done");
+  });
+
+  test("a hung request times out as SourceTransient", async () => {
+    const { client } = rig(
+      (u, n) =>
+        u.endsWith("robots.txt") ? page(u) : new Promise<Response>(() => undefined),
+      { timeoutMs: 30 },
+    );
+    // fetch ignoring the signal would hang forever; the real client passes the signal, so use one that honours it
+    const c = new PoliteClient({
+      userAgent: "n2a/1",
+      timeoutMs: 30,
+      sleep: async () => undefined,
+      fetch: ((u: string | URL | Request, init?: RequestInit) =>
+        String(u).endsWith("robots.txt")
+          ? Promise.resolve(page(String(u)))
+          : new Promise((_, rej) => init!.signal!.addEventListener("abort", () => rej(Object.assign(new Error("a"), { name: "AbortError" }))))) as typeof fetch,
+    });
+    await expect(c.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
+    void client;
+  });
+
+  test("abort while waiting in the queue rejects with AbortError and sends nothing", async () => {
+    const { client, calls } = rig(page);
+    const first = client.getText(`${A}1`, { priority: "background" });
+    const ctl = new AbortController();
+    const second = client.getText(`${A}2`, { priority: "background", signal: ctl.signal });
+    ctl.abort();
+    await expect(second).rejects.toMatchObject({ name: "AbortError" });
+    await first;
+    expect(calls.some((c) => c.url === `${A}2`)).toBe(false);
+  });
+});

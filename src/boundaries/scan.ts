@@ -20,6 +20,7 @@ const LIBRARY_DIR = "core/library";
 const STORE_FILE = "core/library/store.ts";
 const PROVIDERS_DIR = "core/providers";
 const AI_DIR = "core/ai";
+const SOURCES_DIR = "core/sources";
 export const SQLITE_PACKAGES = ["node:sqlite", "sqlite", "sqlite3", "better-sqlite3", "sql.js", "@sqlite.org/sqlite-wasm"];
 
 type Rule = { from: string; forbiddenDirs: string[]; forbiddenPackages: string[] };
@@ -99,6 +100,9 @@ export function findViolations(srcRoot: string, files: { absPath: string; source
       // core/ai wraps the custom providers (spec 2026-12-03-noi-anh-bia-provider-custom): never the other way round.
       if (isIn(file, PROVIDERS_DIR) && target && isIn(target, AI_DIR)) {
         violations.push({ file, specifier, reason: `${PROVIDERS_DIR}/ không được import ${AI_DIR}/` });
+      }
+      if (pkg === "node-html-parser" && !isIn(file, SOURCES_DIR)) {
+        violations.push({ file, specifier, reason: `node-html-parser chỉ được import trong ${SOURCES_DIR}/` });
       }
       if (pkg && SQLITE_PACKAGES.includes(pkg) && file !== STORE_FILE) {
         violations.push({ file, specifier, reason: `${pkg} chỉ được import trong ${STORE_FILE}` });
