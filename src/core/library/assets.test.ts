@@ -1,0 +1,164 @@
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { makeMedia } from "../media/test-media";
+import { type AssetEvent, addAssets, listAssets, removeAsset, renameAsset, resetInterruptedAssets, retryAsset, runAssetPrep } from "./assets";
+import { InputError } from "./errors";
+import { slugify, validateCustomSlug } from "./naming";
+import { openLibrary } from "./library";
+import { type Ctx, getTools, makeLibrary } from "./test-helpers";
+
+let c: Ctx | undefined;
+afterEach(async () => {
+  await c?.cleanup();
+  c = undefined;
+});
+
+async function video(ctx: Ctx, name: string, seconds = 3): Promise<string> {
+  const p = join(ctx.dir, name);
+  await makeMedia(await getTools(), p, { seconds });
+  return p;
+}
+const prep = async (ctx: Ctx, events: AssetEvent[] = []) => runAssetPrep(ctx.lib, { tools: await getTools(), onEvent: (e) => events.push(e) });
+const row = (ctx: Ctx, id: number) => ctx.lib.db.get("SELECT * FROM assets WHERE id = ?", id)!;
+
+describe("assets", () => {
+  test("an added video is normalized in the background and becomes san-sang", async () => {
+    c = await makeLibrary();
+    const [a] = addAssets(c.lib, "video", [await video(c, "Cảnh đẹp.mp4")]);
+    expect(a).toMatchObject({ kind: "video", name: "Cảnh đẹp", state: "cho", durationS: null });
+    const events: AssetEvent[] = [];
+    await prep(c, events);
+    const [done] = listAssets(c.lib, "video");
+    expect(done!.state).toBe("san-sang");
+    expect(done!.durationS).toBeCloseTo(3, 0);
+    expect(existsSync(join(c.lib.root, "_assets", "video", `${a!.id}.mp4`))).toBe(true);
+    expect(row(c, a!.id).src_path).toBeNull();
+    expect(events.some((e) => e.event === "asset-done" && e.id === a!.id)).toBe(true);
+    expect(readdirSync(join(c.lib.root, "_assets", "video")).some((n) => n.includes(".part"))).toBe(false);
+  });
+
+  test("a sound becomes m4a", async () => {
+    c = await makeLibrary();
+    const p = join(c.dir, "nhac.mp3");
+    await makeMedia(await getTools(), p, { seconds: 3, video: false });
+    const [a] = addAssets(c.lib, "sound", [p]);
+    await prep(c);
+    expect(listAssets(c.lib, "sound")[0]!.state).toBe("san-sang");
+    expect(existsSync(join(c.lib.root, "_assets", "sound", `${a!.id}.m4a`))).toBe(true);
+  });
+
+  test("a missing path is an InputError", async () => {
+    c = await makeLibrary();
+    expect(() => addAssets(c!.lib, "video", [join(c!.dir, "none.mp4")])).toThrow(InputError);
+  });
+
+  test("a broken file ends in loi with the reason and leaves no file", async () => {
+    c = await makeLibrary();
+    const bad = join(c.dir, "bad.mp4");
+    writeFileSync(bad, "not a video");
+    const [a] = addAssets(c.lib, "video", [bad]);
+    const events: AssetEvent[] = [];
+    await prep(c, events);
+    const r = listAssets(c.lib)[0]!;
+    expect(r).toMatchObject({ state: "loi", error: "Không đọc được file." });
+    expect(events.some((e) => e.event === "asset-failed" && e.id === a!.id)).toBe(true);
+    expect(readdirSync(join(c.lib.root, "_assets", "video"))).toEqual([]);
+    expect(row(c, a!.id).src_path).toBe(bad);
+  });
+
+  test("source file removed before prep → loi 'Không tìm thấy file gốc'", async () => {
+    c = await makeLibrary();
+    const p = await video(c, "a.mp4");
+    addAssets(c.lib, "video", [p]);
+    const { rm } = await import("node:fs/promises");
+    await rm(p);
+    await prep(c);
+    expect(listAssets(c.lib)[0]).toMatchObject({ state: "loi", error: "Không tìm thấy file gốc" });
+  });
+
+  test("retry: loi goes back to cho; without a source it is refused", async () => {
+    c = await makeLibrary();
+    const bad = join(c.dir, "bad.mp4");
+    writeFileSync(bad, "x");
+    const [a] = addAssets(c.lib, "video", [bad]);
+    await prep(c);
+    retryAsset(c.lib, a!.id);
+    expect(listAssets(c.lib)[0]!.state).toBe("cho");
+    c.lib.db.run("UPDATE assets SET state = 'loi', src_path = NULL WHERE id = ?", a!.id);
+    expect(() => retryAsset(c!.lib, a!.id)).toThrow("Không còn file gốc, hãy thêm lại.");
+  });
+
+  test("prep interrupted (abort) → reopening sets dang-xu-ly back to cho and removes .part files", async () => {
+    c = await makeLibrary();
+    const [a] = addAssets(c.lib, "video", [await video(c, "a.mp4")]);
+    // an abort before the work starts changes nothing
+    const ac = new AbortController();
+    ac.abort();
+    await runAssetPrep(c.lib, { tools: await getTools(), signal: ac.signal });
+    expect(listAssets(c.lib)[0]!.state).toBe("cho");
+    // a process that died mid-prep
+    c.lib.db.run("UPDATE assets SET state = 'dang-xu-ly' WHERE id = ?", a!.id);
+    const dir = join(c.lib.root, "_assets", "video");
+    await mkdir(dir, { recursive: true });
+    writeFileSync(join(dir, `${a!.id}.part.mp4`), "half");
+    const lib2 = openLibrary(c.lib.root);
+    try {
+      expect(lib2.db.get("SELECT state FROM assets WHERE id = ?", a!.id)!.state).toBe("cho");
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      lib2.close();
+    }
+    resetInterruptedAssets(c.lib);
+  });
+
+  test("an abort in the middle of ffmpeg leaves dang-xu-ly and no .part", async () => {
+    c = await makeLibrary();
+    addAssets(c.lib, "video", [await video(c, "a.mp4", 20)]);
+    const ac = new AbortController();
+    await runAssetPrep(c.lib, { tools: await getTools(), signal: ac.signal, onEvent: () => ac.abort() }).catch(() => {});
+    const s = listAssets(c.lib)[0]!.state;
+    expect(["dang-xu-ly", "san-sang"]).toContain(s);
+    expect(readdirSync(join(c.lib.root, "_assets", "video")).filter((n) => n.includes(".part"))).toEqual([]);
+  });
+
+  test("rename changes only the display name", async () => {
+    c = await makeLibrary();
+    const [a] = addAssets(c.lib, "video", [await video(c, "a.mp4")]);
+    await prep(c);
+    renameAsset(c.lib, a!.id, "  Tên mới  ");
+    expect(listAssets(c.lib)[0]).toMatchObject({ name: "Tên mới", state: "san-sang" });
+    expect(existsSync(join(c.lib.root, "_assets", "video", `${a!.id}.mp4`))).toBe(true);
+    expect(() => renameAsset(c!.lib, a!.id, "   ")).toThrow(InputError);
+    expect(() => renameAsset(c!.lib, a!.id, "x".repeat(121))).toThrow(InputError);
+  });
+
+  test("remove is refused while an unfinished video job uses the asset, allowed after cancel", async () => {
+    c = await makeLibrary();
+    const [a] = addAssets(c.lib, "video", [await video(c, "a.mp4")]);
+    await prep(c);
+    const jobId = c.lib.db.run("INSERT INTO jobs (kind, status, queue_order, created_at) VALUES ('video', 'cho', 1, 1)").id;
+    const mix = JSON.stringify({ videos: [a!.id], sounds: [], voice: 100, sound: 25, original: 0 });
+    c.lib.db.run("INSERT INTO video_jobs (job_id, from_pos, to_pos, chapter_ids, mix) VALUES (?, 1, 1, '[1]', ?)", jobId, mix);
+    await expect(removeAsset(c.lib, a!.id)).rejects.toThrow(`Đang được dùng bởi job video #${jobId}. Huỷ job đó trước.`);
+    c.lib.db.run("UPDATE jobs SET status = 'huy' WHERE id = ?", jobId);
+    await removeAsset(c.lib, a!.id);
+    expect(listAssets(c.lib)).toEqual([]);
+    expect(existsSync(join(c.lib.root, "_assets", "video", `${a!.id}.mp4`))).toBe(false);
+  });
+
+  test("a failed file delete goes to pending_deletes", async () => {
+    c = await makeLibrary({ fsOps: { rm: async () => { throw new Error("busy"); } } });
+    const [a] = addAssets(c.lib, "video", [await video(c, "a.mp4")]);
+    await prep(c);
+    await removeAsset(c.lib, a!.id);
+    expect(c.lib.db.all("SELECT path FROM pending_deletes").map((r) => r.path)).toEqual([join("_assets", "video", `${a!.id}.mp4`)]);
+  });
+
+  test("a slug can never collide with _assets", () => {
+    expect(slugify("Assets")).not.toBe("_assets");
+    expect(slugify("_assets")).not.toBe("_assets");
+    expect(() => validateCustomSlug("_assets")).toThrow();
+  });
+});

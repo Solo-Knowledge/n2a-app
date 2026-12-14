@@ -10,3 +10,4 @@ export { acceptChapterText, LOCKED_STREAK, MIN_CHAPTER_CHARS, runDownloads, save
 export { checkStory, type CheckSummary, type SyncSummary } from "./source-check";
 export { applySettingsImport, exportSettings, planSettingsImport, type DefaultsChange, type ImportChoices, type ImportReport, type SettingsPlan } from "./settings-transfer";
 export { type JobFilter, type JobItemFilter } from "./job-page";
+export { addAssets, listAssets, removeAsset, renameAsset, retryAsset, runAssetPrep, type Asset, type AssetEvent, type AssetKind, type AssetState } from "./assets";

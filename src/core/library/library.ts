@@ -27,6 +27,7 @@ import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
 import { type JobFilter, jobGroup, type JobItemFilter, JOBS_PER_PAGE, jobScope } from "./job-page";
 import { type ChapterFilter, checkPageSize, filterCounts, inFilter, isSelectable, paginate, progressCounts, rangePreview } from "./story-page";
+import { type AssetKind, assetDir, resetInterruptedAssets, sweepAssetParts } from "./assets";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
 import { renderThumbnail } from "./thumbnail";
@@ -130,6 +131,7 @@ export class Library {
   textPath = (slug: string, id: number) => join(this.root, slug, "text", `${id}.txt`);
   outDir = (slug: string) => join(this.root, slug, "out");
   workDir = (chapterId: number) => join(this.root, ".work", String(chapterId));
+  assetDir = (kind: AssetKind) => assetDir(this, kind);
 
   /** The mp3 of a chapter, or null when it has none or the file is gone. */
   chapterAudioPath(id: number): string | null {
@@ -1586,6 +1588,9 @@ export class Library {
         .some((ch) => ch.audio_file === name || ch.wanted_file === name || chapterFileName(ch.position, ch.title) === name);
       return mine ? "alive" : "delete";
     }
+    if (parts.length === 3 && parts[0] === "_assets" && (parts[1] === "video" || parts[1] === "sound") && /^\d+\.(mp4|m4a)$/.test(parts[2]!)) {
+      return this.db.get("SELECT 1 FROM assets WHERE kind = ? AND file = ?", parts[1], parts[2]) ? "alive" : "delete";
+    }
     if (parts.length === 3 && parts[0] === ".work" && parts[1] === ".trash" && parts[2] !== ".." && parts[2] !== ".") return "delete";
     return "unknown";
   }
@@ -1926,6 +1931,7 @@ export class Library {
   /** Removes the cache of chapters whose last use is older than the keep hours (never one in an unfinished job). */
   async sweepWork(o: { signal?: AbortSignal } = {}): Promise<{ removed: number; freedBytes: number; skipped: number }> {
     const { removed, freedBytes, skipped } = await this.removeWorkEntries("expired", o.signal);
+    sweepAssetParts(this); // leftovers of an interrupted asset prep (a prep running now writes `.part.*` too; see runAssetPrep)
     return { removed, freedBytes, skipped };
   }
 
@@ -2252,7 +2258,9 @@ async function dirSize(dir: string): Promise<number> {
 export function openLibrary(root: string, opts: LibraryOptions = {}): Library {
   const dbPath = join(root, "library.db");
   if (!existsSync(dbPath)) throw new InputError(`Thư mục không phải thư viện n2a (thiếu library.db): ${root}`);
-  return new Library(root, openDb(dbPath, false), opts);
+  const lib = new Library(root, openDb(dbPath, false), opts);
+  resetInterruptedAssets(lib);
+  return lib;
 }
 
 /** Registers a folder as a library: creates library.db when missing, otherwise just opens the existing one. */
