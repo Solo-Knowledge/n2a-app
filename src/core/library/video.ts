@@ -235,6 +235,7 @@ export async function runVideoJob(
   const { db } = lib;
   const work = videoWorkDir(lib, jobId);
   const published: string[] = [];
+  let lost = false;
   const fail = (message: string): "failed" => {
     db.tx(() => {
       db.run("UPDATE video_jobs SET error = ?, progress_ms = 0 WHERE job_id = ?", message, jobId);
@@ -313,7 +314,10 @@ export async function runVideoJob(
     );
 
     // 7. Publish: out.part.* → video/<name>.part.* → video/<name>.*, then one guarded transaction.
-    if (!o.owns()) return "lost";
+    if (!o.owns()) {
+      lost = true;
+      return "lost";
+    }
     o.signal.throwIfAborted();
     if (!storyOf()) {
       endVideoJobStoryDeleted(lib, jobId);
@@ -348,7 +352,11 @@ export async function runVideoJob(
       // Nothing recorded: the files must not stay behind either.
       await dropPublished();
       if (outcome === "deleted") endVideoJobStoryDeleted(lib, jobId);
-      return outcome === "lost" ? "lost" : "done";
+      if (outcome === "lost") {
+        lost = true;
+        return "lost";
+      }
+      return "done";
     }
     published.length = 0;
     o.emit({ event: "video-done", jobId, file: `${name}.mp4` });
@@ -362,7 +370,7 @@ export async function runVideoJob(
     }
     return fail((e as Error).message || String(e));
   } finally {
-    // 8. Clean up, whatever happened.
-    await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
+    // 8. Clean up, whatever happened, except after a lost lock: the new owner may use it; sweepWork cleans it later.
+    if (!lost) await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
   }
 }

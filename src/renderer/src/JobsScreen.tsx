@@ -44,7 +44,7 @@ function JobDetail({ id, close, open }: { id: number; close: () => void; open: (
         <h2>Job #{j.id}</h2>
         <JobStatus status={j.status} />
         <span className="grow" />
-        {finished && <button className="sm" onClick={() => act(() => api.retryJob(id), "Đã đưa job vào hàng chờ chạy lại.")}><RotateCw size={14} />Chạy lại job</button>}
+        {finished && !(v && j.status === "xong") && <button className="sm" onClick={() => act(() => api.retryJob(id), "Đã đưa job vào hàng chờ chạy lại.")}><RotateCw size={14} />Chạy lại job</button>}
         {finished && !v && j.counts.failed > 0 && (
           <button className="sm" onClick={() => act(() => api.retryFailed(id), "Đã tạo job từ chương lỗi.", (r) => open(r.jobId))}><ListRestart size={14} />Tạo job từ chương lỗi</button>
         )}

@@ -14,6 +14,7 @@ import {
   openLibrary,
   type QueueEvent,
   readConfiguredLibrary,
+  resetInterruptedAssets,
   runAssetPrep,
   runDownloads,
   type DownloadEvent,
@@ -213,6 +214,8 @@ export class Controller {
       await this.stopDownloads();
       this.library?.close();
       this.library = library;
+      // The old prep is stopped and awaited: a row it left `dang-xu-ly` goes back to `cho`.
+      resetInterruptedAssets(library);
     } finally {
       this.closing = false;
     }

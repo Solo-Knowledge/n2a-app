@@ -174,8 +174,13 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
       const run = kind === "video" ? normalizeVideo : normalizeSound;
       const { durationS } = await run(o.tools, { input: src, output: part, onProgress }, o.signal);
       await lib.doRename(part, join(dir, file));
-      lib.db.run("UPDATE assets SET state = 'san-sang', file = ?, duration = ?, src_path = NULL, error = NULL WHERE id = ?", file, durationS, id);
+      const marked = lib.db.run("UPDATE assets SET state = 'san-sang', file = ?, duration = ?, src_path = NULL, error = NULL WHERE id = ?", file, durationS, id);
       progress.delete(id);
+      if (marked.changes === 0) {
+        // The row was removed while ffmpeg ran: the final file would be an orphan.
+        await rm(join(dir, file), { force: true }).catch(() => {});
+        continue;
+      }
       o.onEvent?.({ event: "asset-done", id });
     } catch (e) {
       await rm(part, { force: true }).catch(() => {});

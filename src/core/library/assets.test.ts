@@ -132,6 +132,26 @@ describe("assets", () => {
     expect(readdirSync(join(c.lib.root, "_assets", "video")).filter((n) => n.includes(".part"))).toEqual([]);
   });
 
+  test("an asset removed while it is being prepared leaves no file behind", async () => {
+    c = await makeLibrary();
+    const [a] = addAssets(c.lib, "video", [await video(c, "a.mp4")]);
+    let removed = false;
+    const events: AssetEvent[] = [];
+    await runAssetPrep(c.lib, {
+      tools: await getTools(),
+      onEvent: (e) => {
+        events.push(e);
+        if (!removed && e.event === "asset-progress") {
+          removed = true;
+          c!.lib.db.run("DELETE FROM assets WHERE id = ?", a!.id);
+        }
+      },
+    });
+    const dir = join(c.lib.root, "_assets", "video");
+    expect(readdirSync(dir).filter((n) => n.startsWith(`${a!.id}.`))).toEqual([]);
+    if (removed) expect(events.some((e) => e.event === "asset-done")).toBe(false);
+  });
+
   test("rename changes only the display name", async () => {
     c = await makeLibrary();
     const [a] = addAssets(c.lib, "video", [await video(c, "a.mp4")]);

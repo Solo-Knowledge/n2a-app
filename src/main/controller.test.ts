@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -1658,6 +1658,24 @@ describe("assets", () => {
     const list = await call("listAssets");
     expect(list[0].state).toBe("san-sang");
     await expect(call("addAssets", "bogus")).rejects.toThrow();
+  });
+
+  test("chooseLibrary resets a row left dang-xu-ly and removes its .part", async () => {
+    await ready();
+    const lib = (ctl as any).library as Library;
+    const src = join(dir, "clip.mp4");
+    await makeMedia(await getTools(), src, { seconds: 2 });
+    videoPick = [src];
+    const [a] = await call("addAssets", "video");
+    await until(() => events.some((e) => e.type === "assets" && e.event.event === "asset-done"));
+    const part = join(lib.root, "_assets", "video", `${a.id}.part.mp4`);
+    lib.db.run("UPDATE assets SET state = 'dang-xu-ly' WHERE id = ?", a.id);
+    writeFileSync(part, "half");
+    await call("chooseLibrary", lib.root); // re-pick the open one
+    const now = (ctl as any).library as Library;
+    expect(existsSync(part)).toBe(false);
+    expect(["cho", "dang-xu-ly", "san-sang"]).toContain(now.db.get("SELECT state FROM assets WHERE id = ?", a.id)!.state);
+    expect(now.db.get("SELECT state FROM assets WHERE id = ?", a.id)!.state).not.toBe("dang-xu-ly");
   });
 
   test("closing the library aborts asset prep and awaits it", async () => {
