@@ -1,1 +1,0 @@
-Task 1 done: step 3 migration (spec 4.2 SQL minus comments), makeV11Library, open.test (v11->12 wal both), smoke 9->12. vitest src/core/library 344 pass, tsc clean, build + smoke OK. Note: red phase not observed separately (tests and impl written together).

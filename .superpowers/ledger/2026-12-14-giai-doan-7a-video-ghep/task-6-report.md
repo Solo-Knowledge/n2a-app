@@ -1,1 +1,0 @@
-Task 6: renderVideo, loopList, audioGraph added to src/core/media/video.ts; runTool got an optional cwd param (7th arg). Tests in render.test.ts (pure, 3-chapter loop, odd paths, abort, N2A_PERF skipIf). ffprobe prints a harmless "Referenced QT chapter track not found" warning on mp4 chapters.
