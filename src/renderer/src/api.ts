@@ -29,7 +29,7 @@ export function useProviderLabels(): Record<string, string> {
 }
 
 /** Loads data and reloads it when the library changes (by this app, or its worker). */
-export function useLive<T>(load: () => Promise<T>, deps: unknown[], o?: { queue?: boolean }): { data: T | undefined; error: string | null; reload: () => void } {
+export function useLive<T>(load: () => Promise<T>, deps: unknown[], o?: { queue?: boolean; keep?: boolean }): { data: T | undefined; error: string | null; reload: () => void } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
   const loadRef = useRef(load);
@@ -43,7 +43,7 @@ export function useLive<T>(load: () => Promise<T>, deps: unknown[], o?: { queue?
     );
   }, []);
   useEffect(() => {
-    setData(undefined);
+    if (!o?.keep) setData(undefined); // `keep`: show the old answer until the new one is here (paging must not blink)
     reload();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = window.n2a.onEvent((e: AppEvent) => {

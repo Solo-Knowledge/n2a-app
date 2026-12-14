@@ -65,6 +65,12 @@ describe("findViolations", () => {
     expect(check("main/a.ts", `import t from "@andresaya/edge-tts/sub";`)).toHaveLength(1);
   });
 
+  test("node-html-parser only inside core/sources", () => {
+    expect(check("core/a.ts", `import { parse } from "node-html-parser";`)).toHaveLength(1);
+    expect(check("main/a.ts", `import { parse } from "node-html-parser";`)).toHaveLength(1);
+    expect(check("core/sources/a.ts", `import { parse } from "node-html-parser";`)).toEqual([]);
+  });
+
   test("lower core modules may not import core/library", () => {
     expect(check("core/pipeline.ts", `import { x } from "./library/library";`)).toHaveLength(1);
     expect(check("core/text/loader.ts", `import { x } from "../library";`)).toHaveLength(1);

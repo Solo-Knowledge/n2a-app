@@ -1,3 +1,5 @@
+import type { StoryChapter } from "../../core/library/index";
+import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
 export type Badge = { tone: Tone; text: string };
@@ -59,8 +61,6 @@ export const JOB_STATUS: Record<string, string> = {
   "da-huy": "đã huỷ",
 };
 export const ITEM_STATUS: Record<string, string> = { cho: "chờ", "dang-lam": "đang làm", xong: "xong", loi: "lỗi", "bo-qua": "bỏ qua" };
-export const JOB_TONE: Record<string, Tone> = { cho: "none", "dang-chay": "run", "tam-dung": "warn", xong: "ok", "xong-co-loi": "err", "da-huy": "none" };
-export const ITEM_TONE: Record<string, Tone> = { cho: "none", "dang-lam": "run", xong: "ok", loi: "err", "bo-qua": "warn" };
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
 
@@ -81,43 +81,8 @@ export function voiceCacheBadge(c: { voiceCache: string; voiceCacheExpiresAt: nu
   }
 }
 
-export function chapterBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
-  const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
-  switch (c.state) {
-    case "co-audio":
-      return { tone: "ok", text: `Có audio${notes}` };
-    case "lech":
-      return { tone: "warn", text: `Lệch: ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}${notes}` };
-    case "mat-file":
-      return { tone: "warn", text: `Mất file audio${notes}` };
-    default:
-      return { tone: "none", text: `Chưa có audio${notes}` };
-  }
-}
-
-export function jobBadge(j: { jobId: number; status: string; done: number; total: number; error: string | null } | null): Badge | null {
-  if (!j) return null;
-  if (j.status === "cho") return { tone: "none", text: `Chờ ở job #${j.jobId}` };
-  if (j.status === "dang-lam") return { tone: "run", text: `Job #${j.jobId} · đoạn ${j.done}/${j.total}` };
-  if (j.status === "loi") return { tone: "err", text: `Lỗi ở job #${j.jobId}${j.error ? `: ${j.error}` : ""}` };
-  return { tone: "none", text: `Job #${j.jobId}` };
-}
-
-export function storyStats(chapters: { state: string; job: { status: string } | null }[]): { outdated: number; failed: number } {
-  return {
-    outdated: chapters.filter((c) => c.state === "lech" || c.state === "mat-file").length,
-    failed: chapters.filter((c) => c.job?.status === "loi").length,
-  };
-}
-
 export function cardFacts(s: { slug: string; chapters: number; withAudio: number; outdated: number }, runningSlug: string | null) {
   return { ratio: ratio(s.withAudio, s.chapters), full: s.chapters > 0 && s.withAudio === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
-}
-
-export function jobsHeadline(jobs: { status: string }[]): string {
-  const running = jobs.filter((j) => j.status === "dang-chay").length;
-  const waiting = jobs.filter((j) => j.status === "cho").length;
-  return [running && `${running} đang chạy`, waiting && `${waiting} đang chờ`].filter(Boolean).join(", ");
 }
 
 export function jobCounts(j: { items: Record<string, number> }) {
@@ -182,20 +147,25 @@ export function rangeToggle(selected: Set<number>, order: number[], anchor: numb
   return next;
 }
 
-/**
- * The count on the "Tạo audio (N chương)" button for the range typed in the two boxes (positions from 1,
- * both ends included). Not ok when a box is empty or not a whole number, or the range is reversed or outside
- * 1..number of chapters. The core decides the exact list when the job is made.
- */
-export function rangeJobPreview(chapters: { position: number; state: string }[], from: string, to: string): { ok: false } | { ok: true; todo: number; done: number } {
-  const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
-  const f = whole(from);
-  const t = whole(to);
-  if (!(f >= 1 && t >= f && t <= chapters.length)) return { ok: false };
-  const inRange = chapters.filter((c) => c.position >= f && c.position <= t);
-  const done = inRange.filter((c) => c.state === "co-audio").length;
-  return { ok: true, todo: inRange.length - done, done };
+/** What the story screen says after a job was made: its size, then what was left out and why. */
+export function jobCreatedMessage(r: { jobId?: number; chapters: number[]; alreadyDone: number; noText: number }, range?: { from: number; to: number }): string {
+  const parts = [`Đã tạo job${r.jobId === undefined ? "" : ` #${r.jobId}`} với ${r.chapters.length} chương${range ? ` (chương ${range.from}–${range.to})` : ""}.`];
+  if (r.alreadyDone > 0) parts.push(`Bỏ qua ${r.alreadyDone} chương đã có audio.`);
+  if (r.noText > 0) parts.push(`Bỏ qua ${r.noText} chương chưa có nội dung.`);
+  return parts.join(" ");
 }
+
+/** The chapters a job request left out because another job holds them: how many, and which jobs (not their database ids). */
+export function skippedText(skipped: { jobId: number }[]): string {
+  if (!skipped.length) return "";
+  const jobs = [...new Set(skipped.map((s) => s.jobId))].sort((a, b) => a - b);
+  return `Bỏ qua ${skipped.length} chương đã nằm trong job khác (job ${jobs.map((j) => `#${j}`).join(", ")}).`;
+}
+
+// ---- chapters and stories saved from a source (phase 6a) ----
+
+/** While the first table of contents loads, removing, reordering and adding chapters by hand is off (spec 4.8). */
+export const editLockedWhileToc = (s: { source: string | null; tocDone: boolean }): boolean => s.source !== null && !s.tocDone;
 
 /** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
 export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" | undefined): Badge {
@@ -391,4 +361,92 @@ export function keyDroppedByAddress(o: { hasKey: boolean; clearKey: boolean; api
   if (!o.hasKey || o.clearKey || o.apiKey !== "" || o.savedBaseUrl === undefined) return false;
   const norm = (u: string) => u.trim().replace(/\/+$/, "");
   return norm(o.savedBaseUrl) !== norm(o.baseUrl);
+}
+
+// ---- Discover ----
+
+/** The search box: trimmed; blank = null (back to the suggestions). */
+export const discoverQuery = (input: string): string | null => input.trim() || null;
+
+/** "Tác giả · Thể loại · 3.635 chương" (with "khoảng " when the count is approximate). */
+export function storyDetailLine(info: StoryInfo): string {
+  const n = `${info.chaptersApprox ? "khoảng " : ""}${info.chapters.toLocaleString("vi-VN")} chương`;
+  return [info.author, info.genres.join(", "), n].filter((x) => x).join(" · ");
+}
+
+export type SearchResult = { status: "loading" | "ok" | "error"; items?: StoryCard[]; error?: string };
+export type SearchBlock = { id: string; kind: "loading" | "error" | "empty" | "items"; items: StoryCard[]; message?: string };
+
+/** Per-source search results in one list of blocks: a failing source is its own block and hides nothing. */
+export function searchState(results: Record<string, SearchResult>): { blocks: SearchBlock[]; loading: boolean; found: number; nothing: boolean } {
+  const blocks: SearchBlock[] = Object.entries(results).map(([id, r]) => {
+    if (r.status === "loading") return { id, kind: "loading", items: [] };
+    if (r.status === "error") return { id, kind: "error", items: [], message: r.error ?? "Không tìm được." };
+    const items = r.items ?? [];
+    return { id, kind: items.length ? "items" : "empty", items };
+  });
+  const loading = blocks.some((b) => b.kind === "loading");
+  const found = blocks.reduce((n, b) => n + b.items.length, 0);
+  return { blocks, loading, found, nothing: blocks.length > 0 && !loading && found === 0 && blocks.every((b) => b.kind === "empty") };
+}
+
+// ---- redesigned screens: paging, status dots ----
+
+/** The page numbers of the pager: the first, the last, two on each side of `page`, "…" over a gap. */
+export function pageButtons(page: number, pages: number): (number | "…")[] {
+  const out: (number | "…")[] = [];
+  let last = 0;
+  for (let p = 1; p <= pages; p++) {
+    if (p !== 1 && p !== pages && Math.abs(p - page) > 2) continue;
+    if (p - last > 1) out.push("…");
+    out.push(p);
+    last = p;
+  }
+  return out;
+}
+
+/** What "Đến chương #" goes to; null for anything but a whole chapter number of the story. */
+export function jumpTarget(input: string, total: number, size: number): { position: number; page: number } | null {
+  const text = input.trim();
+  const position = /^\d+$/.test(text) ? Number(text) : 0;
+  return position >= 1 && position <= total ? { position, page: Math.ceil(position / size) } : null;
+}
+
+export type DotTone = "ok" | "warn" | "run" | "err" | "lock" | "none";
+export type ChapterStatusView = { tone: DotTone; text: string; action?: "redo" | "retry-tts" | "retry-fetch" | "open-job" };
+
+const clockTime = (seconds: number) => {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** The quiet status of a chapter row; null = nothing to say (has text, no audio, no job). */
+export function statusOf(c: StoryChapter & { selectable: boolean }, downloadingId: number | null): ChapterStatusView | null {
+  if (c.fetch === "bi-khoa") return { tone: "lock", text: "Bị khoá" };
+  if (c.fetch === "loi-tai") return { tone: "err", text: "Lỗi tải", action: "retry-fetch" };
+  if (c.fetch === "chua-tai") return c.id === downloadingId ? { tone: "run", text: "Đang tải" } : { tone: "none", text: "Chưa tải" };
+  if (c.job?.status === "cho") return { tone: "run", text: `Chờ ở job #${c.job.jobId}`, action: "open-job" };
+  if (c.job?.status === "dang-lam") return { tone: "run", text: `Đang tạo · đoạn ${c.job.done}/${c.job.total}`, action: "open-job" };
+  if (c.job?.status === "loi") return { tone: "err", text: "Lỗi TTS", action: "retry-tts" };
+  if (c.state === "lech") return { tone: "warn", text: `Lệch ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}`, action: "redo" };
+  if (c.state === "mat-file") return { tone: "warn", text: "Mất file audio", action: "redo" };
+  if (c.state === "co-audio") return { tone: "ok", text: c.durationS === null ? "Có audio" : `Có audio · ${clockTime(c.durationS)}` };
+  return null;
+}
+
+/** The stories of a job, in one line. */
+export function storiesLabel(stories: { name: string }[]): string {
+  if (stories.length === 0) return "(truyện đã xoá)";
+  return stories.length === 1 ? stories[0]!.name : `${stories[0]!.name} và ${stories.length - 1} truyện khác`;
+}
+
+/** On how many pages the ticked chapters are (`positions`: id → position of those seen); 0 when one was never seen. */
+export function selectionPages(ids: Set<number>, positions: Map<number, number>, size: number): number {
+  const pages = new Set<number>();
+  for (const id of ids) {
+    const position = positions.get(id);
+    if (position === undefined) return 0;
+    pages.add(Math.ceil(position / size));
+  }
+  return pages.size;
 }

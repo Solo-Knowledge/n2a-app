@@ -509,3 +509,38 @@ test("redactExport blanks everything under a secret-looking key: nested objects,
   expect(r.notes.some((n) => n.includes("'Secret'"))).toBe(true);
   expect(r.notes.some((n) => n.includes("'apikey'"))).toBe(true);
 });
+
+test("sources round-trip through export and import; a file without sources is still valid", async () => {
+  const a = cfgEnv();
+  expect(buildProviderExport(a).sources).toBeUndefined();
+  await updateUserConfig((cur) => ({ ...cur, sources: { "webnovel-vn": { enabled: false } } }), a);
+  const f = buildProviderExport(a);
+  expect(f.sources).toEqual({ "webnovel-vn": { enabled: false } });
+  const parsed = parseSettingsFile(JSON.stringify(f));
+  expect(parsed.file.sources).toEqual({ "webnovel-vn": { enabled: false } });
+
+  const b = cfgEnv();
+  await updateUserConfig((cur) => ({ ...cur, library: "/keep", sources: { mine: { enabled: false } } }), b);
+  const plan = planProviderImport(parsed.file, b);
+  expect(plan.sources).toEqual([{ id: "webnovel-vn", from: true, to: false }]);
+  await applyProviderImport(parsed.file, none, b);
+  const cfg = readUserConfig(b);
+  expect(cfg.sources).toEqual({ mine: { enabled: false }, "webnovel-vn": { enabled: false } });
+  expect(cfg.library).toBe("/keep");
+  expect(planProviderImport(parsed.file, b).sources).toEqual([]);
+
+  const old = parseSettingsFile(JSON.stringify(fileWith({})));
+  expect(old.file.sources).toBeUndefined();
+  expect(old.warnings).toEqual([]);
+  const before = JSON.stringify(readUserConfig(b));
+  await applyProviderImport(old.file, none, b);
+  expect(JSON.stringify(readUserConfig(b))).toBe(before);
+});
+
+test("parse drops a malformed sources part with a warning and never carries a key", () => {
+  const r = parseSettingsFile(JSON.stringify({ ...fileWith({}), sources: { a: { enabled: true, apiKey: "S" }, b: { enabled: "x" }, __proto__x: 1, "Bad Id": { enabled: true } } }));
+  expect(r.file.sources).toEqual({ a: { enabled: true } });
+  expect(r.warnings.length).toBeGreaterThanOrEqual(2);
+  expect(JSON.stringify(r.file)).not.toContain("apiKey");
+  expect(parseSettingsFile(JSON.stringify({ ...fileWith({}), sources: 5 })).warnings.length).toBe(1);
+});

@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { applySettingsImport, exportSettings, InputError, type Library, planSettingsImport, ProcessingError } from "../core/library/index";
+import { applySettingsImport, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -28,6 +28,8 @@ import {
 } from "../core/providers/config";
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
+import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
+import type { Source, SourceCtx, StoryCard } from "../core/sources/types";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
@@ -36,6 +38,13 @@ export const PREVIEW_TEXT = "Xin chào, đây là giọng đọc thử của n2a
 
 const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif" };
+
+const SUGGESTIONS_TTL_MS = 60 * 60 * 1000;
+const COVER_CACHE_MAX = 200;
+const COVER_MAX_BYTES = 2 * 1024 * 1024;
+/** Cover addresses a source returned this session are remembered (bounded) so `discoverCover` may fetch them from any https host. */
+const COVER_URLS_MAX = 5000;
+const COVER_TYPES = /^image\/(png|jpeg|jpg|webp|gif)$/i;
 
 /** The biggest picked image the preview reads (the renderer gets it as a data URL held in memory). */
 export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
@@ -88,6 +97,11 @@ const ints = (v: unknown, what: string): number[] => {
   if (!Array.isArray(v)) throw new InputError(`${what} không hợp lệ.`);
   return v.map((x) => int(x, what));
 };
+const oneOf = <T extends string>(v: unknown, values: readonly T[]): T => {
+  if (!values.includes(v as T)) throw new InputError("Bộ lọc không hợp lệ.");
+  return v as T;
+};
+const chapterFilter = (v: unknown): ChapterFilter => oneOf(v, ["all", "todo", "ok", "attn", "locked"] as const);
 /** The id a provider being tried before it is saved goes by. */
 const DRAFT_ID = "c-nhap00";
 const IMAGE_MIME = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" } as const;
@@ -144,6 +158,36 @@ export function makeApi(c: Controller) {
       return await fn(ac.signal);
     } finally {
       if (aborts.get(id) === ac) aborts.delete(id);
+    }
+  };
+
+  // ---- Discover (phase 6a) ----
+  const suggestionsCache = new Map<string, { at: number; value: unknown }>();
+  const coverCache = new Map<string, string>(); // LRU: oldest first
+  const knownCovers = new Set<string>();
+  const sourceOf = (id: unknown): Source => {
+    const sid = str(id, "Nguồn");
+    const s = c.sources().find((x) => x.id === sid);
+    if (!s) throw new InputError(`Không có nguồn truyện "${sid}".`);
+    return s;
+  };
+  const enabledSource = (id: unknown): Source => {
+    const s = sourceOf(id);
+    if (!sourceEnabled(s.id, c.env)) throw new InputError(`${s.name} đang tắt (bật lại trong Cài đặt).`);
+    return s;
+  };
+  /** The url must belong to the source: checked before any request is made. */
+  const ownedUrl = (s: Source, url: unknown): string => {
+    const u = str(url, "Địa chỉ");
+    if (u.length > 2048 || !s.owns(u)) throw new InputError(`Địa chỉ không thuộc ${s.name}.`);
+    return u;
+  };
+  const ctxOf = (): SourceCtx => ({ http: c.http(), signal: c.ioSignal, priority: "interactive" });
+  const rememberCovers = (cards: StoryCard[]) => {
+    for (const k of cards) {
+      if (!k.cover) continue;
+      if (knownCovers.size >= COVER_URLS_MAX) knownCovers.delete(knownCovers.values().next().value!);
+      knownCovers.add(k.cover);
     }
   };
 
@@ -244,6 +288,28 @@ export function makeApi(c: Controller) {
       const st = await stat(join(l.storyDir(v.slug), v.thumbnail)).catch(() => null);
       return { ...v, thumbnailRev: st ? st.mtimeMs + st.size : 0 };
     },
+    async storyPage(slug: unknown, filter: unknown, page: unknown, size: unknown) {
+      const l = lib();
+      const v = await l.storyPage(str(slug, "Truyện"), { filter: chapterFilter(filter), page: int(page, "Trang"), size: int(size, "Cỡ trang") });
+      const st = await stat(join(l.storyDir(v.slug), v.thumbnail)).catch(() => null);
+      return { ...v, thumbnailRev: st ? st.mtimeMs + st.size : 0 };
+    },
+    chapterIds: (slug: unknown, filter: unknown) => lib().chapterIds(str(slug, "Truyện"), chapterFilter(filter)),
+    chapterPageOf: (slug: unknown, position: unknown, filter: unknown, size: unknown) =>
+      lib().chapterPageOf(str(slug, "Truyện"), int(position, "Vị trí"), chapterFilter(filter), int(size, "Cỡ trang")),
+    keptChapterIds: (slug: unknown, ids: unknown) => lib().keptChapterIds(str(slug, "Truyện"), ints(ids, "Chương")),
+    /** Opens the story's (or one chapter's) page on its website. Only a stored web address: the renderer passes no URL. */
+    async openSourcePage(slug: unknown, position: unknown) {
+      const l = lib();
+      const story = l.storyRow(str(slug, "Truyện"));
+      const chapter = position === null ? null : await l.storyChapter(story.slug as string, int(position, "Vị trí"));
+      const url = String(chapter?.sourceUrl || story.source_url || "");
+      if (!/^https?:\/\//i.test(url)) throw new InputError("Không có địa chỉ web để mở.");
+      await c.deps.dialogs.openUrl(url);
+    },
+    rangePreview: (slug: unknown, from: unknown, to: unknown) => lib().rangePreview(str(slug, "Truyện"), int(from, "Chương đầu"), int(to, "Chương cuối")),
+    storyChapter: (slug: unknown, position: unknown, id: unknown) =>
+      lib().storyChapter(str(slug, "Truyện"), int(position, "Vị trí"), id === undefined || id === null ? undefined : int(id, "Chương")),
     addStory(form: any) {
       return lib().addStory({
         name: str(form?.name, "Tên truyện"),
@@ -350,6 +416,9 @@ export function makeApi(c: Controller) {
     createMissingJob: (story: unknown) => lib().createJob({ story: optStr(story), missing: true }),
     jobs: () => lib().listJobs(),
     job: (id: unknown) => lib().getJob(int(id, "Job")),
+    jobPage: (filter: unknown, offset: unknown) => lib().jobPage({ filter: oneOf(filter, ["active", "done", "failed", "all"] as const), offset: int(offset, "Vị trí") }),
+    jobItems: (id: unknown, filter: unknown, page: unknown, size: unknown) =>
+      lib().jobItems(int(id, "Job"), { filter: oneOf(filter, ["all", "failed", "open"] as const), page: int(page, "Trang"), size: int(size, "Cỡ trang") }),
     retryJob: (id: unknown) => lib().retryJob(int(id, "Job")),
     retryChapter: (id: unknown, chapterId: unknown) => lib().retryJob(int(id, "Job"), int(chapterId, "Chương")),
     retryFailed: (id: unknown) => lib().retryFailed(int(id, "Job")),
@@ -455,6 +524,11 @@ export function makeApi(c: Controller) {
         const { file, warnings } = parseSettingsFile(text);
         const report = await applySettingsImport(file, { skip, skipAi, defaults: choices.defaults }, c.library, c.env);
         pendingImport = null;
+        // The import may have switched a source off (or on): restart the downloads so it is honoured at once.
+        if (c.library) {
+          await c.stopDownloads({ io: false });
+          c.wakeDownloads();
+        }
         return { ...report, warnings: [...warnings, ...report.warnings] };
       }),
     /** Uses provider `id` for an AI feature ("coverImage" or "summaryText"); it must be of the feature's kind. */
@@ -546,6 +620,105 @@ export function makeApi(c: Controller) {
         }
         return { moved };
       }),
+    discoverSources: () => {
+      const set = readSourceSettings(c.env);
+      return c.sources().map((s) => ({ id: s.id, name: s.name, home: s.home, enabled: set[s.id]?.enabled ?? true }));
+    },
+    discoverSuggestions: (sourceId: unknown, refresh?: unknown) =>
+      providerCall(() =>
+        c.tracked(async () => {
+          const s = enabledSource(sourceId);
+          const hit = suggestionsCache.get(s.id);
+          if (hit && refresh !== true && Date.now() - hit.at < SUGGESTIONS_TTL_MS) return hit.value as Awaited<ReturnType<Source["suggestions"]>>;
+          const rows = await s.suggestions(ctxOf());
+          for (const r of rows) rememberCovers(r.items);
+          suggestionsCache.set(s.id, { at: Date.now(), value: rows });
+          return rows;
+        }),
+      ),
+    discoverSearch: (sourceId: unknown, query: unknown) =>
+      c.tracked(async () => {
+        const s = enabledSource(sourceId);
+        const q = str(query, "Từ khoá");
+        if (q.length > 200) throw new InputError("Từ khoá quá dài.");
+        const cards = await s.search(q, ctxOf());
+        rememberCovers(cards);
+        return cards;
+      }),
+    discoverStory: (sourceId: unknown, url: unknown) =>
+      c.tracked(async () => {
+        const s = enabledSource(sourceId);
+        const u = ownedUrl(s, url);
+        const info = await s.story(u, ctxOf());
+        rememberCovers([info]);
+        return { ...info, savedSlug: c.library?.findSourced(s.id, u)?.slug ?? null };
+      }),
+    /** A cover as a data URL: from an address a source returned, or one the source owns; images up to 2 MB only. */
+    savedSourceUrls: () => c.library?.savedSourceUrls() ?? [],
+    storiesBySource: (): Record<string, number> => c.library?.storiesBySource() ?? {},
+    discoverCover: (url: unknown) =>
+      c.tracked(async () => {
+        const u = str(url, "Địa chỉ ảnh");
+        if (u.length > 2048) throw new InputError("Địa chỉ ảnh không hợp lệ.");
+        const cached = coverCache.get(u);
+        if (cached !== undefined) {
+          coverCache.delete(u);
+          coverCache.set(u, cached);
+          return cached;
+        }
+        let parsed: URL | null = null;
+        try {
+          parsed = new URL(u);
+        } catch {
+          parsed = null;
+        }
+        // https only, except an address a source owns itself (a local test server answers over http in the e2e).
+        const owned = c.sources().some((s) => s.owns(u));
+        if (!parsed || !((parsed.protocol === "https:" && knownCovers.has(u)) || owned)) throw new InputError("Địa chỉ ảnh không hợp lệ.");
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new InputError("Địa chỉ ảnh không hợp lệ.");
+        const { bytes, contentType } = await c.http().getBytes(u, { signal: c.ioSignal, priority: "interactive", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
+        const type = contentType.split(";")[0]!.trim();
+        const dataUrl = `data:${type.toLowerCase()};base64,${Buffer.from(bytes).toString("base64")}`;
+        coverCache.set(u, dataUrl);
+        if (coverCache.size > COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value!);
+        return dataUrl;
+      }),
+    /** Saves a story from a source into the library and wakes the downloads. Never makes an audio job. */
+    discoverSave: (sourceId: unknown, url: unknown) =>
+      c.tracked(async () => {
+        const s = enabledSource(sourceId);
+        const u = ownedUrl(s, url);
+        const l = lib();
+        const r = await saveFromSource(l, s, u, ctxOf());
+        c.wakeDownloads();
+        return r;
+      }),
+    setSourceEnabled: async (sourceId: unknown, on: unknown) => {
+      const s = sourceOf(sourceId);
+      if (typeof on !== "boolean") throw new InputError("Giá trị bật/tắt không hợp lệ.");
+      await providerCall(() => setSourceEnabled(s.id, on, c.env));
+      if (!on) suggestionsCache.delete(s.id);
+      // A running download may be on this very source: restart so the switch is honoured at once.
+      await c.stopDownloads({ io: false });
+      c.wakeDownloads();
+      return null;
+    },
+    retryFetch: (chapterId: unknown) => {
+      lib().retryFetch(int(chapterId, "Chương"));
+      c.wakeDownloads();
+      return null;
+    },
+    retryFetchFailed: (slug: unknown) => {
+      const n = lib().retryFetchFailed(str(slug, "Truyện"));
+      c.wakeDownloads();
+      return { retried: n };
+    },
+    resumeFetch: (slug: unknown) => {
+      lib().resumeFetch(str(slug, "Truyện"));
+      c.wakeDownloads();
+      return null;
+    },
+    downloadsStatus: () => c.downloadsStatus(),
     setAutoJob: (on: unknown) => lib().setSettings({ autoJob: on === true }),
     setWorkKeepHours: (h: unknown) => lib().setSettings({ workKeepHours: typeof h === "number" ? h : NaN }),
     cacheInfo: () => lib().cacheInfo(),

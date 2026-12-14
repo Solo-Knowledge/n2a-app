@@ -73,7 +73,11 @@ try {
     if (over > 1) throw new Error(`${where}: cuộn ngang ${over}px ở 960×600`);
   };
   await noHScroll("Truyện");
-  const nav = page.getByRole("navigation");
+  // the sidebar: Settings has a second navigation (its table of contents)
+  const nav = page.getByRole("navigation", { name: "Điều hướng" });
+  const providerTab = async (name) => {
+    await page.getByRole("tab", { name: new RegExp(`^${name.replace(/[()]/g, "\\$&")}`) }).click();
+  };
   await nav.getByRole("button", { name: /^Thư viện/ }).click();
   await page.getByRole("heading", { name: "Thư viện" }).waitFor();
   await noHScroll("Thư viện");
@@ -93,7 +97,10 @@ try {
       failures.push(`${name}: ${String(e.message ?? e).split("\n")[0]}${open.length ? ` [hộp đang mở: ${open.join(", ")}]` : ""} (${(String(e.stack).match(/app\.mjs:\d+/) ?? ["?"])[0]})`);
     } finally {
       // Dọn: đóng mọi hộp thoại còn mở bằng cách bấm nền (không phụ thuộc phím Esc đang được kiểm tra).
-      for (let i = 0; i < 3 && (await page.getByRole("dialog").count()) > 0; i++) await page.mouse.click(2, 2);
+      for (let i = 0; i < 3 && (await page.getByRole("dialog").count()) > 0; i++) {
+        if ((await page.locator(".backdrop").count()) > 0) await page.mouse.click(2, 2);
+        else await page.keyboard.press("Escape");
+      }
     }
   };
   const openStory = async () => {
@@ -131,8 +138,8 @@ try {
 
   await check("Hộp thoại nhận và giữ tiêu điểm bàn phím", async () => {
     await openStory();
-    await page.locator(".chapters .title").first().click();
-    const dlg = page.getByRole("dialog", { name: "Sửa chương 1" });
+    await page.getByRole("button", { name: "Sửa truyện" }).click();
+    const dlg = page.getByRole("dialog", { name: "Sửa truyện" });
     await dlg.waitFor();
     const inDialog = () => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
     if (!(await inDialog())) throw new Error("mở hộp thoại nhưng tiêu điểm vẫn ở phía sau");
@@ -144,7 +151,32 @@ try {
     }
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached" });
-    if (!(await page.evaluate(() => document.activeElement?.classList.contains("title")))) throw new Error("đóng hộp thoại nhưng tiêu điểm không về nút đã mở nó");
+    // ngăn chương: nhận tiêu điểm khi mở, trả về nút đã mở nó khi đóng
+    await page.locator(".chapters .title").first().click();
+    const drawer = page.getByRole("dialog", { name: "Chương 1" });
+    await drawer.waitFor();
+    if (!(await inDialog())) throw new Error("mở ngăn chương nhưng tiêu điểm vẫn ở phía sau");
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "detached" });
+    if (!(await page.evaluate(() => document.activeElement?.classList.contains("title")))) throw new Error("đóng ngăn nhưng tiêu điểm không về nút đã mở nó");
+  });
+
+  await check("Ngăn chương phát và tua audio qua n2a-audio:", async () => {
+    await openStory();
+    await page.locator(".chapters .title").first().click();
+    const drawer = page.getByRole("dialog", { name: "Chương 1" });
+    await drawer.locator("audio").waitFor({ timeout: 10_000 });
+    const src = await drawer.locator("audio").getAttribute("src");
+    if (!src.startsWith("n2a-audio://chapter/")) throw new Error(`src audio: ${src}`);
+    await page.waitForFunction(() => document.querySelector("audio").readyState > 0, null, { timeout: 3000 });
+    const seek = await page.evaluate(async () => {
+      const a = document.querySelector("audio");
+      const want = a.duration / 2;
+      await new Promise((done) => { a.addEventListener("seeked", done, { once: true }); a.currentTime = want; });
+      return { want, at: a.currentTime, seekable: a.seekable.length ? a.seekable.end(0) : 0, duration: a.duration };
+    });
+    if (Math.abs(seek.at - seek.want) > 0.3 || seek.seekable < seek.want) throw new Error(`không tua được: ${JSON.stringify(seek)}`);
+    await page.keyboard.press("Escape");
   });
 
   await check("Menu tiếng Việt và cửa sổ không điều hướng ra ngoài (UX-17)", async () => {
@@ -185,6 +217,7 @@ try {
     writeFileSync(bad, "...\n", "utf8"); // không có gì để đọc: bị từ chối, app báo bằng toast
     await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, bad);
     await openStory();
+    await page.getByRole("button", { name: "Thêm lựa chọn" }).click();
     await page.getByRole("button", { name: "Thêm chương .txt" }).click();
     const toast = page.locator(".toast.error").first();
     await toast.waitFor();
@@ -216,6 +249,29 @@ try {
     await buttonsInside("Truyện (có lỗi job dài)");
   });
 
+  await check("Màn Job: tên truyện, lọc job, phân trang chương của job", async () => {
+    const db = new DatabaseSync(join(lib, "library.db"));
+    try {
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.prepare("UPDATE jobs SET status = 'xong-co-loi' WHERE id = (SELECT job_id FROM job_items WHERE status = 'loi' LIMIT 1)").run();
+    } finally {
+      db.close();
+    }
+    await nav.getByRole("button", { name: /^Job/ }).click();
+    const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) });
+    await tab("Đang hoạt động").waitFor();
+    await tab("Tất cả").first().click();
+    await page.locator(".job-item", { hasText: "Truyện thử" }).first().waitFor({ timeout: 10_000 });
+    await tab("Xong").click();
+    await page.getByText("Không có job nào trong mục này.").waitFor({ timeout: 10_000 });
+    await tab("Có lỗi").click();
+    await page.waitForFunction(() => document.querySelectorAll(".job-item").length === 1, null, { timeout: 10_000 });
+    await page.locator(".job-item").first().click();
+    await page.getByText("Hiển thị 1–").waitFor();
+    await noHScroll("Job (chi tiết)");
+    await buttonsInside("Job (chi tiết)");
+  });
+
   // Thả file vào popup sửa truyện không được thêm chương (SD-01): chỗ trống của popup, và ảnh thả vào ô ảnh.
   await check("Sửa truyện: thả file vào popup không thêm chương và không báo gì", async () => {
     await openStory();
@@ -230,7 +286,8 @@ try {
         dt.items.add(new File(["x"], n, { type: ty }));
         document.querySelector(sel).dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
       }, [selector, name, type]);
-    await page.evaluate(() => document.querySelectorAll(".toast").forEach((t) => t.remove()));
+    // chờ toast của các kiểm tra trước tự tắt (không xoá nút DOM mà React đang giữ)
+    await page.waitForFunction(() => document.querySelectorAll(".toast").length === 0, null, { timeout: 20_000 });
     await drop('[role="dialog"] h2', "x.txt", "text/plain");
     await drop('[role="dialog"] h2', "x.png", "image/png");
     await page.waitForTimeout(500);
@@ -275,23 +332,23 @@ try {
     if (lech.length > 0) throw new Error(`đổi ảnh bìa làm chương lệch: ${JSON.stringify(lech.map((c) => c.reasons))}`);
   });
 
-  // Hỏi khi đóng (UX-17): hộp sửa chương
+  // Hỏi khi đóng (UX-17): ngăn chương
   await check("Sửa chương: Esc hỏi khi đã gõ, không hỏi khi chưa gõ", async () => {
     await openStory();
     await page.locator(".chapters .title").first().click();
-    const dlg = page.getByRole("dialog", { name: "Sửa chương 1" });
-    await dlg.waitFor();
+    const dlg = page.getByRole("dialog", { name: "Chương 1" });
+    await dlg.getByRole("tab", { name: "Sửa" }).click();
     await page.keyboard.press("Escape"); // chưa gõ gì: đóng ngay
     await dlg.waitFor({ state: "detached" });
     await page.locator(".chapters .title").first().click();
-    await dlg.waitFor();
+    await dlg.getByRole("tab", { name: "Sửa" }).click();
     await dlg.getByLabel("Nội dung").press("End");
     await dlg.getByLabel("Nội dung").pressSequentially(" thêm chữ");
     await page.keyboard.press("Escape");
     const ask = page.getByRole("dialog", { name: "Xác nhận" });
     await ask.getByRole("button", { name: "Bỏ thay đổi" }).waitFor();
     await ask.getByRole("button", { name: "Huỷ" }).click();
-    if (!(await dlg.getByLabel("Nội dung").inputValue()).endsWith(" thêm chữ")) throw new Error("Huỷ ở hộp xác nhận làm mất chữ đã gõ");
+    if (!(await dlg.getByLabel("Nội dung").inputValue()).includes(" thêm chữ")) throw new Error("Huỷ ở hộp xác nhận làm mất chữ đã gõ");
     await page.keyboard.press("Escape");
     await ask.getByRole("button", { name: "Bỏ thay đổi" }).click();
     await dlg.waitFor({ state: "detached" });
@@ -347,7 +404,12 @@ try {
     // Thông báo lỗi của các kiểm tra trước còn treo (9 giây): chờ chúng tắt để chỉ thấy lỗi mới, nếu có.
     await page.waitForFunction(() => document.querySelectorAll(".toast.error").length === 0, null, { timeout: 20_000 });
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
-    await page.getByRole("heading", { name: "Provider đọc (TTS)" }).waitFor();
+    const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
+    await toc.waitFor();
+    const items = await toc.getByRole("button").allInnerTexts();
+    if (items.length !== 5) throw new Error(`mục lục có ${items.length} mục: ${items.join(", ")}`);
+    await toc.getByRole("button", { name: "Provider" }).click();
+    await buttonsInside("Cài đặt");
     const edge = page.locator('[data-provider="edge"]');
     await edge.waitFor({ timeout: 10_000 }).catch(() => {}); // the rows load after the heading
     if ((await edge.count()) !== 1) throw new Error("không thấy hàng Edge");
@@ -413,7 +475,8 @@ try {
 
   await check("Cài đặt: thêm provider ảnh, tạo ảnh thử rồi lưu", async () => {
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
-    await page.getByRole("heading", { name: "Provider tạo ảnh" }).waitFor();
+    await page.getByRole("navigation", { name: "Mục cài đặt" }).getByRole("button", { name: "Provider" }).click();
+    await providerTab("Tạo ảnh");
     await page.getByText("Chưa có provider tạo ảnh nào.").waitFor();
     await page.getByRole("button", { name: "Thêm provider ảnh" }).click();
     const dlg = page.getByRole("dialog", { name: "Thêm provider tạo ảnh" });
@@ -445,6 +508,7 @@ try {
   // quả giả, và ảnh bìa/tóm tắt dùng provider giả của core/ai (đường gọi HTTP thật nằm ở src/core/library/gateway.test.ts).
   await check("Cài đặt: chọn provider ảnh cho ảnh bìa, thêm provider văn bản, rồi tạo ảnh bìa", async () => {
     await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await providerTab("Tạo ảnh");
     const gemini = page.locator(".provider-row", { hasText: "Gemini ảnh" });
     // một provider ảnh duy nhất: tự dùng cho ảnh bìa, không cần bấm
     await gemini.locator(".ai-use", { hasText: "Dùng cho ảnh bìa" }).waitFor();
@@ -467,6 +531,7 @@ try {
     const fluxId = Object.entries(conf.providers).find(([, v]) => v.label === "Flux local")?.[0];
     if (!fluxId || conf.ai?.coverImage !== fluxId) throw new Error(`ai.coverImage chưa trỏ tới Flux local: ${JSON.stringify(conf.ai)}`);
 
+    await providerTab("Văn bản");
     await page.getByRole("button", { name: "Thêm provider văn bản" }).click();
     dlg = page.getByRole("dialog", { name: "Thêm provider văn bản" });
     await dlg.getByLabel("Tên", { exact: true }).fill("Gateway chat");

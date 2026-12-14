@@ -147,6 +147,16 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 | BR-06 | Kết quả đã đọc chỉ được dùng lại khi trùng cả nội dung, dịch vụ, giọng và tốc độ (với provider custom: cả base URL, model và tham số thêm) |
 | BR-07 | Mỗi lượt gửi tối đa 1000 ký tự với Edge; provider custom theo cấu hình (mặc định 4000, cho phép 200–10000) |
 
+### Tải chương từ nguồn (giai đoạn 6a)
+
+| Mã | Quy tắc |
+|---|---|
+| BR-08 | Chỉ tải chương miễn phí. Chương bị khoá không bao giờ được mở khoá hay đoán nội dung |
+| BR-09 | Kiểm nội dung trước khi nhận: chương không có chữ nào, hoặc dưới 300 ký tự (không tính khoảng trắng), thành "Lỗi tải" kèm lý do, không ghi file; thử lại được từng chương hoặc cả truyện |
+| BR-10 | Mục lục và chương được tải xen kẽ: xong một trang mục lục thì tải các chương của trang đó rồi mới sang trang sau. Gặp 5 chương khoá liên tiếp thì phần còn lại của truyện được coi là khoá, không mở thêm trang chương nào; mục lục vẫn tải tiếp và chương mới từ mục lục cũng được coi là khoá. Làm tiếp sau khi tắt app vẫn đếm tiếp chuỗi khoá |
+| BR-11 | Nhịp tải lịch sự: mỗi trang web một lượt một lúc, cách nhau tối thiểu 1 giây, theo `robots.txt`, lùi lại 5/15/45/120 giây khi bị 429, lỗi 5xx, lỗi mạng hoặc hết giờ; sau 5 chương liên tiếp hỏng vì không kết nối được nguồn thì dừng truyện đó trong lượt này, ghi lỗi vào truyện (các chương còn lại vẫn `chua-tai`), bấm "Tải tiếp" để làm tiếp; mục lục hỏng sau khi đã thử lại cũng ghi lỗi vào truyện như vậy; bị từ chối hoặc giao diện trang đổi thì dừng nguồn đó và báo, không đoán |
+| BR-12 | Tải chương không tạo job audio. Job audio theo khoảng bỏ qua chương chưa có nội dung và báo "Bỏ qua N chương chưa có nội dung" |
+
 ## 8. Hiệu năng tham khảo
 
 Một chương khoảng 16.000 ký tự cho ra khoảng 13 phút audio, mất khoảng 8–9 phút để chạy với 2 lượt gửi cùng lúc.

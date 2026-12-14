@@ -1,67 +1,177 @@
-import { ArrowLeft, FolderOpen, GripVertical, Gauge, Link, Mic, Pencil, Plus, RotateCw, Trash2, Upload, Wand2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { ArrowLeft, ExternalLink, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RotateCw, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
+import { ChapterDrawer } from "./ChapterDrawer";
+import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
-import { voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel, rangeJobPreview, rangeToggle } from "./view";
+import { Empty, leave, Thumb, useUi } from "./ui";
+import {
+  editLockedWhileToc, jobCreatedMessage, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
 
-type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
+export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
+export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
 
-function ChapterEditor({ chapter, onClose }: { chapter: Chapter; onClose: () => void }) {
-  const { notify } = useUi();
-  const [title, setTitle] = useState(chapter.title);
-  const [text, setText] = useState<string>();
-  const { data } = useLive(() => api.chapterText(chapter.id), [chapter.id]);
-  const body = text ?? data?.text ?? "";
-  const guard = useCloseGuard(title !== chapter.title || (text !== undefined && text !== data?.text), closeMessage("chapter"));
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    try {
-      await fn();
-      notify(ok);
-      onClose();
-    } catch (e) {
-      notify(errorText(e), "error");
-    }
-  };
-  const upload = async () => {
-    const [p] = (await api.pickTextFiles()) ?? [];
-    if (p) await run(() => api.updateChapterFile(chapter.id, p), "Đã cập nhật nội dung từ file.");
-  };
+const FILTERS: { id: StoryViewState["filter"]; label: string }[] = [
+  { id: "all", label: "Tất cả" },
+  { id: "todo", label: "Chưa có audio" },
+  { id: "ok", label: "Có audio" },
+  { id: "attn", label: "Cần xử lý" },
+  { id: "locked", label: "Bị khoá" },
+];
+const SIZES = [50, 100, 200];
+const vn = (n: number) => n.toLocaleString("vi-VN");
+
+type Row = Awaited<ReturnType<typeof api.storyPage>>["chapters"][number];
+type JobResult = { jobId: number; chapters: number[]; skipped: { chapterId: number; jobId: number }[]; alreadyDone: number; noText: number };
+
+/** "Theo khoảng chương" in the "Tạo audio" menu: the count on the button comes from the main process. */
+function RangeForm({ slug, total, onMake }: { slug: string; total: number; onMake: (from: number, to: number) => void }) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [preview, setPreview] = useState<{ ok: boolean; todo?: number; done?: number }>({ ok: false });
+  const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : null);
+  useEffect(() => {
+    const f = whole(from);
+    const t = whole(to);
+    setPreview({ ok: false });
+    if (f === null || t === null) return;
+    let live = true;
+    void api.rangePreview(slug, f, t).then((r) => live && setPreview(r), () => {});
+    return () => void (live = false);
+  }, [slug, from, to, total]);
   return (
-    <Modal title={`Sửa chương ${chapter.position}`} onClose={() => guard(onClose)} wide>
-      <label className="field"><span>Tiêu đề</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-      <label className="field col"><span>Nội dung</span><textarea rows={14} value={body} onChange={(e) => setText(e.target.value)} /></label>
-      <div className="actions">
-        <button onClick={upload}><Upload size={14} />Upload lại file…</button>
-        <span className="grow" />
-        <button className="ghost" onClick={() => guard(onClose)}>Huỷ</button>
-        <button
-          className="primary"
-          onClick={() =>
-            run(async () => {
-              if (title.trim() !== chapter.title) await api.setChapterTitle(chapter.id, title);
-              if (text !== undefined && text !== data?.text) await api.updateChapterText(chapter.id, text);
-            }, "Đã lưu chương.")
-          }
-        >Lưu</button>
+    <div className="range-form">
+      <span>Theo khoảng chương</span>
+      <div>
+        <label>Từ chương <input type="number" min={1} max={total} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>đến <input type="number" min={1} max={total} value={to} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
-    </Modal>
+      <button className="primary sm" disabled={!preview.ok || preview.todo === 0} onClick={() => onMake(Number(from), Number(to))}>
+        {preview.ok ? `Tạo audio (${preview.todo} chương)${preview.done! > 0 ? ` (bỏ qua ${preview.done} đã có)` : ""}` : "Tạo audio"}
+      </button>
+    </div>
   );
 }
 
-export function StoryScreen({ slug, back, openJob }: { slug: string; back: () => void; openJob: (id: number) => void }) {
+export function StoryScreen({ slug, view, setView, back, openJob }: {
+  slug: string;
+  view: StoryViewState;
+  setView: (v: StoryViewState) => void;
+  back: () => void;
+  openJob: (id: number) => void;
+}) {
   const { notify, confirm } = useUi();
-  const { data: s, error, reload } = useLive(() => api.story(slug), [slug]);
+  const { filter, page, size } = view;
+  // Only the page on screen is loaded; `req` says which request an answer belongs to (the old one stays up meanwhile).
+  const { data: s, error, reload } = useLive(
+    () => api.storyPage(slug, filter, page, size).then((d) => ({ ...d, req: { filter, page, size } })),
+    [slug, filter, page, size],
+    { keep: true },
+  );
+  const current = !!s && s.req.filter === filter && s.req.page === page && s.req.size === size;
   const labels = useProviderLabels();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
-  const [rangeFrom, setRangeFrom] = useState("");
-  const [rangeTo, setRangeTo] = useState("");
-  const [editing, setEditing] = useState<Chapter | null>(null);
+  // The chapter open in the drawer; `edit` counts the requests for its "Sửa" tab.
+  const [open, setOpen] = useState<{ position: number; edit: number } | null>(null);
   const [editStory, setEditStory] = useState(false);
   const [dropping, setDropping] = useState(false);
   const dragId = useRef<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
+  const { data: sources } = useLive(() => api.discoverSources(), []);
+  const { data: downloads } = useLive(() => api.downloadsStatus(), []);
+  // The chapter being fetched now, from the `downloads` events of this story.
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  useEffect(
+    () =>
+      window.n2a.onEvent((e) => {
+        if (e.type !== "downloads") return;
+        const d = e.event;
+        if (d.type === "chapter-start" && d.slug === slug) setDownloadingId(d.chapterId);
+        else if (d.type === "idle" || d.type === "story-done" || d.type === "story-error" || d.type === "chapter-done") setDownloadingId(null);
+      }),
+    [slug],
+  );
+
+  // A page that no longer exists (its last chapters were removed): follow the one the answer is for.
+  useEffect(() => {
+    if (current && s.page !== page) setView({ filter, size, page: s.page });
+  }, [s]);
+
+  // Positions of every chapter seen, for "on k pages"; deleted chapters leave the selection.
+  const positions = useRef(new Map<number, number>());
+  for (const c of s?.chapters ?? []) positions.current.set(c.id, c.position);
+  useEffect(() => {
+    if (selected.size === 0) return;
+    let live = true;
+    void api.keptChapterIds(slug, [...selected]).then((kept) => {
+      if (!live || kept.length === selected.size) return;
+      setSelected(new Set(kept));
+    }, () => {});
+    return () => void (live = false);
+  }, [s]);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [filter, page, size]);
+
+  // "Đến chương #": once the page holding it is shown, scroll to the row and flash it.
+  const [jumpText, setJumpText] = useState("");
+  const [jumpBad, setJumpBad] = useState(false);
+  const [jump, setJump] = useState<{ position: number } | null>(null);
+  const [flash, setFlash] = useState<number | null>(null);
+  useEffect(() => {
+    if (!jump || !current) return;
+    const row = s.chapters.find((c) => c.position === jump.position);
+    if (!row) return;
+    setJump(null);
+    setFlash(row.id);
+    listRef.current?.querySelector(`[data-id="${row.id}"]`)?.scrollIntoView({ block: "center" });
+  }, [jump, s, current]);
+  useEffect(() => {
+    if (flash === null) return;
+    const t = setTimeout(() => setFlash(null), 1500);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  // The keyboard moved a chapter onto another page: keep focus on its handle there.
+  const focusId = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusId.current === null || !current) return;
+    const handle = listRef.current?.querySelector<HTMLElement>(`[data-id="${focusId.current}"] .handle`);
+    if (!handle) return;
+    focusId.current = null;
+    handle.focus();
+  }, [s, current]);
+
+  // The drawer went to a chapter of another page: the list follows. Under "Tất cả" positions are pages; under another
+  // filter the main process says where the chapter is (nowhere: the list stays).
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const go = (to: number | null) => {
+      if (live && to !== null && to !== page) setView({ filter, size, page: to });
+    };
+    if (filter === "all") go(Math.ceil(open.position / size));
+    else void api.chapterPageOf(slug, open.position, filter, size).then(go, () => {});
+    return () => void (live = false);
+  }, [open?.position]);
+  useEffect(() => {
+    if (open && current) listRef.current?.querySelector("li.open")?.scrollIntoView({ block: "nearest" });
+  }, [open?.position, current]);
+
+  // "Chọn tất cả N chương khớp bộ lọc": only asked for once everything on the page is ticked.
+  const order = (s?.chapters ?? []).filter((c) => c.selectable).map((c) => c.id);
+  const onPage = selectAllState(order.filter((id) => selected.has(id)).length, order.length);
+  const [matching, setMatching] = useState<number[]>([]);
+  useEffect(() => {
+    setMatching([]);
+    if (onPage !== "all" || !current) return;
+    let live = true;
+    void api.chapterIds(slug, filter).then((ids) => live && setMatching(ids), () => {});
+    return () => void (live = false);
+  }, [onPage, s, current]);
 
   const guard = (fn: () => Promise<unknown>) => fn().catch((e) => notify(errorText(e), "error"));
   const addFiles = (paths: string[]) =>
@@ -71,50 +181,80 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
       for (const x of r.rejected) notify(`Không thêm được ${x.file}: ${x.error}`, "error");
       reload();
     });
+  const showJob = (id: number) => leave(() => openJob(id));
+  const openRow = (position: number, edit = false) => {
+    if (open?.position === position) return void (edit && setOpen({ position, edit: open.edit + 1 }));
+    leave(() => setOpen({ position, edit: edit ? 1 : 0 }));
+  };
   const pick = async () => {
     const paths = await api.pickTextFiles();
     if (paths?.length) await addFiles(paths);
   };
-  const job = (fn: () => Promise<{ jobId: number; chapters: number[]; skipped: { chapterId: number; jobId: number }[] }>) =>
+  const job = (fn: () => Promise<JobResult>, range?: { from: number; to: number }) =>
     guard(async () => {
       const r = await fn();
-      notify(`Đã tạo job #${r.jobId} với ${r.chapters.length} chương. ${skippedText(r.skipped)}`, r.skipped.length ? "warn" : "ok");
+      notify(`${jobCreatedMessage(r, range)} ${skippedText(r.skipped)}`, r.skipped.length ? "warn" : "ok");
       setSelected(new Set());
-      openJob(r.jobId);
+      showJob(r.jobId);
     });
-  const rangeJob = (from: number, to: number) =>
+  // "Chọn tất cả" can sweep up finished chapters: say how many will be rendered again before doing it.
+  const jobFromSelection = () =>
     guard(async () => {
-      const r = await api.createRangeJob(slug, from, to);
-      const parts = [`Đã tạo job #${r.jobId} với ${r.chapters.length} chương (chương ${from}–${to}).`];
-      if (r.alreadyDone > 0) parts.push(`Bỏ qua ${r.alreadyDone} chương đã có audio.`);
-      if (r.skipped.length) parts.push(skippedText(r.skipped));
-      notify(parts.join(" "), r.skipped.length ? "warn" : "ok");
-      openJob(r.jobId);
+      const ids = [...selected];
+      const done = new Set(await api.chapterIds(slug, "ok"));
+      const redo = ids.filter((id) => done.has(id)).length;
+      if (redo > 0 && !(await confirm(`${vn(redo)} chương đã chọn đã có audio và sẽ được làm lại. Tiếp tục?`, "Tạo audio"))) return;
+      await job(() => api.createJob(slug, ids));
     });
-  const move = (id: number, to: number) => guard(async () => (await api.moveChapter(id, to), reload()));
-  const remove = (c: Chapter) =>
+  const move = (id: number, to: number, keyboard = false) =>
+    guard(async () => {
+      await api.moveChapter(id, to);
+      // Positions are pages only under "Tất cả".
+      const next = Math.ceil(to / size);
+      if (keyboard && filter === "all" && next !== page) {
+        focusId.current = id;
+        setView({ filter, size, page: next });
+      } else reload();
+    });
+  const remove = (c: Row) =>
     guard(async () => {
       const msg = `Xoá chương ${c.position}: ${c.title}?` + (c.audioFile ? "\nAudio và phụ đề của chương cũng bị xoá." : "");
       if (await confirm(msg, "Xoá")) {
         await api.deleteChapter(c.id);
+        setSelected((cur) => new Set([...cur].filter((id) => id !== c.id)));
         notify("Đã xoá chương.");
       }
     });
   const removeStory = () =>
     guard(async () => {
       if (!s) return;
-      const withAudio = s.chapterList.filter((c) => c.audioFile).length;
-      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${s.chapterList.length} chương và ${withAudio} file audio, cùng thư mục của truyện.`, "Xoá truyện")) {
+      const card = (await api.story(slug)).chapterList;
+      const withAudio = card.filter((c) => c.audioFile).length;
+      if (await confirm(`Xoá truyện “${s.name}”?\nSẽ xoá ${card.length} chương và ${withAudio} file audio, cùng thư mục của truyện.`, "Xoá truyện")) {
         await api.deleteStory(slug);
         back();
       }
     });
+  const goTo = () => {
+    const target = s && jumpTarget(jumpText, s.counts.total, size);
+    if (!target) return setJumpBad(true);
+    setJumpBad(false);
+    setView({ filter: "all", size, page: target.page });
+    setJump({ position: target.position });
+  };
 
-  if (error) return <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main>;
-  if (!s) return <main />;
-  const stats = storyStats(s.chapterList);
-  const order = s.chapterList.map((c) => c.id);
-  const range = rangeJobPreview(s.chapterList, rangeFrom, rangeTo);
+  // A failed reload keeps what is on screen (the drawer may hold unsaved text): the error goes above it.
+  if (!s) return error ? <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main> : <main />;
+  const locked = editLockedWhileToc(s);
+  const lockNote = locked ? "Đang tải mục lục" : undefined;
+  const sourceName = s.source ? (sources?.find((x) => x.id === s.source)?.name ?? s.source) : null;
+  const dl = downloads?.find((d) => d.slug === slug);
+  const tocLine = s.source && !s.tocDone && !s.fetchError ? (dl?.phase === "toc" && dl.pages ? `Đang tải mục lục ${dl.page ?? 0}/${dl.pages} …` : "Đang tải mục lục …") : null;
+  const counts = s.counts;
+  const from = s.total === 0 ? 0 : (s.page - 1) * s.req.size + 1;
+  const to = from === 0 ? 0 : from + s.chapters.length - 1;
+  const filterLabel = FILTERS.find((f) => f.id === filter)!.label;
+  const spread = selectionPages(selected, positions.current, size);
   const toggle = (id: number, shift: boolean) => {
     if (shift && anchor !== null && order.includes(anchor)) {
       setSelected((cur) => rangeToggle(cur, order, anchor, id));
@@ -123,14 +263,20 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
     setSelected((cur) => rangeToggle(cur, order, null, id));
     setAnchor(id);
   };
+  const toggleAll = () =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      for (const id of order) onPage === "all" ? next.delete(id) : next.add(id);
+      return next;
+    });
 
   return (
     <main
-      className={dropping ? "dropping" : ""}
-      onDragOver={(e) => !editStory && e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
+      className={`story${dropping ? " dropping" : ""}`}
+      onDragOver={(e) => !editStory && !locked && e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
       onDragLeave={(e) => e.currentTarget === e.target && setDropping(false)}
       onDrop={(e) => {
-        if (editStory || !e.dataTransfer.types.includes("Files")) return;
+        if (editStory || locked || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDropping(false);
         const paths = [...e.dataTransfer.files].filter((f) => /\.txt$/i.test(f.name)).map((f) => window.n2a.pathForFile(f));
@@ -138,101 +284,222 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
         else notify("Chỉ thêm được file .txt.", "warn");
       }}
     >
-      <section className="story-head">
+      {error && <p className="error" role="alert">{error}</p>}
+      <section className="page-head story-head">
         <div className="story-head-thumb"><Thumb slug={s.slug} rev={s.thumbnailRev} /></div>
         <div className="story-head-body">
           <div className="story-head-title">
-            <button className="icon ghost" onClick={back} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
+            <button className="icon ghost" onClick={() => leave(back)} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
             <h1>{s.name}</h1>
           </div>
           <div className="chips">
+            {sourceName && <span className="muted">{sourceName}</span>}
+            {s.sourceUrl && (
+              <button className="link" title={s.sourceUrl} onClick={() => void guard(() => api.openSourcePage(slug, null))}><ExternalLink size={13} />mở trang gốc</button>
+            )}
             <span className="chip"><Mic size={13} />Giọng: {voiceLabel(s.effectiveProvider, s.effectiveVoice, labels)}{s.voice === null ? " (mặc định)" : ""}</span>
             <span className="chip"><Gauge size={13} />Tốc độ {s.effectiveRate}{s.rate === null ? " (mặc định)" : ""}</span>
-            {s.sourceUrl && <span className="chip chip-url" title={s.sourceUrl}><Link size={13} /><span>{s.sourceUrl}</span></span>}
           </div>
+          <SegmentBar
+            total={`${vn(counts.total)} chương`}
+            parts={[
+              { value: counts.audio, tone: "ok", label: "Có audio" },
+              { value: counts.text, tone: "run", label: "Đã tải, chưa có audio" },
+              { value: counts.pending, tone: "stripe", label: "Chưa tải" },
+              { value: counts.locked, tone: "lock", label: "Bị khoá" },
+              { value: counts.fetchFailed, tone: "err", label: "Lỗi tải" },
+            ]}
+          />
+          {tocLine && <p className="source-line" role="status">{tocLine}</p>}
+          {s.source && counts.fetchFailed > 0 && (
+            <p className="source-line">
+              <button className="sm" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại các chương lỗi</button>
+            </p>
+          )}
+          {s.source && s.fetchError && (
+            <div className="fetch-alert" role="alert">
+              <span>{s.fetchError}</span>
+              <button className="sm" onClick={() => guard(async () => (await api.resumeFetch(slug), notify("Đã tải tiếp.")))}>Tải tiếp</button>
+            </div>
+          )}
           <div className="story-head-actions">
-            <button className="primary" onClick={() => void guard(() => api.openStoryFolder(slug))}><FolderOpen size={15} />Mở thư mục audio</button>
+            <MenuButton
+              label="Tạo audio"
+              icon={<Sparkles size={15} />}
+              primary
+              items={
+                <>
+                  <button onClick={() => void job(() => api.createMissingJob(slug))}>
+                    <span>Mọi chương chưa có audio<small>{vn(s.ready)} chương sẵn sàng · bỏ qua chương bị khoá</small></span>
+                  </button>
+                  <RangeForm slug={slug} total={counts.total} onMake={(f, t) => void job(() => api.createRangeJob(slug, f, t), { from: f, to: t })} />
+                </>
+              }
+            />
+            <button onClick={() => void guard(() => api.openStoryFolder(slug))}><FolderOpen size={15} />Mở thư mục audio</button>
             <button onClick={() => setEditStory(true)}><Pencil size={15} />Sửa truyện</button>
-            <button className="ghost danger" onClick={removeStory}><Trash2 size={15} />Xoá</button>
-          </div>
-          <div className="story-stats muted">
-            <span>{s.chapterList.filter((c) => c.state === "co-audio").length}/{s.chapterList.length} có audio</span>
-            {stats.outdated > 0 && <span className="warn-text">{stats.outdated} lệch</span>}
-            {stats.failed > 0 && <span className="error">{stats.failed} lỗi</span>}
+            <span className="grow" />
+            <MenuButton
+              label="Thêm lựa chọn"
+              icon={<MoreHorizontal size={16} />}
+              iconOnly
+              end
+              items={[
+                { label: "Thêm chương .txt", icon: <Plus size={15} />, disabled: locked, title: lockNote, onClick: () => void pick() },
+                { label: "Xoá truyện", icon: <Trash2 size={15} />, danger: true, onClick: () => void removeStory() },
+              ]}
+            />
           </div>
         </div>
       </section>
-      <div className="toolbar">
-        <button onClick={() => job(() => api.createMissingJob(slug))}><Wand2 size={15} />Tạo audio chương chưa có</button>
-        <span className="range-box">
-          <label>Từ chương <input type="number" min={1} max={s.chapterList.length} value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} /></label>
-          <label>đến <input type="number" min={1} max={s.chapterList.length} value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} /></label>
-          <button disabled={!range.ok || range.todo === 0} onClick={() => void rangeJob(Number(rangeFrom), Number(rangeTo))}>
-            Tạo audio ({range.ok ? range.todo : 0} chương){range.ok && range.done > 0 ? ` (bỏ qua ${range.done} đã có)` : ""}
-          </button>
-        </span>
-        <button disabled={selected.size === 0} onClick={() => job(() => api.createJob(slug, [...selected]))}>Tạo job từ chương đã chọn ({selected.size})</button>
+
+      <div className="story-toolbar">
+        <FilterTabs value={filter} options={FILTERS.map((f) => ({ ...f, count: s.filterCounts[f.id] }))} onChange={(f) => setView({ filter: f, size, page: 1 })} />
         <span className="grow" />
-        <button className="primary" onClick={pick}><Plus size={15} />Thêm chương .txt</button>
+        <input
+          className={`jump${jumpBad ? " invalid" : ""}`}
+          aria-label="Đến chương #"
+          aria-invalid={jumpBad}
+          placeholder="Đến chương #"
+          inputMode="numeric"
+          value={jumpText}
+          onChange={(e) => (setJumpText(e.target.value), setJumpBad(false))}
+          onKeyDown={(e) => e.key === "Enter" && goTo()}
+        />
       </div>
-      {s.chapterList.length === 0 && <Empty>Chưa có chương. Bấm “Thêm chương .txt” hoặc thả file .txt vào đây.</Empty>}
-      <ol className="chapters surface">
-        {s.chapterList.map((c, i) => {
-          const jb = jobBadge(c.job);
-          return (
-            <li
-              key={c.id}
-              className={`${overId === c.id ? "over" : ""}${selected.has(c.id) ? " sel" : ""}`}
-              draggable
-              onDragStart={(e) => {
-                dragId.current = c.id;
-                e.dataTransfer.setData("application/x-n2a-chapter", String(c.id));
-                e.dataTransfer.effectAllowed = "move";
-              }}
-              onDragOver={(e) => dragId.current !== null && (e.preventDefault(), setOverId(c.id))}
-              onDrop={(e) => {
-                if (dragId.current === null) return;
-                e.preventDefault();
-                e.stopPropagation();
-                const id = dragId.current;
-                dragId.current = null;
-                setOverId(null);
-                if (id !== c.id) void move(id, c.position);
-              }}
-              onDragEnd={() => ((dragId.current = null), setOverId(null))}
-            >
-              <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
-              <button
-                className="handle ghost icon"
-                aria-label={`Đổi thứ tự chương ${c.position}: dùng phím mũi tên lên/xuống`}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowUp" && i > 0) (e.preventDefault(), void move(c.id, c.position - 1));
-                  if (e.key === "ArrowDown" && i < s.chapterList.length - 1) (e.preventDefault(), void move(c.id, c.position + 1));
-                }}
-              ><GripVertical size={16} /></button>
-              <span className="pos">{c.position}</span>
-              <button className="link title" title={c.title} onClick={() => setEditing(c)}>{c.title}</button>
-              <span className="chapter-meta">
-                <Pill className={`state ${c.state}`} badge={chapterBadge(c)} />
-                <Pill badge={voiceCacheBadge(c, Date.now())} />
-                {jb && (
-                  <button className={`link jobstate ${c.job!.status}`} onClick={() => openJob(c.job!.jobId)}>
-                    <Pill badge={jb} />
-                  </button>
-                )}
-                {(c.state === "lech" || c.state === "mat-file") && <button className="link" onClick={() => job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
-              </span>
-              <button className="icon ghost danger" onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}><Trash2 size={15} /></button>
-            </li>
-          );
-        })}
-      </ol>
-      <p className="muted hint">
-        <span><GripVertical size={13} /> Kéo để đổi thứ tự (hoặc chọn rồi dùng phím ↑ ↓)</span>
-        <span><Upload size={13} /> thả file .txt vào để thêm chương</span>
-      </p>
-      {editing && <ChapterEditor chapter={editing} onClose={() => (setEditing(null), reload())} />}
-      {editStory && <StoryDialog story={s} onClose={() => (setEditStory(false), reload())} />}
+
+      <div className="chapters-box">
+        <div className={`chapters-head${selected.size > 0 ? " selecting" : ""}`}>
+          <input
+            type="checkbox"
+            aria-label="Chọn cả trang"
+            disabled={order.length === 0}
+            checked={onPage === "all"}
+            ref={(el) => void (el && (el.indeterminate = onPage === "some"))}
+            onChange={toggleAll}
+          />
+          {selected.size > 0 ? (
+            <>
+              <span>{vn(selected.size)} chương đã chọn{spread > 1 ? ` · trên ${spread} trang` : ""}</span>
+              <span className="grow" />
+              <button className="primary sm" onClick={() => void jobFromSelection()}>Tạo audio</button>
+              <button className="ghost sm" onClick={() => setSelected(new Set())}>Bỏ chọn</button>
+            </>
+          ) : (
+            <>
+              <span className="pos">#</span>
+              <span className="grow">Tên chương</span>
+              <span>{vn(from)}–{vn(to)} / {vn(s.total)}</span>
+            </>
+          )}
+        </div>
+        {onPage === "all" && matching.some((id) => !selected.has(id)) && (
+          <div className="chapters-banner">
+            <button className="link" onClick={() => setSelected((cur) => new Set([...cur, ...matching]))}>
+              Chọn tất cả {vn(matching.length)} chương khớp bộ lọc “{filterLabel}”
+            </button>
+          </div>
+        )}
+        <div className="chapters-body" ref={listRef}>
+          {counts.total === 0 && <Empty>Chưa có chương. Thêm bằng menu ⋯ hoặc thả file .txt vào đây.</Empty>}
+          {counts.total > 0 && s.total === 0 && <Empty>Không có chương nào trong bộ lọc này.</Empty>}
+          <ol className="chapters">
+            {s.chapters.map((c) => {
+              const status = statusOf(c, downloadingId);
+              const draggable = !locked && !s.source;
+              return (
+                <li
+                  key={c.id}
+                  data-id={c.id}
+                  className={[overId === c.id && "over", selected.has(c.id) && "sel", c.fetch === "bi-khoa" && "locked", flash === c.id && "flash", open?.position === c.position && "open"].filter(Boolean).join(" ")}
+                  draggable={draggable}
+                  onClick={(e) => !(e.target as HTMLElement).closest("button, input") && openRow(c.position)}
+                  onDragStart={(e) => {
+                    dragId.current = c.id;
+                    e.dataTransfer.setData("application/x-n2a-chapter", String(c.id));
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(e) => draggable && dragId.current !== null && (e.preventDefault(), setOverId(c.id))}
+                  onDrop={(e) => {
+                    if (dragId.current === null) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const id = dragId.current;
+                    dragId.current = null;
+                    setOverId(null);
+                    if (id !== c.id) void move(id, c.position);
+                  }}
+                  onDragEnd={() => ((dragId.current = null), setOverId(null))}
+                >
+                  {c.selectable ? (
+                    <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
+                  ) : <span />}
+                  <span className="pos">{c.position}</span>
+                  <button className="link title" title={c.title} onClick={() => openRow(c.position)}>{c.title}</button>
+                  <span className="chapter-meta">
+                    {status &&
+                      (c.job && (status.action === "open-job" || status.action === "retry-tts") ? (
+                        <button className={`link jobstate ${c.job.status}`} title={c.job.error ?? undefined} onClick={() => showJob(c.job!.jobId)}>
+                          <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
+                        </button>
+                      ) : (
+                        <span title={c.fetchError ?? (c.notes.join(", ") || undefined)}>
+                          <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
+                        </span>
+                      ))}
+                    {status?.action === "retry-fetch" && <button className="link" onClick={() => void guard(async () => (await api.retryFetch(c.id), notify("Đã đưa chương vào hàng chờ tải lại.")))}><RotateCw size={13} />Thử lại</button>}
+                    {status?.action === "retry-tts" && <button className="link" onClick={() => void guard(() => api.retryChapter(c.job!.jobId, c.id))}><RotateCw size={13} />Thử lại</button>}
+                    {status?.action === "redo" && <button className="link" onClick={() => void job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
+                  </span>
+                  <span className="tools">
+                    {!s.source && (
+                      <button
+                        className="handle ghost icon"
+                        disabled={locked}
+                        title={lockNote}
+                        aria-label={`Đổi thứ tự chương ${c.position}: dùng phím mũi tên lên/xuống`}
+                        onKeyDown={(e) => {
+                          if (locked) return;
+                          if (e.key === "ArrowUp" && c.position > 1) (e.preventDefault(), void move(c.id, c.position - 1, true));
+                          if (e.key === "ArrowDown" && c.position < counts.total) (e.preventDefault(), void move(c.id, c.position + 1, true));
+                        }}
+                      ><GripVertical size={15} /></button>
+                    )}
+                    <button className="icon ghost" onClick={() => openRow(c.position, true)} aria-label={`Sửa chương ${c.position}`}><Pencil size={14} /></button>
+                    <button className="icon ghost danger" disabled={locked} title={lockNote} onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}><Trash2 size={14} /></button>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+        <Pager
+          page={s.page}
+          pages={s.pages}
+          total={s.total}
+          from={from}
+          to={to}
+          size={size}
+          sizes={SIZES}
+          onPage={(p) => setView({ filter, size, page: p })}
+          onSize={(n) => setView({ filter, size: n, page: 1 })}
+        />
+      </div>
+      {open && (
+        <ChapterDrawer
+          slug={slug}
+          position={open.position}
+          total={counts.total}
+          sourceName={sourceName}
+          sourceUrl={s.sourceUrl}
+          locked={locked}
+          edit={open.edit}
+          onNavigate={(position) => setOpen({ position, edit: 0 })}
+          onClose={() => setOpen(null)}
+          openJob={openJob}
+        />
+      )}
+      {editStory && <StoryDialog story={{ ...s, chapterCount: s.counts.total }} onClose={() => (setEditStory(false), reload())} />}
     </main>
   );
 }

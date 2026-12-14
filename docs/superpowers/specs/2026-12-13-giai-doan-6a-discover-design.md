@@ -17,7 +17,7 @@ Giai đoạn 6 được chia: **6a** (tài liệu này) đưa truyện vào thư
 
 **Mục tiêu**
 - Tab **Discover**: các hàng đề xuất của mọi nguồn đang bật; tìm kiếm trên mọi nguồn đang bật, kết quả về đến đâu hiện đến đó; chi tiết truyện; nút **Lưu vào thư viện** (truyện đã lưu hiện "Đã lưu" + nút mở).
-- Lưu truyện: tạo truyện (tên, mô tả, ảnh bìa nguồn làm thumbnail, nguồn + địa chỉ), chuyển sang màn hình truyện, **ở nền** tải mục lục rồi tải văn bản các chương miễn phí. Không tự tạo audio.
+- Lưu truyện: tạo truyện (tên, mô tả, ảnh bìa nguồn làm thumbnail, nguồn + địa chỉ), chuyển sang màn hình truyện, **ở nền** tải mục lục và văn bản các chương miễn phí xen kẽ nhau (mục 4.4). Không tự tạo audio.
 - Hàng chờ tải chương tách khỏi hàng chờ TTS, chạy song song, lịch sự với nguồn, làm tiếp được sau khi thoát app.
 - Trạng thái chương mới: **chưa tải**, **đang tải**, **bị khoá**, **lỗi tải** (có nút thử lại).
 - Bật/tắt nguồn trong Cài đặt.
@@ -135,14 +135,14 @@ Nằm trong `core/library` (cần ghi DB), nhận danh sách nguồn qua tham s�
 
 **Việc cần làm được suy ra từ DB, không có bảng hàng chờ riêng** *(quyết định của Claude)*. Một truyện có việc khi `source IS NOT NULL`, `fetch_error IS NULL`, nguồn đang bật, và (`toc_done = 0` hoặc còn chương `chua-tai`). Truyện được làm lần lượt theo thời điểm lưu (cũ trước); mỗi lúc một truyện mỗi nguồn.
 
-**Với một truyện:**
+**Với một truyện** *(sửa 2026-12-14 theo yêu cầu người dùng: xen kẽ mục lục và văn bản thay vì tải hết mục lục trước; vẫn 1 lượt cùng lúc mỗi host)*: tải một trang mục lục, rồi văn bản các chương `chua-tai` vừa có (bước 2), rồi trang mục lục tiếp theo. Với webnovel.vn, ~20 chương miễn phí nằm ở trang mục lục đầu nên có nội dung sau vài chục giây, không phải chờ 182 trang mục lục.
 1. **Mục lục** (nếu `toc_done = 0`): tải từng trang theo thứ tự. Mỗi trang xong thì trong một giao dịch ngắn thêm các chương chưa có (so theo `source_url`, đã có chỉ mục duy nhất) vào cuối, theo thứ tự nguồn, `fetch_state = 'chua-tai'`, `text_hash = ''`. Hết trang thì `toc_done = 1`. Thoát giữa chừng: lần sau tải lại mục lục từ trang 1; mục đã có được bỏ qua nên không trùng. *(Danh sách chương hiện dần trên màn hình truyện.)*
 2. **Văn bản**: các chương `chua-tai` theo `position`. Mỗi chương:
    - `ok` và qua **kiểm nội dung** → ghi `text/<id>.txt` (file tạm rồi đổi tên), `text_hash`, `fetch_state = NULL`, `fetched_at`. Tiêu đề lấy từ mục lục. **Không đưa vào job audio nào**, kể cả khi `autoJob` bật (không đi qua nhánh auto job của `addChapter`).
    - `locked` → `fetch_state = 'bi-khoa'`, `fetched_at = now`.
    - Không qua kiểm nội dung, `SourceNotFound`, hay `SourceTransient` sau hết lượt thử lại → `fetch_state = 'loi-tai'`, `fetch_error` = lý do; đi tiếp chương sau.
    - `SourceRefused`/`SourceLayoutChanged` → ghi `stories.fetch_error`, **dừng truyện này** (và mọi việc của nguồn đó trong lượt chạy này); chương đang tải giữ `chua-tai`.
-3. **Quy tắc dừng khi gặp chương khoá:** sau **5 chương liên tiếp `bi-khoa`**, mọi chương `chua-tai` còn lại **có vị trí sau** chúng được đánh `bi-khoa` với `fetched_at = NULL` ("suy ra, chưa mở trang") mà không tải. Với Huyền Giám Tiên Tộc: 182 lượt mục lục + khoảng 25 lượt chương, thay vì 3.635. 6b sẽ kiểm lại chương khoá khi kiểm tra chương mới. *(Con số 5: quyết định của Claude.)*
+3. **Quy tắc dừng khi gặp chương khoá:** sau **5 chương liên tiếp `bi-khoa`**, mọi chương `chua-tai` còn lại **có vị trí sau** chúng được đánh `bi-khoa` với `fetched_at = NULL` ("suy ra, chưa mở trang") mà không tải. Từ đó chỉ còn tải mục lục: chương do các trang mục lục sau thêm vào cũng được đánh `bi-khoa` suy ra, không mở trang chương nào; làm tiếp sau khi thoát app cũng vậy (chuỗi khoá đếm từ DB). Với Huyền Giám Tiên Tộc: 182 lượt mục lục + khoảng 25 lượt chương, thay vì 3.635. 6b sẽ kiểm lại chương khoá khi kiểm tra chương mới. *(Con số 5: quyết định của Claude.)*
 
 **Kiểm nội dung trước khi nhận** *(ngưỡng: quyết định của Claude)*: sau khi lọc rác và chuẩn hoá, văn bản phải có ≥ 300 ký tự không phải khoảng trắng; không chứa dấu hiệu khung khoá/đăng nhập (`unlock__chapter`, `UnlockChapterClick`, form đăng nhập) ở bất cứ đâu trong `#chapter-c`; HTTP 200 và địa chỉ cuối cùng vẫn là trang chương. Không qua → `loi-tai` với lý do ("nội dung quá ngắn", "trang không có nội dung chương"…).
 

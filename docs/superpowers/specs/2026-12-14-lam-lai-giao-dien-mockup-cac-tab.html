@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>Discover · Job · Cài đặt – đề xuất</title>
+<style>
+:root{--bg:#0f0f23;--side:#0b0b1c;--surface:#17172f;--sel:#1e1b4b;--line:#26264a;--fg:#e8e8f2;--strong:#fff;--muted:#9a9ab5;--label:#c9c9e0;--accent:#f97316;--on-accent:#1a0e05;--accent-text:#fdba74;--ok:#4ade80;--warn:#fbbf24;--err:#f87171;--head-grad:linear-gradient(120deg,#1e1b4b,#2a1a3a 60%,#3a1e22);font-family:"Be Vietnam Pro","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-size:14px;display:flex;min-height:100vh}
+aside{width:180px;background:var(--side);padding:16px 12px;flex:none;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+aside .logo{display:flex;gap:8px;align-items:center;font-weight:700;margin-bottom:18px}aside .logo b{background:var(--accent);color:var(--on-accent);border-radius:6px;padding:2px 5px;font-size:11px}
+aside a{display:flex;padding:8px 10px;border-radius:8px;color:var(--muted);margin-bottom:2px;cursor:pointer}aside a.on{background:var(--sel);color:var(--strong)}aside a .b{margin-left:auto;background:var(--accent);color:var(--on-accent);border-radius:99px;font-size:11px;padding:0 7px;font-weight:700}
+.queue{margin-top:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}
+main{flex:1;padding:20px 32px 120px;max-width:1180px;margin:0 auto;min-width:0}
+button{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+button:hover{border-color:#3a3a6a}button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}button.ghost{background:none;border-color:transparent}button.sm{padding:4px 9px;font-size:12px}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.grow{flex:1}.muted{color:var(--muted)}
+.head{background:var(--head-grad);border-radius:14px;padding:18px 20px}
+.head h1{margin:0;font-size:21px;color:var(--strong)}
+.head .sub{color:var(--muted);font-size:13px;margin-top:4px}
+.bar{height:8px;border-radius:99px;background:#ffffff10;display:flex;overflow:hidden}.bar i{display:block;height:100%}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:7px;flex-wrap:wrap}.legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:var(--c)}.legend b{color:var(--fg);font-weight:600}
+.toolbar{display:flex;gap:10px;align-items:center;margin:18px 0 10px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5}
+.seg{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:3px}.seg button{border:0;background:none;padding:5px 11px;color:var(--muted);font-size:13px}.seg button.on{background:var(--sel);color:var(--strong)}.seg em{font-style:normal;opacity:.7;margin-left:4px}
+.list{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 14px;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.row:hover{background:#ffffff06}
+.row .t{color:var(--strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .tools{opacity:0;display:flex;gap:4px}.row:hover .tools{opacity:1}
+.st{font-size:12px;display:inline-flex;align-items:center;gap:6px;color:var(--muted);white-space:nowrap}.st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c,#ffffff30)}
+.ok{--c:var(--ok)}.st.ok{color:#a7f3c0}.warn{--c:var(--warn)}.st.warn{color:var(--warn)}.run{--c:var(--accent)}.st.run{color:var(--accent-text)}.err{--c:var(--err)}.st.err{color:var(--err)}
+.view{display:none}.view.on{display:block}
+h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:26px 0 10px;display:flex;align-items:center;gap:10px}
+/* discover */
+.search{display:flex;gap:8px;margin-top:14px}.search input{flex:1;font-size:15px;padding:10px 14px;background:#0f0f23cc}
+.srcs{display:flex;gap:6px;margin-top:10px;font-size:12px;align-items:center}.srcs .chip{background:#ffffff10;border-radius:99px;padding:3px 10px;color:var(--label);cursor:pointer}.srcs .chip.off{opacity:.4;text-decoration:line-through}
+.shelf{display:grid;grid-auto-flow:column;grid-auto-columns:136px;gap:14px;overflow-x:auto;padding-bottom:6px}
+.card{cursor:pointer}.card .cv{aspect-ratio:3/4;border-radius:10px;background:var(--g);position:relative;overflow:hidden;border:1px solid #ffffff10}.card:hover .cv{outline:2px solid var(--accent)}
+.card .nm{font-size:13px;color:var(--strong);margin-top:7px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.card .au{font-size:12px;color:var(--muted)}
+.card .tag{position:absolute;left:6px;top:6px;background:#0b0b1cdd;color:#a7f3c0;font-size:11px;border-radius:6px;padding:2px 6px}
+.drawer{position:fixed;right:0;top:0;bottom:0;width:420px;background:#14142c;border-left:1px solid var(--line);box-shadow:-20px 0 40px #0008;transform:translateX(100%);transition:transform .2s;padding:22px;z-index:30;overflow:auto}.drawer.show{transform:none}
+.drawer .cv{width:130px;aspect-ratio:3/4;border-radius:10px;background:linear-gradient(160deg,#7a5ba6,#2b2b52)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px;margin:12px 0}.facts dt{color:var(--muted)}.facts dd{margin:0}
+.callout{background:#fbbf2414;border:1px solid #fbbf2440;color:#fde68a;border-radius:8px;padding:8px 10px;font-size:12.5px}
+/* jobs */
+.jobs{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+.job{display:block;padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer}.job:last-child{border-bottom:0}.job.on{background:var(--sel);box-shadow:inset 3px 0 var(--accent)}.job:hover:not(.on){background:#ffffff06}
+.job .l1{display:flex;gap:8px;align-items:center}.job .l1 b{color:var(--strong);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.job .l2{font-size:12px;color:var(--muted);margin-top:3px;display:flex;gap:8px}
+.job .bar{height:4px;margin-top:7px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.panel h3{margin:0;font-size:17px;color:var(--strong)}
+.mini{height:4px;width:120px;border-radius:9px;background:#ffffff10;overflow:hidden}.mini i{display:block;height:100%;background:var(--accent)}
+/* settings */
+.set{display:grid;grid-template-columns:200px 1fr;gap:28px;align-items:start}
+.snav{position:sticky;top:20px;display:flex;flex-direction:column;gap:2px}.snav a{padding:7px 10px;border-radius:8px;color:var(--muted);cursor:pointer;font-size:13.5px}.snav a.on{color:var(--strong);background:var(--surface)}
+.card2{background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:18px;overflow:hidden}
+.card2 > header{padding:14px 16px 4px;display:flex;align-items:center;gap:10px}.card2 > header h3{margin:0;font-size:15px;color:var(--strong)}.card2 > p{margin:2px 16px 10px;font-size:12.5px;color:var(--muted)}
+.field{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}.field .k{color:var(--strong)}.field .k small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.switch{width:36px;height:20px;border-radius:99px;background:var(--accent);position:relative;cursor:pointer}.switch::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}.switch.off{background:#3a3a5a}.switch.off::after{right:auto;left:3px}
+.star{color:var(--accent);font-size:12px}
+.note{position:fixed;right:16px;bottom:16px;width:310px;background:#fff;color:#222;border-radius:10px;padding:14px 16px;font-size:12.5px;line-height:1.5;box-shadow:0 10px 30px #0008;z-index:50}
+.note h4{margin:0 0 6px;font-size:13px}.note ol{margin:0;padding-left:18px}.note .x{float:right;cursor:pointer;color:#888}.note>div{display:none}.note>div.on{display:block}
+</style></head><body>
+<aside><div class="logo"><b>n2a</b>n2a</div>
+<a data-v="lib">Thư viện</a><a data-v="disc" class="on">Discover</a><a data-v="job">Job <span class="b">2</span></a><a data-v="set">Cài đặt</a>
+<div class="queue"><div><span class="st run">Đang chạy job #14</span></div><div class="muted" style="margin:4px 0 6px">Huyền Giám Tiên Tộc · ch. 5</div><div class="bar" style="height:4px"><i style="width:40%;background:var(--accent)"></i></div><button class="sm" style="margin-top:8px">⏸ Tạm dừng</button></div>
+</aside>
+<main>
+
+<!-- ============ DISCOVER ============ -->
+<section class="view on" id="disc">
+  <div class="head">
+    <h1>Discover</h1>
+    <div class="sub">Tìm truyện trên các nguồn đang bật và lưu vào thư viện để tạo audio.</div>
+    <div class="search"><input placeholder="Tên truyện, tác giả, hoặc dán link truyện…" value=""><button class="primary">⌕ Tìm</button></div>
+    <div class="srcs"><span class="muted">Nguồn:</span><span class="chip">webnovel.vn</span><span class="chip">truyenfull</span><span class="chip off">metruyencv</span><span class="grow"></span><button class="sm ghost">↻ Làm mới đề xuất</button></div>
+  </div>
+
+  <h2 class="sec">Đang đọc dở <span class="muted" style="text-transform:none;letter-spacing:0">· truyện trong thư viện có chương mới</span></h2>
+  <div class="shelf" id="shelf0"></div>
+
+  <h2 class="sec">Mới cập nhật <span class="grow"></span><span style="text-transform:none;letter-spacing:0;font-size:12px">webnovel.vn</span></h2>
+  <div class="shelf" id="shelf1"></div>
+  <h2 class="sec">Đề cử <span class="grow"></span><span style="text-transform:none;letter-spacing:0;font-size:12px">webnovel.vn</span></h2>
+  <div class="shelf" id="shelf2"></div>
+  <h2 class="sec">truyenfull <span class="grow"></span><span class="st err" style="text-transform:none;letter-spacing:0">Không tải được đề xuất</span><button class="sm">Thử lại</button></h2>
+</section>
+
+<!-- ============ JOB ============ -->
+<section class="view" id="job">
+  <div class="head">
+    <div style="display:flex;align-items:center;gap:12px"><h1>Job</h1><span class="st run">Đang chạy</span><span class="grow"></span><button>⏸ Tạm dừng hàng chờ</button></div>
+    <div class="sub">Job #14 · Huyền Giám Tiên Tộc · chương 5/20 · còn khoảng 18 phút</div>
+    <div style="margin-top:12px"><div class="bar"><i style="width:22%;background:var(--ok)"></i><i style="width:3%;background:var(--accent)"></i><i style="width:3%;background:var(--err)"></i></div>
+    <div class="legend"><span style="--c:var(--ok)"><b>34</b> xong</span><span style="--c:var(--accent)"><b>1</b> đang làm</span><span style="--c:#ffffff30"><b>118</b> chờ</span><span style="--c:var(--err)"><b>4</b> lỗi</span><span style="margin-left:auto">2 job trong hàng chờ</span></div></div>
+  </div>
+
+  <h2 class="sec">Đang tải chương từ nguồn</h2>
+  <div class="list">
+    <div class="row"><span class="t" style="width:240px">Huyền Giám Tiên Tộc</span><span class="muted" style="font-size:12px">Đang tải mục lục 12/73</span><span class="grow"></span><span class="muted" style="font-size:12px">20 đã tải · 3.615 bị khoá</span><div class="mini"><i style="width:16%"></i></div></div>
+    <div class="row"><span class="t" style="width:240px">Thiên Đạo Đồ Thư Quán</span><span class="muted" style="font-size:12px">Đang tải chương 8/20</span><span class="grow"></span><span class="st err">1 lỗi</span><div class="mini"><i style="width:40%"></i></div></div>
+  </div>
+
+  <div class="toolbar" style="margin-top:22px">
+    <div class="seg" id="jseg"><button class="on">Đang hoạt động<em>2</em></button><button>Xong<em>11</em></button><button>Có lỗi<em>2</em></button><button>Tất cả<em>15</em></button></div>
+  </div>
+  <div class="jobs">
+    <div class="list" id="jlist"></div>
+    <div class="panel">
+      <div style="display:flex;align-items:center;gap:10px"><h3>Job #14</h3><span class="st run">Đang chạy</span><span class="grow"></span><button class="sm">↑ Đưa lên đầu</button><button class="sm" style="color:var(--err)">✕ Huỷ</button></div>
+      <div class="muted" style="font-size:12.5px;margin:4px 0 12px">Huyền Giám Tiên Tộc · chương 1–20 · tạo tay lúc 09:12 · Edge HoaiMyNeural</div>
+      <div class="bar"><i style="width:20%;background:var(--ok)"></i><i style="width:5%;background:var(--accent)"></i><i style="width:5%;background:var(--err)"></i></div>
+      <div class="legend"><span style="--c:var(--ok)"><b>4</b> xong</span><span style="--c:var(--accent)"><b>1</b> đang làm</span><span style="--c:#ffffff30"><b>14</b> chờ</span><span style="--c:var(--err)"><b>1</b> lỗi</span></div>
+      <div class="seg" style="margin:14px 0 8px;width:max-content"><button class="on">Tất cả</button><button>Lỗi<em>1</em></button><button>Chưa xong<em>15</em></button></div>
+      <div class="list" id="items"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CÀI ĐẶT ============ -->
+<section class="view" id="set">
+  <div class="head"><h1>Cài đặt</h1><div class="sub">Thư viện: /home/bachx/n2a-library</div></div>
+  <div class="set" style="margin-top:20px">
+    <nav class="snav" id="snav"><a class="on" href="#s1">Đọc mặc định</a><a href="#s2">Provider</a><a href="#s3">Nguồn truyện</a><a href="#s4">Thư viện & bộ nhớ</a><a href="#s5">Sao lưu & chuyển máy</a></nav>
+    <div>
+      <div class="card2" id="s1"><header><h3>Đọc mặc định</h3></header><p>Áp dụng cho truyện không đặt giọng riêng.</p>
+        <div class="field"><div class="k">Giọng<small>Edge · vi-VN-HoaiMyNeural</small></div><button class="sm">Đổi giọng…</button></div>
+        <div class="field"><div class="k">Tốc độ<small>Đổi tốc độ sẽ đánh dấu lệch cho chương đã có audio — sẽ hỏi trước khi lưu.</small></div><div style="display:flex;gap:6px"><input value="1" style="width:70px"><button class="sm">Lưu</button></div></div>
+        <div class="field"><div class="k">Tự tạo job cho chương mới<small>Chương tải về hoặc thêm .txt sẽ tự vào hàng chờ.</small></div><div class="switch"></div></div>
+      </div>
+
+      <div class="card2" id="s2"><header><h3>Provider</h3><span class="grow"></span>
+        <div class="seg" id="pseg"><button class="on">Đọc (TTS)<em>3</em></button><button>Tạo ảnh<em>1</em></button><button>Văn bản<em>0</em></button></div>
+        <button class="sm">＋ Thêm</button></header>
+        <p>Provider có ★ là cái đang được dùng. Rê chuột vào dòng để sửa hoặc xoá.</p>
+        <div class="list" style="border-radius:0;border-width:1px 0 0">
+          <div class="row"><span class="t">Edge TTS <span class="muted">(miễn phí)</span></span><span class="star">★ Giọng mặc định</span><span class="grow"></span><span class="st ok">Hoạt động</span><span class="tools"><button class="sm">Giọng</button></span></div>
+          <div class="row"><span class="t">OpenAI TTS</span><span class="grow"></span><span class="st ok">Đã kiểm tra</span><span class="tools"><button class="sm">Sửa</button><button class="sm" style="color:var(--err)">Xoá</button></span></div>
+          <div class="row"><span class="t">ElevenLabs</span><span class="grow"></span><span class="st warn">Thiếu key</span><span class="tools"><button class="sm">Sửa</button><button class="sm" style="color:var(--err)">Xoá</button></span></div>
+        </div>
+      </div>
+
+      <div class="card2" id="s3"><header><h3>Nguồn truyện</h3></header><p>Tắt một nguồn thì Discover không tìm, không đề xuất và không tải chương từ nguồn đó.</p>
+        <div class="field"><div class="k">webnovel.vn<small>4 truyện trong thư viện</small></div><div class="switch"></div></div>
+        <div class="field"><div class="k">truyenfull<small>0 truyện</small></div><div class="switch"></div></div>
+        <div class="field"><div class="k">metruyencv<small>0 truyện</small></div><div class="switch off"></div></div>
+      </div>
+
+      <div class="card2" id="s4"><header><h3>Thư viện & bộ nhớ</h3></header>
+        <div class="field"><div class="k">Thư mục thư viện<small>/home/bachx/n2a-library</small></div><button class="sm">📂 Đổi…</button></div>
+        <div class="field"><div class="k">Giữ giọng đã đọc (giờ)<small>Render lại không phải đọc lại. 0 = không giữ.</small></div><div style="display:flex;gap:6px"><input value="72" style="width:70px"><button class="sm">Lưu</button></div></div>
+        <div class="field"><div class="k">Cache giọng đọc<small>1,8 GB · 214 chương · 3 chương đang xử lý được giữ lại</small></div><button class="sm">🗑 Dọn 1,7 GB</button></div>
+      </div>
+
+      <div class="card2" id="s5"><header><h3>Sao lưu & chuyển máy</h3></header><p>Xuất provider, lựa chọn AI và giọng mặc định ra một file. File không chứa key API — nhập lại key ở máy nhận.</p>
+        <div class="field"><div class="k">Xuất / nhập cài đặt</div><div style="display:flex;gap:6px"><button class="sm">⇩ Xuất…</button><button class="sm">⇧ Nhập…</button></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="lib"><div class="head"><h1>Thư viện</h1><div class="sub">(không thuộc phạm vi bản xem trước này — trang truyện đã có ở bản trước)</div></div></section>
+</main>
+
+<div class="drawer" id="drawer">
+  <div style="display:flex"><span class="grow"></span><button class="ghost" onclick="drawer.classList.remove('show')">✕</button></div>
+  <div style="display:flex;gap:16px"><div class="cv"></div><div><h3 style="margin:0 0 4px;color:var(--strong)" id="dname">Huyền Giám Tiên Tộc</h3><div class="muted" style="font-size:13px">Quý Việt Nhân Gia</div><div class="st ok" style="margin-top:8px">Đang ra</div></div></div>
+  <dl class="facts"><dt>Nguồn</dt><dd>webnovel.vn ↗</dd><dt>Số chương</dt><dd>3.635</dd><dt>Đọc được</dt><dd>~20 chương đầu</dd><dt>Thể loại</dt><dd>Tiên hiệp, Gia tộc</dd></dl>
+  <div class="callout">Chỉ tải được chương miễn phí. Chương bị khoá vẫn hiện trong mục lục nhưng không tạo audio được.</div>
+  <p style="font-size:13px;line-height:1.6;color:var(--label)">Lục giới mênh mang, Lý gia nhỏ bé nơi Lê Kính sơn… (mô tả truyện)</p>
+  <button class="primary" style="width:100%;justify-content:center">＋ Lưu vào thư viện</button>
+</div>
+
+<div class="note"><span class="x" onclick="this.parentNode.remove()">✕</span>
+<div data-n="disc" class="on"><h4>Discover — thay đổi</h4><ol>
+<li>Khung đầu trang giống trang truyện; ô tìm lớn ngay trong đó, nhận cả link truyện.</li>
+<li>Chip nguồn: bật/tắt nhanh nguồn khi tìm (không cần vào Cài đặt).</li>
+<li>Mỗi kệ một hàng ngang; tên nguồn đưa sang phải thay vì ghép vào tiêu đề.</li>
+<li>Truyện đã có trong thư viện gắn nhãn “Đã lưu”.</li>
+<li>Bấm thẻ mở <b>ngăn bên phải</b> thay vì hộp thoại — vẫn thấy danh sách phía sau.</li>
+<li>Kệ “Đang đọc dở” là ý tưởng thêm, bỏ được.</li></ol></div>
+<div data-n="job"><h4>Job — thay đổi</h4><ol>
+<li>Khung đầu trang: job đang chạy, thời gian còn lại, nút tạm dừng, thanh tiến độ chung.</li>
+<li>Khối “Đang tải chương” thành danh sách gọn cùng kiểu dòng.</li>
+<li>Danh sách job có <b>tên truyện + khoảng chương</b> (hiện chỉ có “#14 · tay”) — cần thêm dữ liệu từ backend.</li>
+<li>Lọc job: đang hoạt động / xong / có lỗi.</li>
+<li>Chi tiết job: thanh tiến độ 4 màu, lọc chương lỗi; dòng xong thì yên lặng.</li></ol></div>
+<div data-n="set"><h4>Cài đặt — thay đổi</h4><ol>
+<li>Mục lục cố định bên trái thay cho 8 khối xếp dọc.</li>
+<li>Ba danh sách provider gộp thành một khối có bộ lọc TTS / Ảnh / Văn bản.</li>
+<li>Mỗi thiết lập một dòng: tên + giải thích bên trái, điều khiển bên phải.</li>
+<li>Nguồn truyện dùng công tắc, kèm số truyện đang dùng nguồn.</li>
+<li>Gộp Thư viện + Cache thành “Thư viện & bộ nhớ”; nút dọn ghi luôn dung lượng.</li></ol></div>
+<div data-n="lib"><h4>Thư viện</h4><p>Chọn Discover, Job hoặc Cài đặt ở thanh bên.</p></div>
+</div>
+
+<script>
+const G=["#5b7aa6,#2b3b52","#a65b7a,#3b2b52","#5ba68a,#2b4a52","#a6875b,#52402b","#7a5ba6,#2b2b52","#5b98a6,#1f3a4a","#a65b5b,#4a1f2b","#8aa65b,#334a1f"];
+const names=["Huyền Giám Tiên Tộc","Thiên Đạo Đồ Thư Quán","Ta Có Một Tòa Thành Phố","Kiếm Lai","Vạn Cổ Thần Đế","Tu La Võ Thần","Đế Bá","Nhất Niệm Vĩnh Hằng","Phàm Nhân Tu Tiên","Thần Mộ"];
+const au=["Quý Việt Nhân Gia","Hoành Tảo Thiên Nhai","Cẩu Thả","Phong Hoả Hí Chư Hầu","Phi Thiên Ngư"];
+function shelf(el,n,off,saved){el.innerHTML=Array.from({length:n},(_,i)=>{const k=(i+off)%names.length;return`<div class="card" onclick="dname.textContent='${names[k]}';drawer.classList.add('show')"><div class="cv" style="--g:linear-gradient(160deg,${G[k%8]})">${saved&&i<2||(!saved&&k===0)?'<span class="tag">✓ Đã lưu</span>':''}${saved?'<span class="tag" style="top:auto;bottom:6px;color:var(--accent-text)">+3 chương mới</span>':''}</div><div class="nm">${names[k]}</div><div class="au">${au[k%5]}</div></div>`}).join("")}
+shelf(shelf0,2,0,true);shelf(shelf1,10,0);shelf(shelf2,10,4);
+const jobs=[[14,"Huyền Giám Tiên Tộc","ch. 1–20","run","Đang chạy",25,"4/20 · 1 lỗi"],[15,"Thiên Đạo Đồ Thư Quán","8 chương mới · tự động","","Chờ",0,"0/8"],[13,"Kiếm Lai","ch. 101–150","ok","Xong",100,"50/50 · hôm qua 22:10"],[12,"Kiếm Lai","ch. 51–100","err","Xong, 3 lỗi",94,"47/50 · hôm qua 18:40"],[11,"Đế Bá","7 chương đã chọn","ok","Xong",100,"7/7 · 12/12"]];
+jlist.innerHTML=jobs.map((j,i)=>`<div class="job ${i===0?"on":""}"><div class="l1"><b>${j[1]}</b><span class="grow"></span><span class="st ${j[3]}">${j[4]}</span></div><div class="l2"><span>#${j[0]}</span><span>${j[2]}</span><span class="grow"></span><span>${j[6]}</span></div>${j[3]==="run"?`<div class="bar"><i style="width:${j[5]}%;background:var(--accent)"></i></div>`:""}</div>`).join("");
+const it=["Lần đầu tiến vào","Lý gia","Cái gương","Lý Diệp Thịnh","Lý Diệp Thịnh (2)","Tiên duyên khó gặp","Ngọc Thạch","Pháp Quyết","Pháp Quyết (2)","Tiếp Dẫn Pháp"];
+items.innerHTML=it.map((t,i)=>{const s=i<4?["ok","Xong · 11:42"]:i===4?["err","Lỗi: quá thời gian chờ provider",1]:i===5?["run","Đang đọc đoạn 14/38",2]:["",""];return`<div class="row"><span class="muted" style="width:26px;text-align:right">${i+1}</span><span class="t">${t}</span><span class="grow"></span>${s[2]===2?'<div class="mini"><i style="width:37%"></i></div>':''}<span class="st ${s[0]}">${s[1]}</span>${s[2]===1?'<button class="sm">Chạy lại</button>':''}</div>`}).join("");
+document.querySelectorAll("aside a").forEach(a=>a.onclick=()=>{document.querySelectorAll("aside a").forEach(x=>x.classList.toggle("on",x===a));document.querySelectorAll(".view").forEach(v=>v.classList.toggle("on",v.id===a.dataset.v));document.querySelectorAll(".note>div").forEach(n=>n.classList.toggle("on",n.dataset.n===a.dataset.v));drawer.classList.remove("show");scrollTo(0,0)});
+document.querySelectorAll(".seg").forEach(s=>s.onclick=e=>{const b=e.target.closest("button");if(!b)return;[...s.children].forEach(x=>x.classList.toggle("on",x===b))});
+document.querySelectorAll(".srcs .chip").forEach(c=>c.onclick=()=>c.classList.toggle("off"));
+document.querySelectorAll(".switch").forEach(c=>c.onclick=()=>c.classList.toggle("off"));
+snav.onclick=e=>{const a=e.target.closest("a");if(!a)return;[...snav.children].forEach(x=>x.classList.toggle("on",x===a))};
+</script></body></html>

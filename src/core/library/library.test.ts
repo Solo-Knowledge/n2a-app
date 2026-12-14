@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { probeImage } from "../media/ffmpeg";
@@ -933,4 +933,68 @@ describe("taking a provider away from the stories that pin it", () => {
     await c.lib.moveStoriesToDefault("fake");
     expect((await stateOf(a.slug)).map((x) => x.state)).toEqual(["lech", "lech"]);
   });
+});
+
+describe("chapters without text (schema 10)", () => {
+  async function textless(n: number) {
+    c.lib.setSettings({ autoJob: false });
+    const s = await addStory();
+    const ids = await addChapters(s.slug, n);
+    return { s, ids };
+  }
+  const strip = async (id: number, state: string) => {
+    const ch = c.lib.chapterRow(id);
+    await rm(c.lib.textPath(c.lib.storyById(ch.story_id).slug, id), { force: true });
+    c.lib.db.run("UPDATE chapters SET fetch_state = ?, text_hash = '' WHERE id = ?", state, id);
+  };
+
+  test("uploading text to a locked chapter gives it text", async () => {
+    const { ids } = await textless(1);
+    await strip(ids[0]!, "bi-khoa");
+    c.lib.db.run("UPDATE chapters SET fetch_error = 'x' WHERE id = ?", ids[0]!);
+    await c.lib.updateChapter(ids[0]!, await textFile(c.dir, "n.txt", chapterText(1)));
+    const row = c.lib.chapterRow(ids[0]!);
+    expect(row.fetch_state).toBeNull();
+    expect(row.fetch_error).toBeNull();
+    expect(row.text_hash).not.toBe("");
+  });
+
+  test("the worker fails a chapter without text with a clear message", async () => {
+    const { s, ids } = await textless(1);
+    const j = c.lib.createJob({ story: s.slug });
+    await strip(ids[0]!, "chua-tai"); // the race: the text goes away after the job exists
+    await run(c.lib);
+    const item = c.lib.db.get("SELECT status, error FROM job_items WHERE job_id = ?", j.jobId)!;
+    expect(item).toMatchObject({ status: "loi", error: "Chương chưa có nội dung." });
+  });
+
+  test("chapter status and story info carry the fetch columns", async () => {
+    const { s, ids } = await textless(4);
+    await strip(ids[1]!, "chua-tai");
+    await strip(ids[2]!, "bi-khoa");
+    c.lib.db.run("UPDATE chapters SET fetched_at = 5 WHERE id = ?", ids[2]!);
+    await strip(ids[3]!, "bi-khoa");
+    const v = await c.lib.showStory(s.slug);
+    expect(v.chapterList.map((x) => [x.fetch, x.fetchInferred])).toEqual([[null, false], ["chua-tai", false], ["bi-khoa", false], ["bi-khoa", true]]);
+    expect(v).toMatchObject({ source: null, tocDone: false, fetchError: null, fetchCounts: { total: 4, fetched: 1, locked: 2, failed: 0, pending: 1 } });
+  });
+});
+
+test("chapterAudioPath is the mp3 in out/ once the chapter is rendered, else null", async () => {
+  const c = await makeLibrary();
+  try {
+    c.lib.setSettings({ autoJob: false });
+    const s = await c.lib.addStory({ name: "Audio" });
+    const { id } = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "a.txt", chapterText(1)) });
+    expect(c.lib.chapterAudioPath(id)).toBeNull();
+    expect(c.lib.chapterAudioPath(99999)).toBeNull();
+    c.lib.createJob({ story: s.slug, chapters: [id] });
+    await run(c.lib);
+    const path = c.lib.chapterAudioPath(id)!;
+    expect(path.startsWith(c.lib.outDir(s.slug))).toBe(true);
+    expect(path.endsWith(".mp3")).toBe(true);
+    expect(existsSync(path)).toBe(true);
+  } finally {
+    await c.cleanup();
+  }
 });

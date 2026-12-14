@@ -1,11 +1,12 @@
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell, Tray, utilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, Tray, utilityProcess } from "electron";
 import { findFont } from "./font";
 import { getImageProvider, getTextProvider } from "../core/ai/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
 import { readCustomProvider } from "../core/providers/config";
 import { getProvider } from "../core/providers/index";
 import type { AppEvent } from "../shared/ipc";
+import { AUDIO_SCHEME, audioResponse, parseAudioUrl } from "./audio-protocol";
 import { Controller, type WorkerHandle } from "./controller";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { COMMIT, VERSION } from "./version";
@@ -183,6 +184,7 @@ const controller = new Controller({
       return r.canceled ? null : (r.filePath ?? null);
     },
     openFolder: (path) => shell.openPath(path),
+    openUrl: (url) => shell.openExternal(url),
   },
 });
 
@@ -231,9 +233,17 @@ ipcMain.handle("n2a:invoke", (_e, name: unknown, args: unknown) => controller.in
 
 app.on("second-instance", showWindow);
 
+// Must be told before the app is ready. `stream` lets the <audio> element ask for ranges and seek.
+protocol.registerSchemesAsPrivileged([{ scheme: AUDIO_SCHEME, privileges: { standard: true, secure: true, stream: true } }]);
+
 if (gotLock) {
   void app.whenReady().then(async () => {
     await controller.start();
+    protocol.handle(AUDIO_SCHEME, (request) => {
+      const id = parseAudioUrl(request.url);
+      const path = id === null ? null : (controller.library?.chapterAudioPath(id) ?? null);
+      return path === null ? new Response("", { status: 404 }) : audioResponse(path, request.headers.get("range"));
+    });
     Menu.setApplicationMenu(Menu.buildFromTemplate(toTemplate(appMenu({ packaged: app.isPackaged }))));
     createWindow();
     createTray();

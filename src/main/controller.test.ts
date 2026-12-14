@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
 import { FONT, getTools, chapterText } from "../core/library/test-helpers";
 import { PermanentProviderError, type TTSProvider } from "../core/providers/base";
@@ -12,6 +12,8 @@ import { FakeImageProvider, FakeTextProvider, solidPng } from "../core/ai/index"
 import { FakeImageGenerator } from "../core/providers/fake-image";
 import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
+import { PoliteClient } from "../core/sources/http";
+import type { Source } from "../core/sources/types";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
@@ -23,6 +25,7 @@ let launches: number;
 let launchedPaths: string[];
 let opened: string[];
 let openError: string;
+let openedUrls: string[];
 let ctl: Controller;
 /** What the app asked the provider factory for, and the provider it got back (tests swap `makeProvider`). */
 let created: { kind: "tts" | "image" | "text"; id: string; draft: unknown }[];
@@ -61,6 +64,7 @@ beforeEach(async () => {
   launchedPaths = [];
   opened = [];
   openError = "";
+  openedUrls = [];
   created = [];
   fake = new FakeProvider();
   makeProvider = () => fake;
@@ -106,6 +110,7 @@ beforeEach(async () => {
         savedName = name;
         return settingsSave;
       },
+      openUrl: async (url) => void openedUrls.push(url),
       openFolder: async (p) => {
         opened.push(p);
         return openError;
@@ -319,6 +324,31 @@ test("chapters added in natural file order; bad files are reported and the rest 
   expect(r.rejected.map((a: any) => a.file)).toEqual(["bad.txt"]);
   const story = await call("story", "truyen-a");
   expect(story.chapterList.map((c: any) => c.position)).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("storyPage returns one page of chapters and checks the filter", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt", "2.txt"));
+  const r = await call("storyPage", "truyen-a", "all", 1, 50);
+  expect(r.chapters.map((c: any) => c.position)).toEqual([1, 2]);
+  expect(r.counts.total).toBe(2);
+  expect(r.thumbnailRev).toBeGreaterThan(0);
+  expect(await call("chapterIds", "truyen-a", "todo")).toHaveLength(2);
+  expect(await call("rangePreview", "truyen-a", 1, 2)).toEqual({ ok: true, todo: 2, done: 0 });
+  expect((await call("storyChapter", "truyen-a", 2)).position).toBe(2);
+  await expect(call("storyPage", "truyen-a", "xyz", 1, 50)).rejects.toThrow("Bộ lọc không hợp lệ.");
+});
+
+test("openSourcePage opens only the stored web address of a story", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Truyện A", sourceUrl: "https://example.test/a/" });
+  await call("addStory", { name: "Truyện B", sourceUrl: "file:///etc/passwd" });
+  await call("openSourcePage", "truyen-a", null);
+  expect(openedUrls).toEqual(["https://example.test/a/"]);
+  await expect(call("openSourcePage", "truyen-b", null)).rejects.toThrow("Không có địa chỉ web để mở.");
+  expect(openedUrls).toHaveLength(1);
 });
 
 test("auto job runs by itself; edit makes it outdated; redo creates a one-chapter job", async () => {
@@ -1214,3 +1244,311 @@ test("cleanCache through the api removes unused caches, keeps the one in a job, 
   expect(await call("cacheInfo")).toMatchObject({ removable: 0, active: 1 });
 });
 
+
+// ---- Discover (phase 6a) ----
+describe("discover", () => {
+  const LONG = "Một câu khá dài của truyện giả để đủ độ dài chương. ".repeat(12);
+  const ROOT = "https://fake.test/";
+  type FakeSrc = Source & { chapterCalls: number; aborted: number; gate: Promise<void>; open(): void; closed: boolean };
+  function fakeSource(): FakeSrc {
+    let release!: () => void;
+    const f: FakeSrc = {
+      id: "fake",
+      name: "Fake",
+      home: ROOT,
+      closed: false,
+      chapterCalls: 0,
+      aborted: 0,
+      gate: Promise.resolve(),
+      open: () => {
+        f.closed = false;
+        release();
+      },
+      owns: (u) => u.startsWith(ROOT),
+      suggestions: async () => [{ title: "Hàng", items: [{ url: `${ROOT}a/`, name: "A", cover: "https://cdn.test/a.png" }] }],
+      search: async (q) => [{ url: `${ROOT}a/`, name: `kết quả ${q}` }],
+      story: async (url) => ({ url, name: "Truyện giả", genres: [], chapters: 3, chaptersApprox: false }),
+      toc: async (_u, _c, onPage) => {
+        await onPage([1, 2, 3].map((i) => ({ url: `${ROOT}a/${i}`, title: `Hồi ${i}`, index: i })), 1, 1);
+      },
+      chapter: async (_u, ctx) => {
+        f.chapterCalls++;
+        await new Promise<void>((res, rej) => {
+          const onAbort = () => {
+            f.aborted++;
+            rej(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+          };
+          if (ctx.signal?.aborted) return onAbort();
+          ctx.signal?.addEventListener("abort", onAbort, { once: true });
+          void f.gate.then(res);
+        });
+        return { kind: "ok", text: LONG };
+      },
+    };
+    f.gate = new Promise<void>((r) => (release = r));
+    release();
+    return f;
+  }
+  const hold = (f: FakeSrc) => {
+    f.closed = true;
+    f.gate = new Promise<void>((r) => (f.open = () => { f.closed = false; r(); }));
+  };
+  let src: FakeSrc;
+  let fetched: string[];
+  const until = async (cond: () => boolean, ms = 5000) => {
+    const t = Date.now();
+    while (!cond()) {
+      if (Date.now() - t > ms) throw new Error("timeout");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  const downloads = () => events.filter((e) => e.type === "downloads").map((e) => (e as any).event);
+
+  beforeEach(() => {
+    src = fakeSource();
+    fetched = [];
+    const http = new PoliteClient({
+      userAgent: "n2a/test",
+      minGapMs: 0,
+      sleep: async () => {},
+      fetch: (async (u: string | URL | Request) => {
+        fetched.push(String(u));
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+      }) as typeof fetch,
+    });
+    Object.assign(ctl.deps, { sources: () => [src], http });
+    // the default controller resolves these lazily, so replacing them on deps is enough
+  });
+
+  test("discover calls refuse a url the source does not own", async () => {
+    Object.assign(ctl.deps, { sources: undefined });
+    for (const bad of ["file:///etc/passwd", "https://evil.example/x/", "http://webnovel.vn/x/"]) {
+      for (const [name, args] of [["discoverStory", ["webnovel-vn", bad]], ["discoverSave", ["webnovel-vn", bad]]] as const) {
+        const r = await ctl.invoke(name, [...args]);
+        expect(r.ok).toBe(false);
+        if (!r.ok) {
+          expect(r.error.code).toBe("InputError");
+          expect(r.error.message).toMatch(/không thuộc/);
+        }
+      }
+    }
+    for (const u of ["file:///etc/passwd", "https://evil.example/x.png"]) {
+      const c = await ctl.invoke("discoverCover", [u]);
+      expect(c).toMatchObject({ ok: false, error: { code: "InputError" } });
+    }
+    expect(fetched).toEqual([]);
+  });
+
+  test("discoverSources lists the source, search and suggestions need no library", async () => {
+    const list = await call("discoverSources");
+    expect(list).toEqual([{ id: "fake", name: "Fake", home: ROOT, enabled: true }]);
+    expect((await call("discoverSearch", "fake", "x"))[0].name).toBe("kết quả x");
+    const sug = await call("discoverSuggestions", "fake");
+    expect(sug[0].items[0].name).toBe("A");
+    // a cover that a result returned may come from any https host; it comes back as a data URL
+    expect(await call("discoverCover", "https://cdn.test/a.png")).toMatch(/^data:image\/png;base64,/);
+    await call("discoverCover", "https://cdn.test/a.png");
+    expect(fetched.filter((u) => u.endsWith("a.png"))).toEqual(["https://cdn.test/a.png"]); // the second call came from the cache
+  });
+
+  test("discoverSave creates the story, starts downloads and emits downloads events; the story ends with text", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    await call("setAutoJob", true);
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    expect(r).toMatchObject({ created: true, warnings: expect.any(Array) });
+    await until(() => downloads().some((e) => e.type === "story-done"));
+    const s = await call("story", r.slug);
+    expect(s.fetchCounts).toMatchObject({ total: 3, fetched: 3, pending: 0 });
+    expect(downloads().map((e) => e.type)).toContain("chapter-done");
+    expect(events.some((e) => e.type === "changed")).toBe(true);
+    expect(ctl.library!.db.get("SELECT COUNT(*) AS n FROM jobs")!.n).toBe(0);
+    const again = await call("discoverSave", "fake", `${ROOT}a/`);
+    expect(again).toMatchObject({ slug: r.slug, created: false });
+  });
+
+  test("discoverStory marks savedSlug for a saved story", async () => {
+    expect((await call("discoverStory", "fake", `${ROOT}a/`)).savedSlug).toBeNull();
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    expect((await call("discoverStory", "fake", `${ROOT}a/`)).savedSlug).toBe(r.slug);
+    expect((await call("discoverStory", "fake", `${ROOT}b/`)).savedSlug).toBeNull();
+  });
+
+  test("savedSourceUrls lists the addresses of stories saved from a source", async () => {
+    expect(await call("savedSourceUrls")).toEqual([]); // no library yet
+    await call("chooseLibrary", join(dir, "lib"));
+    await call("addStory", { name: "Thường", sourceUrl: "https://elsewhere.test/x/" });
+    hold(src);
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    expect(await call("savedSourceUrls")).toEqual([`${ROOT}a/`]);
+  });
+
+  test("storiesBySource counts the stories of each source", async () => {
+    expect(await call("storiesBySource")).toEqual({}); // no library yet
+    await call("chooseLibrary", join(dir, "lib"));
+    await call("addStory", { name: "Thường" });
+    hold(src);
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    expect(await call("storiesBySource")).toEqual({ fake: 1 });
+  });
+
+  test("disabling the source hides it from search and stops its downloads; enabling resumes", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    await call("setSourceEnabled", "fake", false);
+    expect(src.aborted).toBe(1);
+    expect((await call("discoverSources"))[0].enabled).toBe(false);
+    const found = await ctl.invoke("discoverSearch", ["fake", "x"]);
+    expect(found.ok).toBe(false);
+    expect((await call("downloadsStatus")).length).toBe(0);
+    expect((await call("story", r.slug)).fetchCounts.fetched).toBe(0);
+    const calls = src.chapterCalls;
+    void ctl.tick();
+    await new Promise((x) => setTimeout(x, 50));
+    expect(src.chapterCalls).toBe(calls);
+    src.open();
+    await call("setSourceEnabled", "fake", true);
+    await until(() => downloads().some((e) => e.type === "story-done"));
+    expect((await call("story", r.slug)).fetchCounts.fetched).toBe(3);
+  });
+
+  test("downloadsStatus names a story while it downloads", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    const st = await call("downloadsStatus");
+    expect(st).toEqual([expect.objectContaining({ slug: r.slug, name: "Truyện giả", phase: "toc", counts: expect.objectContaining({ total: 3 }) })]);
+    src.open();
+    await until(() => downloads().some((e) => e.type === "idle"));
+    expect(await call("downloadsStatus")).toEqual([]);
+  });
+
+  test("retryFetch, retryFetchFailed and resumeFetch put chapters back and wake the downloads", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    let fail = true;
+    const orig = src.chapter;
+    src.chapter = async (u, c) => (fail ? { kind: "ok", text: "ngắn" } : orig(u, c));
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => downloads().some((e) => e.type === "idle"));
+    expect((await call("story", r.slug)).fetchCounts.failed).toBe(3);
+    fail = false;
+    const chap = ctl.library!.db.get("SELECT id FROM chapters ORDER BY position LIMIT 1")!.id as number;
+    await call("retryFetch", chap);
+    await until(() => ctl.library!.db.get("SELECT COUNT(*) AS n FROM chapters WHERE fetch_state IS NULL")!.n === 1);
+    await call("retryFetchFailed", r.slug);
+    await until(() => ctl.library!.db.get("SELECT COUNT(*) AS n FROM chapters WHERE fetch_state IS NULL")!.n === 3);
+    ctl.library!.setStoryFetchError(ctl.library!.storyRow(r.slug).id as number, "Lỗi giả");
+    expect((await call("story", r.slug)).fetchError).toBe("Lỗi giả");
+    await call("resumeFetch", r.slug);
+    expect((await call("story", r.slug)).fetchError).toBeNull();
+  });
+
+  test("discoverCover refuses non-https, a non-image, and a body over 2 MB; the cache keeps at most 200", async () => {
+    const big = new PoliteClient({
+      userAgent: "n2a/test", minGapMs: 0, sleep: async () => {},
+      fetch: (async (u: string | URL | Request) => {
+        const url = String(u);
+        if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+        fetched.push(url);
+        if (url.includes("html")) return new Response("<html>", { headers: { "content-type": "text/html" } });
+        if (url.includes("huge")) return new Response(new Uint8Array(2 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
+        return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
+      }) as typeof fetch,
+    });
+    Object.assign(ctl.deps, { http: big });
+    const items = ["html", "huge", "ok"].map((n) => ({ url: `${ROOT}${n}/`, name: n, cover: `https://cdn.test/${n}.png` }));
+    src.suggestions = async () => [{ title: "t", items }];
+    await call("discoverSuggestions", "fake", true);
+    for (const n of ["html", "huge"]) {
+      expect(await ctl.invoke("discoverCover", [`https://cdn.test/${n}.png`])).toMatchObject({ ok: false, error: { code: "InputError" } });
+    }
+    // an http address that is not the source's own is refused even if it was never fetched
+    expect(await ctl.invoke("discoverCover", ["http://cdn.test/ok.png"])).toMatchObject({ ok: false, error: { code: "InputError" } });
+    expect(await call("discoverCover", "https://cdn.test/ok.png")).toMatch(/^data:image\/png/);
+    // 205 covers: the first ones fall out of the cache and are fetched again
+    src.suggestions = async () => [{ title: "t", items: Array.from({ length: 205 }, (_, i) => ({ url: `${ROOT}${i}/`, name: `${i}`, cover: `https://cdn.test/c${i}.png` })) }];
+    await call("discoverSuggestions", "fake", true);
+    for (let i = 0; i < 205; i++) await call("discoverCover", `https://cdn.test/c${i}.png`);
+    const before = fetched.length;
+    await call("discoverCover", "https://cdn.test/c204.png");
+    expect(fetched.length).toBe(before);
+    await call("discoverCover", "https://cdn.test/c0.png");
+    expect(fetched.length).toBe(before + 1);
+  });
+
+  test("a wake during the close of a library (stopSweep pending) does not start downloads on it", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    await ctl.stopDownloads();
+    expect(ctl.downloadsRunning).toBe(false);
+    const calls = src.chapterCalls;
+    const orig = ctl.stopSweep.bind(ctl);
+    let entered!: () => void;
+    let release!: () => void;
+    const inClose = new Promise<void>((r) => (entered = r));
+    const gate = new Promise<void>((r) => (release = r));
+    vi.spyOn(ctl, "stopSweep").mockImplementation(async () => {
+      await orig();
+      entered();
+      await gate;
+    });
+    const switching = ctl.chooseLibrary(join(dir, "lib2"));
+    // wait for the close itself, not for a fixed time: creating lib2 may take long on a slow disk
+    await inClose;
+    try {
+      ctl.wakeDownloads();
+      await ctl.tick();
+      expect(ctl.downloadsRunning).toBe(false);
+    } finally {
+      release();
+      await switching;
+    }
+    expect(src.chapterCalls).toBe(calls);
+  });
+
+  test("shutdown aborts a running download before closing the library", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    const errs: unknown[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a) => void errs.push(a));
+    const unhandled = (e: unknown) => errs.push(e);
+    process.on("unhandledRejection", unhandled);
+    await ctl.shutdown();
+    expect(src.aborted).toBe(1);
+    expect(ctl.library).toBeNull();
+    src.open();
+    await new Promise((x) => setTimeout(x, 50));
+    process.off("unhandledRejection", unhandled);
+    spy.mockRestore();
+    expect(errs.filter((e) => /not open/i.test(String((e as any)?.message ?? e)))).toEqual([]);
+    expect(errs).toEqual([]);
+    const evs = downloads();
+    expect(evs.some((e) => e.type === "story-error")).toBe(false);
+  });
+
+  test("switching library stops downloads of the old one", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    const old = ctl.library!;
+    await call("chooseLibrary", join(dir, "lib2"));
+    expect(src.aborted).toBe(1);
+    expect(ctl.library).not.toBe(old);
+    expect(await call("downloadsStatus")).toEqual([]);
+    src.open();
+    await new Promise((x) => setTimeout(x, 50));
+    const reopened = openLibrary(join(dir, "lib"), { processName: "app" });
+    expect(reopened.db.get("SELECT COUNT(*) AS n FROM chapters WHERE fetch_state IS NULL")!.n).toBe(0);
+    expect(r.slug).toBeTruthy();
+    reopened.close();
+  });
+});

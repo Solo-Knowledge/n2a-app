@@ -213,6 +213,13 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       counterProvider = eff.provider;
       counter = 0;
     }
+    if (ch.fetch_state !== null && ch.fetch_state !== undefined) {
+      // A rare race (the chapter lost its text after the job was made): fail this item, not the queue.
+      const message = "Chương chưa có nội dung.";
+      db.run("UPDATE job_items SET status = 'loi', error = ? WHERE id = ?", message, itemId);
+      emit({ event: "chapter-failed", jobId, chapterId, error: message });
+      return "failed";
+    }
     emit({ event: "chapter-started", jobId, chapterId, title: ch.title });
 
     const ctl = new AbortController();

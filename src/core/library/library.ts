@@ -17,12 +17,15 @@ import {
 } from "../ai/index";
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
+import type { TocEntry } from "../sources/types";
 import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
 import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
+import { type JobFilter, jobGroup, type JobItemFilter, JOBS_PER_PAGE, jobScope } from "./job-page";
+import { type ChapterFilter, checkPageSize, filterCounts, inFilter, isSelectable, paginate, progressCounts, rangePreview } from "./story-page";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
 import { renderThumbnail } from "./thumbnail";
@@ -71,7 +74,13 @@ export type ChapterStatus = {
   voiceCache: VoiceCacheState;
   /** When the kept voice expires (for san-sang and mot-phan), else null. */
   voiceCacheExpiresAt: number | null;
+  /** NULL = the chapter has text; otherwise why it has none yet (spec 6a 4.1). */
+  fetch: FetchState | null;
+  fetchError: string | null;
+  /** `bi-khoa` that was deduced (a run of locked chapters), the page was never opened. */
+  fetchInferred: boolean;
 };
+export type FetchState = "chua-tai" | "bi-khoa" | "loi-tai";
 
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
 type ImageInfo = NonNullable<Awaited<ReturnType<typeof probeImage>>>;
@@ -112,6 +121,14 @@ export class Library {
   textPath = (slug: string, id: number) => join(this.root, slug, "text", `${id}.txt`);
   outDir = (slug: string) => join(this.root, slug, "out");
   workDir = (chapterId: number) => join(this.root, ".work", String(chapterId));
+
+  /** The mp3 of a chapter, or null when it has none or the file is gone. */
+  chapterAudioPath(id: number): string | null {
+    const r = this.db.get("SELECT c.audio_file, s.slug FROM chapters c JOIN stories s ON s.id = c.story_id WHERE c.id = ?", id);
+    if (!r || r.audio_file === null) return null;
+    const path = join(this.outDir(r.slug as string), `${r.audio_file}.mp3`);
+    return existsSync(path) ? path : null;
+  }
 
   /** The story's out/ folder (where its .mp3 and .srt live), created if missing. Throws NotFound for an unknown story. */
   async ensureOutDir(slug: string): Promise<string> {
@@ -195,6 +212,9 @@ export class Library {
       renamePending: !!ch.rename_pending,
       voiceCache,
       voiceCacheExpiresAt,
+      fetch: (ch.fetch_state ?? null) as FetchState | null,
+      fetchError: (ch.fetch_error ?? null) as string | null,
+      fetchInferred: ch.fetch_state === "bi-khoa" && ch.fetched_at === null,
     };
   }
 
@@ -474,6 +494,8 @@ export class Library {
     name: string;
     slug?: string;
     sourceUrl?: string;
+    /** Id of the story source it is saved from (phase 6a); only written when given. */
+    source?: string;
     thumbnail?: string;
     /** With `voice`; without `provider` it is the library default's provider. */
     provider?: string;
@@ -524,9 +546,9 @@ export class Library {
       const id = this.db.tx(() => {
         const order = (this.db.get("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM stories")!.n as number) ?? 1;
         return this.db.run(
-          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, provider, voice, rate, sort_order, created_at, description)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description,
+          `INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, provider, voice, rate, sort_order, created_at, description, source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          slug, name, p.sourceUrl ?? null, base(thumb.file), auto, pair?.provider ?? null, pair?.voice ?? null, rate, order, this.now(), description, p.source ?? null,
         ).id;
       });
       return { id, slug, name, description, thumbnail: base(thumb.file), thumbnailGenerated: !!auto, warnings };
@@ -546,6 +568,7 @@ export class Library {
         name: s.name as string,
         description: (s.description ?? null) as string | null,
         sourceUrl: s.source_url as string | null,
+        source: (s.source ?? null) as string | null,
         chapters: chapters.length,
         withAudio: chapters.filter((c) => c.audio_file !== null).length,
         outdated: chapters.filter((c) => this.reasonsFor(c, s, defaults).length > 0).length,
@@ -553,9 +576,34 @@ export class Library {
     });
   }
 
+  /** How many chapters of a story are downloaded, locked, failed or still waiting (`fetched` = has text). */
+  private fetchCounts(storyId: number) {
+    const fetchCounts = { total: 0, fetched: 0, locked: 0, failed: 0, pending: 0 };
+    for (const r of this.db.all("SELECT fetch_state AS f, COUNT(*) AS n FROM chapters WHERE story_id = ? GROUP BY fetch_state", storyId)) {
+      const n = r.n as number;
+      fetchCounts.total += n;
+      if (r.f === null) fetchCounts.fetched += n;
+      else if (r.f === "bi-khoa") fetchCounts.locked += n;
+      else if (r.f === "loi-tai") fetchCounts.failed += n;
+      else fetchCounts.pending += n;
+    }
+    return fetchCounts;
+  }
+
+  /** The name and the download counts of a story, without its chapter list. */
+  fetchSummary(slug: string) {
+    const s = this.storyRow(slug);
+    return { name: s.name as string, counts: this.fetchCounts(s.id as number) };
+  }
+
   private storyInfo(s: Row) {
     const eff = this.effective(s);
+    const fetchCounts = this.fetchCounts(s.id as number);
     return {
+      source: (s.source ?? null) as string | null,
+      tocDone: !!s.toc_done,
+      fetchError: (s.fetch_error ?? null) as string | null,
+      fetchCounts,
       id: s.id as number,
       slug: s.slug as string,
       name: s.name as string,
@@ -602,6 +650,59 @@ export class Library {
     return { ...story, chapterList };
   }
 
+  /**
+   * One page of a story for the story screen: the story itself, counts over all its chapters and the
+   * chapters of the asked page of the asked filter. Only these cross to the renderer.
+   */
+  async storyPage(slug: string, q: { filter: ChapterFilter; page: number; size: number }) {
+    const size = checkPageSize(q.size);
+    const { chapterList, ...story } = await this.storyView(slug);
+    const p = paginate(chapterList.filter((c) => inFilter(c, q.filter)), q.page, size);
+    return {
+      ...story,
+      counts: progressCounts(chapterList),
+      filterCounts: filterCounts(chapterList),
+      ready: chapterList.filter((c) => isSelectable(c) && c.state !== "co-audio").length,
+      page: p.page,
+      pages: p.pages,
+      size,
+      total: p.total,
+      chapters: p.items.map((c) => ({ ...c, selectable: isSelectable(c) })),
+    };
+  }
+
+  /** Ids of the chapters of a filter that can go into a job, by position. */
+  async chapterIds(slug: string, filter: ChapterFilter): Promise<number[]> {
+    const { chapterList } = await this.storyView(slug);
+    return chapterList.filter((c) => inFilter(c, filter) && isSelectable(c)).map((c) => c.id);
+  }
+
+  /** The page of a filter that holds the chapter at `position`; null when the filter leaves that chapter out. */
+  async chapterPageOf(slug: string, position: number, filter: ChapterFilter, size: number): Promise<number | null> {
+    const pageSize = checkPageSize(size);
+    const { chapterList } = await this.storyView(slug);
+    const i = chapterList.filter((c) => inFilter(c, filter)).findIndex((c) => c.position === position);
+    return i < 0 ? null : Math.floor(i / pageSize) + 1;
+  }
+
+  /** Those of `ids` that are still chapters of the story, in the order given. */
+  keptChapterIds(slug: string, ids: number[]): number[] {
+    const there = new Set(this.db.all("SELECT id FROM chapters WHERE story_id = ?", this.storyRow(slug).id).map((r) => r.id as number));
+    return ids.filter((id) => there.has(id));
+  }
+
+  async rangePreview(slug: string, from: number, to: number) {
+    return rangePreview((await this.storyView(slug)).chapterList, from, to);
+  }
+
+  /** The chapter at `position`; with `id`, that chapter wherever it is now (removing one above it shifts positions). */
+  async storyChapter(slug: string, position: number, id?: number) {
+    const { chapterList } = await this.storyView(slug);
+    const c = chapterList.find((x) => (id === undefined ? x.position === position : x.id === id));
+    if (!c) throw new NotFound(`Truyện '${slug}' không có chương ${position}.`);
+    return { ...c, selectable: isSelectable(c), total: chapterList.length };
+  }
+
   async setStory(
     slug: string,
     p: {
@@ -618,6 +719,9 @@ export class Library {
     },
   ) {
     const s = this.storyRow(slug);
+    if (p.sourceUrl !== undefined && s.source !== null && (p.sourceUrl === "" ? null : p.sourceUrl) !== s.source_url) {
+      throw new InputError("Không đổi được địa chỉ nguồn của truyện lưu từ nguồn.");
+    }
     const warnings: string[] = [];
     const pair = this.resolvePair(s, p);
     if (pair?.voice) await this.checkVoice(pair.provider!, pair.voice, warnings);
@@ -859,8 +963,14 @@ export class Library {
     return tmp;
   }
 
+  /** A sourced story whose table of contents is still loading cannot be edited by hand (spec 4.8). */
+  private assertTocDone(story: Row): void {
+    if (story.source !== null && !story.toc_done) throw new InputError("Truyện đang tải mục lục, thử lại khi tải xong.");
+  }
+
   async addChapter(slug: string, p: { input: string; title?: string; sourceUrl?: string }) {
     const story = this.storyRow(slug);
+    this.assertTocDone(story);
     const text = await this.readInput(p.input);
     const hash = sha256(text);
     const title = p.title?.normalize("NFC").trim() || undefined;
@@ -872,7 +982,7 @@ export class Library {
         const titleChanged = title !== undefined && title !== ex.title;
         if (contentChanged) {
           await this.writeText(slug, ex.id, text);
-          this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ? WHERE id = ?", hash, this.now(), ex.id);
+          this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ?, fetch_state = NULL, fetch_error = NULL WHERE id = ?", hash, this.now(), ex.id);
         }
         if (titleChanged) {
           this.db.run("UPDATE chapters SET title = ?, updated_at = ? WHERE id = ?", title!, this.now(), ex.id);
@@ -915,6 +1025,128 @@ export class Library {
     return { id, slug, action: "added" as const, jobId, warnings };
   }
 
+
+  // ---- chapters and stories from a source (spec phase 6a, 4.4 and 4.5) ----
+  findSourced(source: string, url: string): { slug: string } | null {
+    const r = this.db.get("SELECT slug FROM stories WHERE source = ? AND source_url = ?", source, url);
+    return r ? { slug: r.slug as string } : null;
+  }
+
+  /** The addresses of every story saved from a source (Discover marks them). */
+  savedSourceUrls(): string[] {
+    return this.db.all("SELECT source_url FROM stories WHERE source IS NOT NULL AND source_url IS NOT NULL").map((r) => r.source_url as string);
+  }
+
+  /** How many stories each source gave (Settings shows it beside the source's switch). */
+  storiesBySource(): Record<string, number> {
+    return Object.fromEntries(this.db.all("SELECT source, COUNT(*) AS n FROM stories WHERE source IS NOT NULL GROUP BY source").map((r) => [r.source as string, r.n as number]));
+  }
+
+  /** Adds the entries whose url is not there yet at the end, without text (`chua-tai`). One transaction; touches no job. */
+  appendTocEntries(storyId: number, entries: TocEntry[]): number {
+    return this.db.tx(() => {
+      let pos = this.db.get("SELECT COALESCE(MAX(position), 0) AS n FROM chapters WHERE story_id = ?", storyId)!.n as number;
+      let added = 0;
+      for (const e of entries) {
+        if (this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND source_url = ?", storyId, e.url)) continue;
+        const title = e.title.normalize("NFC").trim() || `Chương ${e.index}`;
+        this.db.run(
+          "INSERT INTO chapters (story_id, position, title, source_url, text_hash, fetch_state, created_at, updated_at) VALUES (?, ?, ?, ?, '', 'chua-tai', ?, ?)",
+          storyId, ++pos, title, e.url, this.now(), this.now(),
+        );
+        added++;
+      }
+      return added;
+    });
+  }
+
+  markTocDone(storyId: number): void {
+    this.db.run("UPDATE stories SET toc_done = 1 WHERE id = ?", storyId);
+  }
+
+  /**
+   * Stores downloaded text: a temporary file first, renamed to `text/<id>.txt`, then the row says it has text.
+   * Returns false, writing nothing, when the chapter or its story was deleted meanwhile.
+   */
+  async storeFetchedText(chapterId: number, text: string): Promise<boolean> {
+    // fetch_state NULL = the chapter already has text (e.g. the user uploaded it): a late download never replaces it.
+    const ch = this.db.get("SELECT id, story_id FROM chapters WHERE id = ? AND fetch_state IS NOT NULL", chapterId);
+    const story = ch && this.db.get("SELECT slug FROM stories WHERE id = ?", ch.story_id);
+    if (!ch || !story) return false;
+    const slug = story.slug as string;
+    const dir = join(this.storyDir(slug), "text");
+    const tmp = join(dir, `.new-${randomUUID()}.txt`);
+    try {
+      await writeFile(tmp, text, "utf8"); // no mkdir: a story folder that is gone stays gone
+      await this.doRename(tmp, this.textPath(slug, chapterId));
+    } catch (e) {
+      await this.doRm(tmp).catch(() => {});
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return false;
+      throw e;
+    }
+    const r = this.db.run(
+      "UPDATE chapters SET text_hash = ?, fetch_state = NULL, fetch_error = NULL, fetched_at = ?, updated_at = ? WHERE id = ? AND fetch_state IS NOT NULL",
+      sha256(text), this.now(), this.now(), chapterId,
+    );
+    if (r.changes === 0) {
+      // The chapter is gone, or got text meanwhile (then the file is the user's, keep it).
+      if (!this.db.get("SELECT 1 FROM chapters WHERE id = ?", chapterId)) await this.doRm(this.textPath(slug, chapterId)).catch(() => {});
+      return false;
+    }
+    return true;
+  }
+
+  setFetchState(chapterId: number, state: "bi-khoa" | "loi-tai", error?: string): void {
+    this.db.run("UPDATE chapters SET fetch_state = ?, fetch_error = ?, fetched_at = ? WHERE id = ? AND fetch_state IS NOT NULL", state, state === "loi-tai" ? (error ?? null) : null, this.now(), chapterId);
+  }
+
+  /** Marks the `chua-tai` chapters after `afterPosition` as locked without opening them (`fetched_at` NULL = inferred). */
+  markRestLocked(storyId: number, afterPosition: number): number {
+    return this.db.run(
+      "UPDATE chapters SET fetch_state = 'bi-khoa', fetch_error = NULL, fetched_at = NULL WHERE story_id = ? AND position > ? AND fetch_state = 'chua-tai'",
+      storyId, afterPosition,
+    ).changes;
+  }
+
+  setStoryFetchError(storyId: number, message: string | null): void {
+    this.db.run("UPDATE stories SET fetch_error = ? WHERE id = ?", message, storyId);
+  }
+
+  /** Stories with something to download, oldest first. */
+  downloadWork(): { storyId: number; slug: string; source: string; sourceUrl: string; tocDone: boolean }[] {
+    return this.db
+      .all(
+        `SELECT id, slug, source, source_url, toc_done FROM stories
+         WHERE source IS NOT NULL AND fetch_error IS NULL
+           AND (toc_done = 0 OR EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.fetch_state = 'chua-tai'))
+         ORDER BY created_at, id`,
+      )
+      .map((r) => ({ storyId: r.id as number, slug: r.slug as string, source: r.source as string, sourceUrl: r.source_url as string, tocDone: !!r.toc_done }));
+  }
+
+  nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string } | null {
+    const r = this.db.get("SELECT id, position, source_url FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' ORDER BY position LIMIT 1", storyId);
+    return r ? { id: r.id as number, position: r.position as number, sourceUrl: r.source_url as string } : null;
+  }
+
+  retryFetch(chapterId: number): void {
+    this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE id = ? AND fetch_state = 'loi-tai'", chapterId);
+  }
+
+  retryFetchFailed(slug: string): number {
+    const s = this.storyRow(slug);
+    return this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE story_id = ? AND fetch_state = 'loi-tai'", s.id).changes;
+  }
+
+  /** "Tải tiếp": clears the story's error and puts its failed chapters back to `chua-tai`. */
+  resumeFetch(slug: string): void {
+    const s = this.storyRow(slug);
+    this.db.tx(() => {
+      this.db.run("UPDATE stories SET fetch_error = NULL WHERE id = ?", s.id);
+      this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE story_id = ? AND fetch_state = 'loi-tai'", s.id);
+    });
+  }
+
   /** Puts the chapter in the open auto job (status `cho`, not yet started), creating it if needed. */
   private addToAutoJob(chapterId: number): number {
     let job = this.db.get("SELECT id FROM jobs WHERE kind = 'auto' AND status = 'cho' AND closed = 0 ORDER BY id LIMIT 1");
@@ -935,7 +1167,8 @@ export class Library {
     const hash = sha256(text);
     if (hash === ch.text_hash) return { id, action: "unchanged" as const, state: this.chapterStatus(ch, story, this.settingsRow()).state };
     await this.writeText(story.slug, id, text);
-    this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ? WHERE id = ?", hash, this.now(), id);
+    // A chapter that had no text (not downloaded, locked, failed) has text now.
+    this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ?, fetch_state = NULL, fetch_error = NULL WHERE id = ?", hash, this.now(), id);
     return { id, action: "updated" as const, state: this.chapterStatus(this.chapterRow(id), story, this.settingsRow()).state };
   }
 
@@ -949,6 +1182,7 @@ export class Library {
 
   async moveChapter(id: number, to: number) {
     const ch = this.chapterRow(id);
+    this.assertTocDone(this.storyById(ch.story_id));
     const ids = this.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", ch.story_id).map((r) => r.id as number);
     if (!Number.isInteger(to) || to < 1 || to > ids.length) throw new InputError(`Vị trí phải từ 1 đến ${ids.length}.`);
     this.db.tx(() => {
@@ -962,6 +1196,7 @@ export class Library {
   async deleteChapter(id: number) {
     const ch = this.chapterRow(id);
     const story = this.storyById(ch.story_id);
+    this.assertTocDone(story);
     this.db.tx(() => {
       this.db.run("UPDATE job_items SET status = 'bo-qua', chapter_id = NULL, note = 'chương đã bị xoá' WHERE chapter_id = ?", id);
       this.db.run("DELETE FROM chapters WHERE id = ?", id);
@@ -1440,6 +1675,76 @@ export class Library {
     return { ...this.jobSummary(j), items };
   }
 
+  /** Story names and the scope line of the given jobs. */
+  private jobLabels<J extends { id: number; kind: string }>(jobs: J[]) {
+    const ids = jobs.map((j) => j.id);
+    const inIds = `job_id IN (${ids.map(() => "?").join(",")})`;
+    const from = "FROM job_items ji LEFT JOIN chapters c ON c.id = ji.chapter_id LEFT JOIN stories s ON s.id = c.story_id";
+    const spans = new Map<number, Row>(
+      ids.length === 0 ? [] : this.db.all(`SELECT ji.job_id AS job, COUNT(*) AS n, MIN(c.position) AS lo, MAX(c.position) AS hi ${from} WHERE ji.${inIds} GROUP BY ji.job_id`, ...ids).map((r) => [r.job as number, r]),
+    );
+    const stories = new Map<number, { slug: string; name: string }[]>();
+    for (const r of ids.length === 0 ? [] : this.db.all(`SELECT ji.job_id AS job, s.slug, s.name ${from} WHERE ji.${inIds} AND s.id IS NOT NULL GROUP BY ji.job_id, s.id ORDER BY s.sort_order`, ...ids)) {
+      const list = stories.get(r.job as number) ?? [];
+      list.push({ slug: r.slug as string, name: r.name as string });
+      stories.set(r.job as number, list);
+    }
+    return jobs.map((j) => {
+      const span = spans.get(j.id);
+      const of = stories.get(j.id) ?? [];
+      const scope = jobScope({ kind: j.kind, count: (span?.n as number) ?? 0, minPos: (span?.lo as number | null) ?? null, maxPos: (span?.hi as number | null) ?? null, stories: of.length });
+      return { ...j, stories: of, scope };
+    });
+  }
+
+  /** The job screen's list: `limit` jobs of a filter from `offset`, and totals over all jobs. */
+  jobPage(q: { filter: JobFilter; limit?: number; offset: number }) {
+    const limit = q.limit ?? JOBS_PER_PAGE;
+    const all = this.db.all("SELECT * FROM jobs ORDER BY id DESC");
+    const filterCounts = { active: 0, done: 0, failed: 0, all: all.length };
+    for (const j of all) {
+      const g = jobGroup(j.status as string);
+      if (g) filterCounts[g]++;
+    }
+    const matching = q.filter === "all" ? all : all.filter((j) => jobGroup(j.status as string) === q.filter);
+    const active = { done: 0, running: 0, waiting: 0, failed: 0 };
+    const key: Record<string, keyof typeof active> = { xong: "done", "dang-lam": "running", cho: "waiting", loi: "failed" };
+    for (const r of this.db.all(
+      "SELECT ji.status, COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.status IN ('cho','dang-chay','tam-dung') GROUP BY ji.status",
+    )) {
+      const k = key[r.status as string];
+      if (k) active[k] += r.n as number;
+    }
+    const running = all.find((j) => j.status === "dang-chay");
+    return {
+      jobs: this.jobLabels(matching.slice(q.offset, q.offset + limit).map((j) => this.jobSummary(j))),
+      filterCounts,
+      active,
+      runningJob: running ? this.jobLabels([this.jobSummary(running)])[0]! : null,
+      hasMore: matching.length > q.offset + limit,
+    };
+  }
+
+  /** One job with one page of its chapters of a filter. */
+  jobItems(id: number, q: { filter: JobItemFilter; page: number; size: number }) {
+    const size = checkPageSize(q.size);
+    const { items, ...job } = this.getJob(id);
+    const byStatus: Record<string, number> = {};
+    for (const i of items) byStatus[i.status] = (byStatus[i.status] ?? 0) + 1;
+    const matches = { all: () => true, failed: (i: (typeof items)[number]) => i.status === "loi", open: (i: (typeof items)[number]) => i.status !== "xong" };
+    const p = paginate(items.filter(matches[q.filter]), q.page, size);
+    return {
+      ...this.jobLabels([job])[0]!,
+      counts: { all: items.length, failed: items.filter(matches.failed).length, open: items.filter(matches.open).length },
+      byStatus,
+      page: p.page,
+      pages: p.pages,
+      size,
+      total: p.total,
+      items: p.items,
+    };
+  }
+
   /** chapter id → id of the unfinished job that holds it (a job's own chapters are not blocked by that job). */
   private blockedBy(ids: number[], exceptJob?: number): Map<number, number> {
     const m = new Map<number, number>();
@@ -1477,7 +1782,10 @@ export class Library {
     chapters: number[];
     skipped: { chapterId: number; jobId: number; reason: string }[];
     alreadyDone: number;
+    noText: number;
   } {
+    // Chapters without text (`fetch_state` not NULL) never go into a job; they are counted in `noText`.
+    const noTextError = (what: string) => new InputError(`${what} chưa có nội dung.`);
     if (p.range) {
       if (p.story === undefined) throw new InputError("Cần chọn truyện để tạo job theo khoảng chương.");
       const s = this.storyRow(p.story);
@@ -1488,36 +1796,49 @@ export class Library {
       }
       const defaults = this.settingsRow();
       const active = this.cacheInUse();
+      const keys = new Map<string, string | null>();
       const rows = this.db.all("SELECT * FROM chapters WHERE story_id = ? AND position BETWEEN ? AND ? ORDER BY position", s.id, from, to);
-      const ids = rows.filter((c) => this.chapterStatus(c, s, defaults, active).state !== "co-audio").map((c) => c.id as number);
-      if (ids.length === 0) throw new InputError(`Các chương ${from}–${to} đều đã có audio.`);
-      return { ...this.createJobFrom(ids), alreadyDone: rows.length - ids.length };
+      const withText = rows.filter((c) => c.fetch_state === null);
+      const noText = rows.length - withText.length;
+      const ids = withText.filter((c) => this.chapterStatus(c, s, defaults, active, keys).state !== "co-audio").map((c) => c.id as number);
+      if (ids.length === 0) throw withText.length === 0 ? noTextError(`Các chương ${from}–${to}`) : new InputError(`Các chương ${from}–${to} đều đã có audio.`);
+      return { ...this.createJobFrom(ids), alreadyDone: withText.length - ids.length, noText };
     }
     let ids: number[];
+    let noText = 0;
     if (p.missing) {
-      const sql = "SELECT c.id FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.audio_file IS NULL";
+      const sql = "SELECT c.id, c.fetch_state AS f FROM chapters c JOIN stories s ON s.id = c.story_id WHERE (c.audio_file IS NULL";
+      let rows: Row[];
       if (p.story !== undefined) {
         const s = this.storyRow(p.story);
-        ids = this.db.all(`${sql}) AND s.id = ? ORDER BY c.position`, s.id).map((r) => r.id);
-      } else ids = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`).map((r) => r.id);
+        rows = this.db.all(`${sql}) AND s.id = ? ORDER BY c.position`, s.id);
+      } else rows = this.db.all(`${sql}) ORDER BY s.sort_order, c.position`);
+      noText = rows.filter((r) => r.f !== null).length;
+      ids = rows.filter((r) => r.f === null).map((r) => r.id as number);
       // Chapters whose file vanished also have no audio to play.
       const defaults = this.settingsRow();
       const active = this.cacheInUse();
+      const keys = new Map<string, string | null>();
       for (const s of p.story !== undefined ? [this.storyRow(p.story)] : this.db.all("SELECT * FROM stories ORDER BY sort_order")) {
-        for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL ORDER BY position", s.id)) {
-          if (this.chapterStatus(c, s, defaults, active).state === "mat-file") ids.push(c.id);
+        for (const c of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL AND fetch_state IS NULL ORDER BY position", s.id)) {
+          if (this.chapterStatus(c, s, defaults, active, keys).state === "mat-file") ids.push(c.id);
         }
       }
     } else {
       if (p.story === undefined) throw new InputError("Cần --story <slug> hoặc --missing.");
       const s = this.storyRow(p.story);
-      const all = this.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((r) => r.id as number);
+      const all = this.db.all("SELECT id, fetch_state AS f FROM chapters WHERE story_id = ? ORDER BY position", s.id);
+      let wanted: Row[] = all;
       if (p.chapters) {
-        for (const c of p.chapters) if (!all.includes(c)) throw new InputError(`Chương #${c} không thuộc truyện '${p.story}'.`);
-        ids = [...new Set(p.chapters)];
-      } else ids = all;
+        const byId = new Map(all.map((r) => [r.id as number, r]));
+        for (const c of p.chapters) if (!byId.has(c)) throw new InputError(`Chương #${c} không thuộc truyện '${p.story}'.`);
+        wanted = [...new Set(p.chapters)].map((c) => byId.get(c)!);
+      }
+      noText = wanted.filter((r) => r.f !== null).length;
+      ids = wanted.filter((r) => r.f === null).map((r) => r.id as number);
     }
-    return { ...this.createJobFrom(ids), alreadyDone: 0 };
+    if (ids.length === 0 && noText > 0) throw noTextError(`Các chương đã chọn (${noText})`);
+    return { ...this.createJobFrom(ids), alreadyDone: 0, noText };
   }
 
   /** Puts failed chapters (or one chapter) back to `cho`; a finished job goes to the end of the queue. */
@@ -1652,3 +1973,6 @@ export async function registerLibrary(
   await writeConfiguredLibrary(root, env);
   return { path: root, created };
 }
+
+/** One chapter as the story screen gets it. */
+export type StoryChapter = Awaited<ReturnType<Library["storyView"]>>["chapterList"][number];

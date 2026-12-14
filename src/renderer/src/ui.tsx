@@ -95,9 +95,33 @@ export function useCloseGuard(dirty: boolean, message: string): (close: () => vo
   );
 }
 
+// ---- leaving a screen that holds unsaved text ----
+let leaveGuard: ((go: () => void) => void) | null = null;
+/** Navigation goes through here: whatever holds unsaved text (the chapter drawer) asks first. */
+export const leave = (go: () => void): void => (leaveGuard ? leaveGuard(go) : go());
+export function useLeaveGuard(guard: (go: () => void) => void): void {
+  const latest = useRef(guard);
+  latest.current = guard;
+  useEffect(() => {
+    leaveGuard = (go) => latest.current(go);
+    return () => void (leaveGuard = null);
+  }, []);
+}
+
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
-/** Open dialogs, topmost last: only the topmost one reacts to the keyboard (Esc in a confirm must not close the form behind it). */
-const modalStack: symbol[] = [];
+/** Open dialogs, drawers and menus, topmost last: only the topmost one reacts to the keyboard (Esc in a confirm must not close the form behind it). */
+const layers: symbol[] = [];
+
+/** Puts a layer on the keyboard stack while `open`; returns whether it is the topmost one. */
+export function useLayer(open = true): () => boolean {
+  const [me] = useState(() => Symbol());
+  useEffect(() => {
+    if (!open) return;
+    layers.push(me);
+    return () => void layers.splice(layers.indexOf(me), 1);
+  }, [me, open]);
+  return useCallback(() => layers[layers.length - 1] === me, [me]);
+}
 
 export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
@@ -105,14 +129,13 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
   closeRef.current = onClose;
   // Read while rendering, before React's autoFocus moves focus into the dialog: where focus goes back to on close.
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const isTop = useLayer();
   useEffect(() => {
-    const me = Symbol();
-    modalStack.push(me);
     const el = box.current!;
     const focusables = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
     if (!el.contains(document.activeElement)) (focusables()[0] ?? el).focus();
     const onKey = (e: KeyboardEvent) => {
-      if (modalStack[modalStack.length - 1] !== me) return;
+      if (!isTop()) return;
       if (e.key === "Escape") return closeRef.current();
       if (e.key !== "Tab") return;
       // Keep Tab inside the dialog: the page behind it is covered, so focus there would be invisible.
@@ -125,10 +148,9 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      modalStack.splice(modalStack.indexOf(me), 1);
       if (opener?.isConnected && opener !== document.body) opener.focus();
     };
-  }, [opener]);
+  }, [opener, isTop]);
   return (
     // Files dropped on a dialog belong to the dialog: nothing underneath it (the story screen adds chapters) may see them.
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onDragEnter={swallow} onDragOver={swallow} onDrop={swallow}>
@@ -167,7 +189,3 @@ export { ITEM_STATUS, JOB_STATUS, REASON } from "./view";
 export const fmtTime = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString("vi-VN") : "—");
 export const fmtClock = (ms: number) => new Date(ms).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 export const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-
-/** "Chương 7 đã nằm trong job #3" lines for the chapters a job request skipped. */
-export const skippedText = (skipped: { chapterId: number; jobId: number }[]) =>
-  skipped.length ? `Bỏ qua ${skipped.length} chương đã nằm trong job khác: ${skipped.map((s) => `chương #${s.chapterId} (job #${s.jobId})`).join(", ")}.` : "";

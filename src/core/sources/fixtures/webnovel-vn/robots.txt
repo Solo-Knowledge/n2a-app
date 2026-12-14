@@ -1,0 +1,80 @@
+# ============================================
+# webnovel.vn — robots.txt
+# ============================================
+
+# --- Bot tìm kiếm truyền thống: mở toàn bộ, kể cả chương ---
+User-agent: Googlebot
+Disallow: /pub/
+Disallow: /app/
+
+User-agent: Bingbot
+Disallow: /pub/
+Disallow: /app/
+
+User-agent: Googlebot-Image
+Disallow: /pub/
+Disallow: /app/
+
+# ============================================
+# BOT AI — cho đọc thể loại + trang truyện, KHÔNG cho đọc chương
+# ============================================
+
+# --- Nhóm 1: bot trả lời có gắn link về site (nên cho) ---
+User-agent: OAI-SearchBot
+Disallow: /*/chuong-
+Disallow: /pub/
+Disallow: /app/
+
+User-agent: ChatGPT-User
+Disallow: /*/chuong-
+Disallow: /pub/
+Disallow: /app/
+
+User-agent: PerplexityBot
+Disallow: /*/chuong-
+Disallow: /pub/
+Disallow: /app/
+
+User-agent: Claude-Web
+Disallow: /*/chuong-
+Disallow: /pub/
+Disallow: /app/
+
+User-agent: ClaudeBot
+Disallow: /*/chuong-
+Disallow: /pub/
+Disallow: /app/
+
+User-agent: Applebot
+Disallow: /*/chuong-
+Disallow: /pub/
+Disallow: /app/
+
+# --- Nhóm 2: bot hút dữ liệu training, không trả link về (chặn hết) ---
+User-agent: GPTBot
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: Amazonbot
+Disallow: /
+
+User-agent: meta-externalagent
+Disallow: /
+
+User-agent: Applebot-Extended
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+# --- Mặc định cho các bot còn lại ---
+User-agent: *
+Disallow: /pub/
+Disallow: /app/
+
+Sitemap: https://webnovel.vn/sitemap/sitemap.xml

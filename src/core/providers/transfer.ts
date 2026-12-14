@@ -42,6 +42,8 @@ export type SettingsFile = {
   providers: Record<string, ExportedProvider>;
   ai?: AiChoice;
   defaults?: SettingsDefaults;
+  /** Which story sources are switched on (spec phase 6a, 4.7); a file without it leaves them as they are. */
+  sources?: Record<string, { enabled: boolean }>;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -66,7 +68,21 @@ export function buildProviderExport(env: Env = process.env, now: Date = new Date
   }
   const file: SettingsFile = { format: SETTINGS_FORMAT, version: SETTINGS_VERSION, exportedAt: now.toISOString(), providers };
   if (Object.keys(ai).length > 0) file.ai = ai;
+  const sources = sourcesOf(readUserConfig(env));
+  if (Object.keys(sources).length > 0) file.sources = sources;
   return file;
+}
+
+const SOURCE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** The `sources` of config.json that are `{ enabled: boolean }`, nothing else (no key can travel through here). */
+function sourcesOf(cur: UserConfig): Record<string, { enabled: boolean }> {
+  const out: Record<string, { enabled: boolean }> = {};
+  if (!isObject(cur.sources)) return out;
+  for (const [id, v] of Object.entries(cur.sources)) {
+    if (SOURCE_ID_RE.test(id) && isObject(v) && typeof v.enabled === "boolean") out[id] = { enabled: v.enabled };
+  }
+  return out;
 }
 
 const SENSITIVE_KEY = /key|token|secret|passw|auth|sig|credential/i;
@@ -141,7 +157,7 @@ export function redactExport(file: SettingsFile): { file: SettingsFile; notes: s
   return { file: { ...file, providers }, notes };
 }
 
-const TOP_KEYS = new Set(["format", "version", "exportedAt", "app", "providers", "ai", "defaults", "keys"]);
+const TOP_KEYS = new Set(["format", "version", "exportedAt", "app", "providers", "ai", "defaults", "sources", "keys"]);
 const ENTRY_KEYS: Record<CustomKind, Set<string>> = {
   tts: new Set(["kind", "label", "baseUrl", "model", "extra", "voices", "maxChunkChars", "hadKey", "apiKey"]),
   image: new Set(["kind", "label", "baseUrl", "model", "extra", "hadKey", "apiKey"]),
@@ -227,6 +243,19 @@ export function parseSettingsFile(text: string): { file: SettingsFile; warnings:
     }
   }
 
+  if (j.sources !== undefined) {
+    if (!isObject(j.sources)) warnings.push("Bỏ qua phần 'sources' sai kiểu.");
+    else {
+      const sources: Record<string, { enabled: boolean }> = {};
+      for (const [id, v] of Object.entries(j.sources)) {
+        if (!SOURCE_ID_RE.test(id)) warnings.push(`Bỏ qua nguồn '${id.slice(0, 40)}': tên không hợp lệ.`);
+        else if (!isObject(v) || typeof v.enabled !== "boolean") warnings.push(`Bỏ qua nguồn '${id}' sai kiểu.`);
+        else sources[id] = { enabled: v.enabled };
+      }
+      if (Object.keys(sources).length > 0) file.sources = sources;
+    }
+  }
+
   if (j.defaults !== undefined) {
     const d = j.defaults;
     if (isObject(d) && typeof d.provider === "string" && typeof d.voice === "string" && typeof d.rate === "number" && typeof d.autoJob === "boolean") {
@@ -290,7 +319,8 @@ export type ProviderChange = {
   extra: Record<string, unknown>;
 };
 export type AiChange = { slot: AiSlot; from: string | null; to: string };
-export type ProviderPlan = { providers: ProviderChange[]; ai: AiChange[]; warnings: string[] };
+export type SourceChange = { id: string; from: boolean; to: boolean };
+export type ProviderPlan = { providers: ProviderChange[]; ai: AiChange[]; sources: SourceChange[]; warnings: string[] };
 export type ProviderChoices = { skip: string[]; skipAi: AiSlot[] };
 
 /** JSON with sorted keys, so two objects with the same content compare equal. */
@@ -385,13 +415,26 @@ function planFromConfig(file: SettingsFile, cur: UserConfig, choices: ProviderCh
     if (from !== id) aiChanges.push({ slot, from, to: id });
   }
 
-  const changed = toWrite.size > 0 || aiChanges.length > 0;
+  const haveSources = sourcesOf(cur);
+  const sourceChanges: SourceChange[] = [];
+  for (const [id, v] of Object.entries(file.sources ?? {})) {
+    const from = Object.hasOwn(haveSources, id) ? haveSources[id]!.enabled : true;
+    if (from !== v.enabled) sourceChanges.push({ id, from, to: v.enabled });
+  }
+
+  const changed = toWrite.size > 0 || aiChanges.length > 0 || sourceChanges.length > 0;
   let next = cur;
   if (changed) {
     next = { ...cur, providers: out };
     if (aiChanges.length > 0) next.ai = { ...curAi, ...Object.fromEntries(aiChanges.map((c) => [c.slot, c.to])) };
+    if (sourceChanges.length > 0) {
+      const have = isObject(cur.sources) ? cur.sources : {};
+      const merged: Record<string, unknown> = { ...have };
+      for (const c of sourceChanges) merged[c.id] = { ...(isObject(have[c.id]) ? (have[c.id] as object) : {}), enabled: c.to };
+      next.sources = merged;
+    }
   }
-  return { plan: { providers: changes, ai: aiChanges, warnings }, next, changed };
+  return { plan: { providers: changes, ai: aiChanges, sources: sourceChanges, warnings }, next, changed };
 }
 
 function readTyped(have: Record<string, unknown>): CustomProviderConfig[] {

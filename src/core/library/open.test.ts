@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew, LibraryTooOld } from "./errors";
 import { initLibrary, openLibrary } from "./library";
+import { makeV9Library } from "./test-helpers";
 import { BASE_VERSION, migrate, openDb, SCHEMA_VERSION } from "./store";
 
 let dir: string;
@@ -39,12 +40,12 @@ test("init on a folder that already has library.db just opens it; a non-empty fo
   expect(() => openLibrary(join(dir, "nothing"))).toThrow(InputError);
 });
 
-test("a new library is created at schema 9 without listen_positions or settings.notice", async () => {
+test("a new library runs both steps (9 then 10) without listen_positions or settings.notice", async () => {
   const { library } = await initLibrary(join(dir, "l"));
   try {
     expect(BASE_VERSION).toBe(9);
-    expect(SCHEMA_VERSION).toBe(9);
-    expect(Number(library.db.get("PRAGMA user_version")!.user_version)).toBe(9);
+    expect(SCHEMA_VERSION).toBe(10);
+    expect(Number(library.db.get("PRAGMA user_version")!.user_version)).toBe(10);
     expect(library.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
     expect(library.db.all("PRAGMA table_info(settings)").map((c) => c.name)).not.toContain("notice");
   } finally {
@@ -108,3 +109,30 @@ test.each([0, 8])(
     db.close();
   },
 );
+
+test.each(["delete", "wal"])("a phase-5 library is upgraded to 10 with its data intact (%s)", async (mode) => {
+  const root = join(dir, "v9");
+  await makeV9Library(
+    root,
+    (db) => {
+      db.run("INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, sort_order, created_at) VALUES ('t', 'Truyện', 'https://webnovel.vn/t/', 'thumbnail.png', 1, 1, 1)");
+      db.run("INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, audio_file) VALUES (1, 1, 'Một', 'abc', 1, 1, '00001 - Một')");
+      db.run("INSERT INTO jobs (kind, status, queue_order, created_at) VALUES ('manual', 'xong', 1, 1)");
+      db.run("INSERT INTO job_items (job_id, chapter_id, status) VALUES (1, 1, 'xong')");
+    },
+    { wal: mode === "wal" },
+  );
+  const lib = openLibrary(root);
+  try {
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(10);
+    expect(lib.db.get("SELECT slug, name, source_url, source, toc_done, fetch_error FROM stories")).toMatchObject({
+      slug: "t", name: "Truyện", source_url: "https://webnovel.vn/t/", source: null, toc_done: 0, fetch_error: null,
+    });
+    expect(lib.db.get("SELECT title, text_hash, audio_file, fetch_state, fetch_error, fetched_at FROM chapters")).toMatchObject({
+      title: "Một", text_hash: "abc", audio_file: "00001 - Một", fetch_state: null, fetch_error: null, fetched_at: null,
+    });
+    expect(lib.db.all("SELECT job_id, chapter_id, status FROM job_items")).toEqual([{ job_id: 1, chapter_id: 1, status: "xong" }]);
+  } finally {
+    lib.close();
+  }
+});

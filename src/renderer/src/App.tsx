@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api } from "./api";
+import { DiscoverScreen } from "./DiscoverScreen";
 import { JobsScreen } from "./JobsScreen";
 import { LibraryScreen } from "./LibraryScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
 import { Sidebar } from "./Sidebar";
-import { StoryScreen } from "./StoryScreen";
-import { UiProvider, useUi } from "./ui";
+import { FIRST_VIEW, StoryScreen, type StoryViewState } from "./StoryScreen";
+import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
-type Screen = { name: "library" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "settings" };
+type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "settings" };
 
 export function App() {
   return (
@@ -24,6 +25,9 @@ function Shell() {
   const [state, setState] = useState<AppState>();
   const [screen, setScreen] = useState<Screen>({ name: "library" });
   const { notify } = useUi();
+  // Filter, page and page size of each story, remembered while the app is open.
+  const views = useRef(new Map<string, StoryViewState>());
+  const [, redraw] = useState(0);
   const refresh = useCallback(() => void api.appState().then(setState), []);
   useEffect(() => {
     refresh();
@@ -46,12 +50,22 @@ function Shell() {
   const openJob = (job: number) => setScreen({ name: "jobs", job });
   return (
     <div className="app">
-      <Sidebar tab={tab} go={(t) => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : { name: "settings" })} openJob={openJob} />
+      <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
       <div className="content">
         {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
-        {screen.name === "story" && <StoryScreen key={screen.slug} slug={screen.slug} back={() => setScreen({ name: "library" })} openJob={openJob} />}
-        {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} />}
-        {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (setScreen({ name: "library" }), refresh())} />}
+        {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
+        {screen.name === "story" && (
+          <StoryScreen
+            key={screen.slug}
+            slug={screen.slug}
+            view={views.current.get(screen.slug) ?? FIRST_VIEW}
+            setView={(v) => (views.current.set(screen.slug, v), redraw((n) => n + 1))}
+            back={() => setScreen({ name: "library" })}
+            openJob={openJob}
+          />
+        )}
+        {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
+        {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
       </div>
     </div>
   );

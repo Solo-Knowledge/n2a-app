@@ -1,0 +1,108 @@
+// Discover (phase 6a): suggestions, search, story detail, save into the library, free chapters download in the background,
+// locked ones are marked, an audio range job skips chapters without text, and a download cut by closing the app resumes
+// without fetching the finished chapters again. A local server plays webnovel.vn (scripts/e2e/lib/fixture-server.mjs).
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { _electron as electron } from "playwright-core";
+import { outRoot } from "../../paths.mjs";
+import { startFixtureServer } from "../lib/fixture-server.mjs";
+import { nav, ok, run } from "../lib/harness.mjs";
+
+const server = await startFixtureServer(fileURLToPath(new URL("../../../src/core/sources/fixtures/webnovel-vn", import.meta.url)));
+// The harness copies process.env into the app's environment.
+process.env.N2A_E2E = "1";
+process.env.N2A_SOURCE_BASE_WEBNOVEL_VN = server.base;
+process.env.N2A_SOURCE_MIN_GAP_MS = "20";
+const chapterHits = (n) => server.requests.filter((r) => r === `/huyen-giam-tien-toc/chuong-${n}/`).length;
+
+const flow = async (h) => {
+  let { page } = h;
+  const closeFirst = h.close; // the app is relaunched below: the harness must close the current one
+  h.close = async () => { await h.app.close().catch(() => {}); await closeFirst(); };
+  page.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`));
+  const texts = () => h.db((d) => d.prepare("SELECT count(*) n FROM chapters WHERE fetch_state IS NULL AND source_url IS NOT NULL").get().n);
+
+  await nav(page, "Discover");
+  await page.getByText("Bảng xếp hạng", { exact: false }).first().waitFor({ timeout: 30_000 });
+  await page.getByText("Truyện mới ra mắt", { exact: false }).first().waitFor({ timeout: 5000 });
+  ok((await page.locator(".discover-block").count()) === 2, "Discover có hai hàng đề xuất");
+
+  await page.getByLabel("Tìm truyện").fill("huyền giám");
+  await page.getByLabel("Tìm truyện").press("Enter");
+  const hit = page.locator(".discover-card", { hasText: "Huyền Giám Tiên Tộc" }).first();
+  await hit.waitFor({ timeout: 30_000 });
+  ok(true, "tìm 'huyền giám' có kết quả");
+  await hit.click();
+  await page.getByText("Chỉ tải chương miễn phí", { exact: false }).waitFor({ timeout: 30_000 });
+  ok(true, "chi tiết nói 'Chỉ tải chương miễn phí'");
+
+  server.setDelay(300); // the first run is slow so the app can be closed in the middle of the downloads
+  await page.getByRole("button", { name: "Lưu vào thư viện" }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached", timeout: 30_000 });
+  await page.locator(".chapters").waitFor({ timeout: 30_000 });
+  ok(true, "Lưu vào thư viện chuyển sang màn hình truyện");
+
+  // Close in the middle of the downloads: some chapters have text, not all of the open ones.
+  await page.waitForFunction(() => document.querySelectorAll(".chapters li").length >= 20, null, { timeout: 120_000 });
+  const t0 = Date.now();
+  while (texts() < 3) { if (Date.now() - t0 > 60_000) throw new Error("không có chương nào tải được"); await new Promise((r) => setTimeout(r, 100)); }
+  await h.app.close();
+  const doneAtClose = h.db((d) => d.prepare("SELECT source_url u FROM chapters WHERE fetch_state IS NULL AND source_url IS NOT NULL").all().map((r) => r.u));
+  ok(doneAtClose.length >= 3 && doneAtClose.length < 20, `đóng app khi đang tải: ${doneAtClose.length}/20 chương đã có văn bản`);
+  const hitsAtClose = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i + 1, chapterHits(i + 1)]));
+
+  server.setDelay(0);
+  h.app = await electron.launch({ args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(h.dir, "ud")}`, resolve(outRoot, "app", "main", "index.js")], env: h.env });
+  page = await h.app.firstWindow();
+  page.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`));
+  await nav(page, "Thư viện");
+  await page.locator(".story-card", { hasText: "Huyền Giám Tiên Tộc" }).first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".chapters li").length >= 20, null, { timeout: 60_000 });
+  const t1 = Date.now();
+  while (texts() < 20) { if (Date.now() - t1 > 120_000) throw new Error(`chỉ có ${texts()}/20 chương sau khi mở lại`); await new Promise((r) => setTimeout(r, 200)); }
+  ok(true, "mở lại thì tải tiếp: chương 1–20 đều có văn bản");
+  await page.locator(".chapters .status-dot", { hasText: "Bị khoá" }).first().waitFor({ timeout: 60_000 });
+  ok(h.db((d) => d.prepare("SELECT count(*) n FROM chapters WHERE fetch_state = 'bi-khoa'").get().n) >= 1, "có ít nhất một chương 'Bị khoá'");
+
+  let again = 0;
+  for (const u of doneAtClose) {
+    const n = Number(/chuong-(\d+)\//.exec(u)?.[1]);
+    if (chapterHits(n) !== hitsAtClose[n]) again++;
+  }
+  ok(again === 0, `chương đã tải trước khi đóng không bị tải lại (${doneAtClose.length} chương)`);
+  ok(Array.from({ length: 20 }, (_, i) => chapterHits(i + 1)).every((n) => n >= 1 && n <= 2), "mỗi chương 1–20 được tải 1 lần (tối đa 2 với chương đang dở lúc đóng)");
+
+  ok(h.db((d) => d.prepare("SELECT count(*) n FROM jobs").get().n) === 0, "chưa có job audio nào");
+
+  const total = h.db((d) => d.prepare("SELECT count(*) n FROM chapters").get().n);
+  await page.getByRole("button", { name: "Tạo audio", exact: true }).click();
+  await page.getByLabel("Từ chương", { exact: true }).fill("1");
+  await page.getByLabel("đến", { exact: true }).fill(String(total));
+  await page.getByRole("button", { name: /^Tạo audio \(/ }).click();
+  await page.getByText(/Bỏ qua \d+ chương chưa có nội dung\./).waitFor({ timeout: 15_000 });
+  ok(true, "tạo audio '1 đến hết': thông báo bỏ qua chương chưa có nội dung");
+  const items = h.db((d) => d.prepare("SELECT count(*) n FROM job_items WHERE job_id = (SELECT max(id) FROM jobs)").get().n);
+  ok(items === 20, `job audio chỉ gồm 20 chương có văn bản: ${items}`);
+
+  await nav(page, "Discover");
+  await page.getByLabel("Tìm truyện").fill("huyền giám");
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  const saved = page.locator(".discover-card", { hasText: "Huyền Giám Tiên Tộc" }).first();
+  await saved.getByText("Đã lưu").waitFor({ timeout: 30_000 });
+  ok(true, "thẻ truyện đã lưu có nhãn 'Đã lưu'");
+  await saved.click();
+  const drawer = page.getByRole("dialog", { name: "Huyền Giám Tiên Tộc" });
+  await drawer.getByRole("button", { name: "Mở truyện" }).waitFor({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  ok(true, "bấm thẻ mở ngăn chi tiết có 'Mở truyện', Esc đóng");
+  const chip = page.getByRole("button", { name: "webnovel.vn", exact: true });
+  await chip.click();
+  await page.locator(".discover-card").first().waitFor({ state: "detached" });
+  ok((await chip.getAttribute("aria-pressed")) === "false", "tắt chip nguồn: kết quả của nguồn ẩn đi");
+  await chip.click();
+  await saved.waitFor({ timeout: 30_000 });
+  ok(true, "bật lại chip: kết quả hiện lại");
+};
+flow.opts = { withChapter: false };
+try { await run("d6-discover", flow); } finally { await server.close(); }

@@ -1,5 +1,5 @@
 // The contract between main, preload and renderer. Only plain data crosses the IPC boundary.
-import type { QueueEvent } from "../core/library/index";
+import type { DownloadEvent, QueueEvent } from "../core/library/index";
 
 export type Envelope<T = unknown> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 
@@ -8,8 +8,20 @@ export type AppEvent =
   | { type: "changed" } // library data changed (by the app, the worker or another process)
   | { type: "state" } // which library is open changed
   | { type: "queue"; event: QueueEvent }
+  // Background download of the text of stories saved from a source (phase 6a)
+  | { type: "downloads"; event: DownloadEvent }
   // The background process failed (`failures` in a row); `paused` = the queue stopped itself with reason "loi-worker"
   | { type: "worker-error"; message: string; failures: number; paused: boolean };
+
+/** One story that is downloading now (phase 6a): its contents ("toc", page k of n) or its chapters ("text"). */
+export type DownloadStatus = {
+  slug: string;
+  name: string;
+  phase: "toc" | "text";
+  page?: number;
+  pages?: number;
+  counts: { total: number; fetched: number; locked: number; failed: number; pending: number };
+};
 
 export type AppState =
   | { kind: "none" }
@@ -20,6 +32,9 @@ export type AppState =
   // The folder has a library.db that could not be opened for another reason (rights, damaged file): `message` is why.
   | { kind: "failed"; path: string; message: string }
   | { kind: "ready"; path: string };
+
+/** Address of a chapter's mp3; `audioFile` changes when the audio is made again, so the player reloads. */
+export const audioUrl = (id: number, audioFile: string): string => `n2a-audio://chapter/${id}?v=${encodeURIComponent(audioFile)}`;
 
 /** What window.n2a offers (preload). */
 export type Bridge = {

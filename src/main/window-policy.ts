@@ -1,6 +1,6 @@
 // Which navigations the main window may do (spec dot4 D3): only its own page. Free of Electron so it can be tested.
 
-/** `window.open` and target=_blank are always refused: the app has no external links. */
+/** `window.open` and target=_blank are always refused: a source page opens through `openSourcePage` in the system browser. */
 export const WINDOW_OPEN_RESULT = { action: "deny" } as const;
 
 /** `target` is allowed only when it is the page that is loaded now (a different `#hash` is fine). */
