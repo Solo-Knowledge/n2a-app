@@ -51,7 +51,8 @@ npm ci
 - ffmpeg/ffprobe come from `ffmpeg-static`/`ffprobe-static` (downloaded by
   `npm ci`, so it needs network). Lookup order: `N2A_FFMPEG`/`N2A_FFPROBE` →
   bundled → `PATH`.
-- Tests that call a real TTS service (edge-tts, an OpenAI-compatible gateway) end in
+- Story sources (phase 6a): `src/core/sources/webnovel-vn.ts` parses pages saved in `src/core/sources/fixtures/webnovel-vn/`, made by `scripts/capture-fixtures-webnovel.mjs` (run by hand, polite). **Fixtures hold no real story text**: the open chapter's body and every description are dummy text ("Đoạn giả số N", "Mô tả giả."); after recapturing, grep them for names from the real story. `N2A_SOURCE_BASE_WEBNOVEL_VN` is honoured only with `N2A_E2E=1`.
+- Tests that call a real service (edge-tts, an OpenAI-compatible gateway, webnovel.vn via `src/core/sources/webnovel-vn.network.test.ts`) end in
   `.network.test.ts` and run only with `npm run test:network` (manual workflow
   `Network tests` on CI). The gateway one reads `N2A_OAI_BASE_URL` (e.g.
   `http://localhost:20128/v1`), optional `N2A_OAI_KEY`, `N2A_OAI_MODEL`,
