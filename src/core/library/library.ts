@@ -1024,6 +1024,11 @@ export class Library {
     return r ? { slug: r.slug as string } : null;
   }
 
+  /** The addresses of every story saved from a source (Discover marks them). */
+  savedSourceUrls(): string[] {
+    return this.db.all("SELECT source_url FROM stories WHERE source IS NOT NULL AND source_url IS NOT NULL").map((r) => r.source_url as string);
+  }
+
   /** Adds the entries whose url is not there yet at the end, without text (`chua-tai`). One transaction; touches no job. */
   appendTocEntries(storyId: number, entries: TocEntry[]): number {
     return this.db.tx(() => {

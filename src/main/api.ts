@@ -652,6 +652,7 @@ export function makeApi(c: Controller) {
         return { ...info, savedSlug: c.library?.findSourced(s.id, u)?.slug ?? null };
       }),
     /** A cover as a data URL: from an address a source returned, or one the source owns; images up to 2 MB only. */
+    savedSourceUrls: () => c.library?.savedSourceUrls() ?? [],
     discoverCover: (url: unknown) =>
       c.tracked(async () => {
         const u = str(url, "Địa chỉ ảnh");

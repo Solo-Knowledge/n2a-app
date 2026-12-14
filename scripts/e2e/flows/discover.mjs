@@ -83,6 +83,26 @@ const flow = async (h) => {
   ok(true, "tạo audio '1 đến hết': thông báo bỏ qua chương chưa có nội dung");
   const items = h.db((d) => d.prepare("SELECT count(*) n FROM job_items WHERE job_id = (SELECT max(id) FROM jobs)").get().n);
   ok(items === 20, `job audio chỉ gồm 20 chương có văn bản: ${items}`);
+
+  await nav(page, "Discover");
+  await page.getByLabel("Tìm truyện").fill("huyền giám");
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  const saved = page.locator(".discover-card", { hasText: "Huyền Giám Tiên Tộc" }).first();
+  await saved.getByText("Đã lưu").waitFor({ timeout: 30_000 });
+  ok(true, "thẻ truyện đã lưu có nhãn 'Đã lưu'");
+  await saved.click();
+  const drawer = page.getByRole("dialog", { name: "Huyền Giám Tiên Tộc" });
+  await drawer.getByRole("button", { name: "Mở truyện" }).waitFor({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  ok(true, "bấm thẻ mở ngăn chi tiết có 'Mở truyện', Esc đóng");
+  const chip = page.getByRole("button", { name: "webnovel.vn", exact: true });
+  await chip.click();
+  await page.locator(".discover-card").first().waitFor({ state: "detached" });
+  ok((await chip.getAttribute("aria-pressed")) === "false", "tắt chip nguồn: kết quả của nguồn ẩn đi");
+  await chip.click();
+  await saved.waitFor({ timeout: 30_000 });
+  ok(true, "bật lại chip: kết quả hiện lại");
 };
 flow.opts = { withChapter: false };
 try { await run("d6-discover", flow); } finally { await server.close(); }

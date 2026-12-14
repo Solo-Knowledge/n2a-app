@@ -1375,6 +1375,15 @@ describe("discover", () => {
     expect((await call("discoverStory", "fake", `${ROOT}b/`)).savedSlug).toBeNull();
   });
 
+  test("savedSourceUrls lists the addresses of stories saved from a source", async () => {
+    expect(await call("savedSourceUrls")).toEqual([]); // no library yet
+    await call("chooseLibrary", join(dir, "lib"));
+    await call("addStory", { name: "Thường", sourceUrl: "https://elsewhere.test/x/" });
+    hold(src);
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    expect(await call("savedSourceUrls")).toEqual([`${ROOT}a/`]);
+  });
+
   test("disabling the source hides it from search and stops its downloads; enabling resumes", async () => {
     await call("chooseLibrary", join(dir, "lib"));
     hold(src);
