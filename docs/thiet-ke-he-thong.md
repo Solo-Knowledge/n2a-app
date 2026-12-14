@@ -313,3 +313,19 @@ main/ (app) ─▶ core/library (downloads.ts) ─▶ core/sources ─▶ core/t
 - **Luật import** (`src/boundaries/scan.ts`): `node-html-parser` chỉ được import trong `core/sources/`; `core/sources` không import `core/library` (ngược lại `core/library/downloads.ts` import `core/sources`).
 - **App**: `Controller` giữ một `PoliteClient` và một vòng `runDownloads` riêng, tách khỏi hàng chờ TTS; lệnh Discover (`discoverSuggestions/Search/Story/Cover/Save`, `retryFetch`, `resumeFetch`, `setSourceEnabled`) nằm trong `main/api.ts`. Khi thư viện đóng, việc tải bị huỷ và chờ xong trước. Biến `N2A_SOURCE_MIN_GAP_MS` rút ngắn khoảng cách 1 giây giữa hai lượt, chỉ có tác dụng khi `N2A_E2E=1`.
 - **E2e**: `scripts/e2e/lib/fixture-server.mjs` phát lại fixture thật cấu trúc (`core/sources/fixtures/webnovel-vn/`, đã thay nội dung) trên 127.0.0.1; flow `scripts/e2e/flows/discover.mjs`.
+
+## 10. Giữ truyện khớp với nguồn (giai đoạn 6b)
+
+Spec: [giai đoạn 6b](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-design.md) · plan: [plan 6b](superpowers/plans/2026-12-14-giai-doan-6b-dong-bo-nguon.md).
+
+| Đường dẫn | Vai trò |
+|---|---|
+| `core/library/source-sync.ts` | Quy tắc thuần: `tocTrustProblem` (mục lục có đáng tin không), `planTocApply` (thêm, đổi tiêu đề, "không còn ở nguồn", "có lại", thứ tự), `syncDecision` (bảng đồng bộ nội dung), hằng `CHECK_INTERVAL_MS` (12 giờ), `DUE_SCAN_MS` (10 phút), `AUTO_AUDIO_CAP` (50) |
+| `core/library/source-check.ts` | `checkStory`: đọc mục lục, áp dụng một giao dịch (`Library.applyToc`), tải chương mới, thử mở lại các chương khoá ("tường khoá"), phát `check-done` kèm tóm tắt |
+| `core/library/downloads.ts` | `runDownloads` có ba loại việc suy ra từ DB (không có bảng hàng chờ): tải (`toc_done = 0` hoặc còn `chua-tai`), kiểm (`check_wanted`), đồng bộ nội dung (`sync_wanted`); mỗi lúc một truyện mỗi nguồn |
+
+- **Schema 11** (`store.ts`, migration thứ ba, 10 → 11): `stories.auto_check/auto_audio/check_wanted/checked_at/check_error`; `chapters.source_hash/source_title/gone_at/conflict_hash/sync_wanted/is_new/force_open`; bảng `source_removed` (bia mộ).
+- **Bia mộ**: xoá một chương có `source_url` ghi địa chỉ vào `source_removed` trong cùng giao dịch, nên lần kiểm sau không thêm lại. Menu truyện có "Thêm lại chương đã xoá (N)": xoá bia mộ rồi đặt `check_wanted`.
+- **`is_new`** là nguồn duy nhất của nhãn "+N mới" (thẻ thư viện) lẫn chấm "mới" trong danh sách; nút "Đã xem" đặt về 0. **`force_open`** là cờ của nút "Thử mở lại": tải chương dù đang trong chuỗi khoá.
+- **App**: `Controller` có bộ hẹn giờ `DUE_SCAN_MS` đặt `check_wanted` cho truyện đến hạn (`auto_check = 1`, quá 12 giờ kể từ `checked_at`, nguồn đang bật); lệnh `checkSource`, `previewSync`, `syncSource`, `stopSourceWork`, `setSourceOptions`, `markNewSeen` nằm trong `main/api.ts`; thông báo hệ thống khi có chương mới và cửa sổ đang ẩn.
+- **E2e**: flow `scripts/e2e/flows/source-check.mjs`; `fixture-server.mjs` có `setState({ lastChapter, openUpTo, gone, changed })` và sinh mục lục theo trạng thái đó (20 chương mỗi trang).

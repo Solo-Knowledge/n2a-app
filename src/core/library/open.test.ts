@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew, LibraryTooOld } from "./errors";
 import { initLibrary, openLibrary } from "./library";
-import { makeV9Library } from "./test-helpers";
+import { makeV10Library, makeV9Library } from "./test-helpers";
 import { BASE_VERSION, migrate, openDb, SCHEMA_VERSION } from "./store";
 
 let dir: string;
@@ -40,12 +40,11 @@ test("init on a folder that already has library.db just opens it; a non-empty fo
   expect(() => openLibrary(join(dir, "nothing"))).toThrow(InputError);
 });
 
-test("a new library runs both steps (9 then 10) without listen_positions or settings.notice", async () => {
+test("a new library runs every step without listen_positions or settings.notice", async () => {
   const { library } = await initLibrary(join(dir, "l"));
   try {
     expect(BASE_VERSION).toBe(9);
-    expect(SCHEMA_VERSION).toBe(10);
-    expect(Number(library.db.get("PRAGMA user_version")!.user_version)).toBe(10);
+    expect(Number(library.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
     expect(library.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listen_positions'")).toBeUndefined();
     expect(library.db.all("PRAGMA table_info(settings)").map((c) => c.name)).not.toContain("notice");
   } finally {
@@ -124,7 +123,7 @@ test.each(["delete", "wal"])("a phase-5 library is upgraded to 10 with its data 
   );
   const lib = openLibrary(root);
   try {
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(10);
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
     expect(lib.db.get("SELECT slug, name, source_url, source, toc_done, fetch_error FROM stories")).toMatchObject({
       slug: "t", name: "Truyện", source_url: "https://webnovel.vn/t/", source: null, toc_done: 0, fetch_error: null,
     });
@@ -132,6 +131,36 @@ test.each(["delete", "wal"])("a phase-5 library is upgraded to 10 with its data 
       title: "Một", text_hash: "abc", audio_file: "00001 - Một", fetch_state: null, fetch_error: null, fetched_at: null,
     });
     expect(lib.db.all("SELECT job_id, chapter_id, status FROM job_items")).toEqual([{ job_id: 1, chapter_id: 1, status: "xong" }]);
+  } finally {
+    lib.close();
+  }
+});
+
+test.each([false, true])("a phase-6a library (schema 10) is lifted to 11 with its data intact (wal %s)", async (wal) => {
+  const root = join(dir, "v10");
+  await makeV10Library(
+    root,
+    (db) => {
+      db.run("INSERT INTO stories (slug, name, source_url, thumbnail_file, thumbnail_auto, sort_order, created_at, source, toc_done) VALUES ('t', 'Truyện', 'https://webnovel.vn/t/', 'thumbnail.png', 1, 1, 500, 'webnovel-vn', 1)");
+      db.run("INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, source_url) VALUES (1, 1, 'Một', 'h1', 1, 1, 'https://webnovel.vn/t/1')");
+      db.run("INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, source_url, fetch_state) VALUES (1, 2, 'Hai', '', 1, 1, 'https://webnovel.vn/t/2', 'bi-khoa')");
+      db.run("INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, source_url) VALUES (1, 3, 'Ba', 'h3', 1, 1, NULL)");
+    },
+    { wal },
+  );
+  const lib = openLibrary(root);
+  try {
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(11);
+    expect(SCHEMA_VERSION).toBe(11);
+    expect(lib.db.all("SELECT position, source_hash, source_title, gone_at, is_new, force_open, sync_wanted, auto_audio FROM chapters ORDER BY position")).toEqual([
+      { position: 1, source_hash: "h1", source_title: "Một", gone_at: null, is_new: 0, force_open: 0, sync_wanted: 0, auto_audio: 0 },
+      { position: 2, source_hash: null, source_title: "Hai", gone_at: null, is_new: 0, force_open: 0, sync_wanted: 0, auto_audio: 0 },
+      { position: 3, source_hash: null, source_title: null, gone_at: null, is_new: 0, force_open: 0, sync_wanted: 0, auto_audio: 0 },
+    ]);
+    expect(lib.db.get("SELECT checked_at, auto_check, auto_audio, check_wanted, check_error FROM stories")).toEqual({
+      checked_at: 500, auto_check: 1, auto_audio: 0, check_wanted: 0, check_error: null,
+    });
+    expect(lib.db.all("SELECT * FROM source_removed")).toEqual([]);
   } finally {
     lib.close();
   }

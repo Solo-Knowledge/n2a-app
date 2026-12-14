@@ -17,6 +17,7 @@ import type { Source } from "../core/sources/types";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
+import { DUE_SCAN_MS } from "../core/library/source-sync";
 import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 
 let dir: string;
@@ -1550,5 +1551,82 @@ describe("discover", () => {
     expect(reopened.db.get("SELECT COUNT(*) AS n FROM chapters WHERE fetch_state IS NULL")!.n).toBe(0);
     expect(r.slug).toBeTruthy();
     reopened.close();
+  });
+
+  // ---- phase 6b: sync with the source ----
+  const saved = async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => downloads().some((e) => e.type === "idle"));
+    await until(() => !ctl.downloadsRunning);
+    return r.slug as string;
+  };
+  const storyField = (slug: string, col: string) => ctl.library!.db.get(`SELECT ${col} AS v FROM stories WHERE slug = ?`, slug)!.v;
+
+  test("checkSource sets check_wanted and wakes the downloads", async () => {
+    const slug = await saved();
+    const before = downloads().filter((e) => e.type === "check-done").length;
+    await call("checkSource", slug);
+    await until(() => downloads().filter((e) => e.type === "check-done").length > before);
+    expect(storyField(slug, "check_wanted")).toBe(0);
+    expect(storyField(slug, "checked_at")).not.toBeNull();
+  });
+
+  test("the due scan flags an overdue story on ready", async () => {
+    const slug = await saved();
+    await call("setSourceOptions", slug, { autoCheck: true });
+    ctl.library!.db.run("UPDATE stories SET checked_at = 1 WHERE slug = ?", slug);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + DUE_SCAN_MS + 1000);
+      await ctl.tick();
+      await vi.waitFor(() => expect(storyField(slug, "checked_at")).not.toBe(1), { timeout: 5000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("stopSourceWork aborts the running check of that story and the next run does not redo it", async () => {
+    const slug = await saved();
+    let tocCalls = 0;
+    src.toc = async (_u, ctx) => {
+      tocCalls++;
+      await new Promise<void>((_, rej) => ctx.signal?.addEventListener("abort", () => rej(Object.assign(new Error("Aborted"), { name: "AbortError" })), { once: true }));
+    };
+    await call("checkSource", slug);
+    await until(() => tocCalls === 1);
+    expect((await call("downloadsStatus"))[0]).toMatchObject({ slug, phase: "check" });
+    await call("stopSourceWork", slug);
+    expect(storyField(slug, "check_wanted")).toBe(0);
+    await new Promise((x) => setTimeout(x, 50));
+    await ctl.tick();
+    await new Promise((x) => setTimeout(x, 50));
+    expect(tocCalls).toBe(1);
+    expect(await call("downloadsStatus")).toEqual([]);
+  });
+
+  test("resolveConflict source takes the source text", async () => {
+    const slug = await saved();
+    const id = ctl.library!.db.get("SELECT id FROM chapters ORDER BY position LIMIT 1")!.id as number;
+    const fresh = "Văn bản mới từ nguồn, đủ dài. ".repeat(20);
+    src.chapter = async () => ({ kind: "ok", text: fresh });
+    ctl.library!.db.run("UPDATE chapters SET conflict_hash = 'x' WHERE id = ?", id);
+    await call("resolveConflict", id, "source");
+    expect((await readFile((ctl.library as any).textPath(slug, id), "utf8")).trim()).toBe(fresh.trim());
+    expect(ctl.library!.db.get("SELECT conflict_hash AS c FROM chapters WHERE id = ?", id)!.c).toBeNull();
+  });
+
+  test("IPC validates input: bad slug, bad chapter id, bad range", async () => {
+    const slug = await saved();
+    for (const [name, args] of [
+      ["checkSource", [42]], ["checkSource", ["khong-co"]], ["syncSource", [7]], ["previewSync", [{}]], ["stopSourceWork", [null]],
+      ["markNewSeen", ["khong-co"]], ["restoreRemoved", [1]], ["setSourceOptions", [slug, { autoCheck: "yes" }]], ["setSourceOptions", [slug, null]],
+      ["resolveConflict", ["a", "source"]], ["resolveConflict", [1, "other"]], ["resolveConflict", [999999, "mine"]], ["resolveConflict", [999999, "source"]],
+      ["retryLocked", ["a"]], ["retryLocked", [999999]],
+      ["previewSync", [slug, { from: 3, to: 1 }]], ["syncSource", [slug, { from: "a", to: 2 }]], ["syncSource", [slug, [1, 2]]], ["syncSource", [slug, { from: 0, to: 2 }]],
+    ] as const) {
+      const r = await ctl.invoke(name, [...args]);
+      expect(r.ok, `${name} ${JSON.stringify(args)}`).toBe(false);
+    }
   });
 });

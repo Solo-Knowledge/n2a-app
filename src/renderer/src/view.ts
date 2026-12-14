@@ -413,24 +413,31 @@ export function jumpTarget(input: string, total: number, size: number): { positi
 }
 
 export type DotTone = "ok" | "warn" | "run" | "err" | "lock" | "none";
-export type ChapterStatusView = { tone: DotTone; text: string; action?: "redo" | "retry-tts" | "retry-fetch" | "open-job" };
+export type ChapterStatusView = { tone: DotTone; text: string; action?: "redo" | "retry-tts" | "retry-fetch" | "open-job" | "open-drawer" | "retry-locked" };
 
 const clockTime = (seconds: number) => {
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+const GONE_TEXT = "Không còn ở nguồn";
+
 /** The quiet status of a chapter row; null = nothing to say (has text, no audio, no job). */
 export function statusOf(c: StoryChapter & { selectable: boolean }, downloadingId: number | null): ChapterStatusView | null {
-  if (c.fetch === "bi-khoa") return { tone: "lock", text: "Bị khoá" };
+  if (c.fetch === "bi-khoa") return { tone: "lock", text: "Bị khoá", action: "retry-locked" };
   if (c.fetch === "loi-tai") return { tone: "err", text: "Lỗi tải", action: "retry-fetch" };
   if (c.fetch === "chua-tai") return c.id === downloadingId ? { tone: "run", text: "Đang tải" } : { tone: "none", text: "Chưa tải" };
   if (c.job?.status === "cho") return { tone: "run", text: `Chờ ở job #${c.job.jobId}`, action: "open-job" };
   if (c.job?.status === "dang-lam") return { tone: "run", text: `Đang tạo · đoạn ${c.job.done}/${c.job.total}`, action: "open-job" };
   if (c.job?.status === "loi") return { tone: "err", text: "Lỗi TTS", action: "retry-tts" };
+  if (c.conflict) return { tone: "warn", text: "Khác nguồn", action: "open-drawer" };
   if (c.state === "lech") return { tone: "warn", text: `Lệch ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}`, action: "redo" };
   if (c.state === "mat-file") return { tone: "warn", text: "Mất file audio", action: "redo" };
-  if (c.state === "co-audio") return { tone: "ok", text: c.durationS === null ? "Có audio" : `Có audio · ${clockTime(c.durationS)}` };
+  if (c.state === "co-audio") {
+    const audio = c.durationS === null ? "Có audio" : `Có audio · ${clockTime(c.durationS)}`;
+    return c.gone ? { tone: "ok", text: `${audio} · ${GONE_TEXT}` } : { tone: "ok", text: audio };
+  }
+  if (c.gone) return { tone: "warn", text: GONE_TEXT };
   return null;
 }
 
@@ -449,4 +456,46 @@ export function selectionPages(ids: Set<number>, positions: Map<number, number>,
     pages.add(Math.ceil(position / size));
   }
   return pages.size;
+}
+
+// ---- sync with the source (phase 6b) ----
+
+type CheckSummary = import("../../core/library/source-check").CheckSummary;
+type SyncSummary = import("../../core/library/source-check").SyncSummary;
+
+/** The line under a source story's buttons: the last check (this session's summary when there is one). */
+export function checkLine(s: { checkedAt: number | null; checkError: string | null; newChapters: number }, last: CheckSummary | null, clock: (ms: number) => string): string | null {
+  const at = s.checkedAt === null ? null : clock(s.checkedAt);
+  if (s.checkError) return `Lần kiểm${at ? ` ${at}` : ""} không xong: ${s.checkError}`;
+  if (at === null) return null;
+  if (!last) return `Đã kiểm ${at}${s.newChapters > 0 ? ` · +${s.newChapters} mới` : ""}`;
+  const parts: string[] = [];
+  if (last.added > 0) parts.push(`+${last.added} chương mới${last.addedLocked > 0 ? ` (${last.addedLocked} bị khoá)` : ""}`);
+  if (last.unlocked > 0) parts.push(`${last.unlocked} chương hết khoá`);
+  if (last.retitled > 0) parts.push(`${last.retitled} đổi tiêu đề`);
+  if (last.gone > 0) parts.push(`${last.gone} chương không còn ở nguồn`);
+  if (last.back > 0) parts.push(`${last.back} chương có lại ở nguồn`);
+  if (last.reordered) parts.push("nguồn đổi thứ tự chương");
+  return `Đã kiểm ${at}: ${parts.length ? parts.join(", ") : "không có gì mới"}`;
+}
+
+/** What a finished sync says: the parts that are not zero. */
+export function syncLine(r: SyncSummary): string {
+  const parts: string[] = [];
+  if (r.updated > 0) parts.push(`${r.updated} cập nhật${r.outdatedAudio > 0 ? ` (${r.outdatedAudio} audio lệch)` : ""}`);
+  if (r.conflicts > 0) parts.push(`${r.conflicts} khác nguồn`);
+  if (r.same > 0) parts.push(`${r.same} giống hệt`);
+  if (r.locked > 0) parts.push(`${r.locked} nay bị khoá ở nguồn, giữ bản đã có`);
+  if (r.failed > 0) parts.push(`${r.failed} lỗi`);
+  return `Đồng bộ ${r.total} chương: ${parts.join(", ")}`;
+}
+
+/** The question before a sync: how many chapters and about how long (the reading is one chapter a second). */
+export const syncAsk = (p: { chapters: number; seconds: number }): string => `Đồng bộ ${p.chapters.toLocaleString("vi-VN")} chương, khoảng ${Math.max(1, Math.ceil(p.seconds / 60))} phút?`;
+
+/** What a running check or sync says (Jobs screen and story screen); null for the other phases. */
+export function sourceWorkText(d: { phase: string; page?: number; pages?: number; done?: number; total?: number }): string | null {
+  if (d.phase === "check") return `Kiểm mục lục ${d.page ?? 0}/${d.pages ?? 0}`;
+  if (d.phase === "sync") return `Đồng bộ ${d.done ?? 0}/${d.total ?? 0}`;
+  return null;
 }

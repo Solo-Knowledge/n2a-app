@@ -81,7 +81,7 @@ export function makeV9Library(root: string): void {
 export function v10Facts(lib: string, env: Env) {
   return withLibrary(lib, env, (l) => ({
     userVersion: Number(l.db.get("PRAGMA user_version")!.user_version),
-    story: l.db.get("SELECT slug, name, source_url, source, toc_done FROM stories"),
+    story: l.db.get("SELECT slug, name, source_url, source, toc_done, auto_check FROM stories"),
     chapter: l.db.get("SELECT title, text_hash, audio_file, fetch_state FROM chapters"),
   }));
 }

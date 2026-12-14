@@ -18,6 +18,7 @@ import {
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
 import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
 import type { TocEntry } from "../sources/types";
+import { AUTO_AUDIO_CAP, CHECK_INTERVAL_MS, type KnownChapter, planTocApply, type SyncDecision, syncDecision, tocTrustProblem } from "./source-sync";
 import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
@@ -79,6 +80,12 @@ export type ChapterStatus = {
   fetchError: string | null;
   /** `bi-khoa` that was deduced (a run of locked chapters), the page was never opened. */
   fetchInferred: boolean;
+  /** The source no longer lists this chapter (`gone_at` set). */
+  gone: boolean;
+  /** The source text changed while the local text was edited (`conflict_hash` set). */
+  conflict: boolean;
+  /** Appeared at the source since the last time the user looked. */
+  isNew: boolean;
 };
 export type FetchState = "chua-tai" | "bi-khoa" | "loi-tai";
 
@@ -101,6 +108,8 @@ export function normalizeRate(rate: number): number {
   if (!Number.isFinite(rate) || rate <= 0) throw new InputError("Tốc độ phải là số lớn hơn 0 (1.0 = bình thường).");
   return Math.round(rate * 100) / 100;
 }
+
+export type TocApplyResult = { added: number; retitled: number; gone: number; back: number; reordered: boolean; skippedAudio: number; renameWarnings: string[] };
 
 export class Library {
   readonly now: () => number;
@@ -215,6 +224,9 @@ export class Library {
       fetch: (ch.fetch_state ?? null) as FetchState | null,
       fetchError: (ch.fetch_error ?? null) as string | null,
       fetchInferred: ch.fetch_state === "bi-khoa" && ch.fetched_at === null,
+      gone: ch.gone_at != null,
+      conflict: ch.conflict_hash != null,
+      isNew: !!ch.is_new,
     };
   }
 
@@ -571,6 +583,7 @@ export class Library {
         source: (s.source ?? null) as string | null,
         chapters: chapters.length,
         withAudio: chapters.filter((c) => c.audio_file !== null).length,
+        newChapters: chapters.filter((c) => c.is_new).length,
         outdated: chapters.filter((c) => this.reasonsFor(c, s, defaults).length > 0).length,
       };
     });
@@ -604,6 +617,13 @@ export class Library {
       tocDone: !!s.toc_done,
       fetchError: (s.fetch_error ?? null) as string | null,
       fetchCounts,
+      autoCheck: !!s.auto_check,
+      autoAudio: !!s.auto_audio,
+      checkedAt: (s.checked_at ?? null) as number | null,
+      checkError: (s.check_error ?? null) as string | null,
+      checkWanted: !!s.check_wanted,
+      newChapters: this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND is_new = 1", s.id)!.n as number,
+      removedCount: this.db.get("SELECT COUNT(*) AS n FROM source_removed WHERE story_id = ?", s.id)!.n as number,
       id: s.id as number,
       slug: s.slug as string,
       name: s.name as string,
@@ -1051,8 +1071,8 @@ export class Library {
         if (this.db.get("SELECT 1 FROM chapters WHERE story_id = ? AND source_url = ?", storyId, e.url)) continue;
         const title = e.title.normalize("NFC").trim() || `Chương ${e.index}`;
         this.db.run(
-          "INSERT INTO chapters (story_id, position, title, source_url, text_hash, fetch_state, created_at, updated_at) VALUES (?, ?, ?, ?, '', 'chua-tai', ?, ?)",
-          storyId, ++pos, title, e.url, this.now(), this.now(),
+          "INSERT INTO chapters (story_id, position, title, source_url, source_title, text_hash, fetch_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 'chua-tai', ?, ?)",
+          storyId, ++pos, title, e.url, title, this.now(), this.now(),
         );
         added++;
       }
@@ -1060,8 +1080,180 @@ export class Library {
     });
   }
 
+  /**
+   * Applies a freshly read table of contents in one transaction. State is read again inside it: a chapter the user deleted
+   * (tombstone) is not added back, a title the user edited is kept. An untrusted toc writes nothing.
+   */
+  async applyToc(storyId: number, entries: TocEntry[], sourceName: string): Promise<TocApplyResult | { untrusted: string }> {
+    const outcome = this.db.tx((): (Omit<TocApplyResult, "renameWarnings"> & { rename: boolean }) | { untrusted: string } => {
+      const story = this.storyById(storyId);
+      const known: KnownChapter[] = this.db
+        .all("SELECT id, position, source_url, title, source_title, gone_at FROM chapters WHERE story_id = ?", storyId)
+        .map((r) => ({ id: r.id as number, position: r.position as number, sourceUrl: (r.source_url as string | null) ?? null, title: r.title as string, sourceTitle: (r.source_title as string | null) ?? null, gone: r.gone_at != null }));
+      const problem = tocTrustProblem(entries, known);
+      if (problem !== null) return { untrusted: `${sourceName}: ${problem}` };
+      const removed = new Set(this.db.all("SELECT source_url FROM source_removed WHERE story_id = ?", storyId).map((r) => r.source_url as string));
+      const plan = planTocApply(known, entries, removed);
+      const now = this.now();
+      const indexOf = new Map(entries.map((e) => [e.url, e.index]));
+
+      const newIds = new Map<string, number>();
+      let tmpPos = known.reduce((m, c) => Math.max(m, c.position), 0);
+      let skippedAudio = 0;
+      plan.add.forEach((a, i) => {
+        const title = a.title || `Chương ${indexOf.get(a.url)}`;
+        const auto = story.auto_audio === 1 && i < AUTO_AUDIO_CAP ? 1 : 0;
+        if (story.auto_audio === 1 && !auto) skippedAudio++;
+        const r = this.db.run(
+          "INSERT INTO chapters (story_id, position, title, source_url, source_title, text_hash, fetch_state, is_new, auto_audio, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 'chua-tai', 1, ?, ?, ?)",
+          storyId, ++tmpPos, title, a.url, title, auto, now, now,
+        );
+        newIds.set(a.url, r.id);
+      });
+      for (const t of plan.retitle) {
+        if (t.title !== null) this.db.run("UPDATE chapters SET title = ?, source_title = ?, updated_at = ? WHERE id = ?", t.title, t.sourceTitle, now, t.id);
+        else this.db.run("UPDATE chapters SET source_title = ? WHERE id = ?", t.sourceTitle, t.id);
+      }
+      for (const id of plan.gone) this.db.run("UPDATE chapters SET gone_at = ? WHERE id = ?", now, id);
+      for (const id of plan.back) this.db.run("UPDATE chapters SET gone_at = NULL WHERE id = ?", id);
+      plan.order.forEach((x, i) => this.db.run("UPDATE chapters SET position = ? WHERE id = ?", i + 1, typeof x === "number" ? x : newIds.get(x.url)!));
+      this.db.run("UPDATE stories SET checked_at = ?, check_error = NULL, check_wanted = 0 WHERE id = ?", now, storyId);
+      return {
+        added: plan.add.length, retitled: plan.retitle.length, gone: plan.gone.length, back: plan.back.length,
+        reordered: plan.reordered, skippedAudio, rename: plan.reordered || plan.retitle.some((t) => t.title !== null),
+      };
+    });
+    if ("untrusted" in outcome) return outcome;
+    const { rename, ...result } = outcome;
+    return { ...result, renameWarnings: rename ? await this.syncNames(storyId) : [] };
+  }
+
   markTocDone(storyId: number): void {
-    this.db.run("UPDATE stories SET toc_done = 1 WHERE id = ?", storyId);
+    // checked_at: the toc just read counts as a first check, so the due scan does not check it again at once.
+    this.db.run("UPDATE stories SET toc_done = 1, checked_at = COALESCE(checked_at, ?) WHERE id = ?", this.now(), storyId);
+  }
+
+  /** Chapters a content sync may touch: from the source, with text, still listed, in the (optional) position range. */
+  syncTargets(slug: string, range?: { from: number; to: number }): number[] {
+    const s = this.storyRow(slug);
+    let from = 1;
+    let to = Number.MAX_SAFE_INTEGER;
+    if (range) {
+      const n = this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ?", s.id)!.n as number;
+      if (!Number.isInteger(range.from) || !Number.isInteger(range.to) || range.from < 1 || range.from > range.to || range.to > n) {
+        throw new InputError(`Khoảng chương phải từ 1 đến ${n}.`);
+      }
+      ({ from, to } = range);
+    }
+    return this.db
+      .all(
+        "SELECT id FROM chapters WHERE story_id = ? AND source_url IS NOT NULL AND fetch_state IS NULL AND gone_at IS NULL AND position BETWEEN ? AND ? ORDER BY position",
+        s.id, from, to,
+      )
+      .map((r) => r.id as number);
+  }
+
+  /** The count and a time estimate (one request a second per host) shown before a sync. */
+  previewSync(slug: string, range?: { from: number; to: number }): { chapters: number; seconds: number } {
+    const chapters = this.syncTargets(slug, range).length;
+    return { chapters, seconds: chapters };
+  }
+
+  requestSync(slug: string, range?: { from: number; to: number }): number {
+    const ids = this.syncTargets(slug, range);
+    this.db.tx(() => {
+      for (const id of ids) this.db.run("UPDATE chapters SET sync_wanted = 1 WHERE id = ?", id);
+    });
+    return ids.length;
+  }
+
+  nextSyncChapter(storyId: number): { id: number; sourceUrl: string; textHash: string; sourceHash: string | null } | null {
+    const r = this.db.get(
+      "SELECT id, source_url, text_hash, source_hash FROM chapters WHERE story_id = ? AND sync_wanted = 1 AND fetch_state IS NULL AND source_url IS NOT NULL ORDER BY position LIMIT 1",
+      storyId,
+    );
+    return r ? { id: r.id as number, sourceUrl: r.source_url as string, textHash: r.text_hash as string, sourceHash: (r.source_hash as string | null) ?? null } : null;
+  }
+
+  clearSyncWanted(chapterId: number): void {
+    this.db.run("UPDATE chapters SET sync_wanted = 0 WHERE id = ?", chapterId);
+  }
+
+  /**
+   * Applies source text (already normalized) to a chapter by the sync table. Every write is conditional on the
+   * `text_hash` the caller read, so an edit made meanwhile is never overwritten: then (or when the chapter or its story
+   * is gone) the answer is "skipped". Audio is never regenerated: a changed text only makes the audio outdated.
+   */
+  async applySyncedText(chapterId: number, text: string, expectedTextHash: string): Promise<SyncDecision | "skipped"> {
+    const ch = this.db.get("SELECT id, story_id, text_hash, source_hash FROM chapters WHERE id = ? AND fetch_state IS NULL", chapterId);
+    const story = ch && this.db.get("SELECT slug FROM stories WHERE id = ?", ch.story_id);
+    if (!ch || !story || ch.text_hash !== expectedTextHash) return "skipped";
+    const h = sha256(text);
+    const decision = syncDecision(h, ch.text_hash as string, (ch.source_hash as string | null) ?? null);
+    const cond = "WHERE id = ? AND text_hash = ? AND fetch_state IS NULL";
+    if (decision === "same") {
+      return this.db.run(`UPDATE chapters SET source_hash = ?, conflict_hash = NULL ${cond}`, h, chapterId, expectedTextHash).changes ? decision : "skipped";
+    }
+    if (decision === "kept-edit") {
+      return this.db.run(`UPDATE chapters SET conflict_hash = NULL ${cond}`, chapterId, expectedTextHash).changes ? decision : "skipped";
+    }
+    if (decision === "conflict") {
+      return this.db.run(`UPDATE chapters SET conflict_hash = ? ${cond}`, h, chapterId, expectedTextHash).changes ? decision : "skipped";
+    }
+    // update: the row first (conditional), then the file; a failed rename puts the row back.
+    const slug = story.slug as string;
+    const dir = join(this.storyDir(slug), "text");
+    const tmp = join(dir, `.new-${randomUUID()}.txt`);
+    try {
+      await writeFile(tmp, text, "utf8"); // no mkdir: a story folder that is gone stays gone
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return "skipped";
+      throw e;
+    }
+    const changed = this.db.run(
+      `UPDATE chapters SET text_hash = ?, source_hash = ?, conflict_hash = NULL, updated_at = ? ${cond}`,
+      h, h, this.now(), chapterId, expectedTextHash,
+    ).changes;
+    if (!changed) {
+      await this.doRm(tmp).catch(() => {});
+      return "skipped";
+    }
+    try {
+      await this.doRename(tmp, this.textPath(slug, chapterId));
+    } catch (e) {
+      await this.doRm(tmp).catch(() => {});
+      this.db.run("UPDATE chapters SET text_hash = ?, source_hash = ? WHERE id = ? AND text_hash = ?", expectedTextHash, ch.source_hash, chapterId, h);
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return "skipped";
+      throw e;
+    }
+    return "update";
+  }
+
+  /** "Giữ bản của tôi": the source's current version counts as seen. */
+  resolveConflict(chapterId: number, _choice: "mine"): void {
+    this.db.run("UPDATE chapters SET source_hash = conflict_hash, conflict_hash = NULL WHERE id = ? AND conflict_hash IS NOT NULL", chapterId);
+  }
+
+  /** "Dùng bản từ nguồn": overwrites the text with the source's (already normalized) and clears the conflict. */
+  async replaceWithSource(chapterId: number, text: string): Promise<void> {
+    const ch = this.db.get("SELECT id, story_id FROM chapters WHERE id = ?", chapterId);
+    const story = ch && this.db.get("SELECT slug FROM stories WHERE id = ?", ch.story_id);
+    if (!ch || !story) return; // deleted meanwhile: nothing to write
+    const slug = story.slug as string;
+    const tmp = join(this.storyDir(slug), "text", `.new-${randomUUID()}.txt`);
+    try {
+      await writeFile(tmp, text, "utf8"); // no mkdir: a story folder that is gone stays gone
+      await this.doRename(tmp, this.textPath(slug, chapterId));
+    } catch (e) {
+      await this.doRm(tmp).catch(() => {});
+      if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return;
+      throw e;
+    }
+    const hash = sha256(text);
+    this.db.run(
+      "UPDATE chapters SET text_hash = ?, source_hash = ?, conflict_hash = NULL, fetch_state = NULL, fetch_error = NULL, updated_at = ? WHERE id = ?",
+      hash, hash, this.now(), chapterId,
+    );
   }
 
   /**
@@ -1084,11 +1276,19 @@ export class Library {
       if ((e as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(this.storyDir(slug))) return false;
       throw e;
     }
-    const r = this.db.run(
-      "UPDATE chapters SET text_hash = ?, fetch_state = NULL, fetch_error = NULL, fetched_at = ?, updated_at = ? WHERE id = ? AND fetch_state IS NOT NULL",
-      sha256(text), this.now(), this.now(), chapterId,
-    );
-    if (r.changes === 0) {
+    const hash = sha256(text);
+    const changes = this.db.tx(() => {
+      const r = this.db.run(
+        "UPDATE chapters SET text_hash = ?, source_hash = ?, fetch_state = NULL, fetch_error = NULL, fetched_at = ?, updated_at = ? WHERE id = ? AND fetch_state IS NOT NULL",
+        hash, hash, this.now(), this.now(), chapterId,
+      );
+      if (r.changes > 0) {
+        const u = this.db.run("UPDATE chapters SET auto_audio = 0 WHERE id = ? AND auto_audio = 1", chapterId);
+        if (u.changes > 0) this.addToAutoJob(chapterId);
+      }
+      return r.changes;
+    });
+    if (changes === 0) {
       // The chapter is gone, or got text meanwhile (then the file is the user's, keep it).
       if (!this.db.get("SELECT 1 FROM chapters WHERE id = ?", chapterId)) await this.doRm(this.textPath(slug, chapterId)).catch(() => {});
       return false;
@@ -1103,7 +1303,7 @@ export class Library {
   /** Marks the `chua-tai` chapters after `afterPosition` as locked without opening them (`fetched_at` NULL = inferred). */
   markRestLocked(storyId: number, afterPosition: number): number {
     return this.db.run(
-      "UPDATE chapters SET fetch_state = 'bi-khoa', fetch_error = NULL, fetched_at = NULL WHERE story_id = ? AND position > ? AND fetch_state = 'chua-tai'",
+      "UPDATE chapters SET fetch_state = 'bi-khoa', fetch_error = NULL, fetched_at = NULL WHERE story_id = ? AND position > ? AND fetch_state = 'chua-tai' AND force_open = 0",
       storyId, afterPosition,
     ).changes;
   }
@@ -1112,21 +1312,121 @@ export class Library {
     this.db.run("UPDATE stories SET fetch_error = ? WHERE id = ?", message, storyId);
   }
 
-  /** Stories with something to download, oldest first. */
-  downloadWork(): { storyId: number; slug: string; source: string; sourceUrl: string; tocDone: boolean }[] {
-    return this.db
-      .all(
-        `SELECT id, slug, source, source_url, toc_done FROM stories
-         WHERE source IS NOT NULL AND fetch_error IS NULL
-           AND (toc_done = 0 OR EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.fetch_state = 'chua-tai'))
-         ORDER BY created_at, id`,
-      )
-      .map((r) => ({ storyId: r.id as number, slug: r.slug as string, source: r.source as string, sourceUrl: r.source_url as string, tocDone: !!r.toc_done }));
+  /**
+   * What the source worker has to do, in the order it takes it: every download, then every check, then every sync, each
+   * group oldest story first. The work is derived from the database (flags and chapter states), there is no queue table.
+   */
+  sourceWork(): { storyId: number; slug: string; source: string; sourceUrl: string; tocDone: boolean; kind: "download" | "check" | "sync" }[] {
+    const pick = (kind: "download" | "check" | "sync", where: string) =>
+      this.db
+        .all(`SELECT id, slug, source, source_url, toc_done FROM stories WHERE source IS NOT NULL AND fetch_error IS NULL AND ${where} ORDER BY created_at, id`)
+        .map((r) => ({ storyId: r.id as number, slug: r.slug as string, source: r.source as string, sourceUrl: r.source_url as string, tocDone: !!r.toc_done, kind }));
+    return [
+      ...pick("download", "(toc_done = 0 OR EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.fetch_state = 'chua-tai' AND c.gone_at IS NULL))"),
+      ...pick("check", "check_wanted = 1 AND toc_done = 1"),
+      ...pick("sync", "EXISTS (SELECT 1 FROM chapters c WHERE c.story_id = stories.id AND c.sync_wanted = 1 AND c.fetch_state IS NULL AND c.source_url IS NOT NULL)"),
+    ];
   }
 
-  nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string } | null {
-    const r = this.db.get("SELECT id, position, source_url FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' ORDER BY position LIMIT 1", storyId);
-    return r ? { id: r.id as number, position: r.position as number, sourceUrl: r.source_url as string } : null;
+  private sourcedStory(slug: string): Row {
+    const s = this.storyRow(slug);
+    if (s.source === null) throw new InputError("Truyện này không lấy từ nguồn.");
+    return s;
+  }
+
+  requestCheck(slug: string): void {
+    const s = this.sourcedStory(slug);
+    if (!s.toc_done) throw new InputError("Truyện chưa tải xong mục lục.");
+    this.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", s.id);
+  }
+
+  /** Flags the stories whose automatic check is due (auto_check, toc done, last check over 12 hours ago, source enabled). */
+  flagDueChecks(now: number, enabled: (sourceId: string) => boolean): number {
+    const limit = now - CHECK_INTERVAL_MS;
+    const due = this.db
+      .all("SELECT id, source FROM stories WHERE source IS NOT NULL AND auto_check = 1 AND toc_done = 1 AND check_wanted = 0 AND (checked_at IS NULL OR checked_at < ?)", limit)
+      .filter((r) => enabled(r.source as string));
+    this.db.tx(() => {
+      for (const r of due) this.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", r.id);
+    });
+    return due.length;
+  }
+
+  /** "Dừng": clears the check request and every sync request of the story. */
+  stopSourceWork(slug: string): void {
+    const s = this.sourcedStory(slug);
+    this.db.tx(() => {
+      this.db.run("UPDATE stories SET check_wanted = 0 WHERE id = ?", s.id);
+      this.db.run("UPDATE chapters SET sync_wanted = 0 WHERE story_id = ?", s.id);
+    });
+  }
+
+  setSourceOptions(slug: string, p: { autoCheck?: boolean; autoAudio?: boolean }): void {
+    const s = this.sourcedStory(slug);
+    if (p.autoCheck !== undefined) this.db.run("UPDATE stories SET auto_check = ? WHERE id = ?", p.autoCheck ? 1 : 0, s.id);
+    if (p.autoAudio !== undefined) this.db.run("UPDATE stories SET auto_audio = ? WHERE id = ?", p.autoAudio ? 1 : 0, s.id);
+    // Turned off: the chapters still waiting for their text (locked ones) must not be queued when it comes later.
+    if (p.autoAudio === false) this.db.run("UPDATE chapters SET auto_audio = 0 WHERE story_id = ?", s.id);
+  }
+
+  markNewSeen(slug: string): void {
+    const s = this.sourcedStory(slug);
+    this.db.run("UPDATE chapters SET is_new = 0 WHERE story_id = ?", s.id);
+  }
+
+  /** "Thử mở lại": a locked chapter goes back to `chua-tai` and is opened even after a locked streak. */
+  retryLocked(chapterId: number): void {
+    const ch = this.chapterRow(chapterId);
+    this.sourcedStory(this.storyById(ch.story_id).slug as string);
+    if (ch.fetch_state !== "bi-khoa") throw new InputError("Chương này không bị khoá.");
+    this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL, fetched_at = NULL, force_open = 1 WHERE id = ?", chapterId);
+  }
+
+  /** Forgets the chapters the user deleted and asks for a check, which brings them back. Returns how many were forgotten. */
+  restoreRemoved(slug: string): number {
+    const s = this.sourcedStory(slug);
+    if (!s.toc_done) throw new InputError("Truyện chưa tải xong mục lục.");
+    return this.db.tx(() => {
+      const n = this.db.run("DELETE FROM source_removed WHERE story_id = ?", s.id).changes;
+      this.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", s.id);
+      return n;
+    });
+  }
+
+  nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string; forceOpen: boolean } | null {
+    const r = this.db.get("SELECT id, position, source_url, force_open FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' AND gone_at IS NULL ORDER BY position LIMIT 1", storyId);
+    return r ? { id: r.id as number, position: r.position as number, sourceUrl: r.source_url as string, forceOpen: r.force_open === 1 } : null;
+  }
+
+  clearForceOpen(chapterId: number): void {
+    this.db.run("UPDATE chapters SET force_open = 0 WHERE id = ?", chapterId);
+  }
+
+  /** The locked chapters of a story (not gone), in order: the "lock wall" a check walks along. */
+  lockWall(storyId: number): { id: number; sourceUrl: string; position: number }[] {
+    return this.db
+      .all("SELECT id, source_url, position FROM chapters WHERE story_id = ? AND fetch_state = 'bi-khoa' AND gone_at IS NULL AND source_url IS NOT NULL ORDER BY position", storyId)
+      .map((r) => ({ id: r.id as number, sourceUrl: r.source_url as string, position: r.position as number }));
+  }
+
+  /** The chapter was opened and is still locked. */
+  noteStillLocked(chapterId: number): void {
+    this.db.run("UPDATE chapters SET fetched_at = ? WHERE id = ? AND fetch_state = 'bi-khoa'", this.now(), chapterId);
+  }
+
+  /** A locked chapter turned out to be open: it is new to the reader, and may join the auto job once its text is stored. */
+  markUnlocked(chapterId: number, autoAudio: boolean): void {
+    this.db.run("UPDATE chapters SET is_new = 1, auto_audio = ? WHERE id = ? AND fetch_state IS NOT NULL", autoAudio ? 1 : 0, chapterId);
+  }
+
+  /** A check that could not finish: the reason is shown, the request is cleared and the next one waits for the interval. */
+  setCheckError(storyId: number, message: string): void {
+    this.db.run("UPDATE stories SET check_error = ?, checked_at = ?, check_wanted = 0 WHERE id = ?", message, this.now(), storyId);
+  }
+
+  /** Rows in auto jobs, to count what a check queued. */
+  autoItemCount(): number {
+    return this.db.get("SELECT COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.kind = 'auto'")!.n as number;
   }
 
   retryFetch(chapterId: number): void {
@@ -1200,6 +1500,7 @@ export class Library {
     this.db.tx(() => {
       this.db.run("UPDATE job_items SET status = 'bo-qua', chapter_id = NULL, note = 'chương đã bị xoá' WHERE chapter_id = ?", id);
       this.db.run("DELETE FROM chapters WHERE id = ?", id);
+      if (ch.source_url !== null && story.source !== null) this.db.run("INSERT OR IGNORE INTO source_removed (story_id, source_url) VALUES (?, ?)", story.id, ch.source_url);
       this.db.run("UPDATE chapters SET position = position - 1 WHERE story_id = ? AND position > ?", story.id, ch.position);
     });
     const warnings: string[] = [];

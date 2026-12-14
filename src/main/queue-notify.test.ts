@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueueEvent } from "../core/library/index";
-import { queueNotification, workerNotification } from "./queue-notify";
+import { queueNotification, sourceCheckNotification, workerNotification } from "./queue-notify";
 
 const labelOf = (p: string) => (p === "c-abc123" ? "Gateway nhà" : p);
 const stopped = (o: Partial<Extract<QueueEvent, { event: "stopped" }>> = {}): QueueEvent => ({
@@ -44,5 +44,21 @@ describe("workerNotification", () => {
     const n = workerNotification(e, { windowHidden: true })!;
     expect(n.title).toBe("n2a: hàng chờ đã dừng");
     expect(n.body).toContain("boom");
+  });
+});
+
+describe("sourceCheckNotification", () => {
+  const one = [{ name: "Truyện A", added: 2, unlocked: 1 }];
+  it("cửa sổ đang hiện hoặc không có gì mới thì không báo", () => {
+    expect(sourceCheckNotification(one, { windowHidden: false })).toBeNull();
+    expect(sourceCheckNotification([{ name: "A", added: 0, unlocked: 0 }], { windowHidden: true })).toBeNull();
+    expect(sourceCheckNotification([], { windowHidden: true })).toBeNull();
+  });
+  it("một truyện: tên và số chương mới (thêm + mở khoá)", () => {
+    expect(sourceCheckNotification(one, { windowHidden: true })?.body).toBe("Truyện A: +3 chương mới");
+  });
+  it("nhiều truyện: chỉ đếm truyện có chương mới", () => {
+    const n = sourceCheckNotification([...one, { name: "B", added: 1, unlocked: 0 }, { name: "C", added: 0, unlocked: 0 }], { windowHidden: true });
+    expect(n?.body).toBe("2 truyện có chương mới");
   });
 });

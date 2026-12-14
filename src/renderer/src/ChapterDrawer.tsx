@@ -105,6 +105,14 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
         openJob(r.jobId);
       }),
     );
+  const resolve = (choice: "source" | "mine") =>
+    guard(() =>
+      void run(async () => {
+        await api.resolveConflict(c!.id, choice);
+        notify(choice === "source" ? "Đã dùng bản từ nguồn." : "Đã giữ bản của bạn.");
+      }),
+    );
+  const retryLocked = () => void run(() => api.retryLocked(c!.id), "Đã thử mở lại chương.");
   const retryFetch = () => void run(() => api.retryFetch(c!.id), "Đã đưa chương vào hàng chờ tải lại.");
   const upload = () =>
     guard(() =>
@@ -198,6 +206,14 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
             </div>
           )}
           {job?.status === "loi" && job.error && <p className="error">{job.error}</p>}
+          {c.conflict && (
+            <div className="fetch-alert" role="alert">
+              <span>Chương này đã được sửa trong n2a, và bản ở nguồn cũng đã đổi.</span>
+              <button className="sm" onClick={() => resolve("source")}>Dùng bản từ nguồn</button>
+              <button className="sm" onClick={() => resolve("mine")}>Giữ bản của tôi</button>
+            </div>
+          )}
+          {c.fetch === "bi-khoa" && <p><button className="sm" onClick={retryLocked}>Thử mở lại</button></p>}
           {c.fetch === "loi-tai" && c.fetchError && <p className="error">{c.fetchError}</p>}
           {hasText ? (
             <>

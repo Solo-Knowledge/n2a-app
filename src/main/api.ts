@@ -29,6 +29,7 @@ import {
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
 import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
+import { takeFromSource } from "../core/library/source-check";
 import type { Source, SourceCtx, StoryCard } from "../core/sources/types";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
@@ -92,6 +93,14 @@ const str = (v: unknown, what: string): string => {
 const int = (v: unknown, what: string): number => {
   if (typeof v !== "number" || !Number.isInteger(v)) throw new InputError(`${what} không hợp lệ.`);
   return v;
+};
+const optRange = (v: unknown): { from: number; to: number } | undefined => {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw new InputError("Khoảng chương không hợp lệ.");
+  const from = int((v as Record<string, unknown>).from, "Chương đầu");
+  const to = int((v as Record<string, unknown>).to, "Chương cuối");
+  if (from < 1 || to < from) throw new InputError("Khoảng chương không hợp lệ.");
+  return { from, to };
 };
 const ints = (v: unknown, what: string): number[] => {
   if (!Array.isArray(v)) throw new InputError(`${what} không hợp lệ.`);
@@ -719,6 +728,65 @@ export function makeApi(c: Controller) {
       return null;
     },
     downloadsStatus: () => c.downloadsStatus(),
+    // ---- sync with the source (phase 6b) ----
+    checkSource: (slug: unknown) => {
+      lib().requestCheck(str(slug, "Truyện"));
+      c.wakeDownloads();
+      return null;
+    },
+    previewSync: (slug: unknown, range?: unknown) => lib().previewSync(str(slug, "Truyện"), optRange(range)),
+    syncSource: (slug: unknown, range?: unknown) => {
+      const n = lib().requestSync(str(slug, "Truyện"), optRange(range));
+      if (n > 0) c.wakeDownloads();
+      return { requested: n };
+    },
+    /** Clears the check and sync requests; a run that is on this story is aborted and the others go on. */
+    stopSourceWork: async (slug: unknown) => {
+      const name = str(slug, "Truyện");
+      lib().stopSourceWork(name);
+      if (c.isDownloading(name)) {
+        await c.stopDownloads({ io: false });
+        c.wakeDownloads();
+      }
+      return null;
+    },
+    setSourceOptions: (slug: unknown, opts: unknown) => {
+      if (!isObj(opts)) throw new InputError("Tuỳ chọn không hợp lệ.");
+      for (const k of ["autoCheck", "autoAudio"]) if (opts[k] !== undefined && typeof opts[k] !== "boolean") throw new InputError("Tuỳ chọn không hợp lệ.");
+      lib().setSourceOptions(str(slug, "Truyện"), { autoCheck: opts.autoCheck as boolean | undefined, autoAudio: opts.autoAudio as boolean | undefined });
+      return null;
+    },
+    markNewSeen: (slug: unknown) => {
+      lib().markNewSeen(str(slug, "Truyện"));
+      return null;
+    },
+    resolveConflict: (chapterId: unknown, choice: unknown) => {
+      const id = int(chapterId, "Chương");
+      const ch = oneOf(choice, ["source", "mine"] as const);
+      const l = lib();
+      if (ch === "mine") {
+        l.chapterRow(id);
+        l.resolveConflict(id, "mine");
+        return null;
+      }
+      return c.tracked(async () => {
+        const sid = l.storyById(l.chapterRow(id).story_id as number).source as string | null;
+        const s = sid ? c.sources().find((x) => x.id === sid) : undefined;
+        if (!s) throw new InputError("Không tìm thấy nguồn của truyện này.");
+        await takeFromSource(l, s, id, ctxOf());
+        return null;
+      });
+    },
+    retryLocked: (chapterId: unknown) => {
+      lib().retryLocked(int(chapterId, "Chương"));
+      c.wakeDownloads();
+      return null;
+    },
+    restoreRemoved: (slug: unknown) => {
+      const n = lib().restoreRemoved(str(slug, "Truyện"));
+      c.wakeDownloads();
+      return { restored: n };
+    },
     setAutoJob: (on: unknown) => lib().setSettings({ autoJob: on === true }),
     setWorkKeepHours: (h: unknown) => lib().setSettings({ workKeepHours: typeof h === "number" ? h : NaN }),
     cacheInfo: () => lib().cacheInfo(),

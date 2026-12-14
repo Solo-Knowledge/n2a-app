@@ -1,11 +1,12 @@
 // Stories saved from a source and their chapters without text (spec phase 6a, 4.4, 4.5, 4.8).
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx, StoryInfo, TocEntry } from "../sources/types";
-import { saveFromSource } from "./downloads";
+import { LOCKED_STREAK, runDownloads, saveFromSource } from "./downloads";
+import { fakeSource, LONG } from "./fake-source";
 import { InputError } from "./errors";
 import { chapterText, type Ctx, getTools, makeLibrary, textFile } from "./test-helpers";
 
@@ -135,7 +136,7 @@ describe("chapters from a source", () => {
     expect(st[2].t).toBeNull();
   });
 
-  test("downloadWork lists stories with toc to do or chua-tai chapters, oldest first, not those with fetch_error", async () => {
+  test("sourceWork lists stories with toc to do or chua-tai chapters, oldest first, not those with fetch_error", async () => {
     let t = 1000;
     c = await makeLibrary({ now: () => t++ });
     const mk = async (name: string) => {
@@ -153,7 +154,7 @@ describe("chapters from a source", () => {
     c.lib.markTocDone(e);
     c.lib.appendTocEntries(e, entries(1));
     c.lib.setStoryFetchError(e, "hỏng");
-    expect(c.lib.downloadWork().map((w) => [w.storyId, w.tocDone, w.source, w.sourceUrl])).toEqual([
+    expect(c.lib.sourceWork().map((w) => [w.storyId, w.tocDone, w.source, w.sourceUrl])).toEqual([
       [a, false, "fake-src", "https://example.test/a"],
       [d, true, "fake-src", "https://example.test/d"],
     ]);
@@ -229,5 +230,264 @@ describe("chapters from a source", () => {
     const file = await textFile(c.dir, "n.txt", chapterText(1));
     await c.lib.addChapter(s.slug, { input: file, sourceUrl: "https://example.test/c/1" });
     expect(c.lib.chapterRow(a)).toMatchObject({ fetch_state: null, fetch_error: null });
+  });
+});
+
+describe("phase 6b: source_hash, tombstones, gone, auto_audio", () => {
+  const ids = (ctx: Ctx, sid: number) => ctx.lib.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", sid).map((r) => r.id as number);
+
+  test("storeFetchedText records source_hash", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    await c.lib.storeFetchedText(a, "Nội dung.");
+    const row = c.lib.chapterRow(a);
+    expect(row.source_hash).toBe(row.text_hash);
+    expect(row.source_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("updateChapter leaves source_hash, so the chapter counts as edited", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    await c.lib.storeFetchedText(a, "Nội dung.");
+    c.lib.markTocDone(s.id);
+    await c.lib.updateChapter(a, await textFile(c.dir, "new.txt", "Đã sửa."));
+    const row = c.lib.chapterRow(a);
+    expect(row.text_hash).not.toBe(row.source_hash);
+  });
+
+  test("appendTocEntries records source_title", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    expect(c.lib.chapterRow(a).source_title).toBe("Hồi 1");
+  });
+
+  test("deleting a sourced chapter writes a tombstone; deleting a hand-added one does not", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    c.lib.markTocDone(s.id);
+    const [a] = ids(c, s.id);
+    await c.lib.deleteChapter(a);
+    expect(c.lib.db.all("SELECT source_url FROM source_removed WHERE story_id = ?", s.id).map((r) => r.source_url)).toEqual(["https://example.test/c/1"]);
+    await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "h.txt", "Tay."), title: "Tay" });
+    const [h] = ids(c, s.id);
+    await c.lib.deleteChapter(h);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM source_removed")!.n).toBe(1);
+  });
+
+  test("nextPendingChapter and sourceWork skip a chua-tai chapter with gone_at", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    c.lib.markTocDone(s.id);
+    const [a] = ids(c, s.id);
+    expect(c.lib.nextPendingChapter(s.id)).not.toBeNull();
+    c.lib.db.run("UPDATE chapters SET gone_at = 1 WHERE id = ?", a);
+    expect(c.lib.nextPendingChapter(s.id)).toBeNull();
+    expect(c.lib.sourceWork()).toEqual([]);
+  });
+
+  test("a chapter with auto_audio gets into the auto job when its text is stored, once", async () => {
+    c = await makeLibrary();
+    c.lib.setSettings({ autoJob: false });
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    c.lib.db.run("UPDATE chapters SET auto_audio = 1 WHERE id = ?", a);
+    const items = () => c!.lib.db.get("SELECT COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.kind = 'auto' AND ji.chapter_id = ?", a)!.n;
+    expect(await c.lib.storeFetchedText(a, "Nội dung.")).toBe(true);
+    expect(items()).toBe(1);
+    expect(c.lib.chapterRow(a).auto_audio).toBe(0);
+    expect(c.lib.storyById(s.id).auto_audio).toBe(0);
+    expect(await c.lib.storeFetchedText(a, "Lần nữa.")).toBe(false);
+    expect(items()).toBe(1);
+  });
+
+  test("chapterStatus exposes gone, conflict and isNew", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1));
+    const [a] = ids(c, s.id);
+    const st = () => c!.lib.chapterStatus(c!.lib.chapterRow(a), c!.lib.storyById(s.id), c!.lib.settingsRow());
+    expect(st()).toMatchObject({ gone: false, conflict: false, isNew: false });
+    c.lib.db.run("UPDATE chapters SET gone_at = 5, conflict_hash = 'x', is_new = 1 WHERE id = ?", a);
+    expect(st()).toMatchObject({ gone: true, conflict: true, isNew: true });
+  });
+});
+
+describe("applyToc", () => {
+  const ids = (ctx: Ctx, sid: number) => ctx.lib.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", sid).map((r) => r.id as number);
+  async function three(ctx: Ctx) {
+    const s = await sourcedStory(ctx);
+    ctx.lib.appendTocEntries(s.id, entries(1, 2, 3));
+    ctx.lib.markTocDone(s.id);
+    return s;
+  }
+
+  test("applyToc adds, retitles, marks gone and reorders in one go; out/ files are renamed", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const [, b] = ids(c, s.id);
+    const out = await c.lib.ensureOutDir(s.slug);
+    writeFileSync(join(out, "00002 - Hồi 2.mp3"), "a");
+    writeFileSync(join(out, "00002 - Hồi 2.srt"), "a");
+    c.lib.db.run("UPDATE chapters SET audio_file = '00002 - Hồi 2' WHERE id = ?", b);
+    const toc = [entries(1)[0]!, { url: "https://example.test/c/2", title: "Hồi hai mới", index: 2 }, entries(4)[0]!];
+    const r = await c.lib.applyToc(s.id, toc, "Fake");
+    expect(r).toMatchObject({ added: 1, retitled: 1, gone: 1, back: 0 });
+    const rows = c.lib.db.all("SELECT * FROM chapters WHERE story_id = ? ORDER BY position", s.id);
+    expect(rows.map((x) => x.source_url)).toEqual(["https://example.test/c/1", "https://example.test/c/2", "https://example.test/c/3", "https://example.test/c/4"]);
+    expect(rows[1]).toMatchObject({ title: "Hồi hai mới", source_title: "Hồi hai mới" });
+    expect(rows[2]!.gone_at).not.toBeNull();
+    expect(rows[3]).toMatchObject({ is_new: 1, fetch_state: "chua-tai", text_hash: "" });
+    expect(readdirSync(out).sort()).toEqual(["00002 - Hồi hai mới.mp3", "00002 - Hồi hai mới.srt"]);
+    expect(c.lib.storyById(s.id).checked_at).not.toBeNull();
+  });
+
+  test("untrusted toc writes nothing", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const before = c.lib.db.all("SELECT * FROM chapters");
+    const r = await c.lib.applyToc(s.id, [], "Fake");
+    expect(r).toEqual({ untrusted: expect.stringMatching(/^Fake: /) });
+    expect(c.lib.db.all("SELECT * FROM chapters")).toEqual(before);
+  });
+
+  test("a chapter deleted after the toc was read is not added back", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const [, b] = ids(c, s.id);
+    await c.lib.deleteChapter(b);
+    await c.lib.applyToc(s.id, entries(1, 2, 3), "Fake");
+    expect(c.lib.db.all("SELECT source_url FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((r) => r.source_url)).toEqual(["https://example.test/c/1", "https://example.test/c/3"]);
+  });
+
+  test("a title renamed by the user after the toc was read is kept", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    const [a] = ids(c, s.id);
+    await c.lib.setChapter(a, { title: "Tên của tôi" });
+    const toc = entries(1, 2, 3);
+    toc[0]!.title = "Hồi một mới";
+    await c.lib.applyToc(s.id, toc, "Fake");
+    expect(c.lib.chapterRow(a)).toMatchObject({ title: "Tên của tôi", source_title: "Hồi một mới" });
+  });
+
+  test("auto_audio: only the first 50 new chapters are flagged, skippedAudio counts the rest", async () => {
+    c = await makeLibrary();
+    const s = await three(c);
+    c.lib.db.run("UPDATE stories SET auto_audio = 1 WHERE id = ?", s.id);
+    const r = await c.lib.applyToc(s.id, entries(...Array.from({ length: 63 }, (_, i) => i + 1)), "Fake");
+    expect(r).toMatchObject({ added: 60, skippedAudio: 10 });
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND auto_audio = 1", s.id)!.n).toBe(50);
+  });
+});
+
+describe("source story commands", () => {
+  test("flagDueChecks: auto_check, 12 hours, toc_done, enabled source", async () => {
+    const H = 3600 * 1000;
+    const now = 100 * H;
+    c = await makeLibrary({ now: () => now });
+    const mk = async (name: string) => {
+      const r = await saveFromSource(c!.lib, source({ name, url: `https://example.test/${name}` }), `https://example.test/${name}`, ctxWith(async () => { throw new Error("x"); }));
+      const id = c!.lib.storyRow(r.slug).id as number;
+      c!.lib.markTocDone(id);
+      return id;
+    };
+    const due = await mk("due");
+    const fresh = await mk("fresh");
+    const off = await mk("off");
+    const noToc = await mk("notoc");
+    const manual = await mk("manual");
+    c.lib.db.run("UPDATE stories SET checked_at = ? WHERE id = ?", now - 13 * H, due);
+    c.lib.db.run("UPDATE stories SET checked_at = ? WHERE id = ?", now - 11 * H, fresh);
+    c.lib.db.run("UPDATE stories SET checked_at = NULL, source = 'other' WHERE id = ?", off);
+    c.lib.db.run("UPDATE stories SET checked_at = NULL, toc_done = 0 WHERE id = ?", noToc);
+    c.lib.db.run("UPDATE stories SET checked_at = NULL, auto_check = 0 WHERE id = ?", manual);
+    expect(c.lib.flagDueChecks(now, (id) => id === "fake-src")).toBe(1);
+    const flagged = (id: number) => c!.lib.storyById(id).check_wanted;
+    expect([due, fresh, off, noToc, manual].map(flagged)).toEqual([1, 0, 0, 0, 0]);
+    expect(c.lib.flagDueChecks(now, () => true)).toBe(1); // only "off" is newly flagged
+  });
+
+  test("markTocDone sets checked_at once, so a fresh story is not due at once", async () => {
+    const H = 3600 * 1000;
+    c = await makeLibrary({ now: () => 100 * H });
+    const r = await saveFromSource(c.lib, source({ name: "m", url: "https://example.test/m" }), "https://example.test/m", ctxWith(async () => { throw new Error("x"); }));
+    const id = c.lib.storyRow(r.slug).id as number;
+    c.lib.markTocDone(id);
+    expect(c.lib.storyById(id).checked_at).toBe(100 * H);
+    expect(c.lib.flagDueChecks(100 * H + 11 * H, () => true)).toBe(0); // 11 hours later: 12 hours not yet over
+    c.lib.db.run("UPDATE stories SET checked_at = 5 WHERE id = ?", id);
+    c.lib.markTocDone(id);
+    expect(c.lib.storyById(id).checked_at).toBe(5);
+  });
+
+  test("stopSourceWork clears the flags", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1, 2));
+    c.lib.markTocDone(s.id);
+    for (const { id } of c.lib.db.all("SELECT id FROM chapters WHERE story_id = ?", s.id) as { id: number }[]) {
+      c.lib.db.run("UPDATE chapters SET fetch_state = NULL WHERE id = ?", id);
+      c.lib.db.run("UPDATE chapters SET sync_wanted = 1 WHERE id = ?", id);
+    }
+    c.lib.requestCheck(s.slug);
+    c.lib.stopSourceWork(s.slug);
+    expect(c.lib.storyById(s.id).check_wanted).toBe(0);
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE sync_wanted = 1")!.n).toBe(0);
+  });
+
+  test("retryLocked: the chapter is opened even after the locked streak", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
+    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    const id = c.lib.storyRow(added.slug).id as number;
+    const wall = c.lib.lockWall(id);
+    expect(wall.length).toBeGreaterThan(LOCKED_STREAK);
+    const last = wall[wall.length - 1];
+    src.calls.chapter.length = 0;
+    src.chapterFn = async () => ({ kind: "ok", text: LONG });
+    c.lib.retryLocked(last.id);
+    expect(c.lib.chapterRow(last.id)).toMatchObject({ fetch_state: "chua-tai", force_open: 1 });
+    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    expect(src.calls.chapter).toEqual([12]);
+    expect(c.lib.chapterRow(last.id)).toMatchObject({ fetch_state: null, force_open: 0 });
+  });
+
+  test("restoreRemoved: the deleted chapter comes back at its source place after the check", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
+    const run = () => runDownloads(c!.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    await run();
+    const id = c.lib.storyRow(added.slug).id as number;
+    const second = c.lib.db.get("SELECT id FROM chapters WHERE story_id = ? AND position = 2", id)!.id as number;
+    await c.lib.deleteChapter(second);
+    expect(c.lib.restoreRemoved(added.slug)).toBe(1);
+    await run();
+    const urls = c.lib.db.all("SELECT source_url AS u FROM chapters WHERE story_id = ? ORDER BY position", id).map((r) => r.u);
+    expect(urls).toHaveLength(12);
+    expect(urls[1]).toBe("https://example.test/c/2");
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM source_removed")!.n).toBe(0);
+  });
+
+  test("commands for a source story refuse a hand-made story", async () => {
+    c = await makeLibrary();
+    const { slug } = await c.lib.addStory({ name: "Thường" });
+    const msg = "Truyện này không lấy từ nguồn.";
+    expect(() => c!.lib.requestCheck(slug)).toThrow(msg);
+    expect(() => c!.lib.stopSourceWork(slug)).toThrow(msg);
+    expect(() => c!.lib.setSourceOptions(slug, { autoCheck: false })).toThrow(msg);
+    expect(() => c!.lib.markNewSeen(slug)).toThrow(msg);
+    expect(() => c!.lib.restoreRemoved(slug)).toThrow(msg);
+    expect(() => c!.lib.requestCheck(slug)).toThrow(InputError);
   });
 });

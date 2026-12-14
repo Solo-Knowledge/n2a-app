@@ -23,6 +23,7 @@ import type { CustomImageConfig, CustomTextConfig, CustomTTSConfig } from "../co
 import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
+import { DUE_SCAN_MS } from "../core/library/source-sync";
 import { sourceEnabled } from "../core/sources/config";
 import { PoliteClient } from "../core/sources/http";
 import { builtinSources } from "../core/sources/index";
@@ -86,7 +87,9 @@ export class Controller {
   /** True while a library is being closed or replaced: nothing may start downloads on it. */
   private closing = false;
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
-  private progress = new Map<string, { phase: "toc" | "text"; page?: number; pages?: number }>();
+  private progress = new Map<string, { phase: "toc" | "text" | "check" | "sync"; page?: number; pages?: number; done?: number; total?: number }>();
+  /** The library and the time of the last scan for stories whose automatic check is due. */
+  private dueScan: { lib: Library; at: number } | null = null;
   /** Calls that read or save for the renderer (Discover): aborted, then awaited, before the library closes. */
   private io = new AbortController();
   private ioPending = new Set<Promise<unknown>>();
@@ -252,6 +255,11 @@ export class Controller {
     }
   }
 
+  /** Whether this story is being worked on (toc, text, check or sync) right now. */
+  isDownloading(slug: string): boolean {
+    return this.progress.has(slug);
+  }
+
   get downloadsRunning(): boolean {
     return this.downloading !== null;
   }
@@ -263,7 +271,7 @@ export class Controller {
     for (const [slug, p] of this.progress) {
       try {
         const s = lib.fetchSummary(slug);
-        out.push({ slug, name: s.name, phase: p.phase, page: p.page, pages: p.pages, counts: s.counts });
+        out.push({ slug, name: s.name, phase: p.phase, page: p.page, pages: p.pages, done: p.done, total: p.total, counts: s.counts });
       } catch {
         // the story was deleted meanwhile
       }
@@ -285,9 +293,12 @@ export class Controller {
       } else sawWork = true;
       if (e.type === "story-start") this.progress.set(e.slug, { phase: e.phase });
       else if (e.type === "toc-page") this.progress.set(e.slug, { phase: "toc", page: e.page, pages: e.pages });
-      else if (e.type === "story-done" || e.type === "story-error") this.progress.delete(e.slug);
+      else if (e.type === "check-start") this.progress.set(e.slug, { phase: "check" });
+      else if (e.type === "check-page") this.progress.set(e.slug, { phase: "check", page: e.page, pages: e.pages });
+      else if (e.type === "sync-chapter") this.progress.set(e.slug, { phase: "sync", done: e.done, total: e.total });
+      else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.progress.delete(e.slug);
       this.deps.emit({ type: "downloads", event: e });
-      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error") this.deps.emit({ type: "changed" });
+      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.deps.emit({ type: "changed" });
     };
     const done = (async () => {
       try {
@@ -400,10 +411,24 @@ export class Controller {
     if (this.worker === w) this.worker = null;
   }
 
+  /** On ready and then every `DUE_SCAN_MS`: flags the stories whose automatic check is due. */
+  private scanDueChecks(lib: Library): void {
+    if (this.closing || this.state.kind !== "ready") return;
+    const now = Date.now();
+    if (this.dueScan && this.dueScan.lib === lib && now - this.dueScan.at < DUE_SCAN_MS) return;
+    this.dueScan = { lib, at: now };
+    try {
+      lib.flagDueChecks(now, (id) => sourceEnabled(id, this.env));
+    } catch {
+      // the database is busy or closing: the next scan tries again
+    }
+  }
+
   /** One watch step: tell the renderer about outside changes, and start the worker when there is work and the lock is free. */
   async tick(): Promise<void> {
     const lib = this.library;
     if (!lib || this.busy) return;
+    this.scanDueChecks(lib);
     this.wakeDownloads();
     this.busy = true;
     try {
@@ -465,5 +490,5 @@ const READS = new Set([
   "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
-  "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings",
+  "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync",
 ]);
