@@ -25,6 +25,7 @@ let launches: number;
 let launchedPaths: string[];
 let opened: string[];
 let openError: string;
+let openedUrls: string[];
 let ctl: Controller;
 /** What the app asked the provider factory for, and the provider it got back (tests swap `makeProvider`). */
 let created: { kind: "tts" | "image" | "text"; id: string; draft: unknown }[];
@@ -63,6 +64,7 @@ beforeEach(async () => {
   launchedPaths = [];
   opened = [];
   openError = "";
+  openedUrls = [];
   created = [];
   fake = new FakeProvider();
   makeProvider = () => fake;
@@ -108,6 +110,7 @@ beforeEach(async () => {
         savedName = name;
         return settingsSave;
       },
+      openUrl: async (url) => void openedUrls.push(url),
       openFolder: async (p) => {
         opened.push(p);
         return openError;
@@ -336,6 +339,16 @@ test("storyPage returns one page of chapters and checks the filter", async () =>
   expect(await call("rangePreview", "truyen-a", 1, 2)).toEqual({ ok: true, todo: 2, done: 0 });
   expect((await call("storyChapter", "truyen-a", 2)).position).toBe(2);
   await expect(call("storyPage", "truyen-a", "xyz", 1, 50)).rejects.toThrow("Bộ lọc không hợp lệ.");
+});
+
+test("openSourcePage opens only the stored web address of a story", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Truyện A", sourceUrl: "https://example.test/a/" });
+  await call("addStory", { name: "Truyện B", sourceUrl: "file:///etc/passwd" });
+  await call("openSourcePage", "truyen-a", null);
+  expect(openedUrls).toEqual(["https://example.test/a/"]);
+  await expect(call("openSourcePage", "truyen-b", null)).rejects.toThrow("Không có địa chỉ web để mở.");
+  expect(openedUrls).toHaveLength(1);
 });
 
 test("auto job runs by itself; edit makes it outdated; redo creates a one-chapter job", async () => {

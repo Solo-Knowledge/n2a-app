@@ -42,6 +42,8 @@ export type Dialogs = {
   saveSettingsFile(defaultName: string): Promise<string | null>;
   /** Opens a folder in the system file manager: "" when it worked, else the system's error message (like `shell.openPath`). */
   openFolder(path: string): Promise<string>;
+  /** Opens a web page in the system browser. */
+  openUrl(url: string): Promise<void>;
 };
 export type ControllerDeps = {
   env?: Record<string, string | undefined>;

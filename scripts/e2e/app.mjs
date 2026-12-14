@@ -185,6 +185,7 @@ try {
     writeFileSync(bad, "...\n", "utf8"); // không có gì để đọc: bị từ chối, app báo bằng toast
     await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, bad);
     await openStory();
+    await page.getByRole("button", { name: "Thêm lựa chọn" }).click();
     await page.getByRole("button", { name: "Thêm chương .txt" }).click();
     const toast = page.locator(".toast.error").first();
     await toast.waitFor();

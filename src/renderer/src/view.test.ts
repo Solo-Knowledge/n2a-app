@@ -1,11 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
   voiceCacheBadge,
-  fetchBadge,
-  selectableOrder,
-  visibleWindow,
-  sourceHeader,
-  canSelectForAudio,
   editLockedWhileToc,
   discoverQuery,
   storyDetailLine,
@@ -32,7 +27,6 @@ import {
   type StoryFormState,
   importDefaultChecked,
   importNeedKeyLabels,
-  jobBadge,
   jobCounts,
   jobsHeadline,
   nameLookup,
@@ -45,11 +39,8 @@ import {
   aiGroupNote,
   queueView,
   selectAllState,
-  storyStats,
-  chapterBadge,
   voiceLabel,
   rangeToggle,
-  rangeJobPreview,
   jobCreatedMessage,
   pageButtons,
   jumpTarget,
@@ -58,12 +49,6 @@ import {
   selectionPages,
 } from "./view";
 
-test("chapterBadge", () => {
-  expect(chapterBadge({ state: "co-audio", reasons: [], notes: [] })).toEqual({ tone: "ok", text: "Có audio" });
-  expect(chapterBadge({ state: "lech", reasons: ["noi-dung", "giong-toc-do"], notes: [] })).toEqual({ tone: "warn", text: "Lệch: nội dung, giọng/tốc độ" });
-  expect(chapterBadge({ state: "mat-file", reasons: [], notes: ["x"] })).toEqual({ tone: "warn", text: "Mất file audio (x)" });
-  expect(chapterBadge({ state: "chua-co-audio", reasons: [], notes: [] })).toEqual({ tone: "none", text: "Chưa có audio" });
-});
 test("voiceCacheBadge", () => {
   const H = 3_600_000;
   const now = 1_000_000_000;
@@ -75,16 +60,6 @@ test("voiceCacheBadge", () => {
   expect(voiceCacheBadge({ voiceCache: "mot-phan", voiceCacheExpiresAt: now + H }, now)).toEqual({ tone: "warn", text: "Giọng đọc lưu chưa đủ" });
   expect(voiceCacheBadge({ voiceCache: "can-tao", voiceCacheExpiresAt: null }, now)).toEqual({ tone: "none", text: "Cần tạo TTS mới" });
   expect(voiceCacheBadge({ voiceCache: "dang-xu-ly", voiceCacheExpiresAt: null }, now)).toEqual({ tone: "run", text: "Đang xử lý" });
-});
-test("jobBadge", () => {
-  expect(jobBadge(null)).toBeNull();
-  expect(jobBadge({ jobId: 8, status: "cho", done: 0, total: 0, error: null })).toEqual({ tone: "none", text: "Chờ ở job #8" });
-  expect(jobBadge({ jobId: 7, status: "dang-lam", done: 12, total: 31, error: null })).toEqual({ tone: "run", text: "Job #7 · đoạn 12/31" });
-  expect(jobBadge({ jobId: 6, status: "loi", done: 0, total: 0, error: "mất mạng" })).toEqual({ tone: "err", text: "Lỗi ở job #6: mất mạng" });
-  expect(jobBadge({ jobId: 6, status: "loi", done: 0, total: 0, error: null })).toEqual({ tone: "err", text: "Lỗi ở job #6" });
-});
-test("storyStats đếm lệch (lech + mat-file) và lỗi", () => {
-  expect(storyStats([{ state: "lech", job: null }, { state: "mat-file", job: null }, { state: "chua-co-audio", job: { status: "loi" } }, { state: "co-audio", job: { status: "cho" } }])).toEqual({ outdated: 2, failed: 1 });
 });
 test("cardFacts", () => {
   expect(cardFacts({ slug: "a", chapters: 58, withAudio: 42, outdated: 1 }, "a")).toEqual({ ratio: 42 / 58, full: false, running: true });
@@ -368,24 +343,6 @@ describe("rangeToggle", () => {
   });
 });
 
-describe("rangeJobPreview", () => {
-  const five = [1, 2, 3, 4, 5].map((position) => ({ position, state: position === 3 ? "co-audio" : "chua-co-audio" }));
-  test("counts chapters to make and chapters already done", () => {
-    expect(rangeJobPreview(five, "2", "5")).toEqual({ ok: true, todo: 3, done: 1 });
-    expect(rangeJobPreview(five, "3", "3")).toEqual({ ok: true, todo: 0, done: 1 });
-    expect(rangeJobPreview(five, "1", "5")).toEqual({ ok: true, todo: 4, done: 1 });
-  });
-  test("chapters with no text yet are not counted as to make", () => {
-    const withFetch = five.map((c) => ({ ...c, fetch: c.position >= 4 ? ("chua-tai" as const) : null }));
-    expect(rangeJobPreview(withFetch, "1", "5")).toEqual({ ok: true, todo: 2, done: 1 });
-  });
-  test("an empty, reversed, out of range or non-integer range is not ok", () => {
-    for (const [from, to] of [["", "5"], ["0", "2"], ["3", "2"], ["1", "6"], ["1.5", "2"], ["1", ""], ["-1", "2"], ["1e0", "2"]]) {
-      expect(rangeJobPreview(five, from, to), `${from}-${to}`).toEqual({ ok: false });
-    }
-    expect(rangeJobPreview([], "1", "1")).toEqual({ ok: false });
-  });
-});
 
 describe("jobCreatedMessage", () => {
   test("says what was left out", () => {
@@ -428,24 +385,6 @@ test("searchState keeps a failed source apart from the others", () => {
 });
 
 describe("fetch state of chapters from a source (phase 6a)", () => {
-  test("fetchBadge: the chapter being downloaded shows Đang tải; inferred locks still show Bị khoá", () => {
-    expect(fetchBadge({ id: 7, fetch: null, fetchInferred: false }, null)).toBeNull();
-    expect(fetchBadge({ id: 7, fetch: "chua-tai", fetchInferred: false }, null)).toMatchObject({ label: "Chưa tải" });
-    expect(fetchBadge({ id: 7, fetch: "chua-tai", fetchInferred: false }, 7)).toMatchObject({ label: "Đang tải", tone: "run" });
-    expect(fetchBadge({ id: 7, fetch: "chua-tai", fetchInferred: false }, 8)).toMatchObject({ label: "Chưa tải" });
-    expect(fetchBadge({ id: 7, fetch: "bi-khoa", fetchInferred: true }, 7)).toMatchObject({ label: "Bị khoá" });
-    expect(fetchBadge({ id: 7, fetch: "loi-tai", fetchInferred: false }, null)).toMatchObject({ label: "Lỗi tải", tone: "err" });
-  });
-  test("sourceHeader formats counts with dots", () => {
-    expect(sourceHeader({ sourceName: "webnovel.vn", fetchCounts: { total: 3635, fetched: 20, locked: 3615, failed: 0, pending: 0 } })).toBe(
-      "webnovel.vn · 3.635 chương (đã tải 20, 3.615 bị khoá, 0 lỗi)",
-    );
-  });
-  test("canSelectForAudio is false for chapters without text", () => {
-    expect(canSelectForAudio({ fetch: null })).toBe(true);
-    expect(canSelectForAudio({ fetch: "chua-tai" })).toBe(false);
-    expect(canSelectForAudio({ fetch: "bi-khoa" })).toBe(false);
-  });
   test("editLockedWhileToc only for sourced stories with toc not done", () => {
     expect(editLockedWhileToc({ source: "webnovel", tocDone: false })).toBe(true);
     expect(editLockedWhileToc({ source: "webnovel", tocDone: true })).toBe(false);
@@ -453,19 +392,10 @@ describe("fetch state of chapters from a source (phase 6a)", () => {
   });
 });
 
-test("visibleWindow draws only the rows in view plus overscan, and stays inside the list", () => {
-  expect(visibleWindow(3635, 44, 0, 440, 5)).toEqual({ start: 0, end: 15 });
-  expect(visibleWindow(3635, 44, 44 * 1000, 440, 5)).toEqual({ start: 995, end: 1015 });
-  expect(visibleWindow(3635, 44, 44 * 3630, 880, 5)).toEqual({ start: 3625, end: 3635 });
-  expect(visibleWindow(3635, 44, -500, 440, 5)).toEqual({ start: 0, end: 4 });
-  expect(visibleWindow(3635, 44, 1e9, 440, 5)).toEqual({ start: 3635, end: 3635 });
-  expect(visibleWindow(0, 44, 0, 440)).toEqual({ start: 0, end: 0 });
-});
 
 test("shift+click range skips chapters without text", () => {
   const chapters = [{ id: 1, fetch: null }, { id: 2, fetch: "bi-khoa" }, { id: 3, fetch: null }, { id: 4, fetch: "chua-tai" }, { id: 5, fetch: null }];
-  const order = selectableOrder(chapters);
-  expect(order).toEqual([1, 3, 5]);
+  const order = chapters.filter((c) => c.fetch === null).map((c) => c.id);
   expect([...rangeToggle(new Set(), order, 1, 5)].sort()).toEqual([1, 3, 5]);
 });
 

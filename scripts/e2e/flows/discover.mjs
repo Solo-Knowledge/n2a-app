@@ -61,7 +61,7 @@ const flow = async (h) => {
   const t1 = Date.now();
   while (texts() < 20) { if (Date.now() - t1 > 120_000) throw new Error(`chỉ có ${texts()}/20 chương sau khi mở lại`); await new Promise((r) => setTimeout(r, 200)); }
   ok(true, "mở lại thì tải tiếp: chương 1–20 đều có văn bản");
-  await page.getByText("Bị khoá", { exact: true }).first().waitFor({ timeout: 60_000 });
+  await page.locator(".chapters .status-dot", { hasText: "Bị khoá" }).first().waitFor({ timeout: 60_000 });
   ok(h.db((d) => d.prepare("SELECT count(*) n FROM chapters WHERE fetch_state = 'bi-khoa'").get().n) >= 1, "có ít nhất một chương 'Bị khoá'");
 
   let again = 0;
@@ -74,7 +74,8 @@ const flow = async (h) => {
 
   ok(h.db((d) => d.prepare("SELECT count(*) n FROM jobs").get().n) === 0, "chưa có job audio nào");
 
-  const total = await page.locator(".chapters li").count();
+  const total = h.db((d) => d.prepare("SELECT count(*) n FROM chapters").get().n);
+  await page.getByRole("button", { name: "Tạo audio", exact: true }).click();
   await page.getByLabel("Từ chương", { exact: true }).fill("1");
   await page.getByLabel("đến", { exact: true }).fill(String(total));
   await page.getByRole("button", { name: /^Tạo audio \(/ }).click();

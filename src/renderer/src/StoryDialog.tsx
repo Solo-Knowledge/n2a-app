@@ -44,7 +44,7 @@ export type StoryForEdit = {
   thumbnailGenerated: boolean;
   description: string | null;
   /** Only its length is used: "Tóm tắt từ các chương" needs at least one chapter. */
-  chapterList: unknown[];
+  chapterCount: number;
 };
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
@@ -295,7 +295,7 @@ export function StoryDialog({ story, onClose }: { story?: StoryForEdit; onClose:
           <span>Mô tả</span>
           <textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="(không bắt buộc) bối cảnh, nhân vật chính, mâu thuẫn chính" />
         </label>
-        {story && story.chapterList.length > 0 && (
+        {story && story.chapterCount > 0 && (
           <p>
             <button type="button" className="sm" onClick={() => void summarize()}>
               {summarizing ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}

@@ -295,6 +295,16 @@ export function makeApi(c: Controller) {
       return { ...v, thumbnailRev: st ? st.mtimeMs + st.size : 0 };
     },
     chapterIds: (slug: unknown, filter: unknown) => lib().chapterIds(str(slug, "Truyện"), chapterFilter(filter)),
+    keptChapterIds: (slug: unknown, ids: unknown) => lib().keptChapterIds(str(slug, "Truyện"), ints(ids, "Chương")),
+    /** Opens the story's (or one chapter's) page on its website. Only a stored web address: the renderer passes no URL. */
+    async openSourcePage(slug: unknown, position: unknown) {
+      const l = lib();
+      const story = l.storyRow(str(slug, "Truyện"));
+      const chapter = position === null ? null : await l.storyChapter(story.slug as string, int(position, "Vị trí"));
+      const url = String(chapter?.sourceUrl || story.source_url || "");
+      if (!/^https?:\/\//i.test(url)) throw new InputError("Không có địa chỉ web để mở.");
+      await c.deps.dialogs.openUrl(url);
+    },
     rangePreview: (slug: unknown, from: unknown, to: unknown) => lib().rangePreview(str(slug, "Truyện"), int(from, "Chương đầu"), int(to, "Chương cuối")),
     storyChapter: (slug: unknown, position: unknown) => lib().storyChapter(str(slug, "Truyện"), int(position, "Vị trí")),
     addStory(form: any) {

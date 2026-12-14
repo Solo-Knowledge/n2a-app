@@ -83,35 +83,6 @@ export function voiceCacheBadge(c: { voiceCache: string; voiceCacheExpiresAt: nu
   }
 }
 
-export function chapterBadge(c: { state: string; reasons: string[]; notes: string[] }): Badge {
-  const notes = c.notes.length ? ` (${c.notes.join(", ")})` : "";
-  switch (c.state) {
-    case "co-audio":
-      return { tone: "ok", text: `Có audio${notes}` };
-    case "lech":
-      return { tone: "warn", text: `Lệch: ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}${notes}` };
-    case "mat-file":
-      return { tone: "warn", text: `Mất file audio${notes}` };
-    default:
-      return { tone: "none", text: `Chưa có audio${notes}` };
-  }
-}
-
-export function jobBadge(j: { jobId: number; status: string; done: number; total: number; error: string | null } | null): Badge | null {
-  if (!j) return null;
-  if (j.status === "cho") return { tone: "none", text: `Chờ ở job #${j.jobId}` };
-  if (j.status === "dang-lam") return { tone: "run", text: `Job #${j.jobId} · đoạn ${j.done}/${j.total}` };
-  if (j.status === "loi") return { tone: "err", text: `Lỗi ở job #${j.jobId}${j.error ? `: ${j.error}` : ""}` };
-  return { tone: "none", text: `Job #${j.jobId}` };
-}
-
-export function storyStats(chapters: { state: string; job: { status: string } | null }[]): { outdated: number; failed: number } {
-  return {
-    outdated: chapters.filter((c) => c.state === "lech" || c.state === "mat-file").length,
-    failed: chapters.filter((c) => c.job?.status === "loi").length,
-  };
-}
-
 export function cardFacts(s: { slug: string; chapters: number; withAudio: number; outdated: number }, runningSlug: string | null) {
   return { ratio: ratio(s.withAudio, s.chapters), full: s.chapters > 0 && s.withAudio === s.chapters, running: runningSlug !== null && s.slug === runningSlug };
 }
@@ -184,22 +155,6 @@ export function rangeToggle(selected: Set<number>, order: number[], anchor: numb
   return next;
 }
 
-/**
- * The count on the "Tạo audio (N chương)" button for the range typed in the two boxes (positions from 1,
- * both ends included). Not ok when a box is empty or not a whole number, or the range is reversed or outside
- * 1..number of chapters. The core decides the exact list when the job is made.
- */
-export function rangeJobPreview(chapters: { position: number; state: string; fetch?: string | null }[], from: string, to: string): { ok: false } | { ok: true; todo: number; done: number } {
-  const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
-  const f = whole(from);
-  const t = whole(to);
-  if (!(f >= 1 && t >= f && t <= chapters.length)) return { ok: false };
-  const inRange = chapters.filter((c) => c.position >= f && c.position <= t);
-  const done = inRange.filter((c) => c.state === "co-audio").length;
-  const noText = inRange.filter((c) => c.state !== "co-audio" && c.fetch != null).length; // no text yet: the job leaves them out
-  return { ok: true, todo: inRange.length - done - noText, done };
-}
-
 /** What the story screen says after a job was made: its size, then what was left out and why. */
 export function jobCreatedMessage(r: { jobId?: number; chapters: number[]; alreadyDone: number; noText: number }, range?: { from: number; to: number }): string {
   const parts = [`Đã tạo job${r.jobId === undefined ? "" : ` #${r.jobId}`} với ${r.chapters.length} chương${range ? ` (chương ${range.from}–${range.to})` : ""}.`];
@@ -210,43 +165,8 @@ export function jobCreatedMessage(r: { jobId?: number; chapters: number[]; alrea
 
 // ---- chapters and stories saved from a source (phase 6a) ----
 
-/** The label of a chapter that has no text yet; null when it has text. `downloadingId` is the chapter being fetched now. */
-export function fetchBadge(c: { id: number; fetch: "chua-tai" | "bi-khoa" | "loi-tai" | null; fetchInferred: boolean }, downloadingId: number | null): { label: "Chưa tải" | "Đang tải" | "Bị khoá" | "Lỗi tải"; tone: Tone } | null {
-  if (c.fetch === null) return null;
-  if (c.fetch === "bi-khoa") return { label: "Bị khoá", tone: "warn" };
-  if (c.fetch === "loi-tai") return { label: "Lỗi tải", tone: "err" };
-  return c.id === downloadingId ? { label: "Đang tải", tone: "run" } : { label: "Chưa tải", tone: "none" };
-}
-
-const vn = (n: number) => n.toLocaleString("vi-VN");
-
-/** "webnovel.vn · 3.635 chương (đã tải 20, 3.615 bị khoá, 0 lỗi)". */
-export function sourceHeader(s: { sourceName: string; fetchCounts: { total: number; fetched: number; locked: number; failed: number; pending?: number } }): string {
-  const c = s.fetchCounts;
-  return `${s.sourceName} · ${vn(c.total)} chương (đã tải ${vn(c.fetched)}, ${vn(c.locked)} bị khoá, ${vn(c.failed)} lỗi)`;
-}
-
-/** A chapter with no text cannot go into an audio job. */
-export const canSelectForAudio = (c: { fetch: string | null }): boolean => c.fetch === null;
-
-/** The ids shift+click may run over: chapters whose checkbox is on (those with text), in list order. */
-export const selectableOrder = (chapters: { id: number; fetch: string | null }[]): number[] => chapters.filter(canSelectForAudio).map((c) => c.id);
-
 /** While the first table of contents loads, removing, reordering and adding chapters by hand is off (spec 4.8). */
 export const editLockedWhileToc = (s: { source: string | null; tocDone: boolean }): boolean => s.source !== null && !s.tocDone;
-
-/** Rows to draw for a long list with fixed row height: `offset` = how far the list top is above the viewport top (px, may be negative). */
-export function visibleWindow(total: number, rowHeight: number, offset: number, viewport: number, overscan = 10): { start: number; end: number } {
-  const first = Math.floor(offset / rowHeight);
-  const last = Math.ceil((offset + viewport) / rowHeight);
-  const start = Math.min(total, Math.max(0, first - overscan));
-  const end = Math.min(total, Math.max(start, last + overscan));
-  return { start, end };
-}
-
-/** Above this many chapters the story screen draws only the rows in view. */
-export const WINDOW_FROM = 300;
-export const CHAPTER_ROW_HEIGHT = 44;
 
 /** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
 export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" | undefined): Badge {

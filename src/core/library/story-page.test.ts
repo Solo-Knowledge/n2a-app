@@ -180,6 +180,14 @@ describe("Library.storyPage", () => {
     expect(await lib.rangePreview(slug, 4, 1)).toEqual({ ok: false });
   });
 
+  test("keptChapterIds drops the ids that are no longer chapters of the story", async () => {
+    const { lib, slug } = await story(2);
+    const [a, b] = await lib.chapterIds(slug, "todo");
+    await lib.deleteChapter(a!);
+    expect(lib.keptChapterIds(slug, [a!, b!, 9999])).toEqual([b]);
+    expect(lib.keptChapterIds(slug, [])).toEqual([]);
+  });
+
   test("storyChapter returns one chapter by position", async () => {
     const { lib, slug } = await story(2);
     expect(await lib.storyChapter(slug, 3)).toMatchObject({ position: 3, total: 5, selectable: false });

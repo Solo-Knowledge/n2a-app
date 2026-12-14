@@ -677,6 +677,12 @@ export class Library {
     return chapterList.filter((c) => inFilter(c, filter) && isSelectable(c)).map((c) => c.id);
   }
 
+  /** Those of `ids` that are still chapters of the story, in the order given. */
+  keptChapterIds(slug: string, ids: number[]): number[] {
+    const there = new Set(this.db.all("SELECT id FROM chapters WHERE story_id = ?", this.storyRow(slug).id).map((r) => r.id as number));
+    return ids.filter((id) => there.has(id));
+  }
+
   async rangePreview(slug: string, from: number, to: number) {
     return rangePreview((await this.storyView(slug)).chapterList, from, to);
   }

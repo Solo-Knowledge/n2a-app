@@ -17,6 +17,7 @@ const flow = async (h) => {
   await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 1, null, { timeout: 90_000 });
   ok(h.db((d) => d.prepare("SELECT audio_file f FROM chapters WHERE id = ?").get(ids[1]).f) !== null, "chương 2 có audio trước");
 
+  await page.getByRole("button", { name: "Tạo audio", exact: true }).click();
   await page.getByLabel("Từ chương", { exact: true }).fill("1");
   await page.getByLabel("đến", { exact: true }).fill("4");
   const rangeBtn = page.getByRole("button", { name: "Tạo audio (3 chương) (bỏ qua 1 đã có)" });
@@ -38,7 +39,7 @@ const flow = async (h) => {
   // Shift+click: chapter 1 then shift+chapter 3 selects 1, 2, 3.
   await page.getByLabel("Chọn chương 1", { exact: true }).click();
   await page.getByLabel("Chọn chương 3", { exact: true }).click({ modifiers: ["Shift"] });
-  await page.getByRole("button", { name: "Tạo job từ chương đã chọn (3)" }).waitFor({ timeout: 5000 });
+  await page.locator(".chapters-head").getByText("3 chương đã chọn").waitFor({ timeout: 5000 });
   const checked = await page.evaluate(() => [...document.querySelectorAll('.chapters input[type="checkbox"]')].map((c) => c.checked));
   ok(JSON.stringify(checked) === JSON.stringify([true, true, true, false]), `shift+click chọn liền chương 1–3: ${checked.join(",")}`);
 };

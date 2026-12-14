@@ -184,6 +184,7 @@ const controller = new Controller({
       return r.canceled ? null : (r.filePath ?? null);
     },
     openFolder: (path) => shell.openPath(path),
+    openUrl: (url) => shell.openExternal(url),
   },
 });
 
