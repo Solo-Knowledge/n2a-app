@@ -979,3 +979,22 @@ describe("chapters without text (schema 10)", () => {
     expect(v).toMatchObject({ source: null, tocDone: false, fetchError: null, fetchCounts: { total: 4, fetched: 1, locked: 2, failed: 0, pending: 1 } });
   });
 });
+
+test("chapterAudioPath is the mp3 in out/ once the chapter is rendered, else null", async () => {
+  const c = await makeLibrary();
+  try {
+    c.lib.setSettings({ autoJob: false });
+    const s = await c.lib.addStory({ name: "Audio" });
+    const { id } = await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "a.txt", chapterText(1)) });
+    expect(c.lib.chapterAudioPath(id)).toBeNull();
+    expect(c.lib.chapterAudioPath(99999)).toBeNull();
+    c.lib.createJob({ story: s.slug, chapters: [id] });
+    await run(c.lib);
+    const path = c.lib.chapterAudioPath(id)!;
+    expect(path.startsWith(c.lib.outDir(s.slug))).toBe(true);
+    expect(path.endsWith(".mp3")).toBe(true);
+    expect(existsSync(path)).toBe(true);
+  } finally {
+    await c.cleanup();
+  }
+});

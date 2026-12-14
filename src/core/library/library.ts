@@ -122,6 +122,14 @@ export class Library {
   outDir = (slug: string) => join(this.root, slug, "out");
   workDir = (chapterId: number) => join(this.root, ".work", String(chapterId));
 
+  /** The mp3 of a chapter, or null when it has none or the file is gone. */
+  chapterAudioPath(id: number): string | null {
+    const r = this.db.get("SELECT c.audio_file, s.slug FROM chapters c JOIN stories s ON s.id = c.story_id WHERE c.id = ?", id);
+    if (!r || r.audio_file === null) return null;
+    const path = join(this.outDir(r.slug as string), `${r.audio_file}.mp3`);
+    return existsSync(path) ? path : null;
+  }
+
   /** The story's out/ folder (where its .mp3 and .srt live), created if missing. Throws NotFound for an unknown story. */
   async ensureOutDir(slug: string): Promise<string> {
     const dir = this.outDir(this.storyRow(slug).slug as string);

@@ -33,6 +33,9 @@ export type AppState =
   | { kind: "failed"; path: string; message: string }
   | { kind: "ready"; path: string };
 
+/** Address of a chapter's mp3; `audioFile` changes when the audio is made again, so the player reloads. */
+export const audioUrl = (id: number, audioFile: string): string => `n2a-audio://chapter/${id}?v=${encodeURIComponent(audioFile)}`;
+
 /** What window.n2a offers (preload). */
 export type Bridge = {
   invoke(name: string, args: unknown[]): Promise<Envelope>;
