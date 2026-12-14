@@ -52,7 +52,7 @@ function Shell() {
         {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
         {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
         {screen.name === "story" && <StoryScreen key={screen.slug} slug={screen.slug} back={() => setScreen({ name: "library" })} openJob={openJob} />}
-        {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} />}
+        {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
         {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (setScreen({ name: "library" }), refresh())} />}
       </div>
     </div>

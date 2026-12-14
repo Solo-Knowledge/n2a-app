@@ -75,7 +75,34 @@ function JobDetail({ id, close, open, nameOf }: { id: number; close: () => void;
   );
 }
 
-export function JobsScreen({ selected, select }: { selected: number | null; select: (id: number | null) => void }) {
+/** Stories whose text is being downloaded from a source (phase 6a), above the audio jobs. */
+function DownloadsBlock({ openStory }: { openStory: (slug: string) => void }) {
+  const { data } = useLive(() => api.downloadsStatus(), []);
+  if (!data || data.length === 0) return null;
+  return (
+    <section className="surface downloads-block" aria-label="Tải chương">
+      <h2>Tải chương</h2>
+      <ul>
+        {data.map((d) => (
+          <li key={d.slug}>
+            <button onClick={() => openStory(d.slug)}>
+              <strong>{d.name}</strong>
+              <span className="muted">
+                {d.phase === "toc" ? `Đang tải mục lục${d.pages ? ` ${d.page ?? 0}/${d.pages}` : ""} …` : `Đang tải chương: ${d.counts.fetched}/${d.counts.total} đã tải`}
+                {d.counts.locked > 0 ? ` · ${d.counts.locked} bị khoá` : ""}
+                {d.counts.failed > 0 ? ` · ${d.counts.failed} lỗi` : ""}
+              </span>
+              <span className="grow" />
+              <Progress ratio={d.counts.total > 0 ? (d.counts.total - d.counts.pending) / d.counts.total : 0} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function JobsScreen({ selected, select, openStory }: { selected: number | null; select: (id: number | null) => void; openStory: (slug: string) => void }) {
   const { data: jobs, error } = useLive(() => api.jobs(), []);
   const { data: overview } = useLive(() => api.overview(), []);
   const nameOf = nameLookup(overview?.stories);
@@ -87,6 +114,7 @@ export function JobsScreen({ selected, select }: { selected: number | null; sele
         {headline && <span className="muted">· {headline}</span>}
       </div>
       {error && <p className="error">{error}</p>}
+      <DownloadsBlock openStory={openStory} />
       {jobs && jobs.length === 0 && <Empty>Chưa có job. Thêm chương hoặc bấm “Tạo audio chương chưa có” để tạo job.</Empty>}
       {jobs && jobs.length > 0 && (
         <div className="jobs-layout">

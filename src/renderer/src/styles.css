@@ -239,3 +239,17 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .story-detail-body { display: grid; gap: 8px; min-width: 0; }
 .story-detail-body h3, .story-detail-body p { margin: 0; overflow-wrap: anywhere; }
 .story-detail-desc { max-height: 180px; overflow-y: auto; white-space: pre-wrap; }
+
+/* Stories saved from a source (phase 6a) */
+.source-line { margin: 6px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.fetch-alert { display: flex; gap: 10px; align-items: center; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 10px; background: rgb(245 158 11 / .08); }
+.fetch-alert > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chapters.windowed li { height: 44px; box-sizing: border-box; }
+.chapters.windowed .chapter-meta { flex-wrap: nowrap; overflow: hidden; }
+.chapters button:disabled, .toolbar button:disabled { opacity: .45; cursor: not-allowed; }
+.downloads-block { margin: 0 0 16px; padding: 8px 0; }
+.downloads-block h2 { margin: 0; padding: 0 12px 6px; font-size: 14px; }
+.downloads-block ul { list-style: none; margin: 0; padding: 0; }
+.downloads-block li button { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; width: 100%; text-align: left; padding: 8px 12px; background: none; border: 0; }
+.downloads-block .grow { flex: 1; }
+.source-tag { margin-left: 6px; font-size: 11px; }

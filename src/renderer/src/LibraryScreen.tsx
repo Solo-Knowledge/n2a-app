@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Pill, Progress, skippedText, Thumb, useUi } from "./ui";
-import { cardFacts } from "./view";
+import { cardFacts, jobCreatedMessage } from "./view";
 
 export function LibraryScreen({ open, openJob }: { open: (slug: string) => void; openJob: (id: number) => void }) {
   const { notify } = useUi();
@@ -13,12 +13,16 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
   const convertAll = async () => {
     try {
       const r = await api.createMissingJob(undefined);
-      notify(`Đã tạo job #${r.jobId} với ${r.chapters.length} chương. ${skippedText(r.skipped)}`, r.skipped.length ? "warn" : "ok");
+      notify(`${jobCreatedMessage(r)} ${skippedText(r.skipped)}`, r.skipped.length ? "warn" : "ok");
       openJob(r.jobId);
     } catch (e) {
       notify(errorText(e), "error");
     }
   };
+  const { data: sources } = useLive(() => api.discoverSources(), []);
+  const { data: downloads } = useLive(() => api.downloadsStatus(), []);
+  const sourceName = (id: string | null) => (id ? (sources?.find((x) => x.id === id)?.name ?? id) : null);
+  const downloading = new Set((downloads ?? []).map((d) => d.slug));
   const runningSlug = queue?.current?.story ?? null;
   return (
     <main>
@@ -52,6 +56,12 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
                   )}
                 </span>
                 <span className="story-name" title={s.name}>{s.name}</span>
+                {s.source && (
+                  <span className="story-facts muted source-tag">
+                    {sourceName(s.source)}
+                    {downloading.has(s.slug) && <Pill badge={{ tone: "run", text: "Đang tải" }} />}
+                  </span>
+                )}
                 <span className="story-facts">
                   <span className="muted">{s.withAudio}/{s.chapters} chương có audio</span>
                   <span className="grow" />

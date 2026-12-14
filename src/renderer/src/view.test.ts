@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
   voiceCacheBadge,
+  fetchBadge,
+  visibleWindow,
+  sourceHeader,
+  canSelectForAudio,
+  editLockedWhileToc,
   discoverQuery,
   storyDetailLine,
   searchState,
@@ -410,4 +415,39 @@ test("searchState keeps a failed source apart from the others", () => {
   expect(s.found).toBe(1);
   expect(s.nothing).toBe(false);
   expect(searchState({ a: { status: "ok", items: [] } }).nothing).toBe(true);
+});
+
+describe("fetch state of chapters from a source (phase 6a)", () => {
+  test("fetchBadge: the chapter being downloaded shows Đang tải; inferred locks still show Bị khoá", () => {
+    expect(fetchBadge({ id: 7, fetch: null, fetchInferred: false }, null)).toBeNull();
+    expect(fetchBadge({ id: 7, fetch: "chua-tai", fetchInferred: false }, null)).toMatchObject({ label: "Chưa tải" });
+    expect(fetchBadge({ id: 7, fetch: "chua-tai", fetchInferred: false }, 7)).toMatchObject({ label: "Đang tải", tone: "run" });
+    expect(fetchBadge({ id: 7, fetch: "chua-tai", fetchInferred: false }, 8)).toMatchObject({ label: "Chưa tải" });
+    expect(fetchBadge({ id: 7, fetch: "bi-khoa", fetchInferred: true }, 7)).toMatchObject({ label: "Bị khoá" });
+    expect(fetchBadge({ id: 7, fetch: "loi-tai", fetchInferred: false }, null)).toMatchObject({ label: "Lỗi tải", tone: "err" });
+  });
+  test("sourceHeader formats counts with dots", () => {
+    expect(sourceHeader({ sourceName: "webnovel.vn", fetchCounts: { total: 3635, fetched: 20, locked: 3615, failed: 0, pending: 0 } })).toBe(
+      "webnovel.vn · 3.635 chương (đã tải 20, 3.615 bị khoá, 0 lỗi)",
+    );
+  });
+  test("canSelectForAudio is false for chapters without text", () => {
+    expect(canSelectForAudio({ fetch: null })).toBe(true);
+    expect(canSelectForAudio({ fetch: "chua-tai" })).toBe(false);
+    expect(canSelectForAudio({ fetch: "bi-khoa" })).toBe(false);
+  });
+  test("editLockedWhileToc only for sourced stories with toc not done", () => {
+    expect(editLockedWhileToc({ source: "webnovel", tocDone: false })).toBe(true);
+    expect(editLockedWhileToc({ source: "webnovel", tocDone: true })).toBe(false);
+    expect(editLockedWhileToc({ source: null, tocDone: false })).toBe(false);
+  });
+});
+
+test("visibleWindow draws only the rows in view plus overscan, and stays inside the list", () => {
+  expect(visibleWindow(3635, 44, 0, 440, 5)).toEqual({ start: 0, end: 15 });
+  expect(visibleWindow(3635, 44, 44 * 1000, 440, 5)).toEqual({ start: 995, end: 1015 });
+  expect(visibleWindow(3635, 44, 44 * 3630, 880, 5)).toEqual({ start: 3625, end: 3635 });
+  expect(visibleWindow(3635, 44, -500, 440, 5)).toEqual({ start: 0, end: 4 });
+  expect(visibleWindow(3635, 44, 1e9, 440, 5)).toEqual({ start: 3635, end: 3635 });
+  expect(visibleWindow(0, 44, 0, 440)).toEqual({ start: 0, end: 0 });
 });

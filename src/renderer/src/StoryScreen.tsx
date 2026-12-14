@@ -1,9 +1,12 @@
 import { ArrowLeft, FolderOpen, GripVertical, Gauge, Link, Mic, Pencil, Plus, RotateCw, Trash2, Upload, Wand2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Modal, Pill, skippedText, Thumb, useCloseGuard, useUi } from "./ui";
-import { voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel, rangeJobPreview, rangeToggle, jobCreatedMessage } from "./view";
+import {
+  voiceCacheBadge, closeMessage, jobBadge, storyStats, chapterBadge, voiceLabel, rangeJobPreview, rangeToggle, jobCreatedMessage,
+  fetchBadge, sourceHeader, canSelectForAudio, editLockedWhileToc, visibleWindow, WINDOW_FROM, CHAPTER_ROW_HEIGHT,
+} from "./view";
 
 type Chapter = Awaited<ReturnType<typeof api.story>>["chapterList"][number];
 
@@ -62,6 +65,48 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   const [dropping, setDropping] = useState(false);
   const dragId = useRef<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
+  const { data: sources } = useLive(() => api.discoverSources(), []);
+  const { data: downloads } = useLive(() => api.downloadsStatus(), []);
+  // The chapter being fetched now, from the `downloads` events of this story.
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  useEffect(
+    () =>
+      window.n2a.onEvent((e) => {
+        if (e.type !== "downloads") return;
+        const d = e.event;
+        if (d.type === "chapter-start" && d.slug === slug) setDownloadingId(d.chapterId);
+        else if (d.type === "idle" || d.type === "story-done" || d.type === "story-error" || d.type === "chapter-done") setDownloadingId(null);
+      }),
+    [slug],
+  );
+  // Long lists draw only the rows in view (fixed row height); `.content` is the scroll container.
+  const listRef = useRef<HTMLOListElement>(null);
+  const [win, setWin] = useState({ start: 0, end: 60 });
+  const total = s?.chapterList.length ?? 0;
+  const windowed = total > WINDOW_FROM;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const box = list?.closest(".content") as HTMLElement | null;
+    if (!windowed || !list || !box) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const offset = box.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const next = visibleWindow(total, CHAPTER_ROW_HEIGHT, offset, box.clientHeight);
+      setWin((cur) => (cur.start === next.start && cur.end === next.end ? cur : next));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    box.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      box.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [windowed, total]);
 
   const guard = (fn: () => Promise<unknown>) => fn().catch((e) => notify(errorText(e), "error"));
   const addFiles = (paths: string[]) =>
@@ -112,6 +157,11 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   if (error) return <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main>;
   if (!s) return <main />;
   const stats = storyStats(s.chapterList);
+  const locked = editLockedWhileToc(s);
+  const lockNote = locked ? "Đang tải mục lục" : undefined;
+  const sourceName = s.source ? (sources?.find((x) => x.id === s.source)?.name ?? s.source) : null;
+  const dl = downloads?.find((d) => d.slug === slug);
+  const tocLine = !s.tocDone && !s.fetchError ? (dl?.phase === "toc" && dl.pages ? `Đang tải mục lục ${dl.page ?? 0}/${dl.pages} …` : "Đang tải mục lục …") : null;
   const order = s.chapterList.map((c) => c.id);
   const range = rangeJobPreview(s.chapterList, rangeFrom, rangeTo);
   const toggle = (id: number, shift: boolean) => {
@@ -126,10 +176,10 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
   return (
     <main
       className={dropping ? "dropping" : ""}
-      onDragOver={(e) => !editStory && e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
+      onDragOver={(e) => !editStory && !locked && e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
       onDragLeave={(e) => e.currentTarget === e.target && setDropping(false)}
       onDrop={(e) => {
-        if (editStory || !e.dataTransfer.types.includes("Files")) return;
+        if (editStory || locked || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDropping(false);
         const paths = [...e.dataTransfer.files].filter((f) => /\.txt$/i.test(f.name)).map((f) => window.n2a.pathForFile(f));
@@ -144,6 +194,13 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
             <button className="icon ghost" onClick={back} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
             <h1>{s.name}</h1>
           </div>
+          {sourceName && <p className="source-line muted">{sourceHeader({ sourceName, fetchCounts: s.fetchCounts })}</p>}
+          {tocLine && <p className="source-line" role="status">{tocLine}</p>}
+          {s.source && s.fetchCounts.failed > 0 && (
+            <p className="source-line">
+              <button className="sm" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại các chương lỗi</button>
+            </p>
+          )}
           <div className="chips">
             <span className="chip"><Mic size={13} />Giọng: {voiceLabel(s.effectiveProvider, s.effectiveVoice, labels)}{s.voice === null ? " (mặc định)" : ""}</span>
             <span className="chip"><Gauge size={13} />Tốc độ {s.effectiveRate}{s.rate === null ? " (mặc định)" : ""}</span>
@@ -161,6 +218,12 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
           </div>
         </div>
       </section>
+      {s.source && s.fetchError && (
+        <div className="fetch-alert" role="alert">
+          <span>{s.fetchError}</span>
+          <button className="sm" onClick={() => guard(async () => (await api.resumeFetch(slug), notify("Đã tải tiếp.")))}>Tải tiếp</button>
+        </div>
+      )}
       <div className="toolbar">
         <button onClick={() => job(() => api.createMissingJob(slug))}><Wand2 size={15} />Tạo audio chương chưa có</button>
         <span className="range-box">
@@ -172,23 +235,29 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
         </span>
         <button disabled={selected.size === 0} onClick={() => job(() => api.createJob(slug, [...selected]))}>Tạo job từ chương đã chọn ({selected.size})</button>
         <span className="grow" />
-        <button className="primary" onClick={pick}><Plus size={15} />Thêm chương .txt</button>
+        <button className="primary" onClick={pick} disabled={locked} title={lockNote}><Plus size={15} />Thêm chương .txt</button>
+        {locked && <span className="muted">đang tải mục lục</span>}
       </div>
       {s.chapterList.length === 0 && <Empty>Chưa có chương. Bấm “Thêm chương .txt” hoặc thả file .txt vào đây.</Empty>}
-      <ol className="chapters surface">
-        {s.chapterList.map((c, i) => {
+      <ol
+        ref={listRef}
+        className={`chapters surface${windowed ? " windowed" : ""}`}
+        style={windowed ? { paddingTop: win.start * CHAPTER_ROW_HEIGHT, paddingBottom: (total - Math.min(win.end, total)) * CHAPTER_ROW_HEIGHT } : undefined}
+      >
+        {s.chapterList.map((c, i) => ({ c, i })).slice(windowed ? win.start : 0, windowed ? win.end : undefined).map(({ c, i }) => {
           const jb = jobBadge(c.job);
+          const fb = fetchBadge(c, downloadingId);
           return (
             <li
               key={c.id}
               className={`${overId === c.id ? "over" : ""}${selected.has(c.id) ? " sel" : ""}`}
-              draggable
+              draggable={!locked}
               onDragStart={(e) => {
                 dragId.current = c.id;
                 e.dataTransfer.setData("application/x-n2a-chapter", String(c.id));
                 e.dataTransfer.effectAllowed = "move";
               }}
-              onDragOver={(e) => dragId.current !== null && (e.preventDefault(), setOverId(c.id))}
+              onDragOver={(e) => !locked && dragId.current !== null && (e.preventDefault(), setOverId(c.id))}
               onDrop={(e) => {
                 if (dragId.current === null) return;
                 e.preventDefault();
@@ -200,20 +269,30 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
               }}
               onDragEnd={() => ((dragId.current = null), setOverId(null))}
             >
-              <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
+              <input type="checkbox" checked={selected.has(c.id)} disabled={!canSelectForAudio(c)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
               <button
                 className="handle ghost icon"
+                disabled={locked}
+                title={lockNote}
                 aria-label={`Đổi thứ tự chương ${c.position}: dùng phím mũi tên lên/xuống`}
                 onKeyDown={(e) => {
-                  if (e.key === "ArrowUp" && i > 0) (e.preventDefault(), void move(c.id, c.position - 1));
+                  if (locked) return;
+                if (e.key === "ArrowUp" && i > 0) (e.preventDefault(), void move(c.id, c.position - 1));
                   if (e.key === "ArrowDown" && i < s.chapterList.length - 1) (e.preventDefault(), void move(c.id, c.position + 1));
                 }}
               ><GripVertical size={16} /></button>
               <span className="pos">{c.position}</span>
               <button className="link title" title={c.title} onClick={() => setEditing(c)}>{c.title}</button>
               <span className="chapter-meta">
-                <Pill className={`state ${c.state}`} badge={chapterBadge(c)} />
-                <Pill badge={voiceCacheBadge(c, Date.now())} />
+                {fb ? (
+                  <span title={c.fetchError ?? undefined}><Pill badge={{ tone: fb.tone, text: fb.label }} /></span>
+                ) : (
+                  <>
+                    <Pill className={`state ${c.state}`} badge={chapterBadge(c)} />
+                    <Pill badge={voiceCacheBadge(c, Date.now())} />
+                  </>
+                )}
+                {c.fetch === "loi-tai" && <button className="link" title={c.fetchError ?? undefined} onClick={() => guard(async () => (await api.retryFetch(c.id), notify("Đã đưa chương vào hàng chờ tải lại.")))}><RotateCw size={13} />Thử lại</button>}
                 {jb && (
                   <button className={`link jobstate ${c.job!.status}`} onClick={() => openJob(c.job!.jobId)}>
                     <Pill badge={jb} />
@@ -221,7 +300,7 @@ export function StoryScreen({ slug, back, openJob }: { slug: string; back: () =>
                 )}
                 {(c.state === "lech" || c.state === "mat-file") && <button className="link" onClick={() => job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
               </span>
-              <button className="icon ghost danger" onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}><Trash2 size={15} /></button>
+              <button className="icon ghost danger" disabled={locked} title={lockNote} onClick={() => remove(c)} aria-label={`Xoá chương ${c.position}`}><Trash2 size={15} /></button>
             </li>
           );
         })}

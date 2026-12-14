@@ -206,6 +206,43 @@ export function jobCreatedMessage(r: { jobId?: number; chapters: number[]; alrea
   return parts.join(" ");
 }
 
+// ---- chapters and stories saved from a source (phase 6a) ----
+
+/** The label of a chapter that has no text yet; null when it has text. `downloadingId` is the chapter being fetched now. */
+export function fetchBadge(c: { id: number; fetch: "chua-tai" | "bi-khoa" | "loi-tai" | null; fetchInferred: boolean }, downloadingId: number | null): { label: "Chưa tải" | "Đang tải" | "Bị khoá" | "Lỗi tải"; tone: Tone } | null {
+  if (c.fetch === null) return null;
+  if (c.fetch === "bi-khoa") return { label: "Bị khoá", tone: "warn" };
+  if (c.fetch === "loi-tai") return { label: "Lỗi tải", tone: "err" };
+  return c.id === downloadingId ? { label: "Đang tải", tone: "run" } : { label: "Chưa tải", tone: "none" };
+}
+
+const vn = (n: number) => n.toLocaleString("vi-VN");
+
+/** "webnovel.vn · 3.635 chương (đã tải 20, 3.615 bị khoá, 0 lỗi)". */
+export function sourceHeader(s: { sourceName: string; fetchCounts: { total: number; fetched: number; locked: number; failed: number; pending?: number } }): string {
+  const c = s.fetchCounts;
+  return `${s.sourceName} · ${vn(c.total)} chương (đã tải ${vn(c.fetched)}, ${vn(c.locked)} bị khoá, ${vn(c.failed)} lỗi)`;
+}
+
+/** A chapter with no text cannot go into an audio job. */
+export const canSelectForAudio = (c: { fetch: string | null }): boolean => c.fetch === null;
+
+/** While the first table of contents loads, removing, reordering and adding chapters by hand is off (spec 4.8). */
+export const editLockedWhileToc = (s: { source: string | null; tocDone: boolean }): boolean => s.source !== null && !s.tocDone;
+
+/** Rows to draw for a long list with fixed row height: `offset` = how far the list top is above the viewport top (px, may be negative). */
+export function visibleWindow(total: number, rowHeight: number, offset: number, viewport: number, overscan = 10): { start: number; end: number } {
+  const first = Math.floor(offset / rowHeight);
+  const last = Math.ceil((offset + viewport) / rowHeight);
+  const start = Math.min(total, Math.max(0, first - overscan));
+  const end = Math.min(total, Math.max(start, last + overscan));
+  return { start, end };
+}
+
+/** Above this many chapters the story screen draws only the rows in view. */
+export const WINDOW_FROM = 300;
+export const CHAPTER_ROW_HEIGHT = 44;
+
 /** The pill of a provider row. `lastTest` is the latest connection test of this session (never saved). */
 export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" | undefined): Badge {
   if (p.builtin) return { tone: "ok", text: "Sẵn sàng" };
