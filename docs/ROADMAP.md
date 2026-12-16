@@ -192,7 +192,7 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-desi
 - [ ] Chạy tay `npm run test:network` (gọi webnovel.vn thật) và ghi kết quả vào mô tả PR
 
 ### Giai đoạn 7 — Video ghép
-Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · [plan 7a](superpowers/plans/2026-12-14-giai-doan-7a-video-ghep.md) (plan 7b viết sau khi 7a merge) · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Chia 7a (làm trọn đường tạo video) và 7b (nghe thử 30 giây, đo và kiểm trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện.
+Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · [plan 7a](superpowers/plans/2026-12-14-giai-doan-7a-video-ghep.md) · [plan 7b](superpowers/plans/2026-12-16-giai-doan-7b-nghe-thu-va-do-that.md) · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Chia 7a (làm trọn đường tạo video) và 7b (nghe thử 30 giây, đo và kiểm trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện.
 - [x] Viết spec và plan 7a (2026-12-14)
 
 **7a:**

@@ -291,9 +291,9 @@ Thông báo hệ thống khi cửa sổ ẩn đi theo luật của `queue-notify
 
 ### 4.6 Nghe thử 30 giây (giai đoạn 7b)
 
-- `previewMix(slug, from, mix)` chạy ffmpeg trong main, không qua hàng chờ (việc nhỏ). Nó trộn 30 giây đầu của chương đầu tiên trong `ready` với cùng chuỗi lọc âm thanh của job, ghi `.work/preview/<uuid>.mp3`.
-- Renderer phát bằng Web Audio, như nghe thử giọng ở Cài đặt (CSP không có `media-src`), qua lệnh `previewAudio(token)` trả về các byte.
-- Mỗi lần chỉ giữ một bản nghe thử; bản cũ bị xoá khi tạo bản mới hoặc khi đóng hộp.
+- `previewMix` chạy ffmpeg trong main, không qua hàng chờ (việc nhỏ, dưới một giây). Nó trộn 30 giây đầu của chương đầu tiên trong `ready` (chương ngắn hơn thì lấy cả chương) với cùng chuỗi lọc âm thanh của job. Không cần video nguồn.
+- ffmpeg ghi mp3 ra stdout và lệnh trả `{ dataUrl }`, như nghe thử giọng ở Cài đặt; renderer phát bằng Web Audio (`useSamplePlayer`). *(Sửa 2026-12-16: bản đầu ghi `.work/preview/<uuid>.mp3` rồi đọc lại bằng `previewAudio(token)`; bỏ vì không cần giữ file.)*
+- Đầu vào được chép vào `.work/preview-<uuid>/` và xoá ngay khi xong. Mỗi hộp chỉ có một bản nghe thử: bản mới huỷ bản cũ. Đổi âm lượng, đổi khoảng hoặc đóng hộp thì dừng phát.
 - 7b cũng là nơi **đo thật**: video 4 giờ (20 chương, 2 video nguồn, 1 âm thanh nền) trên Windows thật, ghi thời gian vào ROADMAP; tua và nhảy mốc chương trên VLC và MPC-HC, nghe ở chỗ nối và chỗ quay vòng. Nếu vượt "vài phút" (mục tiêu: ≤ 5 phút) thì 7b sửa.
 
 ### 4.7 Ranh giới module
