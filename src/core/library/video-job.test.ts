@@ -6,7 +6,7 @@ import { CHAPTER_GAP_MS } from "../media/video";
 import { parseSrt } from "../subtitles/srt";
 import { addAssets, runAssetPrep } from "./assets";
 import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
-import { createVideoJob, DEFAULT_MIX } from "./video";
+import { createVideoJob, DEFAULT_MIX, runVideoJob } from "./video";
 import type { QueueEvent } from "./worker";
 
 let c: Ctx | undefined;
@@ -110,6 +110,18 @@ describe("video job", () => {
     expect(j.status).toBe("xong-co-loi");
     expect(j.error).toContain("nen");
     expect(videoFiles(s)).toEqual([]);
+  });
+
+  test("a failure on a job that is no longer running (cancelled meanwhile) writes nothing and sends no video-failed", async () => {
+    const s = await setup();
+    const jobId = makeJob(s);
+    rmSync(join(s.lib.assetDir("video"), `${s.v}.mp4`));
+    s.lib.db.run("UPDATE jobs SET status = 'da-huy' WHERE id = ?", jobId);
+    const events: QueueEvent[] = [];
+    const r = await runVideoJob(s.lib, jobId, { tools: await getTools(), signal: new AbortController().signal, owns: () => true, emit: (e) => events.push(e) });
+    expect(r).toBe("failed");
+    expect(job(s, jobId)).toMatchObject({ status: "da-huy", error: null });
+    expect(events.filter((e) => e.event === "video-failed")).toEqual([]);
   });
 
   test("pause during ffmpeg → tam-dung, no .part in video/, resume renders from zero to one file", async () => {

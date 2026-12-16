@@ -52,6 +52,18 @@ describe("videoPreview", () => {
     expect(p.sameRangeJob).toBeNull();
   });
 
+  test("a chapter whose .srt is missing is skipped, not ready, and the job leaves it out", async () => {
+    const { s, ids, v1 } = await setup();
+    rmSync(join(c.lib.outDir(s.slug), "00002 - Khởi đầu.srt"));
+    const p = videoPreview(c.lib, s.slug, 1, 3);
+    expect(p.ready.map((x) => x.position)).toEqual([1, 3]);
+    expect(p.skipped.map((x) => [x.position, x.reason])).toEqual([[2, "thiếu phụ đề"]]);
+    expect(p.durationS).toBeCloseTo(10 + 30 + 1.5);
+    const { jobId } = createVideoJob(c.lib, s.slug, { from: 1, to: 3, mix: mix({ videos: [v1] }) });
+    const vj = c.lib.db.get("SELECT chapter_ids FROM video_jobs WHERE job_id = ?", jobId)!;
+    expect(JSON.parse(vj.chapter_ids as string)).toEqual([ids[0], ids[2]]);
+  });
+
   test("the saved mix loses assets that are gone or not ready", async () => {
     const { s, v1, v2, snd } = await setup();
     createVideoJob(c.lib, s.slug, { from: 1, to: 3, mix: mix({ videos: [v1, v2], sounds: [snd] }) });

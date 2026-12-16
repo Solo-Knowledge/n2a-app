@@ -192,7 +192,7 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
             )}
             {preview.skipped.length > 0 && (
               <p className="muted">
-                Bỏ qua {preview.skipped.length} chương không có nội dung: {chapterRuns(preview.skipped.map((c) => c.position))}
+                Bỏ qua {preview.skipped.length} chương: {chapterRuns(preview.skipped.map((c) => c.position))}
                 {` (${[...new Set(preview.skipped.map((c) => c.reason))].join(", ")})`}
               </p>
             )}

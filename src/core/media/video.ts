@@ -204,11 +204,23 @@ export function audioGraph(o: {
   return `${lines.join(";\n")}\n`;
 }
 
-async function checkFfmpeg7(tools: FfmpegTools, signal?: AbortSignal): Promise<void> {
-  const text = (await runTool("ffmpeg", tools.ffmpeg, ["-version"], signal)).toString("utf8");
-  const m = /version\s+[nN]?(\d+)/.exec(text);
-  // Builds named "git-..." or "N-..." carry no number; those are recent enough.
-  if (m && Number(m[1]) < 7) throw new FfmpegError("Cần ffmpeg 7 trở lên.");
+/** Major version from `ffmpeg -version`; null for builds named "git-…", "N-…" or by date. */
+export function ffmpegMajor(versionText: string): number | null {
+  const m = /version\s+[nN]?(\d+)\./.exec(versionText);
+  const major = m ? Number(m[1]) : Number.NaN;
+  // A date-stamped snapshot ("2023-12-01-git-…") reads as 2023: not a version number.
+  return Number.isInteger(major) && major < 100 ? major : null;
+}
+
+/**
+ * The option that reads the filter graph from a file. ffmpeg 7 has `-/filter_complex` and deprecates
+ * `-filter_complex_script`, which still works in 7 and 8. ffmpeg-static ships 6.1 on Windows, so 6 is the floor;
+ * a build with no readable version gets the option every version from 6 to 8 accepts.
+ */
+export function graphFileOption(versionText: string): string {
+  const major = ffmpegMajor(versionText);
+  if (major !== null && major < 6) throw new FfmpegError("Cần ffmpeg 6 trở lên.");
+  return major !== null && major >= 7 ? "-/filter_complex" : "-filter_complex_script";
 }
 
 /** Joins the chapters' voice with looped source video (copied, not re-encoded) into `input.output`. */
@@ -220,7 +232,7 @@ export async function renderVideo(
 ): Promise<{ durationS: number; chapters: number }> {
   const { workDir, chapters } = input;
   const totalS = input.totalMs / 1000;
-  await checkFfmpeg7(tools, signal);
+  const graphOption = graphFileOption((await runTool("ffmpeg", tools.ffmpeg, ["-version"], signal)).toString("utf8"));
   const hasSound = input.sounds.length > 0;
   const graph = audioGraph({
     chapters: chapters.length,
@@ -240,7 +252,7 @@ export async function renderVideo(
   args.push("-i", "chapters.ffmeta");
   const metaIndex = (hasSound ? 2 : 1) + chapters.length;
   args.push(
-    "-/filter_complex", "graph.txt",
+    graphOption, "graph.txt",
     "-map", "0:v", "-map", "[mix]", "-c:v", "copy",
     "-c:a", "aac", "-b:a", `${OUT_AUDIO_KBPS}k`, "-ar", String(MIX_RATE), "-ac", "2",
     "-map_chapters", String(metaIndex), "-map_metadata", "-1",

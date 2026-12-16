@@ -69,7 +69,10 @@ function classify(lib: Library, slug: string, from: number, to: number) {
       continue;
     }
     const st = lib.chapterStatus(ch, story, defaults, active, keys);
-    if (st.state === "co-audio") {
+    // Same rule as `recheck`: the job needs the .srt too. A new audio job would not redo a co-audio chapter, so it is skipped.
+    if (st.state === "co-audio" && !existsSync(join(lib.outDir(story.slug as string), `${ch.audio_file}.srt`))) {
+      skipped.push({ ...base, reason: "thiếu phụ đề" });
+    } else if (st.state === "co-audio") {
       ready.push(base);
       durationS += (ch.audio_duration as number | null) ?? 0;
     } else needAudio.push({ ...base, reason: st.state === "lech" ? "audio lệch" : "chưa có audio" });
@@ -237,11 +240,13 @@ export async function runVideoJob(
   const published: string[] = [];
   let lost = false;
   const fail = (message: string): "failed" => {
-    db.tx(() => {
+    // A job cancelled (or taken over) meanwhile keeps its status and gets neither the error nor a notification.
+    const marked = db.tx(() => {
+      if (db.run("UPDATE jobs SET status = 'xong-co-loi', finished_at = ? WHERE id = ? AND status = 'dang-chay'", lib.now(), jobId).changes === 0) return false;
       db.run("UPDATE video_jobs SET error = ?, progress_ms = 0 WHERE job_id = ?", message, jobId);
-      db.run("UPDATE jobs SET status = 'xong-co-loi', finished_at = ? WHERE id = ? AND status = 'dang-chay'", lib.now(), jobId);
+      return true;
     });
-    o.emit({ event: "video-failed", jobId, error: message });
+    if (marked) o.emit({ event: "video-failed", jobId, error: message });
     return "failed";
   };
   const storyOf = () => {
@@ -364,6 +369,11 @@ export async function runVideoJob(
   } catch (e) {
     await dropPublished();
     if (o.signal.aborted) throw o.signal.reason;
+    if (!o.owns()) {
+      // Another worker holds the job now (still dang-chay): its status is not ours to write.
+      lost = true;
+      return "lost";
+    }
     if (!storyOf()) {
       endVideoJobStoryDeleted(lib, jobId);
       return "done";

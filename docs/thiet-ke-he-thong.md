@@ -336,7 +336,7 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 
 | Đường dẫn | Vai trò |
 |---|---|
-| `core/media/video.ts` | Hằng số chuẩn hoá (1280×720, 30 fps, GOP 60, CRF 23, AAC 48 kHz), `probeAsset`, `normalizeVideo`, `normalizeSound`, danh sách lặp `loopList`, chuỗi lọc âm thanh `audioGraph`, `renderVideo` (một lượt ffmpeg, chép thẳng luồng hình, `-/filter_complex` từ file, tiến độ từ `-progress`). Không import `core/library` |
+| `core/media/video.ts` | Hằng số chuẩn hoá (1280×720, 30 fps, GOP 60, CRF 23, AAC 48 kHz), `probeAsset`, `normalizeVideo`, `normalizeSound`, danh sách lặp `loopList`, chuỗi lọc âm thanh `audioGraph`, `renderVideo` (một lượt ffmpeg, chép thẳng luồng hình, chuỗi lọc đọc từ file (`-/filter_complex` với ffmpeg ≥ 7, `-filter_complex_script` với ffmpeg 6 — bản Windows của ffmpeg-static), tiến độ từ `-progress`). Không import `core/library` |
 | `core/media/timeline.ts` | Mốc chương từ độ dài (`chapterSpans`, khoảng lặng `CHAPTER_GAP_MS` = 1500 sau mỗi chương trừ chương cuối) và file `;FFMETADATA1` (`ffmetadata`, thoát `=`, `;`, `#`, `\`, xuống dòng) |
 | `core/subtitles/srt.ts` | `concatSrt`: nối `.srt` các chương theo giờ bắt đầu, đánh số lại từ 1 (hàm thuần) |
 | `core/library/assets.ts` | Kho `<thư viện>/_assets/video/<id>.mp4` và `_assets/sound/<id>.m4a`: thêm, đổi tên, thử lại, xoá (từ chối khi đang dùng trong job video chưa xong), `runAssetPrep` (chuẩn hoá ở nền, ghi `.part.*` rồi đổi tên), `resetInterruptedAssets` |

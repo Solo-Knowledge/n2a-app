@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { type FfmpegTools, resolveFfmpeg } from "./ffmpeg";
 import { makeMedia } from "./test-media";
-import { AssetInvalid, normalizeSound, normalizeVideo, probeAsset, VIDEO_GOP } from "./video";
+import { AssetInvalid, ffmpegMajor, graphFileOption, normalizeSound, normalizeVideo, probeAsset, VIDEO_GOP } from "./video";
 
 let tools: FfmpegTools;
 let dir: string;
@@ -128,3 +128,20 @@ test("abort stops the encode and leaves no output", async () => {
   await expect(p).rejects.toSatisfy((e: unknown) => !(e instanceof AssetInvalid));
   expect(existsSync(out)).toBe(false);
 }, 60_000);
+
+test("ffmpegMajor reads release builds and ignores git, N- and date-stamped builds", () => {
+  expect(ffmpegMajor("ffmpeg version 7.0.2-static https://johnvansickle.com/ffmpeg/")).toBe(7);
+  expect(ffmpegMajor("ffmpeg version 6.1.1-essentials_build-www.gyan.dev Copyright")).toBe(6);
+  expect(ffmpegMajor("ffmpeg version n8.0.1 Copyright")).toBe(8);
+  expect(ffmpegMajor("ffmpeg version N-112345-gabc Copyright")).toBeNull();
+  expect(ffmpegMajor("ffmpeg version git-2024-01-01-abc Copyright")).toBeNull();
+  expect(ffmpegMajor("ffmpeg version 2023-12-01-git-abc-full_build-www.gyan.dev")).toBeNull();
+});
+
+test("graphFileOption: -/filter_complex from 7, -filter_complex_script for 6 and unknown, error below 6", () => {
+  expect(graphFileOption("ffmpeg version 7.0.2-static")).toBe("-/filter_complex");
+  expect(graphFileOption("ffmpeg version 8.0.1-3ubuntu2")).toBe("-/filter_complex");
+  expect(graphFileOption("ffmpeg version 6.1.1-essentials_build-www.gyan.dev")).toBe("-filter_complex_script");
+  expect(graphFileOption("ffmpeg version 2023-12-01-git-abc")).toBe("-filter_complex_script");
+  expect(() => graphFileOption("ffmpeg version 5.1.2")).toThrow("Cần ffmpeg 6 trở lên.");
+});

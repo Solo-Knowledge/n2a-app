@@ -170,7 +170,7 @@ Mở bằng nút "Tạo video" trên hàng nút của màn hình truyện, đặ
 ┌ Tạo video ─ Đấu Phá Thương Khung ─────────────────────────┐
 │ Chương  [ 1 ] → [ 20 ]          ≈ 4 giờ 12 phút           │
 │ ! 2 chương chưa có audio khớp: 7, 12  [Tạo audio 2 chương] │
-│ · Bỏ qua 3 chương không có nội dung: 18, 19, 20 (bị khoá)  │
+│ · Bỏ qua 3 chương: 18, 19, 20 (bị khoá)                    │
 │ Hình   1. mua-dem ↑↓✕  2. que-lua ↑↓✕   [+ từ kho] [+ file]│
 │ Nền    1. mua-nhe ↑↓✕                    [+ từ kho] [+ file]│
 │ Giọng đọc      ━━━━━━━━━━━━━●── 100%                       │
@@ -199,7 +199,7 @@ type VideoMix = {
 **Xem trước khoảng** (`Library.videoPreview(slug, from, to)`, một lượt đọc DB, không đụng đĩa). Hàm trả về:
 - `ready`: chương có nội dung và đang `co-audio` không lệch (đúng quy tắc của `chapterStatus`), theo thứ tự `position`;
 - `needAudio`: chương có nội dung nhưng chưa có audio, hoặc audio lệch (gồm số thứ tự và lý do);
-- `skipped`: chương không có nội dung (`fetch_state IS NOT NULL`: bị khoá, chưa tải, lỗi tải, không còn ở nguồn), gồm số thứ tự và lý do;
+- `skipped`: chương không có nội dung (`fetch_state IS NOT NULL`: bị khoá, chưa tải, lỗi tải, không còn ở nguồn), hoặc có audio khớp nhưng thiếu file `.srt` (lý do "thiếu phụ đề": job audio không làm lại chương `co-audio`, nên không xếp vào `needAudio`), gồm số thứ tự và lý do;
 - `durationS`: tổng `audio_duration` của `ready` cộng các khoảng lặng giữa chương.
 
 **Quy tắc** (theo định hướng §5.3):
@@ -349,7 +349,7 @@ Thông báo hệ thống khi cửa sổ ẩn đi theo luật của `queue-notify
 - **Chuẩn hoá video nguồn 4K dài** có thể mất vài phút. Việc này chỉ làm một lần và chạy ở nền, nên chấp nhận được.
 - **Máy bận khi chuẩn hoá trùng lúc với job video:** hai tiến trình ffmpeg chạy song song. Chấp nhận, vì chuẩn hoá chỉ xảy ra khi người dùng vừa thêm tài nguyên.
 - **Mốc chương** dùng metadata chương của MP4 (cách ffmpeg ghi). VLC và MPC-HC đọc được loại này, nhưng mới kiểm bằng ffprobe; 7b kiểm bằng mắt.
-- **`-/filter_complex`** là cú pháp của ffmpeg ≥ 7. ffmpeg đi kèm là 7.0.2. Người dùng trỏ `N2A_FFMPEG` vào bản cũ hơn thì job video báo lỗi rõ ràng ("cần ffmpeg 7 trở lên"), được kiểm bằng `-version` lúc bắt đầu job.
+- **Đọc chuỗi lọc từ file:** `-/filter_complex` là cú pháp của ffmpeg ≥ 7. ffmpeg-static 5.3.0 đi kèm **khác nhau theo hệ điều hành**: Linux là 7.0.2, Windows là 6.1.1 (gyan essentials, cũng là bản installer chép vào `resources\tools`). Vì vậy lúc bắt đầu job, kiểm `-version`: bản ≥ 7 dùng `-/filter_complex`, bản 6 hoặc không đọc được số (build `git-…`, `N-…`, build theo ngày) dùng `-filter_complex_script` (bản 6–8 đều nhận). Bản < 6 báo lỗi rõ ràng "Cần ffmpeg 6 trở lên".
 
 ## 8. Để lại cho người xây dựng
 

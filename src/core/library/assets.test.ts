@@ -185,6 +185,32 @@ describe("assets", () => {
     expect(c.lib.db.all("SELECT path FROM pending_deletes").map((r) => r.path)).toEqual([join("_assets", "video", `${a!.id}.mp4`)]);
   });
 
+  test("a file system error while preparing ends that asset in loi and the next one is still prepared", async () => {
+    let failOnce = true;
+    c = await makeLibrary({
+      fsOps: {
+        rename: async (from, to) => {
+          if (failOnce && from.includes(".part.")) {
+            failOnce = false;
+            throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" });
+          }
+          const { rename } = await import("node:fs/promises");
+          await rename(from, to);
+        },
+      },
+    });
+    const [a, b] = addAssets(c.lib, "video", [await video(c, "a.mp4"), await video(c, "b.mp4")]);
+    const events: AssetEvent[] = [];
+    await prep(c, events);
+    expect(row(c, a!.id)).toMatchObject({ state: "loi", error: "Không lưu được file đã chuẩn hoá." });
+    expect(events.some((e) => e.event === "asset-failed" && e.id === a!.id)).toBe(true);
+    expect(row(c, b!.id).state).toBe("san-sang");
+    expect(readdirSync(join(c.lib.root, "_assets", "video")).some((n) => n.includes(".part"))).toBe(false);
+    retryAsset(c.lib, a!.id);
+    await prep(c);
+    expect(row(c, a!.id).state).toBe("san-sang");
+  });
+
   test("a slug can never collide with _assets", () => {
     expect(slugify("Assets")).not.toBe("_assets");
     expect(slugify("_assets")).not.toBe("_assets");

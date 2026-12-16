@@ -188,7 +188,8 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
       progress.delete(id);
       if (e instanceof AssetInvalid) fail(e.message);
       else if (e instanceof FfmpegError) fail("Không đọc được file.");
-      else throw e;
+      // A disk error (full, locked, no permission) must not leave the row dang-xu-ly with no retry, nor stop the others.
+      else fail("Không lưu được file đã chuẩn hoá.");
     }
   }
 }
