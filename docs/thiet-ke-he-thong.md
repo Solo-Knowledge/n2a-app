@@ -346,7 +346,7 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 | `renderer/src/AssetsScreen.tsx`, `VideoDialog.tsx` | Tab "Tài nguyên"; hộp "Tạo video" (khoảng chương, hình, nền, ba thanh âm lượng); mục "Video đã tạo" trong `StoryScreen.tsx`, dòng job video trong `JobsScreen.tsx` |
 
 - **Schema 12** (`store.ts`, migration thứ tư, 11 → 12): bảng `assets`, `video_jobs` (phần riêng của một dòng `jobs` có `kind = 'video'`), `videos`; cột `stories.video_mix`. Bỏ một dòng `videos` không xoá file.
-- **Nghe thử (7b)**: `previewMix` (`core/library/video.ts`) lấy chương đầu có audio trong khoảng, dựng 30 giây bằng `renderMixPreview` (`core/media/video.ts`) trong `.work/preview-<uuid>/`, trả về dữ liệu và xoá thư mục trong mọi trường hợp (nếu app chết giữa chừng thì thư mục còn lại, chưa có bước dọn riêng). Lệnh IPC `previewMix` nằm trong `READS`. Không ghi vào `out/` hay `video/`.
+- **Nghe thử (7b)**: `previewMix` (`core/library/video.ts`) lấy chương đầu có audio trong khoảng, dựng 30 giây bằng `renderMixPreview` (`core/media/video.ts`) trong `.work/preview-<uuid>/`, trả về dữ liệu và xoá thư mục trong mọi trường hợp (nếu app chết giữa chừng thì `sweepWork` xoá nó, vì tên không phải id chương). Lệnh IPC `previewMix` nằm trong `READS`. Không ghi vào `out/` hay `video/`.
 - **Mã hoá tiếng**: `OUT_AAC_ARGS` (`-aac_coder fast`) dùng chung cho video thật và nghe thử vì AAC chiếm gần hết thời gian dựng (luồng hình được chép thẳng); `fast` gần gấp đôi tốc độ mặc định ở cùng bitrate.
 - **Tên file**: `Chương <from>–<to>` (số đệm 5 chữ số, gạch en dash), trùng thì thêm ` (2)`, ` (3)`…
 - **Dọn**: `.work/video-<job>/` bị xoá khi job kết thúc; `sweepWork` xoá thư mục `video-*` của job không còn chạy.
