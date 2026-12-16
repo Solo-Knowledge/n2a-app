@@ -1,0 +1,1 @@
+Task 3: added previewMix IPC in src/main/api.ts (withAbort, ffmpeg tools awaited from libraryOptions().tools), READS entry, test extended. controller.test.ts 100 pass, typecheck clean. No ipc.ts/preload change needed (contract derived from api).
