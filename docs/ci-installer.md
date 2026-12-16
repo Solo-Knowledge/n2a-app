@@ -11,7 +11,3 @@ Workflow `.github/workflows/installer.yml` (đã thêm 2026-12-13) chạy trên 
 Không kiểm được trên runner: khay hệ thống, hộp hỏi xoá cấu hình khi gỡ (gỡ im lặng bỏ qua hộp này), khởi động lại Windows giữa chừng, cảnh báo SmartScreen. Runner chạy quyền admin; việc "không cần admin" dựa vào `perMachine: false`, `allowElevation: false` và thư mục cài nằm trong `%LOCALAPPDATA%`.
 
 Merge vào `main` thì thêm job `installer` vào các check bắt buộc (roadmap 5.8).
-
-## Bảo mật `claude-code.yml`
-
-Repo hiện là private nên rủi ro thấp: chỉ người có quyền vào repo mới gọi được `@claude`. Ba việc rẻ nên làm (nội dung đầy đủ trong `docs/ci-workflow-changes.md`, mục C): chỉ chạy khi tác giả là `OWNER`/`MEMBER`/`COLLABORATOR`, đặt `timeout-minutes`, và ghim plugin `obra/superpowers` vào một commit đã duyệt nếu `plugin_marketplaces` cho phép. Hiện plugin chưa ghim; vì repo private nên rủi ro đó tạm chấp nhận. Nếu repo chuyển public, đây thành rủi ro Cao (PAT ghi và OAuth cùng job với plugin chưa ghim) và phải làm hết.

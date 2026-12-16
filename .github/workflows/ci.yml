@@ -12,7 +12,6 @@ on:
       - ".archify/**"
       - ".gitignore"
       - ".gitattributes"
-      - ".github/workflows/claude-code.yml"
       - ".github/workflows/network.yml"
       - ".github/workflows/execute-plan.yml"
       - ".github/workflows/installer.yml"

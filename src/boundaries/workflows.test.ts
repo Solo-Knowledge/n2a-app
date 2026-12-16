@@ -24,10 +24,6 @@ describe.skipIf(!applied)("workflows after the manual changes", () => {
     const readme = read("README.md");
     expect(has || /Installer[^\n]*chưa bật/u.test(readme)).toBe(true);
   });
-
-  test("claude-exec only runs for trusted authors", () => {
-    expect(read(".github/workflows/claude-code.yml")).toContain("author_association");
-  });
 });
 
 test("the manual-change note exists and names its status", () => {

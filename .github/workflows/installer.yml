@@ -12,7 +12,6 @@ on:
       - ".archify/**"
       - ".gitignore"
       - ".github/workflows/ci.yml"
-      - ".github/workflows/claude-code.yml"
       - ".github/workflows/network.yml"
       - ".github/workflows/execute-plan.yml"
       - ".github/actions/**"

@@ -62,8 +62,8 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, kèm phần thay đổi ngày 2026-12-13.
 
 **Môi trường**
-- Code trong **WSL2**, app phải **build và chạy trên Windows**. CI GitHub Actions test trên Linux và `windows-latest`, build bộ cài trên Windows. Người dùng tải bộ cài từ artifact CI. Cổng merge phải chờ CI Windows xanh (gồm job `installer`). Đây là quy ước tự giữ: repo private của org ở gói GitHub Free nên không bật được branch protection hay ruleset (API trả 403, kiểm 2026-12-13); muốn ép bằng GitHub thì phải lên gói Team hoặc chuyển repo public.
-- Repo GitHub **private**.
+- Code trong **WSL2**, app phải **build và chạy trên Windows**. CI GitHub Actions test trên Linux và `windows-latest`, build bộ cài trên Windows. Người dùng tải bộ cài từ artifact CI. Cổng merge phải chờ CI Windows xanh (gồm job `installer`). Đây là quy ước tự giữ: chưa bật branch protection hay ruleset (trước 2026-12-16 repo private ở gói Free nên không bật được; nay repo public thì bật được).
+- Repo GitHub **public** (từ 2026-12-16, trước đó private). Log Actions, issue và PR cũng công khai.
 - Văn bản truyện có bản quyền: **không commit nội dung truyện thật**. Fixture HTML của nguồn phải thay phần nội dung chương bằng văn bản giả.
 
 **Kiến trúc**
@@ -226,7 +226,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 - [ ] Hiệu năng với truyện hàng nghìn chương (quan trọng hơn từ khi có Discover: một truyện 2.000–3.600 chương).
 - [ ] Unit test cho renderer (`*.tsx` 0%); hiện chỉ có `view.ts` và e2e.
 - [x] Đưa e2e app vào CI: job `e2e-app` trong `ci.yml` ([ci-e2e-app.md](ci-e2e-app.md)) (2026-12-13, PR #17).
-- [ ] Ghim plugin trong `claude-code.yml` (CB-07). `plugin_marketplaces` chỉ nhận URL `.git`, không ghim được SHA; cách còn lại là checkout `obra/superpowers` ở một SHA rồi truyền đường dẫn cục bộ. Tạm chấp nhận vì repo private ([ci-workflow-changes.md](ci-workflow-changes.md) mục C).
+- [x] CB-07 (plugin chưa ghim trong `claude-code.yml`): đã xoá workflow, không còn gọi `@claude` trên GitHub (2026-12-16).
 - [ ] Ffmpeg mồ côi khi main bị kill; kéo thả file bằng chuột thật.
 
 Để lại sau PR #18 (giai đoạn 5, đều là Minor):
@@ -253,6 +253,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-14 | Chia giai đoạn 7 thành 7a (làm trọn đường tạo video) và 7b (nghe thử, đo trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện |
 | 2026-12-14 | Xong 7a: kho tài nguyên, hộp "Tạo video", job video trong hàng chờ, danh sách video đã tạo, schema 12 |
 | 2026-12-16 | 6b (PR #20) và 7a (PR #21) đã merge. 7b làm xong phần code (nghe thử 30 giây, AAC `fast`); chờ kiểm tốc độ và VLC/MPC-HC trên Windows, chưa khẳng định đạt mục tiêu 5 phút |
+| 2026-12-16 | Chuyển repo sang public: GitHub Actions trên repo private bị chặn vì thanh toán. Xoá workflow `claude-code.yml` vì plugin chưa ghim nằm cùng job với token ghi (CB-07); `Execute plan` gọi workflow của `plan-runner` (private) nên có thể không chạy được, chưa kiểm |
 
 ## 7. Tài liệu
 
