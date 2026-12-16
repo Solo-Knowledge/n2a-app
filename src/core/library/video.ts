@@ -154,9 +154,9 @@ export function dropVideo(lib: Library, id: number): void {
 /** A name nobody uses yet in the story's video/ folder and in the `videos` table. */
 export function videoFileName(lib: Library, storyId: number, slug: string, from: number, to: number): string {
   const base = `Chương ${pad5(from)}${dash}${pad5(to)}`;
+  // `.part.*` too: a job between its two renames holds the name, so no other job may pick it.
   const taken = (name: string) =>
-    existsSync(join(lib.videoDir(slug), `${name}.mp4`)) ||
-    existsSync(join(lib.videoDir(slug), `${name}.srt`)) ||
+    ["mp4", "srt", "part.mp4", "part.srt"].some((ext) => existsSync(join(lib.videoDir(slug), `${name}.${ext}`))) ||
     lib.db.get("SELECT 1 FROM videos WHERE story_id = ? AND file = ?", storyId, name) !== undefined;
   let name = base;
   for (let n = 2; taken(name); n++) name = `${base} (${n})`;
@@ -168,11 +168,11 @@ export function videoFileName(lib: Library, storyId: number, slug: string, from:
 /** What a video job records when its story was deleted: it ends `xong`, nothing is published. */
 export const STORY_DELETED_NOTE = "truyện đã bị xoá";
 
-/** Ends a running video job whose story is gone: `xong` with the note in `video_jobs.error`. */
+/** Ends a running video job whose story is gone: `xong` with the note in `video_jobs.error`. A job no longer running is left as it is. */
 export function endVideoJobStoryDeleted(lib: Library, jobId: number): void {
   lib.db.tx(() => {
+    if (lib.db.run("UPDATE jobs SET status = 'xong', finished_at = ? WHERE id = ? AND status = 'dang-chay'", lib.now(), jobId).changes === 0) return;
     lib.db.run("UPDATE video_jobs SET error = ?, progress_ms = 0 WHERE job_id = ?", STORY_DELETED_NOTE, jobId);
-    lib.db.run("UPDATE jobs SET status = 'xong', finished_at = ? WHERE id = ? AND status = 'dang-chay'", lib.now(), jobId);
   });
 }
 

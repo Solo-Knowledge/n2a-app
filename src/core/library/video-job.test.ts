@@ -159,6 +159,15 @@ describe("video job", () => {
     expect(s.lib.db.get("SELECT status FROM jobs WHERE id = ?", jobId)!.status).toBe("dang-chay");
   });
 
+  test("story gone on a job that is no longer running (paused): status and details are left as they are", async () => {
+    const s = await setup();
+    const jobId = makeJob(s);
+    s.lib.db.run("UPDATE jobs SET status = 'tam-dung' WHERE id = ?", jobId);
+    s.lib.db.run("UPDATE video_jobs SET story_id = NULL, progress_ms = 1234 WHERE job_id = ?", jobId);
+    await runVideoJob(s.lib, jobId, { tools: await getTools(), signal: new AbortController().signal, owns: () => true, emit: () => {} });
+    expect(job(s, jobId)).toMatchObject({ status: "tam-dung", error: null, progress_ms: 1234 });
+  });
+
   test("pause during ffmpeg → tam-dung, no .part in video/, resume renders from zero to one file", async () => {
     const s = await setup();
     const jobId = makeJob(s);

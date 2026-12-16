@@ -1,6 +1,6 @@
 // Normalizes source videos and background sounds so every asset has the same format and can be joined with `-c copy`.
 // Never imports core/library. Children run through `runTool` (argument arrays, no shell).
-import { rm, writeFile } from "node:fs/promises";
+import { rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FfmpegError, type FfmpegTools, runTool } from "./ffmpeg";
 
@@ -225,13 +225,16 @@ export function graphFileOption(versionText: string, helpText?: string): string 
   return helpText === undefined || /^\s*-filter_complex_script\b/m.test(helpText) ? "-filter_complex_script" : "-/filter_complex";
 }
 
+/** Probe results by binary: path + size + mtime, so a binary replaced at the same path is asked again. */
 const graphOptions = new Map<string, string>();
 
 async function graphOptionOf(tools: FfmpegTools, signal?: AbortSignal): Promise<string> {
-  const known = graphOptions.get(tools.ffmpeg);
+  const st = await stat(tools.ffmpeg);
+  const key = `${tools.ffmpeg}|${st.size}|${st.mtimeMs}`;
+  const known = graphOptions.get(key);
   if (known) return known;
   const option = await probeGraphOption(tools, signal);
-  graphOptions.set(tools.ffmpeg, option);
+  graphOptions.set(key, option);
   return option;
 }
 

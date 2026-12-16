@@ -140,6 +140,9 @@ describe("videos list", () => {
     expect(videoFileName(c.lib, row.id, s.slug, 1, 3)).toBe("Chương 00001–00003 (2)");
     c.lib.db.run("INSERT INTO videos (story_id, file, from_pos, to_pos, chapters, duration, created_at) VALUES (?, 'Chương 00001–00003 (2)', 1, 3, 3, 60, 1)", row.id);
     expect(videoFileName(c.lib, row.id, s.slug, 1, 3)).toBe("Chương 00001–00003 (3)");
+    // A job between its two renames holds the name through its .part file.
+    writeFileSync(join(c.lib.videoDir(s.slug), "Chương 00001–00003 (3).part.srt"), "x");
+    expect(videoFileName(c.lib, row.id, s.slug, 1, 3)).toBe("Chương 00001–00003 (4)");
   });
 
   test("a hand-deleted file shows as missing and the row can be dropped", async () => {
