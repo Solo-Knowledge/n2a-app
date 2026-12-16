@@ -85,6 +85,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
   const { data: perSource } = useLive(() => api.storiesBySource(), []);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), [], { queue: false });
+  // Both number boxes stay disabled until `d` is here: the effects below would overwrite what was typed earlier.
   const [rate, setRate] = useState("");
   const [keepHours, setKeepHours] = useState("");
   // The latest connection test of each provider in this session: shown on its row, never saved.
@@ -240,8 +241,8 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
               <button className="sm" disabled={!d} onClick={() => d && (setKind("tts"), setEditing({ kind: "tts", id: d.provider }))}>Đổi giọng…</button>
             </Row>
             <Row name="Tốc độ" note="Đổi tốc độ làm audio đã có bị đánh dấu cũ (lệch).">
-              <input className="set-number" aria-label="Tốc độ" value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" />
-              <button className="primary sm" onClick={save}>Lưu</button>
+              <input className="set-number" aria-label="Tốc độ" value={rate} disabled={!d} onChange={(e) => setRate(e.target.value)} inputMode="decimal" />
+              <button className="primary sm" disabled={!d} onClick={save}>Lưu</button>
             </Row>
             <Row name="Tự tạo job cho chương mới">
               <input
@@ -287,8 +288,8 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
               <button className="sm" aria-label="Đổi thư viện" onClick={change}><FolderOpen size={15} />Đổi…</button>
             </Row>
             <Row name="Giữ file tạm (giờ)" note="Giọng đã đọc được giữ lại sau khi render để render lại không phải đọc lại. Tính từ lần cuối chương được dùng đến; 0 là không giữ.">
-              <input className="set-number" aria-label="Giữ file tạm (giờ)" value={keepHours} onChange={(e) => setKeepHours(e.target.value)} inputMode="numeric" />
-              <button className="primary sm" onClick={saveKeepHours}>Lưu</button>
+              <input className="set-number" aria-label="Giữ file tạm (giờ)" value={keepHours} disabled={!d} onChange={(e) => setKeepHours(e.target.value)} inputMode="numeric" />
+              <button className="primary sm" disabled={!d} onClick={saveKeepHours}>Lưu</button>
             </Row>
             <Row
               name="Cache giọng đọc"

@@ -12,8 +12,21 @@ await run("d1-file-tam", async (h) => {
   const id = h.db((d) => d.prepare("SELECT id FROM chapters").get().id);
   ok(h.existsSync(join(h.lib, ".work", String(id))), "badge 'còn ~48 giờ' và .work/<id> còn trên đĩa sau khi render");
 
+  // Slow "settings" answer: what is typed before it arrives must not be overwritten by it.
+  await h.app.evaluate(({ ipcMain }) => {
+    const original = ipcMain._invokeHandlers.get("n2a:invoke");
+    ipcMain.removeHandler("n2a:invoke");
+    ipcMain.handle("n2a:invoke", async (e, name, args) => {
+      if (name === "settings") await new Promise((r) => setTimeout(r, 1000));
+      return original(e, name, args);
+    });
+  });
   await nav(page, "Cài đặt");
   const keep = page.getByLabel("Giữ file tạm (giờ)");
+  const rate = page.getByLabel("Tốc độ", { exact: true });
+  await keep.fill("7"); await rate.fill("1.3");
+  await page.waitForTimeout(1500);
+  ok((await keep.inputValue()) === "7" && (await rate.inputValue()) === "1.3", "cài đặt tải chậm: chữ vừa gõ ở hai ô số không bị ghi đè");
   const save = page.locator("section", { has: keep }).getByRole("button", { name: "Lưu", exact: true });
   for (const bad of ["abc", "", "999", "-1", "1.5"]) {
     await keep.fill(bad); await save.click();
