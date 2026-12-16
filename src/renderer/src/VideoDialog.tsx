@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowUp, Plus, Sparkles, X } from "lucide-react";
+import { ArrowDown, ArrowUp, LoaderCircle, Play, Plus, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { VideoMix } from "../../core/library/video";
 import { api, errorText, useLive } from "./api";
 import { MenuButton } from "./kit";
+import { useSamplePlayer } from "./sample";
 import { Modal, useCloseGuard, useUi } from "./ui";
-import { approxDuration, assetStateLabel, chapterRuns, skippedText, videoButtonLabel } from "./view";
+import { approxDuration, assetHint, assetStateLabel, chapterRuns, skippedText, videoButtonLabel } from "./view";
 
 type Preview = Awaited<ReturnType<typeof api.videoPreview>> & { from: number; to: number };
 type Asset = Awaited<ReturnType<typeof api.listAssets>>[number];
@@ -41,6 +42,12 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
   const [mix, setMix] = useState<VideoMix | null>(null);
   const initial = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [makingAudio, setMakingAudio] = useState(false);
+  const [listening, setListening] = useState(false);
+  const player = useSamplePlayer();
+  const requestId = useRef(crypto.randomUUID());
+  const listenTurn = useRef(0);
+  const listenLive = useRef(false);
   const { data: assets, reload: reloadAssets } = useLive(() => api.listAssets(), [], { keep: true });
 
   const f = Number(from);
@@ -87,6 +94,23 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, f, t, rangeOk]);
 
+  // What is heard must match the sliders and the range: any change, or closing, stops it and cancels the request.
+  const stopListening = () => {
+    listenTurn.current++;
+    player.stop();
+    setListening(false);
+    if (listenLive.current) {
+      listenLive.current = false;
+      void api.cancelAi(requestId.current);
+    }
+  };
+  const stopRef = useRef(stopListening);
+  stopRef.current = stopListening;
+  useEffect(() => {
+    stopRef.current();
+  }, [mix, f, t, slug]);
+  useEffect(() => () => stopRef.current(), []);
+
   const dirty = initial.current !== null && JSON.stringify({ from, to, mix }) !== initial.current;
   const guard = useCloseGuard(dirty, "Đóng hộp Tạo video? Lựa chọn chưa được lưu.");
   const close = () => guard(onClose);
@@ -106,13 +130,20 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
     }
   };
   const makeAudio = async () => {
-    if (!preview) return;
+    if (!preview || makingAudio) return;
+    setMakingAudio(true);
     try {
       const r = await api.createJob(slug, preview.needAudio.map((c) => c.id));
       const sk = skippedText(r.skipped);
       notify(`Đã tạo job #${r.jobId} cho ${r.chapters.length} chương.${sk ? ` ${sk}` : ""}`, sk ? "warn" : "ok");
+      // Reload the preview before unlocking the button, so a second click cannot see the old "needAudio" list.
+      const n = ++seq.current;
+      const p = await api.videoPreview(slug, f, t);
+      if (n === seq.current) setPreview({ ...p, from: f, to: t });
     } catch (e) {
       notify(errorText(e), "error");
+    } finally {
+      setMakingAudio(false);
     }
   };
   const create = async () => {
@@ -128,6 +159,28 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
       setBusy(false);
     }
   };
+
+  const listen = async () => {
+    if (!mix || listening || player.playing) return stopListening();
+    const mine = ++listenTurn.current;
+    setListening(true);
+    listenLive.current = true;
+    try {
+      const r = await api.previewMix(requestId.current, slug, { from: f, to: t, mix });
+      if (listenTurn.current === mine) {
+        listenLive.current = false;
+        await player.play("mix", r.dataUrl);
+      }
+    } catch (e) {
+      if (listenTurn.current === mine) notify(errorText(e), "error");
+    } finally {
+      if (listenTurn.current === mine) {
+        listenLive.current = false;
+        setListening(false);
+      }
+    }
+  };
+  const canListen = rangeOk && !!preview && preview.from === f && preview.to === t && preview.ready.length > 0 && !!mix && allReady;
 
   const canCreate =
     !busy && rangeOk && !!preview && preview.from === f && preview.to === t && !!mix && preview.needAudio.length === 0 && preview.ready.length > 0 && mix.videos.length > 0 && allReady;
@@ -157,6 +210,7 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
         <div className="actions start">
           <MenuButton
             label="Từ kho"
+            disabled={!mix}
             items={
               ready.length === 0
                 ? [{ label: "Kho chưa có tài nguyên sẵn sàng", disabled: true, onClick: () => {} }]
@@ -188,7 +242,7 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
                   {preview.needAudio.length} chương chưa có audio khớp: {chapterRuns(preview.needAudio.map((c) => c.position))}
                   {` (${[...new Set(preview.needAudio.map((c) => c.reason))].join(", ")})`}
                 </span>
-                <button type="button" className="sm" onClick={() => void makeAudio()}><Sparkles size={13} />Tạo audio {preview.needAudio.length} chương</button>
+                <button type="button" className="sm" disabled={makingAudio} onClick={() => void makeAudio()}><Sparkles size={13} />Tạo audio {preview.needAudio.length} chương</button>
               </div>
             )}
             {preview.skipped.length > 0 && (
@@ -204,7 +258,7 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
         {layer("video", "Hình (video nguồn)")}
         {mix && mix.videos.length === 0 && <p className="muted">Cần ít nhất một video nguồn.</p>}
         {layer("sound", "Nền (âm thanh nền)")}
-        {mix && !allReady && <p className="muted">Đang chờ tài nguyên chuẩn hoá xong.</p>}
+        {mix && assets && assetHint(chosen, assets) && <p className="muted">{assetHint(chosen, assets)}</p>}
         {mix &&
           VOLUMES.map((v) => (
             <label key={v.key} className="field">
@@ -214,6 +268,16 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
           ))}
       </div>
       <div className="actions">
+        <button
+          type="button"
+          disabled={player.playing ? false : !canListen || listening}
+          title="Nghe 30 giây đầu của chương đầu tiên trong khoảng, với âm lượng đang chọn"
+          onClick={() => void listen()}
+        >
+          {listening ? <LoaderCircle size={14} className="spin" /> : player.playing ? <Square size={14} /> : <Play size={14} />}
+          {player.playing ? "Dừng" : "Nghe thử 30 giây"}
+        </button>
+        <span className="grow" />
         <button type="button" className="ghost" onClick={close}>Huỷ</button>
         <button type="button" className="primary" disabled={!canCreate} onClick={() => void create()}>{videoButtonLabel(preview?.skipped.length ?? 0)}</button>
       </div>

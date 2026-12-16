@@ -548,3 +548,13 @@ export function approxDuration(s: number): string {
   if (h === 0) return `≈ ${m} phút`;
   return m === 0 ? `≈ ${h} giờ` : `≈ ${h} giờ ${m} phút`;
 }
+
+/** Why the chosen assets of the video dialog are not all usable yet (deleted, then failed, then still preparing); null when all are ready. */
+export function assetHint(chosen: number[], assets: { id: number; state: string }[]): string | null {
+  const byId = new Map(assets.map((a) => [a.id, a.state]));
+  const states = chosen.map((id) => byId.get(id));
+  if (states.some((s) => s === undefined)) return "Có tài nguyên đã bị xoá khỏi kho. Bỏ nó khỏi danh sách.";
+  if (states.some((s) => s === "loi")) return "Có tài nguyên bị lỗi. Bỏ nó khỏi danh sách hoặc thử lại trong tab Tài nguyên.";
+  if (states.some((s) => s !== "san-sang")) return "Đang chờ tài nguyên chuẩn hoá xong.";
+  return null;
+}

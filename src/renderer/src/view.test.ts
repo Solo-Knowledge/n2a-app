@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { skippedText,
+import { assetHint,
+  skippedText,
   chapterRuns,
   videoButtonLabel,
   videoProgressLabel,
@@ -542,4 +543,14 @@ test("approxDuration", () => {
   expect(approxDuration(7200)).toBe("≈ 2 giờ");
   expect(approxDuration(185)).toBe("≈ 3 phút");
   expect(approxDuration(20)).toBe("≈ 1 phút");
+});
+
+describe("assetHint", () => {
+  const a = [{ id: 1, state: "san-sang" }, { id: 2, state: "dang-xu-ly" }, { id: 3, state: "loi" }];
+  test("says what blocks the video, deleted first, then failed, then waiting", () => {
+    expect(assetHint([1], a)).toBeNull();
+    expect(assetHint([1, 2], a)).toBe("Đang chờ tài nguyên chuẩn hoá xong.");
+    expect(assetHint([2, 3], a)).toBe("Có tài nguyên bị lỗi. Bỏ nó khỏi danh sách hoặc thử lại trong tab Tài nguyên.");
+    expect(assetHint([2, 9], a)).toBe("Có tài nguyên đã bị xoá khỏi kho. Bỏ nó khỏi danh sách.");
+  });
 });
