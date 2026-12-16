@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { type FfmpegTools, resolveFfmpeg } from "./ffmpeg";
 import { makeMedia } from "./test-media";
 import { chapterSpans, ffmetadata } from "./timeline";
-import { audioGraph, CHAPTER_GAP_MS, loopList, normalizeSound, normalizeVideo, renderVideo } from "./video";
+import { audioGraph, CHAPTER_GAP_MS, loopList, normalizeSound, normalizeVideo, OUT_AAC_ARGS, renderVideo } from "./video";
 
 let tools: FfmpegTools;
 let dir: string;
@@ -150,27 +150,40 @@ test("abort removes the output", async () => {
   expect(existsSync(output)).toBe(false);
 });
 
-test.skipIf(!process.env.N2A_PERF)("perf: one hour of 60 chapters", async () => {
+test("the mix is encoded with the fast AAC coder", () => {
+  expect(OUT_AAC_ARGS.join(" ")).toBe("-c:a aac -aac_coder fast -b:a 160k -ar 48000 -ac 2");
+});
+
+test.skipIf(!process.env.N2A_PERF)("perf: 4 hours, 20 chapters, 2 videos, 1 sound", async () => {
   const root = dir;
   const work = join(root, "work");
   mkdirSync(work);
-  await makeMedia(tools, join(work, "base.mp3"), { seconds: 60, video: false });
+  await makeMedia(tools, join(work, "base.mp3"), { seconds: 720, video: false });
   const names: string[] = [];
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 20; i++) {
     const n = `c${i}.mp3`;
-    writeFileSync(join(work, n), execFileSync("cat", [join(work, "base.mp3")]));
+    copyFileSync(join(work, "base.mp3"), join(work, n));
     names.push(n);
   }
-  const src = join(root, "v-src.mp4");
-  await makeMedia(tools, src, { seconds: 10 });
-  const v = join(root, "v.mp4");
-  const vd = (await normalizeVideo(tools, { input: src, output: v })).durationS;
-  const { spans, totalMs } = chapterSpans(names.map((_, i) => ({ title: `C${i}`, durationMs: 60000 })));
+  const videos: { path: string; durationS: number }[] = [];
+  for (let i = 0; i < 2; i++) {
+    const src = join(root, `v-src${i}.mp4`);
+    await makeMedia(tools, src, { seconds: 60, tone: 440 + i * 100 });
+    const v = join(root, `v${i}.mp4`);
+    videos.push({ path: v, durationS: (await normalizeVideo(tools, { input: src, output: v })).durationS });
+  }
+  const sndSrc = join(root, "s-src.wav");
+  await makeMedia(tools, sndSrc, { seconds: 120, video: false });
+  const snd = join(root, "s.m4a");
+  const sounds = [{ path: snd, durationS: (await normalizeSound(tools, { input: sndSrc, output: snd })).durationS }];
+  const { spans, totalMs } = chapterSpans(names.map((_, i) => ({ title: `C${i}`, durationMs: 720000 })));
   const t0 = Date.now();
   await renderVideo(
     tools,
-    { workDir: work, chapters: names.map((file) => ({ file, durationMs: 60000 })), videos: [{ path: v, durationS: vd }], sounds: [], volume: vol, ffmeta: ffmetadata(spans), totalMs, output: join(work, "out.mp4") },
+    { workDir: work, chapters: names.map((file) => ({ file, durationMs: 720000 })), videos, sounds, volume: vol, ffmeta: ffmetadata(spans), totalMs, output: join(work, "out.mp4") },
     {},
   );
-  console.log(`perf: 1h video rendered in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-}, 600000);
+  const seconds = (Date.now() - t0) / 1000;
+  console.log(`perf: 4h video rendered in ${seconds.toFixed(1)} s`);
+  expect(seconds).toBeLessThanOrEqual(300);
+}, 1_200_000);

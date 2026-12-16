@@ -13,6 +13,13 @@ export const VIDEO_PRESET = "veryfast";
 export const MIX_RATE = 48000;
 export const ASSET_AUDIO_KBPS = 128;
 export const OUT_AUDIO_KBPS = 160;
+/**
+ * AAC encoding takes nearly all of a render (the video stream is copied), and the `fast` coder is
+ * almost twice as quick as the default at the same bitrate.
+ */
+export const OUT_AAC_ARGS: readonly string[] = [
+  "-c:a", "aac", "-aac_coder", "fast", "-b:a", `${OUT_AUDIO_KBPS}k`, "-ar", String(MIX_RATE), "-ac", "2",
+];
 export const ASSET_MIN_S = 2;
 export const CHAPTER_GAP_MS = 1500;
 export const DURATION_TOLERANCE_S = 0.5;
@@ -276,7 +283,7 @@ export async function renderVideo(
   args.push(
     graphOption, "graph.txt",
     "-map", "0:v", "-map", "[mix]", "-c:v", "copy",
-    "-c:a", "aac", "-b:a", `${OUT_AUDIO_KBPS}k`, "-ar", String(MIX_RATE), "-ac", "2",
+    ...OUT_AAC_ARGS,
     "-map_chapters", String(metaIndex), "-map_metadata", "-1",
     "-t", totalS.toFixed(3), "-f", "mp4",
     "-progress", "pipe:1", "-nostats", input.output,
