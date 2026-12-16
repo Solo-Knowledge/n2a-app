@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { addAssets, applySettingsImport, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addAssets, applySettingsImport, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -167,7 +167,7 @@ async function withTempText<T>(text: string, fn: (path: string) => Promise<T>): 
 export function makeApi(c: Controller) {
   const lib = () => c.requireLibrary();
 
-  /** Long AI calls, by the id the renderer chose, so `cancelAi(id)` can stop them. */
+  /** Long AI calls and video listen-tests (previewMix), by the id the renderer chose, so `cancelAi(id)` can stop them. */
   const aborts = new Map<string, AbortController>();
   const withAbort = async <T>(requestId: unknown, fn: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const id = str(requestId, "Yêu cầu");
@@ -399,7 +399,7 @@ export function makeApi(c: Controller) {
         }
         return { images, warning: warnings[0] ?? null };
       }),
-    /** Aborts a running summarizeStory / generateCovers. An unknown id (already finished) is ignored. */
+    /** Aborts a running summarizeStory / generateCovers / previewMix. An unknown id (already finished) is ignored. */
     cancelAi: (requestId: unknown) => {
       aborts.get(str(requestId, "Yêu cầu"))?.abort();
       return null;
@@ -452,6 +452,16 @@ export function makeApi(c: Controller) {
 
     // ---- composed videos (phase 7a) ----
     videoPreview: (slug: unknown, from: unknown, to: unknown) => videoPreview(lib(), str(slug, "Truyện"), int(from, "Chương đầu"), int(to, "Chương cuối")),
+    /** 30 s listen-before-you-make; cancelled with cancelAi(requestId). Changes nothing. */
+    previewMix: (requestId: unknown, slug: unknown, o: any) =>
+      withAbort(requestId, async (signal) => {
+        if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu nghe thử không hợp lệ.");
+        const getTools = c.deps.libraryOptions().tools;
+        if (!getTools) throw new ProcessingError("Chưa cấu hình ffmpeg.");
+        const tools = await getTools();
+        const r = await previewMix(lib(), str(slug, "Truyện"), { from: int(o.from, "Chương đầu"), to: int(o.to, "Chương cuối"), mix: videoMix(o.mix) }, { tools, signal });
+        return { dataUrl: `data:audio/mpeg;base64,${r.data.toString("base64")}`, position: r.position, title: r.title };
+      }),
     createVideoJob: (slug: unknown, o: any) => {
       if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu tạo video không hợp lệ.");
       return createVideoJob(lib(), str(slug, "Truyện"), { from: int(o.from, "Chương đầu"), to: int(o.to, "Chương cuối"), mix: videoMix(o.mix) });
