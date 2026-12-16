@@ -12,8 +12,8 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 7a (video ghép: đã làm xong, chờ review); 6b đã làm xong, chờ review và kiểm `test:network` tay |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14) |
+| **Giai đoạn đang làm** | 7b (nghe thử 30 giây, đo và kiểm trên Windows thật): làm xong phần code, chờ kiểm trên Windows. Còn mở: `npm run test:network` tay cho 6b |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Không có |
@@ -113,9 +113,9 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 5 | Audio theo chương | ✅ Xong (PR #18) |
 | 6a | Discover + nguồn webnovel.vn: đưa truyện vào thư viện | ✅ Xong (2026-12-14) |
 | — | Làm lại giao diện: trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt | ✅ Xong (PR #19, 2026-12-14) |
-| 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ✅ Làm xong (2026-12-14), chờ review |
-| 7a | Video ghép: kho tài nguyên, hộp "Tạo video", job video, danh sách video đã tạo | ✅ Làm xong (2026-12-14), chờ review |
-| 7b | Video ghép: nghe thử 30 giây, đo và kiểm trên Windows thật | ⬜ |
+| 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ✅ Xong (PR #20, 2026-12-15) |
+| 7a | Video ghép: kho tài nguyên, hộp "Tạo video", job video, danh sách video đã tạo | ✅ Xong (PR #21, 2026-12-16) |
+| 7b | Video ghép: nghe thử 30 giây, đo và kiểm trên Windows thật | Làm xong phần code, chờ kiểm trên Windows |
 
 **Thứ tự:**
 - Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng (đã xong 4 và 3c').
@@ -183,16 +183,16 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md) ·
 - [x] Sửa sau rà soát cuối (`088ce76`) và test CI Windows (`ef314c0`) (2026-12-14)
 
 ### Giai đoạn 6b — Giữ truyện khớp với nguồn
-Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-design.md) · [plan](superpowers/plans/2026-12-14-giai-doan-6b-dong-bo-nguon.md) · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Phụ thuộc: 6a
+Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-design.md) · plan đã xoá sau PR #20 (xem lịch sử git) · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Phụ thuộc: 6a
 - [x] Viết spec và plan (2026-12-14)
-- [x] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N mới", thông báo, tuỳ chọn "tự tạo audio chương mới"; chương trước bị khoá nay miễn phí thì tải (2026-12-14, [plan](superpowers/plans/2026-12-14-giai-doan-6b-dong-bo-nguon.md))
+- [x] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N mới", thông báo, tuỳ chọn "tự tạo audio chương mới"; chương trước bị khoá nay miễn phí thì tải (2026-12-14, plan đã xoá sau PR #20, xem lịch sử git)
 - [x] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay" và nhãn "Khác nguồn"; nguồn đổi thứ tự) (2026-12-14)
 - [x] Trạng thái chương: không còn ở nguồn (2026-12-14)
 - [x] E2e `scripts/e2e/flows/source-check.mjs` (2026-12-14)
 - [ ] Chạy tay `npm run test:network` (gọi webnovel.vn thật) và ghi kết quả vào mô tả PR
 
 ### Giai đoạn 7 — Video ghép
-Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · [plan 7a](superpowers/plans/2026-12-14-giai-doan-7a-video-ghep.md) · [plan 7b](superpowers/plans/2026-12-16-giai-doan-7b-nghe-thu-va-do-that.md) · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Chia 7a (làm trọn đường tạo video) và 7b (nghe thử 30 giây, đo và kiểm trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện.
+Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · plan 7a đã xoá sau PR #21 (xem lịch sử git) · [plan 7b](superpowers/plans/2026-12-16-giai-doan-7b-nghe-thu-va-do-that.md) · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Chia 7a (làm trọn đường tạo video) và 7b (nghe thử 30 giây, đo và kiểm trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện.
 - [x] Viết spec và plan 7a (2026-12-14)
 
 **7a:**
@@ -206,8 +206,9 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 - [x] E2e `scripts/e2e/flows/video.mjs` (2026-12-14)
 
 **7b:**
-- [ ] Nghe thử 30 giây trong hộp "Tạo video"
-- [ ] Kiểm hiệu năng (video 4 giờ tạo trong vài phút) trên Windows thật, ghi thời gian vào đây
+- [x] Nghe thử 30 giây trong hộp "Tạo video": `previewMix` / `renderMixPreview`, nút "Nghe thử 30 giây" (2026-12-16)
+- [x] Tăng tốc mã hoá tiếng: AAC `-aac_coder fast` (`OUT_AAC_ARGS`). Kịch bản 4 giờ (20 chương, 2 video nguồn, 1 âm thanh nền), đo theo máy: WSL 16 luồng, 215,8 s xuống 110,8 s; runner CI (2 lõi, Linux), 732,0 s. **Chưa đạt mục tiêu 5 phút trên máy ít lõi**; số trên Windows thật chưa có (2026-12-16)
+- [ ] Kiểm hiệu năng trên Windows thật (đạt khi ≤ 5 phút), ghi thời gian và CPU vào đây. Nếu không đạt: chia phần tiếng thành nhiều đoạn mã hoá song song rồi ghép (cần plan riêng)
 - [ ] Tua và nhảy mốc chương trên VLC, MPC-HC; nghe ở chỗ nối và chỗ quay vòng
 
 ### Sau này
@@ -248,6 +249,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-14 | Làm lại giao diện ngoài kế hoạch (trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt), merge cùng 6a trong PR #19. Bắt đầu spec 6b |
 | 2026-12-14 | Chia giai đoạn 7 thành 7a (làm trọn đường tạo video) và 7b (nghe thử, đo trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện |
 | 2026-12-14 | Xong 7a: kho tài nguyên, hộp "Tạo video", job video trong hàng chờ, danh sách video đã tạo, schema 12 |
+| 2026-12-16 | 6b (PR #20) và 7a (PR #21) đã merge. 7b làm xong phần code (nghe thử 30 giây, AAC `fast`); chờ kiểm tốc độ và VLC/MPC-HC trên Windows, chưa khẳng định đạt mục tiêu 5 phút |
 
 ## 7. Tài liệu
 
