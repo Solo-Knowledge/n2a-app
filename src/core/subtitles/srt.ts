@@ -108,3 +108,33 @@ export function formatSrt(cues: Cue[]): string {
   );
   return (blocks.join("\r\n\r\n") + "\r\n").normalize("NFC");
 }
+
+function parseTimestamp(t: string): number {
+  const m = /^(\d+):(\d{2}):(\d{2})[,.](\d{1,3})$/.exec(t.trim());
+  if (!m) throw new Error(`Mốc thời gian .srt không hợp lệ: ${t}`);
+  return ((Number(m[1]) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number(m[4].padEnd(3, "0"));
+}
+
+/** Reads what `formatSrt` writes; accepts CRLF/LF and a BOM. */
+export function parseSrt(text: string): Cue[] {
+  const blocks = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split(/\n{2,}/u);
+  const cues: Cue[] = [];
+  for (const block of blocks) {
+    const lines = block.split("\n").filter((l, i, a) => l !== "" || i < a.length - 1);
+    while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+    if (lines.length === 0) continue;
+    const at = lines.findIndex((l) => l.includes("-->"));
+    if (at < 0) throw new Error(`Khối .srt không có mốc thời gian: ${block}`);
+    const [a, b] = lines[at].split("-->");
+    cues.push({ startMs: parseTimestamp(a), endMs: parseTimestamp(b), lines: lines.slice(at + 1) });
+  }
+  return cues;
+}
+
+/** Joins several .srt files: each part's marks are shifted by its offset, then numbered from 1. */
+export function concatSrt(parts: { srt: string; offsetMs: number }[]): string {
+  const cues = parts.flatMap((p) =>
+    parseSrt(p.srt).map((c) => ({ ...c, startMs: c.startMs + p.offsetMs, endMs: c.endMs + p.offsetMs })),
+  );
+  return formatSrt(cues);
+}

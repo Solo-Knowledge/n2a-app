@@ -195,6 +195,14 @@ const controller = new Controller({
       const r = await dialog.showOpenDialog({ title: "Chọn ảnh", properties: ["openFile"], filters: [{ name: "Ảnh", extensions: ["jpg", "jpeg", "png", "gif"] }] });
       return r.canceled ? null : (r.filePaths[0] ?? null);
     },
+    pickVideoFiles: async () => {
+      const r = await dialog.showOpenDialog({ title: "Chọn video nguồn", properties: ["openFile", "multiSelections"], filters: [{ name: "Video", extensions: ["mp4", "mkv", "mov", "webm", "avi", "m4v"] }] });
+      return r.canceled ? null : r.filePaths;
+    },
+    pickSoundFiles: async () => {
+      const r = await dialog.showOpenDialog({ title: "Chọn âm thanh nền", properties: ["openFile", "multiSelections"], filters: [{ name: "Âm thanh", extensions: ["mp3", "m4a", "wav", "ogg", "flac", "opus", "aac"] }] });
+      return r.canceled ? null : r.filePaths;
+    },
     pickSettingsFile: async () => {
       const r = await dialog.showOpenDialog({ title: "Chọn file cài đặt", properties: ["openFile"], filters: [{ name: "Cài đặt n2a", extensions: ["json"] }] });
       return r.canceled ? null : (r.filePaths[0] ?? null);

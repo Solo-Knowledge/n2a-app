@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { Library, openLibrary, readConfiguredLibrary, runQueue } from "../core/library/index";
+import { Library, openLibrary, type QueueEvent, readConfiguredLibrary, runQueue } from "../core/library/index";
+import { makeMedia } from "../core/media/test-media";
 import { FONT, getTools, chapterText } from "../core/library/test-helpers";
 import { PermanentProviderError, type TTSProvider } from "../core/providers/base";
 import { readCustomProvider } from "../core/providers/config";
@@ -41,16 +42,17 @@ let imageGate: Promise<void> = Promise.resolve();
 let settingsOpen: string | null;
 let settingsSave: string | null;
 let savedName: string | null;
+let videoPick: string[] | null;
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
-function inProcessWorker(libPath: string): WorkerHandle {
+function inProcessWorker(libPath: string, onEvent?: (e: QueueEvent) => void): WorkerHandle {
   launches++;
   launchedPaths.push(libPath);
   const ac = new AbortController();
   const lib: Library = openLibrary(libPath, { processName: "app" });
   const exited = (async () => {
     try {
-      await runQueue(lib, { provider: new FakeProvider(), tools: await getTools(), signal: ac.signal, pollMs: 50, convert: { backoffMs: 0, sleep: async () => {} } });
+      await runQueue(lib, { provider: new FakeProvider(), tools: await getTools(), signal: ac.signal, pollMs: 50, onEvent, convert: { backoffMs: 0, sleep: async () => {} } });
     } finally {
       lib.close();
     }
@@ -73,6 +75,7 @@ beforeEach(async () => {
   settingsOpen = null;
   settingsSave = null;
   savedName = null;
+  videoPick = null;
   fakeImage = new FakeImageGenerator();
   imageNote = null;
   fakeText = new FakeTextGenerator();
@@ -100,12 +103,14 @@ beforeEach(async () => {
       // a test may hold the image call open with `imageGate`
       imageProvider: () => new FakeImageProvider({ images: async (n) => (await imageGate, Array.from({ length: n }, () => solidPng(16, 9))) }),
     }),
-    launchWorker: (p) => inProcessWorker(p),
+    launchWorker: (p, onEvent) => inProcessWorker(p, onEvent),
     emit: (e) => events.push(e),
     dialogs: {
       pickFolder: async () => null,
       pickTextFiles: async () => null,
       pickImage: async () => null,
+      pickVideoFiles: async () => videoPick,
+      pickSoundFiles: async () => null,
       pickSettingsFile: async () => settingsOpen,
       saveSettingsFile: async (name) => {
         savedName = name;
@@ -1629,4 +1634,126 @@ describe("discover", () => {
       expect(r.ok, `${name} ${JSON.stringify(args)}`).toBe(false);
     }
   });
+});
+
+describe("assets", () => {
+  async function ready() {
+    await ctl.start();
+    await call("chooseLibrary", join(dir, "lib"));
+  }
+  const until = async (f: () => boolean) => {
+    for (let i = 0; i < 300 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(f()).toBe(true);
+  };
+
+  test("addAssets picks files in main, normalizes them in the background and pushes assets events", async () => {
+    await ready();
+    const src = join(dir, "clip.mp4");
+    await makeMedia(await getTools(), src, { seconds: 2 });
+    expect(await call("addAssets", "video")).toEqual([]); // cancelled
+    videoPick = [src];
+    const added = await call("addAssets", "video");
+    expect(added).toHaveLength(1);
+    await until(() => events.some((e) => e.type === "assets" && e.event.event === "asset-done"));
+    const list = await call("listAssets");
+    expect(list[0].state).toBe("san-sang");
+    await expect(call("addAssets", "bogus")).rejects.toThrow();
+  });
+
+  test("chooseLibrary resets a row left dang-xu-ly and removes its .part", async () => {
+    await ready();
+    const lib = (ctl as any).library as Library;
+    const src = join(dir, "clip.mp4");
+    await makeMedia(await getTools(), src, { seconds: 2 });
+    videoPick = [src];
+    const [a] = await call("addAssets", "video");
+    await until(() => events.some((e) => e.type === "assets" && e.event.event === "asset-done"));
+    const part = join(lib.root, "_assets", "video", `${a.id}.part.mp4`);
+    lib.db.run("UPDATE assets SET state = 'dang-xu-ly' WHERE id = ?", a.id);
+    writeFileSync(part, "half");
+    await call("chooseLibrary", lib.root); // re-pick the open one
+    const now = (ctl as any).library as Library;
+    expect(existsSync(part)).toBe(false);
+    expect(["cho", "dang-xu-ly", "san-sang"]).toContain(now.db.get("SELECT state FROM assets WHERE id = ?", a.id)!.state);
+    expect(now.db.get("SELECT state FROM assets WHERE id = ?", a.id)!.state).not.toBe("dang-xu-ly");
+  });
+
+  test("closing the library aborts asset prep and awaits it", async () => {
+    await ready();
+    const lib = (ctl as any).library as Library;
+    const assets = await import("../core/library/assets");
+    let signal: AbortSignal | undefined;
+    let settled = false;
+    const spy = vi.spyOn(assets, "runAssetPrep").mockImplementation(async (_l, o) => {
+      signal = o.signal;
+      await new Promise<void>((r) => o.signal?.addEventListener("abort", () => r()));
+      await new Promise((r) => setTimeout(r, 100));
+      settled = true;
+    });
+    try {
+      ctl.scheduleAssetPrep(lib);
+      await until(() => signal !== undefined);
+      expect(signal!.aborted).toBe(false);
+      await ctl.stopAssetPrep();
+      expect(signal!.aborted).toBe(true);
+      expect(settled).toBe(true);
+      expect((ctl as any).assetPrep).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("video", () => {
+  const until = async (f: () => boolean, tries = 600) => {
+    for (let i = 0; i < tries && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(f()).toBe(true);
+  };
+  const queue = () => events.filter((e) => e.type === "queue").map((e) => (e as Extract<AppEvent, { type: "queue" }>).event);
+
+  test("createVideoJob through the API runs in the queue, ends with video-done and listVideos has the row", async () => {
+    await ctl.start();
+    await call("chooseLibrary", join(dir, "lib"));
+    await call("setAutoJob", false);
+    await call("addStory", { name: "Truyện A" });
+    await call("addChapters", "truyen-a", await files("1.txt", "2.txt"));
+    await call("createMissingJob", "truyen-a");
+    await ctl.tick();
+    await until(() => queue().some((e) => e.event === "stopped"));
+    while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
+    const src = join(dir, "nen.mp4");
+    await makeMedia(await getTools(), src, { seconds: 2 });
+    videoPick = [src];
+    const [asset] = await call("addAssets", "video");
+    await until(() => events.some((e) => e.type === "assets" && e.event.event === "asset-done"));
+
+    events.length = 0;
+    const p = await call("videoPreview", "truyen-a", 1, 2);
+    expect(p.ready.map((c: any) => c.position)).toEqual([1, 2]);
+    expect(p.needAudio).toEqual([]);
+    expect(await call("listVideos", "truyen-a")).toEqual([]);
+    // Reads: no "changed" (the Tạo video dialog reloads its preview on "changed", which would loop).
+    expect(events.filter((e) => e.type === "changed")).toEqual([]);
+    const mix = { ...p.mix, videos: [asset.id] };
+    expect((await ctl.invoke("createVideoJob", ["truyen-a", { from: 1, to: 2, mix: { ...mix, voice: "a" } }])).ok).toBe(false);
+    expect((await ctl.invoke("createVideoJob", ["truyen-a", 1])).ok).toBe(false);
+    const { jobId } = await call("createVideoJob", "truyen-a", { from: 1, to: 2, mix });
+    expect((await call("videoPreview", "truyen-a", 1, 2)).sameRangeJob).toBe(jobId);
+    await ctl.tick();
+    await until(() => queue().some((e) => e.event === "video-done"));
+    expect(queue()).toContainEqual({ event: "video-done", jobId, file: "Chương 00001–00002.mp4" });
+    while (ctl.workerRunning) await new Promise((r) => setTimeout(r, 50));
+
+    const list = await call("listVideos", "truyen-a");
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ file: "Chương 00001–00002", fromPos: 1, toPos: 2, chapters: 2, missing: false });
+    const detail = await call("jobItems", jobId, "all", 1, 50);
+    expect(detail.video).toMatchObject({ file: "Chương 00001–00002", mix: { videos: [{ id: asset.id, name: "nen" }], sounds: [], voice: 100 } });
+    expect((await ctl.invoke("dropVideo", [list[0].id])).ok).toBe(false); // the file is still there
+
+    const folder = await call("openVideoFolder", "truyen-a");
+    expect(opened).toEqual([join(dir, "lib", "truyen-a", "video")]);
+    expect(folder).toBe(opened[0]);
+    expect((await ctl.invoke("openVideoFolder", ["khong-co"])).ok).toBe(false);
+  }, 120_000);
 });

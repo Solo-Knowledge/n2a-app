@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { applySettingsImport, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addAssets, applySettingsImport, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -109,6 +109,17 @@ const ints = (v: unknown, what: string): number[] => {
 const oneOf = <T extends string>(v: unknown, values: readonly T[]): T => {
   if (!values.includes(v as T)) throw new InputError("Bộ lọc không hợp lệ.");
   return v as T;
+};
+const videoMix = (v: unknown): VideoMix => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new InputError("Bản trộn không hợp lệ.");
+  const m = v as Record<string, unknown>;
+  return {
+    videos: ints(m.videos, "Video nguồn"),
+    sounds: ints(m.sounds, "Âm thanh nền"),
+    voice: int(m.voice, "Âm lượng"),
+    sound: int(m.sound, "Âm lượng"),
+    original: int(m.original, "Âm lượng"),
+  };
 };
 const chapterFilter = (v: unknown): ChapterFilter => oneOf(v, ["all", "todo", "ok", "attn", "locked"] as const);
 /** The id a provider being tried before it is saved goes by. */
@@ -256,6 +267,26 @@ export function makeApi(c: Controller) {
     pickLibraryFolder: () => c.deps.dialogs.pickFolder(),
     pickTextFiles: () => c.deps.dialogs.pickTextFiles(),
     pickImage: () => c.deps.dialogs.pickImage(),
+
+    // ---- assets (source videos, background sounds) ----
+    listAssets: () => listAssets(lib()),
+    /** The user picks the files in a dialog (main); they are copied and normalized in the background. [] = cancelled. */
+    async addAssets(kind: unknown) {
+      if (kind !== "video" && kind !== "sound") throw new InputError("Loại tài nguyên không hợp lệ.");
+      const l = lib();
+      const paths = await (kind === "video" ? c.deps.dialogs.pickVideoFiles() : c.deps.dialogs.pickSoundFiles());
+      if (!paths || paths.length === 0) return [];
+      const added = addAssets(l, kind, paths);
+      c.scheduleAssetPrep(l);
+      return added;
+    },
+    renameAsset: (id: unknown, name: unknown) => renameAsset(lib(), int(id, "Tài nguyên"), str(name, "Tên")),
+    removeAsset: (id: unknown) => removeAsset(lib(), int(id, "Tài nguyên")),
+    retryAsset(id: unknown) {
+      const l = lib();
+      retryAsset(l, int(id, "Tài nguyên"));
+      c.scheduleAssetPrep(l);
+    },
 
     // ---- library & stories ----
     async overview() {
@@ -414,6 +445,22 @@ export function makeApi(c: Controller) {
     /** Opens the story's out/ folder (created if missing) in the system file manager; returns its path. */
     async openStoryFolder(slug: unknown) {
       const dir = await lib().ensureOutDir(str(slug, "Truyện"));
+      const err = await c.deps.dialogs.openFolder(dir);
+      if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
+      return dir;
+    },
+
+    // ---- composed videos (phase 7a) ----
+    videoPreview: (slug: unknown, from: unknown, to: unknown) => videoPreview(lib(), str(slug, "Truyện"), int(from, "Chương đầu"), int(to, "Chương cuối")),
+    createVideoJob: (slug: unknown, o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu tạo video không hợp lệ.");
+      return createVideoJob(lib(), str(slug, "Truyện"), { from: int(o.from, "Chương đầu"), to: int(o.to, "Chương cuối"), mix: videoMix(o.mix) });
+    },
+    listVideos: (slug: unknown) => listVideos(lib(), str(slug, "Truyện")),
+    dropVideo: (id: unknown) => dropVideo(lib(), int(id, "Video")),
+    /** Opens the story's video/ folder (created if missing) in the system file manager; returns its path. */
+    async openVideoFolder(slug: unknown) {
+      const dir = await lib().ensureVideoDir(str(slug, "Truyện"));
       const err = await c.deps.dialogs.openFolder(dir);
       if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
       return dir;

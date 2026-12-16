@@ -13,6 +13,7 @@ export function jobGroup(status: string): Exclude<JobFilter, "all"> | null {
 
 /** `count` chapters, their lowest and highest position, and how many stories they come from. */
 export function jobScope(j: { kind: string; count: number; minPos: number | null; maxPos: number | null; stories: number }): string {
+  if (j.kind === "video") return j.minPos !== null && j.maxPos !== null ? `Video · chương ${j.minPos}–${j.maxPos}` : "Video";
   if (j.kind === "auto") return `${j.count} chương mới · tự động`;
   if (j.stories === 1 && j.minPos !== null && j.maxPos !== null) {
     if (j.count === 1) return `ch. ${j.minPos}`;

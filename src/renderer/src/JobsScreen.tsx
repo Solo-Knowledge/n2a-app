@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { FilterTabs, PageHead, Pager, SegmentBar, StatusDot } from "./kit";
 import { Empty, fmtTime, ITEM_STATUS, JOB_STATUS, Progress, useUi } from "./ui";
-import { type DotTone, jobCounts, sourceWorkText, storiesLabel, skippedText } from "./view";
+import { type DotTone, jobCounts, sourceWorkText, storiesLabel, skippedText, formatDuration, videoProgressLabel } from "./view";
 
 type JobFilter = "active" | "done" | "failed" | "all";
 type ItemFilter = "all" | "failed" | "open";
@@ -34,14 +34,18 @@ function JobDetail({ id, close, open }: { id: number; close: () => void; open: (
   const finished = !["cho", "dang-chay", "tam-dung"].includes(j.status);
   const from = j.total === 0 ? 0 : (j.page - 1) * j.size + 1;
   const many = j.stories.length > 1;
+  const v = j.video;
+  // A video job ended `xong` with a text in its error field when its story was deleted: that is a note, not a failure.
+  const videoNote = v?.error && j.status === "xong" ? v.error : null;
+  const videoError = v?.error && j.status !== "xong" ? v.error : null;
   return (
     <section className="surface job-detail" aria-label={`Job #${j.id}`}>
       <div className="job-detail-head">
         <h2>Job #{j.id}</h2>
         <JobStatus status={j.status} />
         <span className="grow" />
-        {finished && <button className="sm" onClick={() => act(() => api.retryJob(id), "Đã đưa job vào hàng chờ chạy lại.")}><RotateCw size={14} />Chạy lại job</button>}
-        {finished && j.counts.failed > 0 && (
+        {finished && !(v && j.status === "xong") && <button className="sm" onClick={() => act(() => api.retryJob(id), "Đã đưa job vào hàng chờ chạy lại.")}><RotateCw size={14} />Chạy lại job</button>}
+        {finished && !v && j.counts.failed > 0 && (
           <button className="sm" onClick={() => act(() => api.retryFailed(id), "Đã tạo job từ chương lỗi.", (r) => open(r.jobId))}><ListRestart size={14} />Tạo job từ chương lỗi</button>
         )}
         {j.status === "cho" && <button className="sm" onClick={() => act(() => api.topJob(id), "Đã đưa lên đầu hàng chờ.")}><ArrowUpToLine size={14} />Đưa lên đầu</button>}
@@ -56,6 +60,38 @@ function JobDetail({ id, close, open }: { id: number; close: () => void; open: (
         {storiesLabel(j.stories)} · {j.scope} · {j.kind === "auto" ? "tạo tự động" : "tạo tay"} lúc {fmtTime(j.createdAt)}
         {finished ? ` · kết thúc ${fmtTime(j.finishedAt)}` : ""}
       </p>
+      {v ? (
+        <div className="form">
+          {j.status === "dang-chay" && (
+            <span className="job-item-progress">
+              <Progress ratio={v.totalMs > 0 ? v.progressMs / v.totalMs : 0} />
+              {videoProgressLabel(v.progressMs, v.totalMs)}
+            </span>
+          )}
+          {j.status !== "dang-chay" && <span className="muted">{v.chapters} chương · {formatDuration(v.totalMs / 1000)}</span>}
+          <div className="set-row">
+            <span className="muted">Hình</span>
+            <span className="grow">{v.mix.videos.map((a, i) => `${i + 1}. ${a.name ?? "(đã xoá)"}`).join("  ") || "—"}</span>
+          </div>
+          <div className="set-row">
+            <span className="muted">Nền</span>
+            <span className="grow">{v.mix.sounds.map((a, i) => `${i + 1}. ${a.name ?? "(đã xoá)"}`).join("  ") || "—"}</span>
+          </div>
+          <div className="set-row">
+            <span className="muted">Âm lượng</span>
+            <span className="grow">Giọng đọc {v.mix.voice ?? "—"}% · Âm thanh nền {v.mix.sound ?? "—"}% · Tiếng video {v.mix.original ?? "—"}%</span>
+          </div>
+          {v.file && (
+            <div className="set-row">
+              <span className="muted">File</span>
+              <span className="grow">{v.file}.mp4</span>
+            </div>
+          )}
+          {videoNote && <p className="muted">Ghi chú: {videoNote}</p>}
+          {videoError && <p className="error">Lỗi: {videoError}</p>}
+        </div>
+      ) : (
+      <>
       <SegmentBar
         parts={[
           { value: j.byStatus.xong ?? 0, tone: "ok", label: "Xong" },
@@ -103,6 +139,8 @@ function JobDetail({ id, close, open }: { id: number; close: () => void; open: (
         </ul>
         <Pager page={j.page} pages={j.pages} total={j.total} from={from} to={from === 0 ? 0 : from + j.items.length - 1} onPage={(page) => setView({ filter: view.filter, page })} />
       </div>
+      </>
+      )}
     </section>
   );
 }
@@ -182,7 +220,13 @@ export function JobsScreen({ selected, select, openStory }: { selected: number |
             </>
           )
         }
-        sub={running ? `Job #${running.id} · ${storiesLabel(running.stories)} · chương ${Math.min(jobCounts(running).done + 1, jobCounts(running).total)}/${jobCounts(running).total}` : undefined}
+        sub={
+          running
+            ? running.video
+              ? `Job #${running.id} · ${storiesLabel(running.stories)} · video ${videoProgressLabel(running.video.progressMs, running.video.totalMs)}`
+              : `Job #${running.id} · ${storiesLabel(running.stories)} · chương ${Math.min(jobCounts(running).done + 1, jobCounts(running).total)}/${jobCounts(running).total}`
+            : undefined
+        }
       >
         {active && active.done + active.running + active.waiting + active.failed > 0 && (
           <SegmentBar
@@ -231,9 +275,14 @@ export function JobsScreen({ selected, select, openStory }: { selected: number |
                             <span>#{j.id}</span>
                             <span>{j.scope}</span>
                             <span className="grow" />
-                            <span>{n.done}/{n.total}{n.failed > 0 ? ` · ${n.failed} lỗi` : ""} · {fmtTime(j.finishedAt ?? j.createdAt)}</span>
+                            <span>
+                              {j.video
+                                ? `${j.status === "dang-chay" ? videoProgressLabel(j.video.progressMs, j.video.totalMs) : `${j.video.chapters} chương`}${j.status === "xong-co-loi" ? " · lỗi" : ""}`
+                                : `${n.done}/${n.total}${n.failed > 0 ? ` · ${n.failed} lỗi` : ""}`}
+                              {" · "}{fmtTime(j.finishedAt ?? j.createdAt)}
+                            </span>
                           </span>
-                          {j.status === "dang-chay" && <Progress ratio={n.ratio} />}
+                          {j.status === "dang-chay" && <Progress ratio={j.video ? (j.video.totalMs > 0 ? j.video.progressMs / j.video.totalMs : 0) : n.ratio} />}
                         </button>
                       </li>
                     );

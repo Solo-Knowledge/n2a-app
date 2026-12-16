@@ -1,10 +1,10 @@
-import { Compass, Library, ListChecks, Pause, Play, Settings } from "lucide-react";
+import { Clapperboard, Compass, Library, ListChecks, Pause, Play, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { fmtClock, Progress, useUi } from "./ui";
 import { nameLookup, queueView } from "./view";
 
-type Tab = "library" | "discover" | "jobs" | "settings";
+type Tab = "library" | "discover" | "jobs" | "assets" | "settings";
 
 export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; openJob: (id: number) => void }) {
   const { notify } = useUi();
@@ -36,6 +36,7 @@ export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; 
         {item("library", <Library size={16} />, "Thư viện")}
         {item("discover", <Compass size={16} />, "Discover")}
         {item("jobs", <ListChecks size={16} />, "Job", q?.pendingJobs)}
+        {item("assets", <Clapperboard size={16} />, "Tài nguyên")}
         {item("settings", <Settings size={16} />, "Cài đặt")}
       </nav>
       {q && v && (

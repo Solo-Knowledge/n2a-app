@@ -1,5 +1,5 @@
 // The contract between main, preload and renderer. Only plain data crosses the IPC boundary.
-import type { DownloadEvent, QueueEvent } from "../core/library/index";
+import type { AssetEvent, DownloadEvent, QueueEvent } from "../core/library/index";
 
 export type Envelope<T = unknown> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 
@@ -10,6 +10,8 @@ export type AppEvent =
   | { type: "queue"; event: QueueEvent }
   // Background download of the text of stories saved from a source (phase 6a)
   | { type: "downloads"; event: DownloadEvent }
+  // Preparation (normalizing) of source videos and background sounds (phase 7a)
+  | { type: "assets"; event: AssetEvent }
   // The background process failed (`failures` in a row); `paused` = the queue stopped itself with reason "loi-worker"
   | { type: "worker-error"; message: string; failures: number; paused: boolean };
 

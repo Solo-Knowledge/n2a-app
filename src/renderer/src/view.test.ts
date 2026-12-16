@@ -1,10 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { skippedText,
+  chapterRuns,
+  videoButtonLabel,
+  videoProgressLabel,
+  approxDuration,
   voiceCacheBadge,
   editLockedWhileToc,
   discoverQuery,
   storyDetailLine,
   searchState,
+  assetStateLabel,
+  formatDuration,
   liveDelay,
   previewArgs,
   storyPatch,
@@ -503,4 +509,37 @@ test("syncAsk and sourceWorkText", () => {
   expect(sourceWorkText({ phase: "check", page: 37, pages: 182 })).toBe("Kiểm mục lục 37/182");
   expect(sourceWorkText({ phase: "sync", done: 12, total: 20 })).toBe("Đồng bộ 12/20");
   expect(sourceWorkText({ phase: "text" })).toBeNull();
+});
+
+test("assetStateLabel", () => {
+  expect(assetStateLabel({ state: "cho", progress: null, error: null })).toBe("Đang chờ");
+  expect(assetStateLabel({ state: "dang-xu-ly", progress: 0.42, error: null })).toBe("Đang chuẩn hoá 42%");
+  expect(assetStateLabel({ state: "san-sang", progress: null, error: null })).toBe("Sẵn sàng");
+  expect(assetStateLabel({ state: "loi", progress: null, error: "hỏng" })).toBe("Lỗi: hỏng");
+});
+
+test("formatDuration", () => {
+  expect(formatDuration(185)).toBe("3:05");
+  expect(formatDuration(15120)).toBe("4:12:00");
+});
+
+test("chapterRuns gathers consecutive positions into ranges", () => {
+  expect(chapterRuns([7, 12, 18, 19, 20])).toBe("7, 12, 18–20");
+  expect(chapterRuns([3, 1, 2])).toBe("1–3");
+  expect(chapterRuns([5])).toBe("5");
+  expect(chapterRuns([])).toBe("");
+});
+
+test("videoButtonLabel and videoProgressLabel", () => {
+  expect(videoButtonLabel(0)).toBe("Tạo video");
+  expect(videoButtonLabel(3)).toBe("Tạo video (bỏ qua 3 chương)");
+  expect(videoProgressLabel(4325000, 15120000)).toBe("1:12:05 / 4:12:00");
+  expect(videoProgressLabel(0, 65000)).toBe("0:00 / 1:05");
+});
+
+test("approxDuration", () => {
+  expect(approxDuration(15120)).toBe("≈ 4 giờ 12 phút");
+  expect(approxDuration(7200)).toBe("≈ 2 giờ");
+  expect(approxDuration(185)).toBe("≈ 3 phút");
+  expect(approxDuration(20)).toBe("≈ 1 phút");
 });

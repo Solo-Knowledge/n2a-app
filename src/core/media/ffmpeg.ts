@@ -104,13 +104,24 @@ export async function resolveFfmpeg(
   return { ffmpeg: find("ffmpeg"), ffprobe: find("ffprobe") };
 }
 
-function run(name: ToolName, path: string, args: string[], signal?: AbortSignal): Promise<Buffer> {
+/** Runs one tool to completion and returns its stdout. `onStdout` sees each chunk as it arrives (e.g. `-progress pipe:1`). */
+export function runTool(
+  name: ToolName,
+  path: string,
+  args: string[],
+  signal?: AbortSignal,
+  onStdout?: (chunk: Buffer) => void,
+  cwd?: string,
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    const child = spawn(path, args, { signal, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(path, args, { signal, cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout.on("data", (b: Buffer) => out.push(b));
+    child.stdout.on("data", (b: Buffer) => {
+      out.push(b);
+      onStdout?.(b);
+    });
     child.stderr.on("data", (b: Buffer) => err.push(b));
     // On abort Node emits "error" before the child has exited; wait for "close" so the child no longer
     // holds files open (Windows cannot delete them otherwise). Spawn failures never reach "close".
@@ -127,7 +138,7 @@ function run(name: ToolName, path: string, args: string[], signal?: AbortSignal)
 }
 
 export async function probeDuration(tools: FfmpegTools, path: string, signal?: AbortSignal): Promise<number> {
-  const out = await run(
+  const out = await runTool(
     "ffprobe",
     tools.ffprobe,
     ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
@@ -157,7 +168,7 @@ export async function decodeToPcm(
   const fh = await open(pcmPath, "w");
   try {
     for (const seg of segments) {
-      const decoded = await run(
+      const decoded = await runTool(
         "ffmpeg",
         tools.ffmpeg,
         ["-v", "error", "-i", seg.path, "-f", "s16le", "-ac", "1", "-ar", String(SAMPLE_RATE), "-"],
@@ -216,7 +227,7 @@ export async function probeImage(tools: FfmpegTools, path: string, signal?: Abor
   const format = await sniffImageFormat(path);
   if (!format) return null;
   try {
-    const out = await run(
+    const out = await runTool(
       "ffprobe",
       tools.ffprobe,
       ["-v", "error", "-f", format, "-show_entries", "stream=codec_type,codec_name,avg_frame_rate", "-of", "json", path],
@@ -225,7 +236,7 @@ export async function probeImage(tools: FfmpegTools, path: string, signal?: Abor
     const streams = (JSON.parse(out.toString("utf8")) as { streams?: { codec_type?: string; codec_name?: string; avg_frame_rate?: string }[] }).streams ?? [];
     const only = streams[0];
     if (streams.length !== 1 || only?.codec_type !== "video" || !["mjpeg", "png", "gif"].includes(only.codec_name ?? "")) return null;
-    await run("ffmpeg", tools.ffmpeg, ["-v", "error", "-f", format, "-i", path, "-frames:v", "1", "-f", "null", "-"], signal);
+    await runTool("ffmpeg", tools.ffmpeg, ["-v", "error", "-f", format, "-i", path, "-frames:v", "1", "-f", "null", "-"], signal);
     return { path, codec: only.codec_name as ImageInfo["codec"], fps: parseRate(only.avg_frame_rate), format };
   } catch (e) {
     if (e instanceof FfmpegError || e instanceof SyntaxError) return null;
@@ -243,7 +254,7 @@ export function isWebp(b: Uint8Array): boolean {
  * the caller then checks the PNG with `probeImage` like any image. Throws `FfmpegError` when ffmpeg cannot decode it.
  */
 export async function webpToPng(tools: FfmpegTools, src: string, dest: string, signal?: AbortSignal): Promise<void> {
-  await run("ffmpeg", tools.ffmpeg, ["-v", "error", "-y", "-f", "webp_pipe", "-i", src, "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", dest], signal);
+  await runTool("ffmpeg", tools.ffmpeg, ["-v", "error", "-y", "-f", "webp_pipe", "-i", src, "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", dest], signal);
 }
 
 /**
@@ -255,7 +266,7 @@ export async function encodeAudio(
   o: { pcm: string; durationMs: number; output: string },
   signal?: AbortSignal,
 ): Promise<void> {
-  await run(
+  await runTool(
     "ffmpeg",
     tools.ffmpeg,
     [

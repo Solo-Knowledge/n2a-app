@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api } from "./api";
+import { AssetsScreen } from "./AssetsScreen";
 import { DiscoverScreen } from "./DiscoverScreen";
 import { JobsScreen } from "./JobsScreen";
 import { LibraryScreen } from "./LibraryScreen";
@@ -11,7 +12,7 @@ import { FIRST_VIEW, StoryScreen, type StoryViewState } from "./StoryScreen";
 import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
-type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "settings" };
+type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "assets" } | { name: "settings" };
 
 export function App() {
   return (
@@ -50,7 +51,7 @@ function Shell() {
   const openJob = (job: number) => setScreen({ name: "jobs", job });
   return (
     <div className="app">
-      <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
+      <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : t === "assets" ? { name: "assets" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
       <div className="content">
         {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
         {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
@@ -65,6 +66,7 @@ function Shell() {
           />
         )}
         {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
+        {screen.name === "assets" && <AssetsScreen />}
         {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
       </div>
     </div>

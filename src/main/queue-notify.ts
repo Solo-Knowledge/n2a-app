@@ -17,6 +17,8 @@ export function queueNotification(e: QueueEvent, o: { windowHidden: boolean; lab
     if (e.failed > 0) parts.push(`${e.failed} chương lỗi`);
     return { title: "n2a: hàng chờ đã xong", body: `${parts.join(", ")}.` };
   }
+  if (e.event === "video-done") return { title: "n2a: video đã xong", body: `Đã tạo video ${e.file}` };
+  if (e.event === "video-failed") return { title: "n2a: video lỗi", body: `Tạo video lỗi: ${e.error}` };
   return null;
 }
 

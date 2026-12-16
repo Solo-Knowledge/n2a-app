@@ -14,6 +14,8 @@ import {
   openLibrary,
   type QueueEvent,
   readConfiguredLibrary,
+  resetInterruptedAssets,
+  runAssetPrep,
   runDownloads,
   type DownloadEvent,
   writeConfiguredLibrary,
@@ -37,6 +39,9 @@ export type Dialogs = {
   pickFolder(): Promise<string | null>;
   pickTextFiles(): Promise<string[] | null>;
   pickImage(): Promise<string | null>;
+  /** Source videos / background sounds to add to the asset store (null = cancelled). The renderer never passes a path. */
+  pickVideoFiles(): Promise<string[] | null>;
+  pickSoundFiles(): Promise<string[] | null>;
   /** The settings file to import (null = cancelled). The renderer never passes a path. */
   pickSettingsFile(): Promise<string | null>;
   /** Where to save the exported settings, offering `defaultName` (null = cancelled). */
@@ -78,6 +83,7 @@ export const WORKER_FAIL_LIMIT = 3;
 export class Controller {
   state: AppState = { kind: "none" };
   library: Library | null = null;
+  private assetPrep: { lib: Library; ctl: AbortController; again: boolean; done: Promise<void> } | null = null;
   private sweeping: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
   private worker: WorkerHandle | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -116,6 +122,7 @@ export class Controller {
     this.closing = true;
     await this.stopWorker();
     await this.stopSweep();
+    await this.stopAssetPrep();
     await this.stopDownloads();
     this.library?.close();
     this.library = null;
@@ -147,6 +154,7 @@ export class Controller {
     try {
       await this.stopWorker();
       await this.stopSweep();
+      await this.stopAssetPrep();
       await this.stopDownloads();
       this.library?.close();
       this.library = null;
@@ -158,11 +166,12 @@ export class Controller {
     try {
       if (!existsSync(join(path, "library.db"))) this.state = { kind: "missing", path };
       else {
-        this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app" });
+        this.library = openLibrary(path, { ...this.deps.libraryOptions(), processName: "app", resetAssets: true });
         await this.library.retryPending();
         await this.library.cleanCoverTmp();
         this.state = { kind: "ready", path };
         this.scheduleSweep(this.library);
+        this.scheduleAssetPrep(this.library);
       }
     } catch (e) {
       // A half-opened library (retryPending failed after open) must not keep working under a "failed" screen.
@@ -201,9 +210,12 @@ export class Controller {
     try {
       await this.stopWorker();
       await this.stopSweep();
+      await this.stopAssetPrep();
       await this.stopDownloads();
       this.library?.close();
       this.library = library;
+      // The old prep is stopped and awaited: a row it left `dang-xu-ly` goes back to `cho`.
+      resetInterruptedAssets(library);
     } finally {
       this.closing = false;
     }
@@ -214,6 +226,7 @@ export class Controller {
     await library.retryPending();
     await library.cleanCoverTmp();
     this.scheduleSweep(library);
+    this.scheduleAssetPrep(library);
     this.deps.emit({ type: "state" });
     this.wakeDownloads();
     void this.tick();
@@ -363,6 +376,52 @@ export class Controller {
     await s.done.catch(() => {});
   }
 
+  /**
+   * Normalizes pending assets in the background. Runs are serialized: a call while one is running only asks for
+   * another pass after it. Closing or replacing the library aborts the run and waits for it (`stopAssetPrep`).
+   */
+  scheduleAssetPrep(lib: Library): void {
+    if (this.closing || this.library !== lib) return;
+    const cur = this.assetPrep;
+    if (cur?.lib === lib) {
+      cur.again = true;
+      return;
+    }
+    const ac = new AbortController();
+    const rec: { lib: Library; ctl: AbortController; again: boolean; done: Promise<void> } = { lib, ctl: ac, again: false, done: Promise.resolve() };
+    rec.done = (async () => {
+      try {
+        await new Promise<void>((r) => setImmediate(r));
+        do {
+          rec.again = false;
+          if (ac.signal.aborted) return;
+          try {
+            const tools = this.deps.libraryOptions().tools;
+            if (!tools) {
+              console.warn("Không chuẩn hoá được tài nguyên: chưa cấu hình ffmpeg.");
+              return;
+            }
+            await runAssetPrep(lib, { tools: await tools(), signal: ac.signal, onEvent: (event) => this.deps.emit({ type: "assets", event }) });
+          } catch (e) {
+            console.warn(`Không chuẩn hoá được tài nguyên: ${(e as Error)?.message ?? e}`);
+          }
+        } while (rec.again && !ac.signal.aborted);
+      } finally {
+        // Same synchronous step as the last `again` check: a schedule call can never see a finished run.
+        if (this.assetPrep === rec) this.assetPrep = null;
+      }
+    })();
+    this.assetPrep = rec;
+  }
+
+  /** Aborts the asset preparation and waits until it has really stopped (before the library is closed). */
+  async stopAssetPrep(): Promise<void> {
+    const a = this.assetPrep;
+    if (!a) return;
+    a.ctl.abort();
+    await a.done.catch(() => {});
+  }
+
   private startWorker(path: string): void {
     const lib = this.library;
     let failed = false;
@@ -490,5 +549,7 @@ const READS = new Set([
   "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
-  "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync",
+  "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
+  "videoPreview", "listVideos", "openVideoFolder",
+  "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
