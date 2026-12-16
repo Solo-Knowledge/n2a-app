@@ -11,4 +11,4 @@ export { checkStory, type CheckSummary, type SyncSummary } from "./source-check"
 export { applySettingsImport, exportSettings, planSettingsImport, type DefaultsChange, type ImportChoices, type ImportReport, type SettingsPlan } from "./settings-transfer";
 export { type JobFilter, type JobItemFilter } from "./job-page";
 export { addAssets, listAssets, removeAsset, renameAsset, resetInterruptedAssets, retryAsset, runAssetPrep, type Asset, type AssetEvent, type AssetKind, type AssetState } from "./assets";
-export { createVideoJob, DEFAULT_MIX, runVideoJob, STORY_DELETED_NOTE, dropVideo, listVideos, videoFileName, videoPreview, type RangeChapter, type VideoItem, type VideoMix, type VideoPreview } from "./video";
+export { createVideoJob, DEFAULT_MIX, previewMix, runVideoJob, STORY_DELETED_NOTE, dropVideo, listVideos, videoFileName, videoPreview, type RangeChapter, type VideoItem, type VideoMix, type VideoPreview } from "./video";

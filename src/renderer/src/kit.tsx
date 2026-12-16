@@ -121,13 +121,14 @@ export function Drawer({ label, onClose, children, footer, guard }: {
 export type MenuItem = { label: ReactNode; icon?: ReactNode; danger?: boolean; disabled?: boolean; title?: string; onClick: () => void };
 
 /** A button that opens a small panel: a list of commands, or any content. Closes on a click outside or Esc. */
-export function MenuButton({ label, icon, primary, iconOnly, end, items }: {
+export function MenuButton({ label, icon, primary, iconOnly, end, disabled, items }: {
   label: string;
   icon?: ReactNode;
   primary?: boolean;
   iconOnly?: boolean;
   /** Open towards the left (for a button at the right edge). */
   end?: boolean;
+  disabled?: boolean;
   items: MenuItem[] | ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -150,6 +151,7 @@ export function MenuButton({ label, icon, primary, iconOnly, end, items }: {
         className={primary ? "primary" : iconOnly ? "ghost icon" : ""}
         aria-haspopup="true"
         aria-expanded={open}
+        disabled={disabled}
         aria-label={iconOnly ? label : undefined}
         title={iconOnly ? label : undefined}
         onClick={() => setOpen(!open)}

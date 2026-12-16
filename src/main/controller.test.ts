@@ -1729,12 +1729,19 @@ describe("video", () => {
 
     events.length = 0;
     const p = await call("videoPreview", "truyen-a", 1, 2);
+    const mix = { ...p.mix, videos: [asset.id] };
     expect(p.ready.map((c: any) => c.position)).toEqual([1, 2]);
     expect(p.needAudio).toEqual([]);
     expect(await call("listVideos", "truyen-a")).toEqual([]);
+    const heard = await call("previewMix", "r1", "truyen-a", { from: 1, to: 2, mix });
+    expect(heard).toMatchObject({ position: 1 });
+    expect(heard.dataUrl.startsWith("data:audio/mpeg;base64,")).toBe(true);
+    const first = ctl.invoke("previewMix", ["r2", "truyen-a", { from: 1, to: 2, mix }]);
+    const second = ctl.invoke("previewMix", ["r2", "truyen-a", { from: 1, to: 2, mix }]);
+    expect((await first).ok).toBe(false);
+    expect((await second).ok).toBe(true);
     // Reads: no "changed" (the Tạo video dialog reloads its preview on "changed", which would loop).
     expect(events.filter((e) => e.type === "changed")).toEqual([]);
-    const mix = { ...p.mix, videos: [asset.id] };
     expect((await ctl.invoke("createVideoJob", ["truyen-a", { from: 1, to: 2, mix: { ...mix, voice: "a" } }])).ok).toBe(false);
     expect((await ctl.invoke("createVideoJob", ["truyen-a", 1])).ok).toBe(false);
     const { jobId } = await call("createVideoJob", "truyen-a", { from: 1, to: 2, mix });

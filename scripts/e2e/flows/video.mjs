@@ -42,6 +42,18 @@ const flow = async (h) => {
     await field.locator(".menu-panel").getByRole("button", { name, exact: true }).click();
     await field.getByText(`1. ${name}`).waitFor({ timeout: 5000 });
   }
+  // "Nghe thử 30 giây": plays the mix, and moving a slider stops it.
+  const listen = dlg.getByRole("button", { name: "Nghe thử 30 giây" });
+  await listen.click();
+  await dlg.getByRole("button", { name: "Dừng", exact: true }).waitFor({ timeout: 15_000 });
+  ok(true, "nghe thử phát được");
+  const voice = dlg.locator(".field").filter({ hasText: "Giọng đọc" }).locator('input[type="range"]');
+  await voice.focus();
+  await page.keyboard.press("ArrowRight");
+  await dlg.getByRole("button", { name: "Nghe thử 30 giây" }).waitFor({ timeout: 10_000 });
+  ok(true, "đổi âm lượng thì dừng nghe thử");
+  ok((await dlg.locator(".error").count()) === 0, "không có thông báo lỗi sau khi nghe thử");
+  ok(!readdirSync(join(lib, ".work")).some((n) => n.startsWith("preview-")), "không còn preview-* trong .work");
   const create = dlg.getByRole("button", { name: "Tạo video", exact: true });
   await page.waitForFunction(() => { const b = [...document.querySelectorAll('[role="dialog"] .actions button.primary')].at(-1); return b && !b.disabled; }, null, { timeout: 15_000 });
   await create.click();

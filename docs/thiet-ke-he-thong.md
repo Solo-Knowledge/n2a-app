@@ -316,7 +316,7 @@ main/ (app) ─▶ core/library (downloads.ts) ─▶ core/sources ─▶ core/t
 
 ## 10. Giữ truyện khớp với nguồn (giai đoạn 6b)
 
-Spec: [giai đoạn 6b](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-design.md) · plan: [plan 6b](superpowers/plans/2026-12-14-giai-doan-6b-dong-bo-nguon.md).
+Spec: [giai đoạn 6b](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-design.md) · plan đã xoá sau PR #20 (xem lịch sử git).
 
 | Đường dẫn | Vai trò |
 |---|---|
@@ -330,9 +330,9 @@ Spec: [giai đoạn 6b](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-
 - **App**: `Controller` có bộ hẹn giờ `DUE_SCAN_MS` đặt `check_wanted` cho truyện đến hạn (`auto_check = 1`, quá 12 giờ kể từ `checked_at`, nguồn đang bật); lệnh `checkSource`, `previewSync`, `syncSource`, `stopSourceWork`, `setSourceOptions`, `markNewSeen` nằm trong `main/api.ts`; thông báo hệ thống khi có chương mới và cửa sổ đang ẩn.
 - **E2e**: flow `scripts/e2e/flows/source-check.mjs`; `fixture-server.mjs` có `setState({ lastChapter, openUpTo, gone, changed })` và sinh mục lục theo trạng thái đó (20 chương mỗi trang).
 
-## 11. Video ghép (giai đoạn 7a)
+## 11. Video ghép (giai đoạn 7a, 7b)
 
-Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · plan: [plan 7a](superpowers/plans/2026-12-14-giai-doan-7a-video-ghep.md).
+Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · plan 7a đã xoá sau PR #21 (xem lịch sử git) · [plan 7b](superpowers/plans/2026-12-16-giai-doan-7b-nghe-thu-va-do-that.md).
 
 | Đường dẫn | Vai trò |
 |---|---|
@@ -346,6 +346,8 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 | `renderer/src/AssetsScreen.tsx`, `VideoDialog.tsx` | Tab "Tài nguyên"; hộp "Tạo video" (khoảng chương, hình, nền, ba thanh âm lượng); mục "Video đã tạo" trong `StoryScreen.tsx`, dòng job video trong `JobsScreen.tsx` |
 
 - **Schema 12** (`store.ts`, migration thứ tư, 11 → 12): bảng `assets`, `video_jobs` (phần riêng của một dòng `jobs` có `kind = 'video'`), `videos`; cột `stories.video_mix`. Bỏ một dòng `videos` không xoá file.
+- **Nghe thử (7b)**: `previewMix` (`core/library/video.ts`) lấy chương đầu có audio trong khoảng, dựng 30 giây bằng `renderMixPreview` (`core/media/video.ts`) trong `.work/preview-<uuid>/`, trả về dữ liệu và xoá thư mục trong mọi trường hợp (nếu app chết giữa chừng thì `sweepWork` xoá nó, vì tên không phải id chương). Lệnh IPC `previewMix` nằm trong `READS`. Không ghi vào `out/` hay `video/`.
+- **Mã hoá tiếng**: `OUT_AAC_ARGS` (`-aac_coder fast`) chỉ `renderVideo` dùng (nghe thử mã hoá mp3), vì AAC chiếm gần hết thời gian dựng (luồng hình được chép thẳng); `fast` gần gấp đôi tốc độ mặc định ở cùng bitrate.
 - **Tên file**: `Chương <from>–<to>` (số đệm 5 chữ số, gạch en dash), trùng thì thêm ` (2)`, ` (3)`…
 - **Dọn**: `.work/video-<job>/` bị xoá khi job kết thúc; `sweepWork` xoá thư mục `video-*` của job không còn chạy.
 - **E2e**: flow `scripts/e2e/flows/video.mjs` (file media tạo lúc chạy bằng `makeMedia` của `lib-tools.ts`, không commit file media).
