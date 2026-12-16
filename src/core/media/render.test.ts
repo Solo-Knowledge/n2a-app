@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { type FfmpegTools, resolveFfmpeg } from "./ffmpeg";
 import { makeMedia } from "./test-media";
 import { chapterSpans, ffmetadata } from "./timeline";
-import { audioGraph, CHAPTER_GAP_MS, loopList, normalizeSound, normalizeVideo, OUT_AAC_ARGS, renderVideo } from "./video";
+import { audioGraph, CHAPTER_GAP_MS, loopList, normalizeSound, normalizeVideo, OUT_AAC_ARGS, PREVIEW_S, renderMixPreview, renderVideo } from "./video";
 
 let tools: FfmpegTools;
 let dir: string;
@@ -187,3 +187,42 @@ test.skipIf(!process.env.N2A_PERF)("perf: 4 hours, 20 chapters, 2 videos, 1 soun
   console.log(`perf: 4h video rendered in ${seconds.toFixed(1)} s`);
   expect(seconds).toBeLessThanOrEqual(300);
 }, 1_200_000);
+
+describe("renderMixPreview", () => {
+  const preview = async (root: string, secs: number, o: { videos: boolean; sound: boolean; original: number }) => {
+    const s = await setup(root, [secs]);
+    const buf = await renderMixPreview(tools, {
+      workDir: s.work,
+      chapter: { file: s.names[0]!, durationMs: s.durations[0]! },
+      videos: o.videos ? s.videos : [],
+      sounds: o.sound ? s.sounds : [],
+      volume: { voice: 100, sound: 25, original: o.original },
+    });
+    const out = join(root, "preview.mp3");
+    writeFileSync(out, buf);
+    return probe(out);
+  };
+
+  test("a long chapter gives 30 s of mp3", async () => {
+    const p = await preview(dir, 40, { videos: true, sound: true, original: 0 });
+    expect(p.streams.find((x) => x.codec_type === "audio")!.codec_name).toBe("mp3");
+    expect(Math.abs(Number(p.format.duration) - PREVIEW_S)).toBeLessThan(0.2);
+  }, 60_000);
+
+  test("a chapter shorter than 30 s gives its own length", async () => {
+    const p = await preview(dir, 5, { videos: true, sound: true, original: 0 });
+    expect(Math.abs(Number(p.format.duration) - 5)).toBeLessThan(0.2);
+  });
+
+  test("original > 0 without any source video still renders", async () => {
+    const p = await preview(dir, 5, { videos: false, sound: false, original: 50 });
+    expect(Math.abs(Number(p.format.duration) - 5)).toBeLessThan(0.2);
+  });
+
+  test("preview works in a path with ' and Vietnamese letters", async () => {
+    const root = join(dir, "Hà'n Việt");
+    mkdirSync(root);
+    const p = await preview(root, 4, { videos: true, sound: true, original: 50 });
+    expect(Math.abs(Number(p.format.duration) - 4)).toBeLessThan(0.2);
+  });
+});

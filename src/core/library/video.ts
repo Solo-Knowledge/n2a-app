@@ -1,10 +1,11 @@
 // Composed videos (spec phase 7a, 4.2-4.3): range preview, the video job and the list of finished videos.
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { FfmpegTools } from "../media/ffmpeg";
 import { chapterSpans, ffmetadata } from "../media/timeline";
-import { CHAPTER_GAP_MS, renderVideo } from "../media/video";
+import { CHAPTER_GAP_MS, renderMixPreview, renderVideo } from "../media/video";
 import { concatSrt } from "../subtitles/srt";
 import { type AssetKind, assetDir } from "./assets";
 import { InputError, NotFound } from "./errors";
@@ -100,18 +101,32 @@ export function videoPreview(lib: Library, slug: string, from: number, to: numbe
 
 const validVolume = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 200 && v % 5 === 0;
 
+const checkVolume = (mix: VideoMix) => {
+  if (![mix.voice, mix.sound, mix.original].every(validVolume)) throw new InputError("Âm lượng phải từ 0 đến 200.");
+};
+
+const checkAssets = (lib: Library, mix: VideoMix) => {
+  for (const [kind, ids] of [["video", mix.videos], ["sound", mix.sounds]] as const) {
+    for (const id of ids) {
+      const a = lib.db.get("SELECT kind, state FROM assets WHERE id = ?", id);
+      if (!a || a.kind !== kind || a.state !== "san-sang") throw new InputError(`Tài nguyên #${id} chưa sẵn sàng.`);
+    }
+  }
+};
+
+/** The checks of a mix that the job and the preview share: volumes first, then every asset ready. */
+function checkMix(lib: Library, mix: VideoMix): void {
+  checkVolume(mix);
+  checkAssets(lib, mix);
+}
+
 export function createVideoJob(lib: Library, slug: string, o: { from: number; to: number; mix: VideoMix }): { jobId: number } {
   const { mix } = o;
-  if (![mix.voice, mix.sound, mix.original].every(validVolume)) throw new InputError("Âm lượng phải từ 0 đến 200.");
+  checkVolume(mix);
   if (!Number.isInteger(o.from) || !Number.isInteger(o.to) || o.from > o.to) throw new InputError("Khoảng chương không hợp lệ.");
   if (mix.videos.length === 0) throw new InputError("Cần ít nhất một video nguồn.");
   return lib.db.tx(() => {
-    for (const [kind, ids] of [["video", mix.videos], ["sound", mix.sounds]] as const) {
-      for (const id of ids) {
-        const a = lib.db.get("SELECT kind, state FROM assets WHERE id = ?", id);
-        if (!a || a.kind !== kind || a.state !== "san-sang") throw new InputError(`Tài nguyên #${id} chưa sẵn sàng.`);
-      }
-    }
+    checkAssets(lib, mix);
     const c = classify(lib, slug, o.from, o.to);
     if (c.needAudio.length > 0) throw new InputError(`Còn ${c.needAudio.length} chương chưa có audio khớp.`);
     if (c.ready.length === 0) throw new InputError("Không có chương nào có audio trong khoảng này.");
@@ -125,6 +140,60 @@ export function createVideoJob(lib: Library, slug: string, o: { from: number; to
     lib.db.run("UPDATE stories SET video_mix = ? WHERE id = ?", json, c.story.id);
     return { jobId };
   });
+}
+
+/**
+ * A 30 s mp3 of the mix over the start of the first chapter in the range that has audio. No job, no row, no event:
+ * the chapter's mp3 is copied into `.work/preview-<uuid>/` (an open file would block the worker's renames on Windows),
+ * and the folder goes away in every case. A crash leaves it for `sweepWork`.
+ */
+export async function previewMix(
+  lib: Library,
+  slug: string,
+  o: { from: number; to: number; mix: VideoMix },
+  p: { tools: FfmpegTools; signal?: AbortSignal },
+): Promise<{ data: Buffer; position: number; title: string }> {
+  const { mix } = o;
+  checkMix(lib, mix);
+  if (!Number.isInteger(o.from) || !Number.isInteger(o.to) || o.from > o.to) throw new InputError("Khoảng chương không hợp lệ.");
+  // Chapters that still need audio do not block a preview: it only needs the first one that has it.
+  const c = classify(lib, slug, o.from, o.to);
+  const first = c.ready[0];
+  if (!first) throw new InputError("Không có chương nào có audio trong khoảng này.");
+  const ch = lib.db.get("SELECT audio_file, audio_duration FROM chapters WHERE id = ?", first.id)!;
+  const layers: Record<AssetKind, Layer[]> = { video: [], sound: [] };
+  for (const [kind, ids] of [["video", mix.videos], ["sound", mix.sounds]] as const) {
+    for (const id of ids) {
+      const a = lib.db.get("SELECT name, file, duration FROM assets WHERE id = ?", id)!;
+      const path = a.file ? join(assetDir(lib, kind), a.file as string) : "";
+      if (!path || !existsSync(path)) throw new InputError(`Không tìm thấy file của tài nguyên "${a.name}".`);
+      layers[kind].push({ path, durationS: a.duration as number });
+    }
+  }
+  const work = join(lib.root, ".work", `preview-${randomUUID()}`);
+  await mkdir(work, { recursive: true });
+  try {
+    try {
+      await copyFile(join(lib.outDir(c.story.slug as string), `${ch.audio_file}.mp3`), join(work, "c.mp3"));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new InputError(`Không tìm thấy file audio của chương ${first.position}.`);
+      throw e;
+    }
+    const data = await renderMixPreview(
+      p.tools,
+      {
+        workDir: work,
+        chapter: { file: "c.mp3", durationMs: Math.round((ch.audio_duration as number) * 1000) },
+        videos: layers.video,
+        sounds: layers.sound,
+        volume: { voice: mix.voice, sound: mix.sound, original: mix.original },
+      },
+      p.signal,
+    );
+    return { data, position: first.position, title: first.title };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 }
 
 export type VideoItem = { id: number; file: string; fromPos: number; toPos: number; chapters: number; durationS: number; createdAt: number; missing: boolean };

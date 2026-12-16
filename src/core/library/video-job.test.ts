@@ -6,7 +6,8 @@ import { CHAPTER_GAP_MS } from "../media/video";
 import { parseSrt } from "../subtitles/srt";
 import { addAssets, runAssetPrep } from "./assets";
 import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
-import { createVideoJob, DEFAULT_MIX, runVideoJob, videoPreview } from "./video";
+import { InputError } from "./errors";
+import { createVideoJob, DEFAULT_MIX, previewMix, runVideoJob, videoPreview } from "./video";
 import type { QueueEvent } from "./worker";
 
 let c: Ctx | undefined;
@@ -273,5 +274,66 @@ describe("video job", () => {
     expect(order).toEqual(["video-done", "chapter-started"]);
     expect(job(s, jobId).status).toBe("xong");
     expect(s.lib.db.get("SELECT status FROM jobs WHERE id = ?", audio)!.status).toBe("xong");
+  });
+});
+
+describe("previewMix", () => {
+  const previewDirs = (s: S) => (existsSync(join(s.lib.root, ".work")) ? readdirSync(join(s.lib.root, ".work")).filter((n) => n.startsWith("preview-")) : []);
+  const mixOf = (s: S, extra: Partial<typeof DEFAULT_MIX> = {}) => ({ ...DEFAULT_MIX, videos: [s.v], sounds: [s.snd], ...extra });
+  const count = (s: S) => s.lib.db.get("SELECT COUNT(*) AS n FROM jobs")!.n as number;
+
+  test("previewMix uses the first ready chapter and leaves nothing behind", async () => {
+    const s = await setup();
+    const before = count(s);
+    const r = await previewMix(s.lib, s.slug, { from: 1, to: 3, mix: mixOf(s) }, { tools: await getTools() });
+    expect(r.position).toBe(1);
+    expect(r.data.length).toBeGreaterThan(0);
+    expect(previewDirs(s)).toEqual([]);
+    expect(count(s)).toBe(before);
+    expect(s.lib.db.get("SELECT video_mix FROM stories WHERE id = ?", s.storyId)!.video_mix).toBeNull();
+  });
+
+  test("previewMix works without a source video", async () => {
+    const s = await setup();
+    const r = await previewMix(s.lib, s.slug, { from: 2, to: 3, mix: mixOf(s, { videos: [], original: 50 }) }, { tools: await getTools() });
+    expect(r.position).toBe(2);
+    expect(r.data.length).toBeGreaterThan(0);
+  });
+
+  test("previewMix refuses a bad volume, an asset not ready, and a range with no audio", async () => {
+    const s = await setup();
+    const tools = await getTools();
+    const p = (mix: ReturnType<typeof mixOf>, from = 1, to = 3) => previewMix(s.lib, s.slug, { from, to, mix }, { tools });
+    await expect(p(mixOf(s, { voice: 201 }))).rejects.toThrow("Âm lượng phải từ 0 đến 200.");
+    await expect(p(mixOf(s, { sounds: [9999] }))).rejects.toThrow("Tài nguyên #9999 chưa sẵn sàng.");
+    await expect(p(mixOf(s), 3, 1)).rejects.toThrow("Khoảng chương không hợp lệ.");
+    await expect(p(mixOf(s), 10, 12)).rejects.toThrow("Không có chương nào có audio trong khoảng này.");
+  });
+
+  test("previewMix reports a missing file in Vietnamese", async () => {
+    const s = await setup();
+    const a = s.lib.db.get("SELECT file FROM assets WHERE id = ?", s.snd)!;
+    rmSync(join(s.lib.root, "_assets", "sound", a.file as string));
+    const err = await previewMix(s.lib, s.slug, { from: 1, to: 3, mix: mixOf(s) }, { tools: await getTools() }).catch((e) => e);
+    expect(err).toBeInstanceOf(InputError);
+    expect(err.message).toBe('Không tìm thấy file của tài nguyên "nhac".');
+    expect(previewDirs(s)).toEqual([]);
+  });
+
+  test("previewMix skips a chapter whose mp3 was deleted and takes the next ready one", async () => {
+    const s = await setup();
+    const ch = s.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", s.ids[0]!)!;
+    rmSync(join(s.lib.outDir(s.slug), `${ch.audio_file}.mp3`));
+    const r = await previewMix(s.lib, s.slug, { from: 1, to: 3, mix: mixOf(s) }, { tools: await getTools() });
+    expect(r.position).toBe(2);
+    expect(previewDirs(s)).toEqual([]);
+  });
+
+  test("an aborted previewMix removes its folder", async () => {
+    const s = await setup();
+    const ac = new AbortController();
+    ac.abort();
+    await expect(previewMix(s.lib, s.slug, { from: 1, to: 3, mix: mixOf(s) }, { tools: await getTools(), signal: ac.signal })).rejects.toThrow();
+    expect(previewDirs(s)).toEqual([]);
   });
 });

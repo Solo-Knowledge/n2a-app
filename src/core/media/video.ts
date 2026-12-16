@@ -23,6 +23,8 @@ export const OUT_AAC_ARGS: readonly string[] = [
 export const ASSET_MIN_S = 2;
 export const CHAPTER_GAP_MS = 1500;
 export const DURATION_TOLERANCE_S = 0.5;
+/** Length of the mix preview: the start of the first chapter. */
+export const PREVIEW_S = 30;
 
 /** A source file cannot be used; the message is meant for the user. */
 export class AssetInvalid extends Error {
@@ -327,4 +329,40 @@ export async function renderVideo(
     return fail("Video dựng ra phải có đúng một luồng hình và một luồng tiếng.");
   }
   return { durationS, chapters: found };
+}
+
+/**
+ * The first PREVIEW_S seconds (or the whole chapter when shorter) of the mix as mp3, with the same `audioGraph` as a
+ * video. Files are read from `workDir` (the chapter path may be relative to it); nothing but the two list files is written.
+ */
+export async function renderMixPreview(
+  tools: FfmpegTools,
+  o: {
+    workDir: string;
+    chapter: { file: string; durationMs: number };
+    videos: { path: string; durationS: number }[];
+    sounds: { path: string; durationS: number }[];
+    volume: RenderInput["volume"];
+  },
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  const ms = Math.min(o.chapter.durationMs, PREVIEW_S * 1000);
+  const hasSound = o.sounds.length > 0;
+  // Input 0 is the source video's own sound, or silence when there is none to use.
+  const useOriginal = o.videos.length > 0 && o.volume.original > 0;
+  const volume = { ...o.volume, original: useOriginal ? o.volume.original : 0 };
+  const graph = audioGraph({ chapters: 1, durationsMs: [ms], gapMs: 0, volume, hasSound });
+  const args = ["-v", "error", "-nostdin"];
+  if (useOriginal) {
+    await writeFile(join(o.workDir, "video.list"), loopList(o.videos, ms / 1000));
+    args.push("-f", "concat", "-safe", "0", "-i", "video.list");
+  } else args.push("-f", "lavfi", "-i", `anullsrc=r=${MIX_RATE}:cl=stereo`);
+  if (hasSound) {
+    await writeFile(join(o.workDir, "sound.list"), loopList(o.sounds, ms / 1000));
+    args.push("-f", "concat", "-safe", "0", "-i", "sound.list");
+  }
+  args.push("-i", o.chapter.file, "-filter_complex", graph, "-map", "[mix]", "-c:a", "libmp3lame", "-b:a", `${OUT_AUDIO_KBPS}k`, "-t", (ms / 1000).toFixed(3), "-f", "mp3", "pipe:1");
+  const data = await runTool("ffmpeg", tools.ffmpeg, args, signal, undefined, o.workDir);
+  if (data.length === 0) throw new FfmpegError("Không tạo được bản nghe thử.");
+  return data;
 }
