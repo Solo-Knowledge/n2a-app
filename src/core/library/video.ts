@@ -192,7 +192,7 @@ export async function previewMix(
     );
     return { data, position: first.position, title: first.title };
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
   }
 }
 
