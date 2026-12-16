@@ -8,7 +8,7 @@ import { CHAPTER_GAP_MS, renderVideo } from "../media/video";
 import { concatSrt } from "../subtitles/srt";
 import { type AssetKind, assetDir } from "./assets";
 import { InputError, NotFound } from "./errors";
-import type { Library } from "./library";
+import { type Library, NOTE_NO_SRT } from "./library";
 import type { Row } from "./store";
 import type { QueueEvent } from "./worker";
 
@@ -69,13 +69,13 @@ function classify(lib: Library, slug: string, from: number, to: number) {
       continue;
     }
     const st = lib.chapterStatus(ch, story, defaults, active, keys);
-    // Same rule as `recheck`: the job needs the .srt too. chapterStatus already looked (note "thiếu phụ đề"); the dialog's
+    // Same rule as `recheck`: the job needs the .srt too. chapterStatus already looked (note NOTE_NO_SRT); the dialog's
     // "Tạo audio" makes a job from these ids, which re-renders a co-audio chapter, so it goes to needAudio.
-    const noSrt = st.state === "co-audio" && st.notes.includes("thiếu phụ đề");
+    const noSrt = st.state === "co-audio" && st.notes.includes(NOTE_NO_SRT);
     if (st.state === "co-audio" && !noSrt) {
       ready.push(base);
       durationS += (ch.audio_duration as number | null) ?? 0;
-    } else needAudio.push({ ...base, reason: noSrt ? "thiếu phụ đề" : st.state === "lech" ? "audio lệch" : "chưa có audio" });
+    } else needAudio.push({ ...base, reason: noSrt ? NOTE_NO_SRT : st.state === "lech" ? "audio lệch" : "chưa có audio" });
   }
   if (ready.length > 1) durationS += ((ready.length - 1) * CHAPTER_GAP_MS) / 1000;
   return { story, ready, needAudio, skipped, durationS };
@@ -254,6 +254,15 @@ export async function runVideoJob(
     if (marked) o.emit({ event: "video-failed", jobId, error: message });
     return "failed";
   };
+  /** Ends the job as "story deleted", unless the lock is gone: then the job belongs to another worker. */
+  const endDeleted = (): "done" | "lost" => {
+    if (!o.owns()) {
+      lost = true;
+      return "lost";
+    }
+    endVideoJobStoryDeleted(lib, jobId);
+    return "done";
+  };
   const storyOf = () => {
     const v = db.get("SELECT story_id FROM video_jobs WHERE job_id = ?", jobId);
     return v && v.story_id !== null ? db.get("SELECT * FROM stories WHERE id = ?", v.story_id) : undefined;
@@ -265,10 +274,7 @@ export async function runVideoJob(
     const vj = db.get("SELECT * FROM video_jobs WHERE job_id = ?", jobId);
     if (!vj) return fail("Không tìm thấy thông tin của job video.");
     const story = storyOf();
-    if (!story) {
-      endVideoJobStoryDeleted(lib, jobId);
-      return "done";
-    }
+    if (!story) return endDeleted();
     db.run("UPDATE video_jobs SET progress_ms = 0, error = NULL WHERE job_id = ?", jobId);
 
     // 1. Check again.
@@ -329,10 +335,7 @@ export async function runVideoJob(
       return "lost";
     }
     o.signal.throwIfAborted();
-    if (!storyOf()) {
-      endVideoJobStoryDeleted(lib, jobId);
-      return "done";
-    }
+    if (!storyOf()) return endDeleted();
     const name = videoFileName(lib, story.id as number, story.slug as string, vj.from_pos as number, vj.to_pos as number);
     const dir = lib.videoDir(story.slug as string);
     await mkdir(dir, { recursive: true });
@@ -374,10 +377,7 @@ export async function runVideoJob(
   } catch (e) {
     await dropPublished();
     if (o.signal.aborted) throw o.signal.reason;
-    if (!storyOf()) {
-      endVideoJobStoryDeleted(lib, jobId);
-      return "done";
-    }
+    if (!storyOf()) return endDeleted();
     return fail((e as Error).message || String(e));
   } finally {
     // 8. Clean up, whatever happened, except after a lost lock: the new owner may use it; sweepWork cleans it later.

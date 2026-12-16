@@ -225,7 +225,17 @@ export function graphFileOption(versionText: string, helpText?: string): string 
   return helpText === undefined || /^\s*-filter_complex_script\b/m.test(helpText) ? "-filter_complex_script" : "-/filter_complex";
 }
 
+const graphOptions = new Map<string, string>();
+
 async function graphOptionOf(tools: FfmpegTools, signal?: AbortSignal): Promise<string> {
+  const known = graphOptions.get(tools.ffmpeg);
+  if (known) return known;
+  const option = await probeGraphOption(tools, signal);
+  graphOptions.set(tools.ffmpeg, option);
+  return option;
+}
+
+async function probeGraphOption(tools: FfmpegTools, signal?: AbortSignal): Promise<string> {
   const version = (await runTool("ffmpeg", tools.ffmpeg, ["-version"], signal)).toString("utf8");
   if (ffmpegMajor(version) !== null) return graphFileOption(version);
   const help = (await runTool("ffmpeg", tools.ffmpeg, ["-hide_banner", "-h", "full"], signal)).toString("utf8");

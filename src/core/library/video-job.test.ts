@@ -149,6 +149,16 @@ describe("video job", () => {
     expect(events.filter((e) => e.event === "video-failed")).toEqual([]);
   });
 
+  test("a worker that lost the lock does not end the new owner's job when the story is gone", async () => {
+    const s = await setup();
+    const jobId = makeJob(s);
+    s.lib.db.run("UPDATE jobs SET status = 'dang-chay' WHERE id = ?", jobId);
+    s.lib.db.run("UPDATE video_jobs SET story_id = NULL WHERE job_id = ?", jobId);
+    const r = await runVideoJob(s.lib, jobId, { tools: await getTools(), signal: new AbortController().signal, owns: () => false, emit: () => {} });
+    expect(r).toBe("lost");
+    expect(s.lib.db.get("SELECT status FROM jobs WHERE id = ?", jobId)!.status).toBe("dang-chay");
+  });
+
   test("pause during ffmpeg → tam-dung, no .part in video/, resume renders from zero to one file", async () => {
     const s = await setup();
     const jobId = makeJob(s);

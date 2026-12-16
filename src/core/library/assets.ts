@@ -141,6 +141,15 @@ export async function runAssetPrep(lib: Library, o: { tools: FfmpegTools; signal
   }
 }
 
+/** A short Vietnamese reason for an error that is neither a bad file nor ffmpeg (no raw path or English text). */
+function saveError(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (code === "ENOSPC") return "Không lưu được file đã chuẩn hoá: ổ đĩa đầy.";
+  if (code === "EPERM" || code === "EACCES") return "Không lưu được file đã chuẩn hoá: không có quyền ghi.";
+  if (code === "EBUSY") return "Không lưu được file đã chuẩn hoá: file đang bị chương trình khác giữ.";
+  return "Không lưu được file đã chuẩn hoá.";
+}
+
 async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSignal; onEvent?: (e: AssetEvent) => void }, progress: Map<number, number>): Promise<void> {
   for (;;) {
     if (o.signal?.aborted) return;
@@ -165,6 +174,7 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
     const part = join(dir, `${id}.part.${ext}`);
     const file = `${id}.${ext}`;
     let renamed = false;
+    let saved = false;
     try {
       await mkdir(dir, { recursive: true });
       const onProgress = (done: number, total: number) => {
@@ -178,6 +188,7 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
       renamed = true;
       const marked = lib.db.run("UPDATE assets SET state = 'san-sang', file = ?, duration = ?, src_path = NULL, error = NULL WHERE id = ?", file, durationS, id);
       progress.delete(id);
+      saved = marked.changes > 0;
       if (marked.changes === 0) {
         // The row was removed while ffmpeg ran: the final file would be an orphan.
         await rm(join(dir, file), { force: true }).catch(() => {});
@@ -185,6 +196,7 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
       }
       o.onEvent?.({ event: "asset-done", id });
     } catch (e) {
+      if (saved) continue; // only the asset-done listener threw: the asset is ready and keeps its file
       await rm(part, { force: true }).catch(() => {});
       // A failure after the rename (the DB write): the final file has no row pointing at it.
       if (renamed) await rm(join(dir, file), { force: true }).catch(() => {});
@@ -193,7 +205,7 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
       if (e instanceof AssetInvalid) fail(e.message);
       else if (e instanceof FfmpegError) fail("Không đọc được file.");
       // A disk error (full, locked, no permission) must not leave the row dang-xu-ly with no retry, nor stop the others.
-      else fail(`Không lưu được file đã chuẩn hoá: ${(e as Error)?.message ?? String(e)}`);
+      else fail(saveError(e));
     }
   }
 }

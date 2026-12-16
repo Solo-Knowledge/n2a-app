@@ -61,6 +61,8 @@ export type LibraryOptions = {
   aiBackoffMs?: number;
 };
 
+/** chapterStatus note for a co-audio chapter whose .srt is missing; the video preview reads it. */
+export const NOTE_NO_SRT = "thiếu phụ đề";
 export type ChapterState = "chua-co-audio" | "co-audio" | "lech" | "mat-file";
 export type OutdatedReason = "noi-dung" | "giong-toc-do";
 /** What is left of a chapter's voice: in a job, ready to re-render, partly there, or has to be made again. */
@@ -217,7 +219,7 @@ export class Library {
     else if (!existsSync(join(this.outDir(story.slug), `${ch.audio_file}.mp3`))) state = "mat-file";
     else {
       state = reasons.length > 0 ? "lech" : "co-audio";
-      if (!existsSync(join(this.outDir(story.slug), `${ch.audio_file}.srt`))) notes.push("thiếu phụ đề");
+      if (!existsSync(join(this.outDir(story.slug), `${ch.audio_file}.srt`))) notes.push(NOTE_NO_SRT);
     }
     if (ch.rename_pending) notes.push("chờ đổi tên file");
     const { voiceCache, voiceCacheExpiresAt } = this.voiceCacheOf(ch, story, defaults, active, keys);
