@@ -202,13 +202,23 @@ describe("assets", () => {
     const [a, b] = addAssets(c.lib, "video", [await video(c, "a.mp4"), await video(c, "b.mp4")]);
     const events: AssetEvent[] = [];
     await prep(c, events);
-    expect(row(c, a!.id)).toMatchObject({ state: "loi", error: "Không lưu được file đã chuẩn hoá." });
+    expect(row(c, a!.id)).toMatchObject({ state: "loi", error: "Không lưu được file đã chuẩn hoá: EPERM: operation not permitted" });
     expect(events.some((e) => e.event === "asset-failed" && e.id === a!.id)).toBe(true);
     expect(row(c, b!.id).state).toBe("san-sang");
     expect(readdirSync(join(c.lib.root, "_assets", "video")).some((n) => n.includes(".part"))).toBe(false);
     retryAsset(c.lib, a!.id);
     await prep(c);
     expect(row(c, a!.id).state).toBe("san-sang");
+  });
+
+  test("a DB error after the rename ends in loi with the reason and leaves no final file behind", async () => {
+    c = await makeLibrary();
+    const [a] = addAssets(c.lib, "video", [await video(c, "a.mp4")]);
+    c.lib.db.run("CREATE TRIGGER t_fail BEFORE UPDATE OF state ON assets WHEN NEW.state = 'san-sang' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END");
+    await prep(c);
+    c.lib.db.run("DROP TRIGGER t_fail");
+    expect(row(c, a!.id)).toMatchObject({ state: "loi", error: "Không lưu được file đã chuẩn hoá: disk I/O error" });
+    expect(readdirSync(join(c.lib.root, "_assets", "video"))).toEqual([]);
   });
 
   test("a slug can never collide with _assets", () => {

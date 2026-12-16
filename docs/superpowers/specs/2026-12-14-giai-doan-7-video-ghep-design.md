@@ -198,8 +198,8 @@ type VideoMix = {
 
 **Xem trước khoảng** (`Library.videoPreview(slug, from, to)`, một lượt đọc DB, không đụng đĩa). Hàm trả về:
 - `ready`: chương có nội dung và đang `co-audio` không lệch (đúng quy tắc của `chapterStatus`), theo thứ tự `position`;
-- `needAudio`: chương có nội dung nhưng chưa có audio, hoặc audio lệch (gồm số thứ tự và lý do);
-- `skipped`: chương không có nội dung (`fetch_state IS NOT NULL`: bị khoá, chưa tải, lỗi tải, không còn ở nguồn), hoặc có audio khớp nhưng thiếu file `.srt` (lý do "thiếu phụ đề": job audio không làm lại chương `co-audio`, nên không xếp vào `needAudio`), gồm số thứ tự và lý do;
+- `needAudio`: chương có nội dung nhưng chưa có audio, audio lệch, hoặc audio khớp nhưng thiếu file `.srt` (lý do "thiếu phụ đề"; `createJob` theo id làm lại cả chương `co-audio`), gồm số thứ tự và lý do;
+- `skipped`: chương không có nội dung (`fetch_state IS NOT NULL`: bị khoá, chưa tải, lỗi tải, không còn ở nguồn), gồm số thứ tự và lý do;
 - `durationS`: tổng `audio_duration` của `ready` cộng các khoảng lặng giữa chương.
 
 **Quy tắc** (theo định hướng §5.3):

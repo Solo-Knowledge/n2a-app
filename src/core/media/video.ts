@@ -214,13 +214,22 @@ export function ffmpegMajor(versionText: string): number | null {
 
 /**
  * The option that reads the filter graph from a file. ffmpeg 7 has `-/filter_complex` and deprecates
- * `-filter_complex_script`, which still works in 7 and 8. ffmpeg-static ships 6.1 on Windows, so 6 is the floor;
- * a build with no readable version gets the option every version from 6 to 8 accepts.
+ * `-filter_complex_script`, which still works in 7 and 8. ffmpeg-static ships 6.1 on Windows, so 6 is the floor.
+ * A build with no readable version is asked (`helpText` = `ffmpeg -h full`): the script option while it is listed,
+ * `-/filter_complex` once a newer build has dropped it.
  */
-export function graphFileOption(versionText: string): string {
+export function graphFileOption(versionText: string, helpText?: string): string {
   const major = ffmpegMajor(versionText);
   if (major !== null && major < 6) throw new FfmpegError("Cần ffmpeg 6 trở lên.");
-  return major !== null && major >= 7 ? "-/filter_complex" : "-filter_complex_script";
+  if (major !== null) return major >= 7 ? "-/filter_complex" : "-filter_complex_script";
+  return helpText === undefined || /^\s*-filter_complex_script\b/m.test(helpText) ? "-filter_complex_script" : "-/filter_complex";
+}
+
+async function graphOptionOf(tools: FfmpegTools, signal?: AbortSignal): Promise<string> {
+  const version = (await runTool("ffmpeg", tools.ffmpeg, ["-version"], signal)).toString("utf8");
+  if (ffmpegMajor(version) !== null) return graphFileOption(version);
+  const help = (await runTool("ffmpeg", tools.ffmpeg, ["-hide_banner", "-h", "full"], signal)).toString("utf8");
+  return graphFileOption(version, help);
 }
 
 /** Joins the chapters' voice with looped source video (copied, not re-encoded) into `input.output`. */
@@ -232,7 +241,7 @@ export async function renderVideo(
 ): Promise<{ durationS: number; chapters: number }> {
   const { workDir, chapters } = input;
   const totalS = input.totalMs / 1000;
-  const graphOption = graphFileOption((await runTool("ffmpeg", tools.ffmpeg, ["-version"], signal)).toString("utf8"));
+  const graphOption = await graphOptionOf(tools, signal);
   const hasSound = input.sounds.length > 0;
   const graph = audioGraph({
     chapters: chapters.length,

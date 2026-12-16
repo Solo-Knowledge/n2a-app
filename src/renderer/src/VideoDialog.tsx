@@ -186,6 +186,7 @@ export function VideoDialog({ slug, name, total, onClose, onCreated }: {
               <div className="video-note">
                 <span className="warn-text grow">
                   {preview.needAudio.length} chương chưa có audio khớp: {chapterRuns(preview.needAudio.map((c) => c.position))}
+                  {` (${[...new Set(preview.needAudio.map((c) => c.reason))].join(", ")})`}
                 </span>
                 <button type="button" className="sm" onClick={() => void makeAudio()}><Sparkles size={13} />Tạo audio {preview.needAudio.length} chương</button>
               </div>

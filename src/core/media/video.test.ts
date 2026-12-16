@@ -145,3 +145,17 @@ test("graphFileOption: -/filter_complex from 7, -filter_complex_script for 6 and
   expect(graphFileOption("ffmpeg version 2023-12-01-git-abc")).toBe("-filter_complex_script");
   expect(() => graphFileOption("ffmpeg version 5.1.2")).toThrow("Cần ffmpeg 6 trở lên.");
 });
+
+test("graphFileOption for a build with no version number follows what ffmpeg -h full lists", () => {
+  const listed = "Advanced options:\n-filter_complex graph_description  create a complex filtergraph\n-filter_complex_script filename  deprecated\n";
+  const dropped = "Advanced options:\n-filter_complex graph_description  create a complex filtergraph\n";
+  expect(graphFileOption("ffmpeg version N-123456-gabc", listed)).toBe("-filter_complex_script");
+  expect(graphFileOption("ffmpeg version N-123456-gabc", dropped)).toBe("-/filter_complex");
+});
+
+test("graphFileOption on the real bundled ffmpeg -h full agrees with its version", async () => {
+  const help = execFileSync(tools.ffmpeg, ["-hide_banner", "-h", "full"]).toString("utf8");
+  const version = execFileSync(tools.ffmpeg, ["-version"]).toString("utf8");
+  expect(/^\s*-filter_complex_script\b/m.test(help)).toBe(true);
+  expect(["-/filter_complex", "-filter_complex_script"]).toContain(graphFileOption(version));
+});

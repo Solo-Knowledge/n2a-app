@@ -6,7 +6,7 @@ import { CHAPTER_GAP_MS } from "../media/video";
 import { parseSrt } from "../subtitles/srt";
 import { addAssets, runAssetPrep } from "./assets";
 import { chapterText, type Ctx, getTools, makeLibrary, run, textFile } from "./test-helpers";
-import { createVideoJob, DEFAULT_MIX, runVideoJob } from "./video";
+import { createVideoJob, DEFAULT_MIX, runVideoJob, videoPreview } from "./video";
 import type { QueueEvent } from "./worker";
 
 let c: Ctx | undefined;
@@ -112,6 +112,19 @@ describe("video job", () => {
     expect(videoFiles(s)).toEqual([]);
   });
 
+  test("a chapter that lost its .srt is re-rendered by a job made from its id (the dialog's Tạo audio) and is ready again", async () => {
+    const s = await setup();
+    const ch = s.lib.db.get("SELECT audio_file FROM chapters WHERE id = ?", s.ids[1]!)!;
+    rmSync(join(s.lib.outDir(s.slug), `${ch.audio_file}.srt`));
+    const before = videoPreview(s.lib, s.slug, 1, 3);
+    expect(before.needAudio.map((x) => x.id)).toEqual([s.ids[1]]);
+    s.lib.createJob({ story: s.slug, chapters: before.needAudio.map((x) => x.id) });
+    await runWith(s);
+    const after = videoPreview(s.lib, s.slug, 1, 3);
+    expect(after.needAudio).toEqual([]);
+    expect(after.ready.map((x) => x.id)).toEqual(s.ids);
+  });
+
   test("a failure on a job that is no longer running (cancelled meanwhile) writes nothing and sends no video-failed", async () => {
     const s = await setup();
     const jobId = makeJob(s);
@@ -121,6 +134,18 @@ describe("video job", () => {
     const r = await runVideoJob(s.lib, jobId, { tools: await getTools(), signal: new AbortController().signal, owns: () => true, emit: (e) => events.push(e) });
     expect(r).toBe("failed");
     expect(job(s, jobId)).toMatchObject({ status: "da-huy", error: null });
+    expect(events.filter((e) => e.event === "video-failed")).toEqual([]);
+  });
+
+  test("a failure after the lock was lost leaves the new owner's job alone (lost, nothing written, no event)", async () => {
+    const s = await setup();
+    const jobId = makeJob(s);
+    rmSync(join(s.lib.assetDir("video"), `${s.v}.mp4`));
+    s.lib.db.run("UPDATE jobs SET status = 'dang-chay' WHERE id = ?", jobId);
+    const events: QueueEvent[] = [];
+    const r = await runVideoJob(s.lib, jobId, { tools: await getTools(), signal: new AbortController().signal, owns: () => false, emit: (e) => events.push(e) });
+    expect(r).toBe("lost");
+    expect(job(s, jobId)).toMatchObject({ status: "dang-chay", error: null });
     expect(events.filter((e) => e.event === "video-failed")).toEqual([]);
   });
 

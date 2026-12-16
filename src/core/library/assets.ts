@@ -164,6 +164,7 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
     const ext = EXT[kind];
     const part = join(dir, `${id}.part.${ext}`);
     const file = `${id}.${ext}`;
+    let renamed = false;
     try {
       await mkdir(dir, { recursive: true });
       const onProgress = (done: number, total: number) => {
@@ -174,6 +175,7 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
       const run = kind === "video" ? normalizeVideo : normalizeSound;
       const { durationS } = await run(o.tools, { input: src, output: part, onProgress }, o.signal);
       await lib.doRename(part, join(dir, file));
+      renamed = true;
       const marked = lib.db.run("UPDATE assets SET state = 'san-sang', file = ?, duration = ?, src_path = NULL, error = NULL WHERE id = ?", file, durationS, id);
       progress.delete(id);
       if (marked.changes === 0) {
@@ -184,12 +186,14 @@ async function prepLoop(lib: Library, o: { tools: FfmpegTools; signal?: AbortSig
       o.onEvent?.({ event: "asset-done", id });
     } catch (e) {
       await rm(part, { force: true }).catch(() => {});
+      // A failure after the rename (the DB write): the final file has no row pointing at it.
+      if (renamed) await rm(join(dir, file), { force: true }).catch(() => {});
       if (o.signal?.aborted) return; // the row stays `dang-xu-ly`; the next opening resets it
       progress.delete(id);
       if (e instanceof AssetInvalid) fail(e.message);
       else if (e instanceof FfmpegError) fail("Không đọc được file.");
       // A disk error (full, locked, no permission) must not leave the row dang-xu-ly with no retry, nor stop the others.
-      else fail("Không lưu được file đã chuẩn hoá.");
+      else fail(`Không lưu được file đã chuẩn hoá: ${(e as Error)?.message ?? String(e)}`);
     }
   }
 }

@@ -69,13 +69,13 @@ function classify(lib: Library, slug: string, from: number, to: number) {
       continue;
     }
     const st = lib.chapterStatus(ch, story, defaults, active, keys);
-    // Same rule as `recheck`: the job needs the .srt too. A new audio job would not redo a co-audio chapter, so it is skipped.
-    if (st.state === "co-audio" && !existsSync(join(lib.outDir(story.slug as string), `${ch.audio_file}.srt`))) {
-      skipped.push({ ...base, reason: "thiếu phụ đề" });
-    } else if (st.state === "co-audio") {
+    // Same rule as `recheck`: the job needs the .srt too. chapterStatus already looked (note "thiếu phụ đề"); the dialog's
+    // "Tạo audio" makes a job from these ids, which re-renders a co-audio chapter, so it goes to needAudio.
+    const noSrt = st.state === "co-audio" && st.notes.includes("thiếu phụ đề");
+    if (st.state === "co-audio" && !noSrt) {
       ready.push(base);
       durationS += (ch.audio_duration as number | null) ?? 0;
-    } else needAudio.push({ ...base, reason: st.state === "lech" ? "audio lệch" : "chưa có audio" });
+    } else needAudio.push({ ...base, reason: noSrt ? "thiếu phụ đề" : st.state === "lech" ? "audio lệch" : "chưa có audio" });
   }
   if (ready.length > 1) durationS += ((ready.length - 1) * CHAPTER_GAP_MS) / 1000;
   return { story, ready, needAudio, skipped, durationS };
@@ -239,8 +239,13 @@ export async function runVideoJob(
   const work = videoWorkDir(lib, jobId);
   const published: string[] = [];
   let lost = false;
-  const fail = (message: string): "failed" => {
-    // A job cancelled (or taken over) meanwhile keeps its status and gets neither the error nor a notification.
+  const fail = (message: string): "failed" | "lost" => {
+    // Another worker holds the job now (still dang-chay): its status is not ours to write.
+    if (!o.owns()) {
+      lost = true;
+      return "lost";
+    }
+    // A job cancelled or paused meanwhile keeps its status and gets neither the error nor a notification.
     const marked = db.tx(() => {
       if (db.run("UPDATE jobs SET status = 'xong-co-loi', finished_at = ? WHERE id = ? AND status = 'dang-chay'", lib.now(), jobId).changes === 0) return false;
       db.run("UPDATE video_jobs SET error = ?, progress_ms = 0 WHERE job_id = ?", message, jobId);
@@ -369,11 +374,6 @@ export async function runVideoJob(
   } catch (e) {
     await dropPublished();
     if (o.signal.aborted) throw o.signal.reason;
-    if (!o.owns()) {
-      // Another worker holds the job now (still dang-chay): its status is not ours to write.
-      lost = true;
-      return "lost";
-    }
     if (!storyOf()) {
       endVideoJobStoryDeleted(lib, jobId);
       return "done";
