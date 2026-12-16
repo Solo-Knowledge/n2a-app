@@ -282,11 +282,12 @@ export async function renderVideo(
   for (const c of chapters) args.push("-i", c.file);
   args.push("-i", "chapters.ffmeta");
   const metaIndex = (hasSound ? 2 : 1) + chapters.length;
+  // `:g` only: a bare `-map_metadata -1` also wipes the titles of the chapter marks.
   args.push(
     graphOption, "graph.txt",
     "-map", "0:v", "-map", "[mix]", "-c:v", "copy",
     ...OUT_AAC_ARGS,
-    "-map_chapters", String(metaIndex), "-map_metadata", "-1",
+    "-map_chapters", String(metaIndex), "-map_metadata:g", "-1",
     "-t", totalS.toFixed(3), "-f", "mp4",
     "-progress", "pipe:1", "-nostats", input.output,
   );

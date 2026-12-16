@@ -208,6 +208,9 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 **7b:**
 - [x] Nghe thử 30 giây trong hộp "Tạo video": `previewMix` / `renderMixPreview`, nút "Nghe thử 30 giây" (2026-12-16)
 - [x] Tăng tốc mã hoá tiếng: AAC `-aac_coder fast` (`OUT_AAC_ARGS`). Kịch bản 4 giờ (20 chương, 2 video nguồn, 1 âm thanh nền), đo theo máy: WSL 16 luồng, 215,8 s xuống 110,8 s; runner CI (2 lõi, Linux), 732,0 s. **Chưa đạt mục tiêu 5 phút trên máy ít lõi**; số trên Windows thật chưa có (2026-12-16)
+- [x] Sửa tên mốc chương bị trống trong mọi `.mp4` (`-map_metadata -1` xoá luôn tên mốc; nay là `-map_metadata:g -1`), test kiểm tên trên đúng file `.mp4`. Video tạo trước bản sửa phải tạo lại mới có tên mốc (2026-12-16)
+- [x] Test tốc độ (`N2A_PERF`) dùng tiếng giống giọng nói và nền giống mưa: âm sin thuần mã hoá chậm bất thường (480 s trên WSL 16 luồng). Ước lượng với ffmpeg 6.1.1 bản Windows chạy qua WSL trên i5-13400F, giọng giả lập, không ghi file: 4 giờ mất khoảng 174 s (2026-12-16)
+- [ ] Nghe chỗ âm thanh nền quay vòng: đo được khoảng im 13 ms mỗi vòng (tiếng gốc của video: 16 ms). Nghe thấy rõ thì sửa
 - [ ] Kiểm hiệu năng trên Windows thật (đạt khi ≤ 5 phút), ghi thời gian và CPU vào đây. Nếu không đạt: chia phần tiếng thành nhiều đoạn mã hoá song song rồi ghép (cần plan riêng)
 - [ ] Tua và nhảy mốc chương trên VLC, MPC-HC; nghe ở chỗ nối và chỗ quay vòng
 

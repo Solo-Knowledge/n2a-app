@@ -70,7 +70,7 @@ async function setup(root: string, secs: number[]) {
 const probe = (p: string) =>
   JSON.parse(execFileSync(tools.ffprobe, ["-v", "error", "-show_streams", "-show_chapters", "-show_format", "-of", "json", p]).toString()) as {
     streams: { codec_type: string; codec_name: string; nb_frames?: string }[];
-    chapters: { start_time: string }[];
+    chapters: { start_time: string; tags?: { title?: string } }[];
     format: { duration: string };
   };
 
@@ -96,6 +96,7 @@ test("3 chapters + 2 short sources loop to the voice length with 3 chapter marks
   expect(Math.abs(r.durationS - s.totalMs / 1000)).toBeLessThanOrEqual(0.5);
   const p = probe(output);
   expect(p.chapters.map((c) => Number(c.start_time))).toEqual(s.spans.map((x) => x.startMs / 1000));
+  expect(p.chapters.map((c) => c.tags?.title)).toEqual(["Chương 1", "Chương 2", "Chương 3"]);
   const v = p.streams.find((x) => x.codec_type === "video")!;
   expect(v.codec_name).toBe("h264");
   expect(Math.abs(Number(v.nb_frames) - 30 * (s.totalMs / 1000))).toBeLessThanOrEqual(30);
@@ -154,11 +155,16 @@ test("the mix is encoded with the fast AAC coder", () => {
   expect(OUT_AAC_ARGS.join(" ")).toBe("-c:a aac -aac_coder fast -b:a 160k -ar 48000 -ac 2");
 });
 
+// A pure tone is far slower to encode than real sound, so the timing uses a voice-like source (syllables, pauses) and noise as rain.
+const SPEECH =
+  "aevalsrc='(0.25*sin(2*PI*(140+25*sin(2*PI*0.7*t))*t)+0.12*sin(2*PI*(700+200*sin(2*PI*2.3*t))*t)+0.08*(random(0)-0.5))*pow(abs(sin(2*PI*2.1*t)),0.7)*lt(mod(t,4.1),3.5)':s=24000";
+const RAIN = "anoisesrc=r=48000:a=0.2:c=pink";
+
 test.skipIf(!process.env.N2A_PERF)("perf: 4 hours, 20 chapters, 2 videos, 1 sound", async () => {
   const root = dir;
   const work = join(root, "work");
   mkdirSync(work);
-  await makeMedia(tools, join(work, "base.mp3"), { seconds: 720, video: false });
+  await makeMedia(tools, join(work, "base.mp3"), { seconds: 720, video: false, source: SPEECH });
   const names: string[] = [];
   for (let i = 0; i < 20; i++) {
     const n = `c${i}.mp3`;
@@ -173,7 +179,7 @@ test.skipIf(!process.env.N2A_PERF)("perf: 4 hours, 20 chapters, 2 videos, 1 soun
     videos.push({ path: v, durationS: (await normalizeVideo(tools, { input: src, output: v })).durationS });
   }
   const sndSrc = join(root, "s-src.wav");
-  await makeMedia(tools, sndSrc, { seconds: 120, video: false });
+  await makeMedia(tools, sndSrc, { seconds: 120, video: false, source: RAIN });
   const snd = join(root, "s.m4a");
   const sounds = [{ path: snd, durationS: (await normalizeSound(tools, { input: sndSrc, output: snd })).durationS }];
   const { spans, totalMs } = chapterSpans(names.map((_, i) => ({ title: `C${i}`, durationMs: 720000 })));
