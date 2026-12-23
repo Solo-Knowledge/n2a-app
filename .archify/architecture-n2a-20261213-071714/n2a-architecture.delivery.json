@@ -4,8 +4,8 @@
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/candidate.json",
-  "output": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/n2a-architecture.html",
+  "input": "/home/bachx/projects/n2a-app/.archify/architecture-n2a-20261213-071714/candidate.json",
+  "output": "/home/bachx/projects/n2a-app/.archify/architecture-n2a-20261213-071714/n2a-architecture.html",
   "specification": {
     "sha256": "325ee851d24ef4a1b801f77314fb83712dd2b3ca64d7d419fbc4a7df29b6ed7c",
     "bytes": 8295

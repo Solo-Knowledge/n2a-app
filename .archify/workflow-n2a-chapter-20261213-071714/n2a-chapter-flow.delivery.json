@@ -4,8 +4,8 @@
   "status": "current",
   "command": "deliver",
   "type": "workflow",
-  "input": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
-  "output": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+  "input": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
+  "output": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
   "specification": {
     "sha256": "c33c605213fdba632211517316878e55a240975f63c401d587debdc537769528",
     "bytes": 7311

@@ -7,7 +7,7 @@
     "output": ".archify/architecture-n2a-20261213-071714/n2a-architecture.html",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/Solo-Knowledge/n2a-cli.git",
+      "url": "https://github.com/Solo-Knowledge/n2a-app.git",
       "provider": "github",
       "revision": "195df1d79e31a41935269e993e94f35b512cdb9e"
     }

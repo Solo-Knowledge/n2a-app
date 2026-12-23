@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "output": ".archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
     "repository": {
-      "url": "https://github.com/Solo-Knowledge/n2a-cli.git",
+      "url": "https://github.com/Solo-Knowledge/n2a-app.git",
       "provider": "github",
       "revision": "195df1d79e31a41935269e993e94f35b512cdb9e"
     }

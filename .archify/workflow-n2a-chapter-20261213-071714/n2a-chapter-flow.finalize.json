@@ -7,12 +7,12 @@
   "quality": "showcase",
   "startedAt": "2026-12-13T07:18:57.953Z",
   "specification": {
-    "path": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
+    "path": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
     "sha256": "c33c605213fdba632211517316878e55a240975f63c401d587debdc537769528",
     "bytes": 7311
   },
   "artifact": {
-    "path": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+    "path": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
     "sha256": "59a174c1a6124c99784161bd331d63279b3190e00ab63fcfb9968371e12b40b7",
     "bytes": 860366
   },
@@ -27,12 +27,12 @@
         "/home/bachx/.claude/skills/archify/bin/archify.mjs",
         "deliver",
         "workflow",
-        "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
-        "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+        "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
+        "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
         "--quality",
         "showcase",
         "--repo-root",
-        "/home/bachx/projects/n2a-cli",
+        "/home/bachx/projects/n2a-app",
         "--json"
       ],
       "receipt": {
@@ -62,12 +62,12 @@
         "/home/bachx/.claude/skills/archify/bin/archify.mjs",
         "deliver",
         "workflow",
-        "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
-        "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+        "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
+        "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
         "--quality",
         "showcase",
         "--repo-root",
-        "/home/bachx/projects/n2a-cli",
+        "/home/bachx/projects/n2a-app",
         "--json"
       ],
       "receipt": {
@@ -76,8 +76,8 @@
         "ok": true,
         "command": "deliver",
         "type": "workflow",
-        "input": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
-        "output": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+        "input": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/candidate.json",
+        "output": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
         "specification": {
           "sha256": "c33c605213fdba632211517316878e55a240975f63c401d587debdc537769528",
           "bytes": 7311
@@ -96,7 +96,7 @@
         },
         "evidence": {
           "verified": true,
-          "repository": "https://github.com/Solo-Knowledge/n2a-cli",
+          "repository": "https://github.com/Solo-Knowledge/n2a-app",
           "revision": "195df1d79e31a41935269e993e94f35b512cdb9e",
           "references": 20
         },
@@ -148,12 +148,12 @@
         "/home/bachx/.nvm/versions/node/v24.16.0/bin/node",
         "/home/bachx/.claude/skills/archify/bin/archify.mjs",
         "check",
-        "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+        "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+        "file": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
         "artifact": {
           "sha256": "59a174c1a6124c99784161bd331d63279b3190e00ab63fcfb9968371e12b40b7",
           "bytes": 860366
@@ -284,7 +284,7 @@
         "/home/bachx/.nvm/versions/node/v24.16.0/bin/node",
         "/home/bachx/.claude/skills/archify/bin/archify.mjs",
         "browser-check",
-        "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+        "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
         "--json",
         "--require-provenance"
       ],
@@ -299,7 +299,7 @@
         "provenance": "current",
         "deliveryReceiptId": "45875a30-58bd-4eda-b6a6-605b61a38144",
         "artifact": {
-          "path": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
+          "path": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.html",
           "sha256": "59a174c1a6124c99784161bd331d63279b3190e00ab63fcfb9968371e12b40b7",
           "bytes": 860366
         },
@@ -1811,9 +1811,9 @@
     }
   ],
   "evidence": {
-    "receipt": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.finalize.json",
-    "summaryReceipt": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.finalize-summary.json",
-    "browserCheckReceipt": "/home/bachx/projects/n2a-cli/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.browser-check.json"
+    "receipt": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.finalize.json",
+    "summaryReceipt": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.finalize-summary.json",
+    "browserCheckReceipt": "/home/bachx/projects/n2a-app/.archify/workflow-n2a-chapter-20261213-071714/n2a-chapter-flow.browser-check.json"
   },
   "visualReview": "not-requested",
   "finishedAt": "2026-12-13T07:19:01.751Z",

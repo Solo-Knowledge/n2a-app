@@ -6,12 +6,12 @@
   "type": "architecture",
   "quality": "showcase",
   "specification": {
-    "path": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/candidate.json",
+    "path": "/home/bachx/projects/n2a-app/.archify/architecture-n2a-20261213-071714/candidate.json",
     "sha256": "325ee851d24ef4a1b801f77314fb83712dd2b3ca64d7d419fbc4a7df29b6ed7c",
     "bytes": 8295
   },
   "artifact": {
-    "path": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/n2a-architecture.html",
+    "path": "/home/bachx/projects/n2a-app/.archify/architecture-n2a-20261213-071714/n2a-architecture.html",
     "sha256": "ea822f915900ab2a3780b655756ddf0a712d7ff8185aad4ca5ba5743746daf52",
     "bytes": 870691
   },
@@ -53,9 +53,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/n2a-architecture.finalize.json",
-    "summaryReceipt": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/n2a-architecture.finalize-summary.json",
-    "browserCheckReceipt": "/home/bachx/projects/n2a-cli/.archify/architecture-n2a-20261213-071714/n2a-architecture.browser-check.json"
+    "receipt": "/home/bachx/projects/n2a-app/.archify/architecture-n2a-20261213-071714/n2a-architecture.finalize.json",
+    "summaryReceipt": "/home/bachx/projects/n2a-app/.archify/architecture-n2a-20261213-071714/n2a-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/home/bachx/projects/n2a-app/.archify/architecture-n2a-20261213-071714/n2a-architecture.browser-check.json"
   },
   "update": {
     "status": "update_available",
