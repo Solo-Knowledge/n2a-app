@@ -3,6 +3,8 @@ name: Installer
 on:
   push:
     branches: [main]
+    # A version tag (v1.2.3) also publishes a GitHub release; path filters do not apply to tag pushes.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
     paths-ignore:
       # Docs, agent skills/notes and other workflows' files: none of them reach the installer.
       - "docs/**"
@@ -51,6 +53,16 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build:e2e-tools
 
+      # Tag v1.2.3 → 1.2.3; anything else → package.json major.minor + run number (scripts/version.mjs).
+      - name: Pick the version
+        id: version
+        shell: bash
+        env:
+          N2A_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export N2A_VERSION="${GITHUB_REF_NAME#v}"; fi
+          node -e 'import("./scripts/version.mjs").then((m) => console.log(`version=${m.version}`))' >> "$GITHUB_OUTPUT"
+
       # An older build (0.0.0) only to test installing over it; the artifact is the build below.
       - name: Build old installer (0.0.0)
         shell: pwsh
@@ -65,7 +77,7 @@ jobs:
 
       - name: Build installer
         env:
-          N2A_BUILD_NUMBER: ${{ github.run_number }}
+          N2A_VERSION: ${{ steps.version.outputs.version }}
         run: npm run package:installer
 
       - name: Installed layout has the app, tools and font (no launcher, no PATH)
@@ -76,17 +88,43 @@ jobs:
           }
           if (Test-Path "dist\installer\win-unpacked\bin") { throw "bin\ không còn: launcher đã bỏ" }
 
-      # Install, run one chapter in the installed app, install over, uninstall (scripts/e2e/installer-windows.mjs).
-      - name: Install, run, upgrade, uninstall
+      # Install, run one chapter in the installed app, install over, uninstall, run the portable zip (scripts/e2e/installer-windows.mjs).
+      - name: Install, run, upgrade, uninstall, portable
         shell: pwsh
         run: |
           $old = (Get-ChildItem dist\installer-old\n2a-setup-*.exe).FullName
           $new = (Get-ChildItem dist\installer\n2a-setup-*.exe).FullName
-          node scripts/e2e/installer-windows.mjs "$old" 0.0.0 "$new" "0.0.${{ github.run_number }}"
+          $zip = (Get-ChildItem dist\installer\n2a-portable-*.zip).FullName
+          node scripts/e2e/installer-windows.mjs "$old" 0.0.0 "$new" "${{ steps.version.outputs.version }}" "$zip"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v7
         with:
           name: n2a-installer
-          path: dist/installer/n2a-setup-*.exe
+          path: |
+            dist/installer/n2a-setup-*.exe
+            dist/installer/n2a-portable-*.zip
           retention-days: 14
+
+  release:
+    # Publishes the exact files the job above has tested.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: n2a-installer
+          path: installer
+      - name: Create the GitHub release
+        working-directory: installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sums=$(sha256sum n2a-*)
+          notes=$(printf '%s\n' '- **n2a-setup-….exe**: bộ cài Windows (x64).' '- **n2a-portable-….zip**: không cần cài; giải nén hết ra một thư mục rồi chạy `n2a.exe`.' '' 'Chưa ký số: nếu SmartScreen cảnh báo, chọn "More info → Run anyway".' '' 'SHA-256:' '' '```' "$sums" '```')
+          gh release create "$GITHUB_REF_NAME" n2a-* --verify-tag --title "n2a $GITHUB_REF_NAME" --notes "$notes" --generate-notes

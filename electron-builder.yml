@@ -13,7 +13,8 @@ files:
 extraResources:
   - { from: dist/installer-stage/resources, to: . }
 win:
-  target: [{ target: nsis, arch: [x64] }]
+  # zip = the portable build: the same files as the installer, run from any folder.
+  target: [{ target: nsis, arch: [x64] }, { target: zip, arch: [x64] }]
   icon: assets/icon.ico
   # No signing: SmartScreen will warn (spec 3c, 2).
   signAndEditExecutable: false
