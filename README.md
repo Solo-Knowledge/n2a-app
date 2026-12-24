@@ -6,8 +6,9 @@
 
 ## Cài đặt (Windows)
 
-1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ artifact `n2a-installer` của lần chạy CI mới nhất (tab Actions → workflow `Installer`, chạy mỗi lần push vào `main`).
+1. Tải `n2a-setup-<phiên bản>-<commit>.exe` từ [bản phát hành mới nhất](https://github.com/Solo-Knowledge/n2a-app/releases/latest). Muốn thử bản chưa phát hành: lấy artifact `n2a-installer` ở tab Actions → workflow `Installer` (chạy mỗi lần push vào `main`, giữ 14 ngày).
 2. Chạy file đó. Không cần quyền admin; n2a cài vào `%LOCALAPPDATA%\Programs\n2a`, có lối tắt ở Start menu (và desktop). Không cần cài Node hay ffmpeg.
+   **Không muốn cài:** tải `n2a-portable-<phiên bản>-<commit>.zip` ở cùng chỗ, giải nén **hết** ra một thư mục rồi chạy `n2a.exe` trong đó. Bản này dùng chung cấu hình (`%APPDATA%\n2a`) với bản cài; muốn bỏ thì xoá thư mục. Lên bản mới thì giải nén bản mới ra thư mục khác.
 3. Mở n2a từ Start menu, chọn thư mục thư viện. Thư viện tạo bằng bản trước giai đoạn 5 (khi chương còn ra `.mp4`) không mở được nữa: n2a báo "thư viện cũ" và để bạn chọn hoặc tạo thư mục khác; file cũ của bạn không bị sửa.
 
 Cài đè bản mới lên bản cũ không làm mất cấu hình, và giữ được thư viện tạo từ giai đoạn 5 trở đi (thư viện cũ hơn xem bước 3).
@@ -53,6 +54,6 @@ npm run test:e2e:flows         # cache, xuất/nhập cài đặt, hộp thoại
 npm run test:e2e:packaged      # bản đóng gói (--dir)
 ```
 
-Dựng bộ cài Windows: trên Windows `npm run package:installer` (ra `dist/installer/`). Số phiên bản = `major.minor` trong `package.json` + `N2A_BUILD_NUMBER` (số lần chạy CI); `N2A_COMMIT` là commit. Cách thêm job CI: [docs/ci-installer.md](docs/ci-installer.md).
+Dựng bộ cài Windows: trên Windows `npm run package:installer` (ra `dist/installer/`). Số phiên bản = `major.minor` trong `package.json` + `N2A_BUILD_NUMBER` (số lần chạy CI); `N2A_COMMIT` là commit; `N2A_VERSION` ghi đè cả số phiên bản. CI và cách phát hành: [docs/ci-installer.md](docs/ci-installer.md).
 
 Tài liệu: [nghiệp vụ](docs/nghiep-vu.md) · [thiết kế hệ thống](docs/thiet-ke-he-thong.md) · [roadmap](docs/ROADMAP.md).

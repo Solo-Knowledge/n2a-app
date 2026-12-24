@@ -26,7 +26,7 @@ Người dùng nghe tiểu thuyết tiếng Việt **ở nền trên PC Windows*
 - Khi muốn thì ghép một khoảng chương thành **một video dài vài giờ**: hình từ video nguồn, âm thanh nền kiểu ASMR, giọng đọc.
 - Người dùng xem và nghe bằng **trình phát ngoài** (VLC, MPC-HC…).
 
-Sản phẩm chỉ phục vụ một người, trên một máy. Không chia sẻ, không phát hành.
+Sản phẩm chỉ phục vụ một người, trên một máy. Không chia sẻ cho người khác; GitHub release (từ 2026-12-24) chỉ để tải bộ cài cho tiện.
 
 ## 2. Mục tiêu, không làm, phản mục tiêu
 
@@ -38,7 +38,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 - **Video ghép:** chọn một khoảng chương. Lớp hình là danh sách video nguồn, lớp nền là danh sách âm thanh nền, cả hai lặp lại. Âm lượng chỉnh riêng cho giọng đọc, âm thanh nền và tiếng gốc của video. Kết quả là một `.mp4` có mốc chương và một `.srt` nối liền.
 
 **Không làm**
-- Upload YouTube, phát hành, chia sẻ. Bản web, đăng nhập, giao diện điện thoại. Bản macOS/Linux (lõi trung lập nền tảng, chỉ chạy test trên CI Linux).
+- Upload YouTube, chia sẻ. Bản web, đăng nhập, giao diện điện thoại. Bản macOS/Linux (lõi trung lập nền tảng, chỉ chạy test trên CI Linux).
 - CLI. Crawler quét cả website hay tự nạp truyện người dùng chưa chọn.
 - Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, vượt chặn bot, giả mạo user-agent.
 - Trình phát trong app.
@@ -62,7 +62,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, kèm phần thay đổi ngày 2026-12-13.
 
 **Môi trường**
-- Code trong **WSL2**, app phải **build và chạy trên Windows**. CI GitHub Actions test trên Linux và `windows-latest`, build bộ cài trên Windows. Người dùng tải bộ cài từ artifact CI. Cổng merge phải chờ CI Windows xanh (gồm job `installer`). Đây là quy ước tự giữ: chưa bật branch protection hay ruleset (trước 2026-12-16 repo private ở gói Free nên không bật được; nay repo public thì bật được).
+- Code trong **WSL2**, app phải **build và chạy trên Windows**. CI GitHub Actions test trên Linux và `windows-latest`, build bộ cài trên Windows. Người dùng tải bộ cài từ GitHub release (đẩy tag `vX.Y.Z`, xem [ci-installer.md](ci-installer.md)) hoặc artifact CI. Cổng merge phải chờ CI Windows xanh (gồm job `installer`). Đây là quy ước tự giữ: chưa bật branch protection hay ruleset (trước 2026-12-16 repo private ở gói Free nên không bật được; nay repo public thì bật được).
 - Repo GitHub **public** (từ 2026-12-16, trước đó private). Log Actions, issue và PR cũng công khai.
 - Văn bản truyện có bản quyền: **không commit nội dung truyện thật**. Fixture HTML của nguồn phải thay phần nội dung chương bằng văn bản giả.
 

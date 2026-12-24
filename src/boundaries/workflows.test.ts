@@ -24,6 +24,16 @@ describe.skipIf(!applied)("workflows after the manual changes", () => {
     const readme = read("README.md");
     expect(has || /Installer[^\n]*chưa bật/u.test(readme)).toBe(true);
   });
+
+  test("a release is published only for a version tag, after the installer job, and only that job may write", () => {
+    const yml = read(".github/workflows/installer.yml");
+    const release = yml.slice(yml.indexOf("\n  release:"));
+    expect(yml).toContain('tags: ["v[0-9]+.[0-9]+.[0-9]+"]');
+    expect(release).toMatch(/^ {4}if: .*github\.ref_type == 'tag'$/m);
+    expect(release).toMatch(/^ {4}needs: installer$/m);
+    expect(yml.match(/contents: write/g)).toHaveLength(1);
+    expect(release).toContain("contents: write");
+  });
 });
 
 test("the manual-change note exists and names its status", () => {

@@ -1,4 +1,5 @@
-// Builds the Windows installer: dist/installer/n2a-setup-<version>-<commit>.exe (spec 3c).
+// Builds the Windows installer: dist/installer/n2a-setup-<version>-<commit>.exe (spec 3c),
+// and the same app as a zip to run without installing: dist/installer/n2a-portable-<version>-<commit>.zip.
 //   On Windows:  npm run package:installer
 // Version = package.json major.minor + N2A_BUILD_NUMBER (CI run number); N2A_COMMIT = commit sha.
 // Output must stay under dist/: electron-builder.yml reads dist/app and dist/installer-stage.
@@ -38,7 +39,7 @@ copyFileSync(ffmpegExe, join(res, "tools", "ffmpeg.exe"));
 copyFileSync(ffprobeExe, join(res, "tools", "ffprobe.exe"));
 copyFileSync("assets/icon.png", join(res, "icon.png"));
 
-// The commit goes into the file name here: electron-builder's macros allow no digit in a name, so ${env.N2A_COMMIT} cannot.
-const artifactName = `n2a-setup-${version}-${commit || "local"}.exe`;
-run("npx", ["electron-builder", "--win", "nsis", "--x64", "--publish", "never", `-c.extraMetadata.version=${version}`, `-c.nsis.artifactName=${artifactName}`], { env });
+// The commit goes into the file names here: electron-builder's macros allow no digit in a name, so ${env.N2A_COMMIT} cannot.
+const build = `${version}-${commit || "local"}`;
+run("npx", ["electron-builder", "--win", "nsis", "zip", "--x64", "--publish", "never", `-c.extraMetadata.version=${version}`, `-c.nsis.artifactName=n2a-setup-${build}.exe`, `-c.win.artifactName=n2a-portable-${build}.zip`], { env });
 console.log(`Installer ${version} (${commit || "local"}): dist/installer`);

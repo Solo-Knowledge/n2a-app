@@ -1,9 +1,10 @@
 // Real Windows installer check (phase 3c', run by .github/workflows/installer.yml on windows-latest).
-//   node scripts/e2e/installer-windows.mjs <old-setup.exe> <old-version> <new-setup.exe> <new-version>
+//   node scripts/e2e/installer-windows.mjs <old-setup.exe> <old-version> <new-setup.exe> <new-version> <portable.zip>
 // Needs `npm run build:e2e-tools` first (the library is set up through lib-tools, like a user would through the app).
 // Steps: silent per-user install of the old build → layout, shortcuts, PATH, version → the installed app runs one chapter
 // by itself into out\ as .mp3 + .srt (fake voice, ffmpeg from resources\tools, runAsNode off) → a second copy exits → install the new build over it
-// (data kept, version goes up) → silent uninstall (app gone, library and %APPDATA%\n2a kept, PATH untouched).
+// (data kept, version goes up) → silent uninstall (app gone, library and %APPDATA%\n2a kept, PATH untouched)
+// → the portable zip, unpacked in a folder of its own, runs a second chapter with nothing installed.
 // Not covered here (no desktop session to drive): the tray, the "delete settings?" box (silent uninstall skips it), a reboot mid-run.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -15,9 +16,9 @@ if (process.platform !== "win32") {
   console.error("installer-windows: chỉ chạy trên Windows.");
   process.exit(1);
 }
-const [oldSetup, oldVersion, newSetup, newVersion] = process.argv.slice(2);
-if (!newVersion) {
-  console.error("Dùng: node scripts/e2e/installer-windows.mjs <old-setup.exe> <old-version> <new-setup.exe> <new-version>");
+const [oldSetup, oldVersion, newSetup, newVersion, portableZip] = process.argv.slice(2);
+if (!portableZip) {
+  console.error("Dùng: node scripts/e2e/installer-windows.mjs <old-setup.exe> <old-version> <new-setup.exe> <new-version> <portable.zip>");
   process.exit(1);
 }
 
@@ -56,7 +57,18 @@ delete env.N2A_FFMPEG;
 delete env.N2A_FFPROBE;
 
 const t = await import(pathToFileURL(resolve(libToolsFile)).href);
-const chapterState = async () => (await t.status(lib, undefined, env)).stories[0]?.chapters[0]?.state;
+const chapterState = async (i = 0) => (await t.status(lib, undefined, env)).stories[0]?.chapters[i]?.state;
+/** Waits (3 min) for the running app to finish chapter `i`; returns its last state. */
+const waitForAudio = async (i) => {
+  let state;
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    state = await chapterState(i).catch(() => undefined);
+    if (state === "co-audio") break;
+    await sleep(1000);
+  }
+  return state;
+};
 
 try {
   const pathBefore = userPath();
@@ -83,13 +95,7 @@ try {
 
   const app = spawn(exe, [], { env, detached: true, stdio: "ignore" });
   app.unref();
-  let state;
-  const deadline = Date.now() + 180_000;
-  while (Date.now() < deadline) {
-    state = await chapterState().catch(() => undefined);
-    if (state === "co-audio") break;
-    await sleep(1000);
-  }
+  const state = await waitForAudio(0);
   ok(state === "co-audio", `app đã cài tự chuyển xong một chương (ffmpeg trong resources\\tools, runAsNode tắt): ${state}`);
   const outFiles = existsSync(join(lib, story.slug, "out")) ? readdirSync(join(lib, story.slug, "out")) : [];
   ok(outFiles.some((n) => n.endsWith(".mp3")) && outFiles.some((n) => n.endsWith(".srt")), `chương ra .mp3 + .srt trong out\\: ${outFiles.join(", ")}`);
@@ -122,6 +128,20 @@ try {
   ok(existsSync(join(lib, "library.db")) && (await chapterState()) === "co-audio", "gỡ cài đặt giữ thư viện");
   ok(existsSync(configJson), "gỡ cài đặt im lặng giữ %APPDATA%\\n2a");
   ok(userPath() === pathBefore, "PATH của người dùng không đổi sau khi gỡ");
+
+  // 6. The portable zip, now that nothing is installed: unpack (a folder name with a space and accents) and run.
+  const portableDir = join(process.env.RUNNER_TEMP ?? process.env.TEMP, "n2a bản portable");
+  mkdirSync(portableDir, { recursive: true });
+  // cwd, not -C: tar.exe reads its arguments in the ANSI code page and loses the accents.
+  execFileSync(join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", resolve(portableZip)], { cwd: portableDir, stdio: "inherit" });
+  const chapter2File = join(process.env.RUNNER_TEMP ?? process.env.TEMP, "chuong 2.txt");
+  writeFileSync(chapter2File, "Chương 2: Tiếp theo\n\nĐây là chương thử của bản portable. Trời hôm nay rất đẹp.\n", "utf8");
+  await t.addChapter(lib, story.slug, chapter2File, env);
+  const portable = spawn(join(portableDir, "n2a.exe"), [], { env, detached: true, stdio: "ignore" });
+  portable.unref();
+  const portableState = await waitForAudio(1);
+  ok(portableState === "co-audio", `bản portable tự chuyển xong một chương khi chưa cài gì: ${portableState}`);
+  ok(displayVersion() === "" && !existsSync(startMenu), "bản portable không tạo mục gỡ cài đặt hay shortcut");
 } finally {
   await killApp();
 }
