@@ -132,7 +132,8 @@ try {
   // 6. The portable zip, now that nothing is installed: unpack (a folder name with a space and accents) and run.
   const portableDir = join(process.env.RUNNER_TEMP ?? process.env.TEMP, "n2a bản portable");
   mkdirSync(portableDir, { recursive: true });
-  execFileSync(join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", resolve(portableZip), "-C", portableDir], { stdio: "inherit" });
+  // cwd, not -C: tar.exe reads its arguments in the ANSI code page and loses the accents.
+  execFileSync(join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", resolve(portableZip)], { cwd: portableDir, stdio: "inherit" });
   const chapter2File = join(process.env.RUNNER_TEMP ?? process.env.TEMP, "chuong 2.txt");
   writeFileSync(chapter2File, "Chương 2: Tiếp theo\n\nĐây là chương thử của bản portable. Trời hôm nay rất đẹp.\n", "utf8");
   await t.addChapter(lib, story.slug, chapter2File, env);
