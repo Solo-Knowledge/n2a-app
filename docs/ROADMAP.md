@@ -1,6 +1,6 @@
 # n2a — Roadmap
 
-> Roadmap chính và nơi theo dõi tiến độ. Cập nhật lần cuối: **2026-12-14**.
+> Roadmap chính và nơi theo dõi tiến độ. Cập nhật lần cuối: **2026-12-24**.
 > Thiết kế chi tiết của các giai đoạn 4–7: [định hướng mới 2026-12-13](superpowers/specs/2026-12-13-dinh-huong-moi-design.md).
 
 **Cách dùng tài liệu này**
@@ -12,7 +12,7 @@
 
 | | |
 |---|---|
-| **Giai đoạn đang làm** | 7b (nghe thử 30 giây, đo và kiểm trên Windows thật): làm xong phần code, chờ kiểm trên Windows. Còn mở: `npm run test:network` tay cho 6b |
+| **Giai đoạn đang làm** | 7b (nghe thử 30 giây, đo và kiểm trên Windows thật): làm xong phần code, chờ kiểm trên Windows |
 | **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
@@ -189,7 +189,7 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-desi
 - [x] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay" và nhãn "Khác nguồn"; nguồn đổi thứ tự) (2026-12-14)
 - [x] Trạng thái chương: không còn ở nguồn (2026-12-14)
 - [x] E2e `scripts/e2e/flows/source-check.mjs` (2026-12-14)
-- [ ] Chạy tay `npm run test:network` (gọi webnovel.vn thật) và ghi kết quả vào mô tả PR
+- [x] Chạy tay `npm run test:network` trên WSL: 11 test qua, gồm webnovel.vn và edge-tts thật; 4 test gateway tương thích OpenAI bỏ qua vì không đặt `N2A_OAI_BASE_URL` (2026-12-24)
 
 ### Giai đoạn 7 — Video ghép
 Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md) · plan 7a đã xoá sau PR #21 (xem lịch sử git) · [plan 7b](superpowers/plans/2026-12-16-giai-doan-7b-nghe-thu-va-do-that.md) · Thiết kế: [định hướng mới §5.3](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Chia 7a (làm trọn đường tạo video) và 7b (nghe thử 30 giây, đo và kiểm trên Windows thật). Kho tài nguyên đổi thành `_assets/` để không trùng slug truyện.
@@ -231,11 +231,11 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 
 Để lại sau PR #18 (giai đoạn 5, đều là Minor):
 - [ ] Xem bằng mắt màn hình truyện trên Electron thật: thanh khoảng chương (~960 px), nhãn `Tạo audio (N chương) (bỏ qua M đã có)`, thông báo sau khi tạo job, shift+click (kể cả sau khi đổi thứ tự hay xoá chương làm mốc; Chromium có thể bôi đen chữ), phím Space.
-- [ ] Xoá chương không bỏ id khỏi `selected` trên màn hình truyện (có từ trước).
+- [x] Xoá chương không bỏ id khỏi `selected` trên màn hình truyện (có từ trước). Đã sửa khi làm lại giao diện (`cd8fb9d`, `keptChapterIds`) (2026-12-14).
 - [x] Job theo khoảng gọi `chapterStatus` từng chương mà không dùng chung `keys` (dựng lại provider, đọc lại `config.json` mỗi chương). Đã sửa trong giai đoạn 6a (2026-12-14).
 - [ ] Test thư viện cũ chỉ phủ DB chế độ DELETE; thêm một case WAL.
 - [ ] Race hai tiến trình ở bước khôi phục `.tmp-<id>.mp3`: tệ nhất là một cảnh báo, lần sync sau tự sửa.
-- [ ] Dọn tên cũ: `videoOf`/`mp4` trong `data-safety.test.ts`, vài tên test trong `library.test.ts`, comment ở `settings-transfer.ts:34`, `Promise.all` thừa ở `jobs.test.ts:434`; `ffmpeg.test.ts` còn đòi encoder `aac`; `thiet-ke-he-thong.md` mục 7 còn dòng thừa từ CLI.
+- [ ] Dọn tên cũ: `videoOf`/`mp4` trong `data-safety.test.ts`, vài tên test trong `library.test.ts`, comment ở `settings-transfer.ts:34`, `Promise.all` thừa ở `jobs.test.ts:128`; `ffmpeg.test.ts` còn đòi encoder `aac`; `thiet-ke-he-thong.md` mục 7 còn dòng thừa từ CLI.
 
 ## 6. Nhật ký định hướng
 
@@ -254,6 +254,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-14 | Xong 7a: kho tài nguyên, hộp "Tạo video", job video trong hàng chờ, danh sách video đã tạo, schema 12 |
 | 2026-12-16 | 6b (PR #20) và 7a (PR #21) đã merge. 7b làm xong phần code (nghe thử 30 giây, AAC `fast`); chờ kiểm tốc độ và VLC/MPC-HC trên Windows, chưa khẳng định đạt mục tiêu 5 phút |
 | 2026-12-16 | Chuyển repo sang public: GitHub Actions trên repo private bị chặn vì thanh toán. Xoá workflow `claude-code.yml` vì plugin chưa ghim nằm cùng job với token ghi (CB-07); `Execute plan` gọi workflow của `plan-runner` (private) nên có thể không chạy được, chưa kiểm |
+| 2026-12-24 | Đối chiếu roadmap với code. Chạy tay `CI` và `Installer` trên `main` (`ce23ef7`): xanh cả Linux, `windows-latest`, `e2e-app` và bộ cài. `test:network` qua, 6b không còn mục mở. Còn 3 mục kiểm bằng tay của 7b |
 
 ## 7. Tài liệu
 
