@@ -437,6 +437,16 @@ export function makeApi(c: Controller) {
       const t = str(text, "Nội dung");
       return withTempText(t, (file) => lib().updateChapter(int(id, "Chương"), file));
     },
+    /** The text next to what is really sent to the voice service (the compare screen). */
+    chapterReading: (id: unknown) => lib().chapterReading(int(id, "Chương")),
+    saveReading: (id: unknown, o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu lưu bản đọc không hợp lệ.");
+      return lib().saveReading(int(id, "Chương"), {
+        ...(o.raw === undefined ? {} : { raw: str(o.raw, "Nội dung") }),
+        speech: str(o.speech, "Bản gửi TTS"),
+        token: str(o.token, "Phiên bản"),
+      });
+    },
     updateChapterFile: (id: unknown, path: unknown) => lib().updateChapter(int(id, "Chương"), str(path, "File")),
     setChapterTitle: (id: unknown, title: unknown) => lib().setChapter(int(id, "Chương"), { title: str(title, "Tiêu đề") }),
     moveChapter: (id: unknown, to: unknown) => lib().moveChapter(int(id, "Chương"), int(to, "Vị trí")),

@@ -69,10 +69,10 @@ function splitLong(text: string, maxChars: number): string[] {
 }
 
 /**
- * Part of the chunk-cache identity (`cacheIdentity` in pipeline.ts). Raise it whenever `chunkParagraphs` returns
- * different chunks for the same input; the fingerprint test in chunker.test.ts reminds you.
+ * Part of the chunk-cache identity (`cacheIdentity` in pipeline.ts). Raise it whenever `chunkParagraphs` or
+ * `normalizeForSpeech` returns something different for the same input; the fingerprint test in chunker.test.ts reminds you.
  */
-export const CHUNKER_VERSION = 1;
+export const CHUNKER_VERSION = 2; // 2: normalizeForSpeech
 
 export function chunkParagraphs(paragraphs: Paragraph[], maxChars: number): Chunk[] {
   // A size under 1 (or not a whole number) would make the splitter cut nothing and never finish.

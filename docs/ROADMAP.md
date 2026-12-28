@@ -285,6 +285,7 @@ Spec còn giữ:
 - [Giai đoạn 6a](superpowers/specs/2026-12-13-giai-doan-6a-discover-design.md): Discover, nguồn webnovel.vn, hàng chờ tải chương, schema 10.
 - [Làm lại giao diện](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md): trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt (kèm hai bản xem trước `.html`).
 - [Giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md): video ghép, kho `_assets/`, job video, schema 12.
+- [Bản gửi TTS](superpowers/specs/2026-12-28-ban-doc-tts-design.md): chuẩn hoá trước khi đọc, so sánh và sửa tay, schema 13 (2026-12-28).
 - [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.

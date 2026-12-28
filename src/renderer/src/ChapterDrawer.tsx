@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, FolderOpen, MoreHorizontal, Tr
 import { useEffect, useRef, useState } from "react";
 import { audioUrl } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
+import { SpeechEditor } from "./SpeechEditor";
 import { Drawer, MenuButton, type MenuItem, StatusDot } from "./kit";
 import { Modal, Pill, Progress, useCloseGuard, useLeaveGuard, useUi } from "./ui";
 import { closeMessage, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
@@ -41,7 +42,7 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
     if (c.position !== position) onNavigate(c.position);
   }, [c]);
   const hasText = c?.fetch === null;
-  const { data: loaded } = useLive(
+  const { data: loaded, reload: reloadText } = useLive(
     async () => (c && c.fetch === null ? { id: c.id, text: (await api.chapterText(c.id)).text } : null),
     [c?.id, hasText],
     { keep: true },
@@ -51,6 +52,7 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tab, setTab] = useState<"read" | "edit">(edit ? "edit" : "read");
   const [moveTo, setMoveTo] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
   useEffect(() => {
     if (edit) setTab("edit");
   }, [edit]);
@@ -191,6 +193,7 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
             {text !== undefined && <span>{text.split(/\s+/).filter(Boolean).length.toLocaleString("vi-VN")} chữ</span>}
             {sourceName && <span>{sourceName}</span>}
             {hasText && <Pill badge={voiceCacheBadge(c, Date.now())} />}
+            {c.speechEdited && <span>bản đọc sửa tay</span>}
             {c.notes.length > 0 && <span>{c.notes.join(", ")}</span>}
           </div>
           {audio && (
@@ -220,6 +223,8 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
               <div className="drawer-tabs" role="tablist">
                 <button role="tab" aria-selected={tab === "read"} onClick={() => setTab("read")}>Đọc</button>
                 <button role="tab" aria-selected={tab === "edit"} onClick={() => setTab("edit")}>Sửa</button>
+                <span className="grow" />
+                <button className="link" onClick={() => guard(() => setComparing(true))}>So sánh và sửa bản đọc</button>
               </div>
               {tab === "read" ? (
                 <div className="drawer-text">{body}</div>
@@ -245,6 +250,9 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
             </div>
           )}
         </>
+      )}
+      {comparing && c && (
+        <SpeechEditor chapterId={c.id} position={c.position} hasAudio={!!c.audioFile} onClose={() => (setComparing(false), reloadText())} />
       )}
       {moveTo !== null && (
         <Modal title="Chuyển đến vị trí" onClose={() => setMoveTo(null)}>

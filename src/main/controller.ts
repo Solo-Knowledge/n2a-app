@@ -590,7 +590,7 @@ export class Controller {
 
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
-  "appState", "overview", "story", "chapterText", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
+  "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
   "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",

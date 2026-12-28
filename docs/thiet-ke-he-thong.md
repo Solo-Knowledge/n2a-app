@@ -41,6 +41,8 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/pipeline.ts` | `convert()`: cache, chạy song song, retry, kiểm tra độ phủ, ghép |
 | `src/core/text/loader.ts` | Đọc file, UTF-8 chặt, bỏ BOM |
 | `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
+| `src/core/text/normalize.ts` | Chuẩn hoá đoạn trước khi gửi đọc: bỏ dòng chỉ có dấu chấm, nối dòng kết thúc bằng `:` với đoạn sau |
+| `src/core/text/speech.ts` | Bản gửi TTS: bản tự động, gộp với phần sửa tay ([spec](superpowers/specs/2026-12-28-ban-doc-tts-design.md)); renderer dùng chung |
 | `src/core/text/chunker.ts` | Cắt và gộp đoạn thành chunk (đếm theo code point) |
 | `src/core/providers/base.ts` | Hợp đồng `TTSProvider`, kiểu dữ liệu, lỗi, registry |
 | `src/core/providers/index.ts` | Đăng ký các provider có sẵn; `getProvider`, `providerNames` |
@@ -348,6 +350,7 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 | `renderer/src/AssetsScreen.tsx`, `VideoDialog.tsx` | Tab "Tài nguyên"; hộp "Tạo video" (khoảng chương, hình, nền, ba thanh âm lượng); mục "Video đã tạo" trong `StoryScreen.tsx`, dòng job video trong `JobsScreen.tsx` |
 
 - **Schema 12** (`store.ts`, migration thứ tư, 11 → 12): bảng `assets`, `video_jobs` (phần riêng của một dòng `jobs` có `kind = 'video'`), `videos`; cột `stories.video_mix`. Bỏ một dòng `videos` không xoá file.
+- **Schema 13** (`store.ts`, migration thứ năm, 12 → 13): bảng `chapter_speech` (`base`, `text`) giữ bản đọc sửa tay; cột `chapters.speech_hash` (`NULL` = không sửa). So audio và cache với chương bằng `contentHash(ch)`, không dùng riêng `text_hash`.
 - **Nghe thử (7b)**: `previewMix` (`core/library/video.ts`) lấy chương đầu có audio trong khoảng, dựng 30 giây bằng `renderMixPreview` (`core/media/video.ts`) trong `.work/preview-<uuid>/`, trả về dữ liệu và xoá thư mục trong mọi trường hợp (nếu app chết giữa chừng thì `sweepWork` xoá nó, vì tên không phải id chương). Lệnh IPC `previewMix` nằm trong `READS`. Không ghi vào `out/` hay `video/`.
 - **Mã hoá tiếng**: `OUT_AAC_ARGS` (`-aac_coder fast`) chỉ `renderVideo` dùng (nghe thử mã hoá mp3), vì AAC chiếm gần hết thời gian dựng (luồng hình được chép thẳng); `fast` gần gấp đôi tốc độ mặc định ở cùng bitrate.
 - **Tên file**: `Chương <from>–<to>` (số đệm 5 chữ số, gạch en dash), trùng thì thêm ` (2)`, ` (3)`…

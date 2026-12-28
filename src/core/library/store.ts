@@ -182,6 +182,16 @@ export const MIGRATIONS: string[] = [
   );
   ALTER TABLE stories ADD COLUMN video_mix TEXT;
   `,
+  // Step 4 (12 -> 13): the reading a user edited by hand (spec 2026-12-28-ban-doc-tts).
+  // Invariant: chapters.speech_hash IS NOT NULL <=> the chapter has a chapter_speech row.
+  `
+  ALTER TABLE chapters ADD COLUMN speech_hash TEXT;
+  CREATE TABLE chapter_speech (
+    chapter_id INTEGER PRIMARY KEY REFERENCES chapters(id) ON DELETE CASCADE,
+    base TEXT NOT NULL,
+    text TEXT NOT NULL
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;

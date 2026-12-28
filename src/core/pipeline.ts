@@ -18,7 +18,9 @@ import {
 import { type Chunk, CHUNKER_VERSION, chunkParagraphs, contentSignature } from "./text/chunker";
 import { limiter } from "./limiter";
 import { loadText } from "./text/loader";
+import { normalizeForSpeech } from "./text/normalize";
 import { cleanText, splitParagraphs } from "./text/paragraphs";
+import { speechParagraphs } from "./text/speech";
 
 export const CHARS_PER_SECOND = 11.5; // letters+digits per second, measured with edge (god-eater-chapter1, 2026-11-30)
 export const MIN_COVERAGE = 0.4;
@@ -87,6 +89,8 @@ export type ConvertOptions = {
    * (rejected, never retried) or "transient" (still failing after all retries). The library uses it to detect a blocked service.
    */
   onChunkResult?: (outcome: "ok" | "permanent" | "transient") => void;
+  /** The reading the user edited by hand, made from the loaded text (`core/text/speech.ts`). Absent: the automatic one. */
+  speech?: (raw: string) => string[];
   /** Called once when every chunk has its audio and none failed, before the audio is merged (the library records "voice complete"). */
   onVoiceReady?: () => void;
 };
@@ -122,8 +126,10 @@ export async function convert(
   const sleep = o.sleep ?? defaultSleep;
   signal?.throwIfAborted();
 
-  const cleaned = cleanText(await loadText(resolve(cwd, input), input));
-  const chunks = chunkParagraphs(splitParagraphs(cleaned), provider.maxChunkChars);
+  const raw = await loadText(resolve(cwd, input), input);
+  const cleaned = cleanText(raw);
+  const paragraphs = o.speech ? speechParagraphs(o.speech(raw)) : normalizeForSpeech(splitParagraphs(cleaned));
+  const chunks = chunkParagraphs(paragraphs, provider.maxChunkChars);
   const work = join(o.workRoot ?? join(cwd, ".n2a"), sha16(cleaned));
   await mkdir(work, { recursive: true });
   const existing = await readdir(work);
