@@ -66,8 +66,12 @@ export class PoliteClient {
     this.nameOf = o.sourceName ?? ((h) => h);
   }
 
-  async getText(url: string, o: ReqOpts): Promise<{ url: string; status: number; text: string }> {
-    const r = await this.get(url, o, (res) => res.text());
+  /**
+   * `ignoreRobots` skips the robots.txt check for this one request only (never for a redirect hop); the gap, the
+   * User-Agent and every other rule still apply.
+   */
+  async getText(url: string, o: ReqOpts & { ignoreRobots?: true }): Promise<{ url: string; status: number; text: string }> {
+    const r = await this.get(url, o, (res) => res.text(), o.ignoreRobots === true);
     return { url: r.url, status: r.status, text: r.value };
   }
 
@@ -156,12 +160,13 @@ export class PoliteClient {
     url: string,
     o: ReqOpts,
     read: (res: Response) => Promise<T>,
+    ignoreRobots = false,
   ): Promise<{ url: string; status: number; value: T; contentType: string }> {
     const host = new URL(url).host;
     const lane = this.lane(host);
     await this.acquire(lane, o.priority, o.signal);
     try {
-      return await this.run(lane, url, o.signal, read);
+      return await this.run(lane, url, o.signal, read, ignoreRobots);
     } finally {
       this.release(lane);
     }
@@ -257,6 +262,7 @@ export class PoliteClient {
     startUrl: string,
     signal: AbortSignal | undefined,
     read: (res: Response) => Promise<T>,
+    ignoreRobots: boolean,
   ): Promise<{ url: string; status: number; value: T; contentType: string }> {
     let url = startUrl;
     const host = new URL(url).host;
@@ -265,7 +271,7 @@ export class PoliteClient {
     let attempt = 0;
     for (;;) {
       const u = new URL(url);
-      if (!(await this.allowed(lane, u, signal))) throw new SourceRefused(name, "robots.txt không cho phép");
+      if (!(ignoreRobots && hops === 0) && !(await this.allowed(lane, u, signal))) throw new SourceRefused(name, "robots.txt không cho phép");
       const { res, value } = await this.exchange(lane, url, signal, read);
       const s = res.status;
       if (s >= 300 && s < 400) {
