@@ -21,6 +21,7 @@ import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
 import { DUE_SCAN_MS } from "../core/library/source-sync";
 import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 import { OpLog } from "./oplog";
+import { Updates, type UpdateBackend } from "./updater";
 
 let dir: string;
 let events: AppEvent[];
@@ -1820,6 +1821,84 @@ test("openLogFolder creates and opens the log folder without a library", async (
   openError = "không có quyền";
   const r = await ctl.invoke("openLogFolder", []);
   expect(r.ok).toBe(false);
+});
+
+describe("update commands", () => {
+  function makeUpdating(backend: UpdateBackend | null) {
+    const updates = new Updates({
+      current: "0.1.0",
+      backend,
+      canInstall: true,
+      emit: (status) => events.push({ type: "update", status }),
+      beforeInstall: async () => {},
+      relaunch: () => {},
+      openUrl: async (url) => void openedUrls.push(url),
+    });
+    const c = new Controller({ ...ctl.deps, updates });
+    const run = async (name: string, ...args: unknown[]) => {
+      const r = await c.invoke(name, args);
+      if (!r.ok) throw new Error(r.error.message);
+      return r.value as any;
+    };
+    return { c, run };
+  }
+  const gate = () => {
+    let open!: () => void;
+    const promise = new Promise<void>((r) => (open = r));
+    return { promise, open };
+  };
+
+  test("update commands work without a library and emit no \"changed\"", async () => {
+    const backend: UpdateBackend = { check: async () => "0.2.0", download: async () => {}, install: () => {} };
+    const { c, run } = makeUpdating(backend);
+    await run("checkUpdate");
+    await run("downloadUpdate");
+    await vi.waitFor(async () => expect((await run("updateStatus")).state.kind).toBe("ready"));
+    await run("installUpdate");
+    expect(await run("updateStatus")).toEqual({ current: "0.1.0", state: { kind: "installing", version: "0.2.0" } });
+    expect(events.some((e) => e.type === "changed")).toBe(false);
+    await c.shutdown();
+  });
+
+  test("without an updater the status is unsupported", async () => {
+    const { c, run } = makeUpdating(null);
+    expect(await run("updateStatus")).toEqual({ current: "0.1.0", state: { kind: "unsupported" } });
+    for (const name of ["checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate"]) await run(name);
+    await c.shutdown();
+    // a controller made without `updates` at all answers the same
+    expect((await call("updateStatus")).state).toEqual({ kind: "unsupported" });
+    await call("checkUpdate");
+  });
+
+  test("checkUpdate reports a failure that the state does not show", async () => {
+    let online = true;
+    const backend: UpdateBackend = {
+      check: async () => {
+        if (!online) throw new Error("offline");
+        return "0.2.0";
+      },
+      download: async () => {},
+      install: () => {},
+    };
+    const { c, run } = makeUpdating(backend);
+    await run("checkUpdate");
+    online = false;
+    await expect(run("checkUpdate")).rejects.toThrow("Không kiểm tra được bản mới. Kiểm tra kết nối mạng rồi thử lại.");
+    expect((await run("updateStatus")).state).toMatchObject({ kind: "available", version: "0.2.0" });
+    await c.shutdown();
+  });
+
+  test("downloadUpdate does not wait for the download", async () => {
+    const g = gate();
+    const backend: UpdateBackend = { check: async () => "0.2.0", download: () => g.promise, install: () => {} };
+    const { c, run } = makeUpdating(backend);
+    await run("checkUpdate");
+    await run("downloadUpdate");
+    expect((await run("updateStatus")).state.kind).toBe("downloading");
+    g.open();
+    await vi.waitFor(async () => expect((await run("updateStatus")).state.kind).toBe("ready"));
+    await c.shutdown();
+  });
 });
 
 test("log: screen and UI errors are recorded without a command line or a refresh, even with no library", async () => {

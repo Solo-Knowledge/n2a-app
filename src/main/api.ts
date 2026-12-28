@@ -489,6 +489,27 @@ export function makeApi(c: Controller) {
     logScreen: (v: unknown) => c.uiLog.screen(v),
     logUiError: (v: unknown) => c.uiLog.error(v),
 
+    // ---- self-update (no library needed) ----
+    updateStatus: () => c.updates.status(),
+    async checkUpdate() {
+      const problem = await c.updates.check();
+      if (problem) throw new ProcessingError(problem);
+    },
+    // Returns at once: the download takes minutes and progress comes as "update" events.
+    downloadUpdate: () => {
+      void c.updates.download();
+    },
+    cancelUpdate: () => c.updates.cancel(),
+    installUpdate: () => c.updates.install(),
+    dismissUpdate: () => c.updates.dismiss(),
+    async openUpdatePage() {
+      try {
+        await c.updates.openPage();
+      } catch (e) {
+        throw new ProcessingError(`Không mở được trang tải: ${(e as Error)?.message ?? e}`);
+      }
+    },
+
     // ---- jobs ----
     createJob: (story: unknown, chapters: unknown) => lib().createJob({ story: str(story, "Truyện"), chapters: ints(chapters, "Chương") }),
     createRangeJob: (story: unknown, from: unknown, to: unknown) => lib().createJob({ story: str(story, "Truyện"), range: { from: int(from, "Chương đầu"), to: int(to, "Chương cuối") } }),

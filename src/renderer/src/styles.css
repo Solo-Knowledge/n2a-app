@@ -82,7 +82,8 @@ button.queue-text:hover { text-decoration: none; }
 .queue .sm { width: 100%; }
 .dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--muted); }
 .dot.run { background: var(--ok); } .dot.warn { background: var(--warn); }
-.content { overflow: auto; min-width: 0; }
+.content-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.content { flex: 1; overflow: auto; min-width: 0; min-height: 0; }
 main { padding: 16px 20px; max-width: 1100px; margin: 0 auto; }
 main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 12px; }
 .toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0 16px; flex-wrap: wrap; }
@@ -374,3 +375,9 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .video-layers li { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .video-list { flex: none; max-height: 30vh; overflow: auto; }
 .video-list .set-row { font-size: 13px; }
+
+/* self-update strip (above .content, outside its scroll area; sticky only on the setup screen, where the page itself scrolls) */
+.update-banner { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px; background: var(--surface); border-bottom: 1px solid var(--accent); font-size: 13px; }
+.update-banner .text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.update-banner .actions { flex-wrap: wrap; margin-top: 0; }
+.app.drawer-open .update-banner { margin-right: 460px; } /* the fixed drawer covers the right edge: keep the buttons clear of it */

@@ -13,7 +13,22 @@ export type AppEvent =
   // Preparation (normalizing) of source videos and background sounds (phase 7a)
   | { type: "assets"; event: AssetEvent }
   // The background process failed (`failures` in a row); `paused` = the queue stopped itself with reason "loi-worker"
-  | { type: "worker-error"; message: string; failures: number; paused: boolean };
+  | { type: "worker-error"; message: string; failures: number; paused: boolean }
+  // The state of the self-update changed
+  | { type: "update"; status: UpdateStatus };
+
+export type UpdateState =
+  | { kind: "unsupported" }
+  | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "latest" }
+  | { kind: "available"; version: string; canInstall: boolean; dismissed: boolean }
+  | { kind: "downloading"; version: string; percent: number }
+  | { kind: "ready"; version: string }
+  | { kind: "installing"; version: string }
+  // version null = a check by hand failed; else the download of that version failed
+  | { kind: "failed"; version: string | null; message: string; dismissed: boolean };
+export type UpdateStatus = { current: string; state: UpdateState };
 
 /** One story that is downloading now (phase 6a): its contents ("toc", page k of n) or its chapters ("text"). */
 export type DownloadStatus = {

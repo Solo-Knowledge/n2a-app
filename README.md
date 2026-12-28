@@ -11,6 +11,8 @@
    **Không muốn cài:** tải `n2a-portable-<phiên bản>-<commit>.zip` ở cùng chỗ, giải nén **hết** ra một thư mục rồi chạy `n2a.exe` trong đó. Bản này dùng chung cấu hình (`%APPDATA%\n2a`) với bản cài; muốn bỏ thì xoá thư mục. Lên bản mới thì giải nén bản mới ra thư mục khác.
 3. Mở n2a từ Start menu, chọn thư mục thư viện. Thư viện tạo bằng bản trước giai đoạn 5 (khi chương còn ra `.mp4`) không mở được nữa: n2a báo "thư viện cũ" và để bạn chọn hoặc tạo thư mục khác; file cũ của bạn không bị sửa.
 
+**Cập nhật:** từ bản 0.2.0 trở đi, n2a tự báo khi có bản mới (dải thông báo ở đầu cửa sổ, hoặc Cài đặt → nút kiểm tra); bấm "Cập nhật" thì app tải, cài và tự mở lại. Bản portable không tự cài được, dải thông báo chỉ dẫn tới trang tải. Bản 0.1.0 chưa có tính năng này: cài tay bản 0.2.0 (hoặc mới hơn) một lần, các lần sau cập nhật ngay trong app.
+
 Cài đè bản mới lên bản cũ không làm mất cấu hình, và giữ được thư viện tạo từ giai đoạn 5 trở đi (thư viện cũ hơn xem bước 3).
 
 ## Dùng hằng ngày
