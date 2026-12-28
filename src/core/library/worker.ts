@@ -9,7 +9,7 @@ import { synthesisSettings, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
 import { Busy } from "./errors";
 import { chapterFileName } from "./naming";
-import type { Library } from "./library";
+import { contentHash, type Library } from "./library";
 import type { Row } from "./store";
 import { endVideoJobStoryDeleted, runVideoJob } from "./video";
 
@@ -224,13 +224,13 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       if (!ch) return undefined;
       const story = db.get("SELECT * FROM stories WHERE id = ?", ch.story_id)!;
       db.run("UPDATE job_items SET status = 'dang-lam', progress_done = 0, progress_total = 0, error = NULL WHERE id = ?", itemId);
-      return { ch, story, eff: lib.effective(story, lib.settingsRow()) };
+      return { ch, story, eff: lib.effective(story, lib.settingsRow()), speech: lib.speechReader(chapterId) };
     });
     if (!snap) {
       db.run("UPDATE job_items SET status = 'bo-qua', note = 'chương đã bị xoá' WHERE id = ?", itemId);
       return "skipped";
     }
-    const { ch, story, eff } = snap;
+    const { ch, story, eff, speech } = snap;
     // A run of failures says something about one service; another provider starts from zero.
     if (counterProvider !== eff.provider) {
       counterProvider = eff.provider;
@@ -263,7 +263,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       // Inside the try on purpose: a provider with no key fails this chapter, not the queue.
       const provider = o.provider ?? (o.providerFor ?? ((name: string) => getProvider(name)))(eff.provider);
       await mkdir(work, { recursive: true });
-      lib.noteWorkStart(chapterId, { textHash: ch.text_hash as string, ...eff, cacheKey: cacheIdentity(provider) });
+      lib.noteWorkStart(chapterId, { textHash: contentHash(ch), ...eff, cacheKey: cacheIdentity(provider) });
       const result = await convert(
         lib.textPath(story.slug, chapterId),
         join(work, "audio.mp3"),
@@ -272,6 +272,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
         {
           maxRetries: 3,
           keepWork: true,
+          speech,
           onVoiceReady: () => lib.noteVoiceReady(chapterId),
           ...o.convert,
           tools: o.tools,
@@ -460,7 +461,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       db.run(
         `UPDATE chapters SET audio_file = ?, audio_text_hash = ?, audio_provider = ?, audio_voice = ?, audio_rate = ?,
            audio_duration = ?, audio_at = ?, wanted_file = ?, rename_pending = 0, work_used_at = ? WHERE id = ?`,
-        name, chSnap.text_hash, eff.provider, eff.voice, eff.rate, durationS, lib.now(), name, lib.now(), chapterId,
+        name, contentHash(chSnap), eff.provider, eff.voice, eff.rate, durationS, lib.now(), name, lib.now(), chapterId,
       );
       db.run("UPDATE job_items SET status = 'xong', progress_done = progress_total WHERE id = ?", itemId);
       return true;

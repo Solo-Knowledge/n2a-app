@@ -75,10 +75,20 @@ Văn bản được chia thành các đoạn. Mỗi đoạn được xếp vào 
 | Loại | Nhận biết | Cách đọc |
 |---|---|---|
 | **Tiêu đề** | Dòng đầu tiên, hoặc dòng bắt đầu bằng "Chương N" | Đọc, rồi ngừng dài (1,5 giây) |
-| **Ngắt cảnh** | Dòng chỉ có ký hiệu như `***` hoặc `____` | Không đọc, chỉ ngừng dài (1,5 giây) |
+| **Ngắt cảnh** | Dòng chỉ có ký hiệu như `***`, `____` hoặc `————` | Không đọc, chỉ ngừng dài (1,5 giây) |
 | **Đoạn văn** | Các đoạn còn lại | Đọc, rồi ngừng ngắn (0,6 giây) |
 
 Truyện chép từ web hay bị xuống dòng giữa câu. Nếu một dòng chưa kết thúc câu và dòng sau bắt đầu bằng chữ thường, công cụ nối hai dòng lại để đọc không bị ngắt giữa chừng.
+
+Trước khi gửi đọc, các đoạn được chuẩn hoá thêm (file truyện không bị sửa):
+- Dòng chỉ có dấu chấm (`...`, `…`, `“...”`) được bỏ, không tính là ngắt cảnh; chỗ đó chỉ nghỉ như xuống dòng thường.
+- Đoạn văn kết thúc bằng `:` được nối với đoạn văn ngay sau (`Hắn nói:` + `“Đi thôi.”`), không bị thêm dấu chấm. Edge nghỉ khoảng 0,3 giây sau `:`, còn sau `:.` là khoảng 1,1 giây.
+
+**Sửa bản đọc bằng tay.** Nút "So sánh và sửa bản đọc" trong ngăn chương hiện văn bản gốc và bản gửi TTS cạnh nhau, sửa được cả hai:
+- Ở bản gửi TTS, mỗi dòng là một đoạn, đọc đúng như đang thấy: không bị nối dòng hay bỏ `...` nữa.
+- Sửa văn bản gốc (hoặc nguồn có bản mới) thì phần đó được chuẩn hoá lại, chỗ sửa tay ở đoạn khác giữ nguyên.
+- Cùng một đoạn đổi ở cả hai bên thì giữ bản sửa tay và hỏi khi mở màn hình; nếu đoạn mới khác hẳn (dưới nửa số từ chung) thì dùng bản mới, để không bao giờ đọc nội dung cũ của một chương đã được thay.
+- Sửa bản đọc làm audio đã có bị "lệch" vì "nội dung". Bỏ hết sửa tay thì audio cũ lại khớp.
 
 ### Bước 5. Chia thành các lượt gửi đi đọc
 Dịch vụ đọc chỉ nhận tối đa khoảng 1000 ký tự mỗi lần, nên văn bản được chia thành các **lượt gửi**:

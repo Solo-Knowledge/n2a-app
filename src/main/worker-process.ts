@@ -42,7 +42,7 @@ port.on("message", async ({ data }) => {
 // A failure the controller counts: report it, then leave with a non-zero code.
 // The exit waits a moment so the message reaches the parent first.
 function fail(e: unknown): void {
-  port.postMessage({ type: "error", message: String((e as Error)?.message ?? e) });
+  port.postMessage({ type: "error", message: String((e as Error)?.message ?? e), stack: (e as Error)?.stack });
   process.exitCode = 1;
   setTimeout(() => process.exit(1), 300);
 }

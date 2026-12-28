@@ -437,6 +437,16 @@ export function makeApi(c: Controller) {
       const t = str(text, "Nội dung");
       return withTempText(t, (file) => lib().updateChapter(int(id, "Chương"), file));
     },
+    /** The text next to what is really sent to the voice service (the compare screen). */
+    chapterReading: (id: unknown) => lib().chapterReading(int(id, "Chương")),
+    saveReading: (id: unknown, o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu lưu bản đọc không hợp lệ.");
+      return lib().saveReading(int(id, "Chương"), {
+        ...(o.raw === undefined ? {} : { raw: str(o.raw, "Nội dung") }),
+        speech: str(o.speech, "Bản gửi TTS"),
+        token: str(o.token, "Phiên bản"),
+      });
+    },
     updateChapterFile: (id: unknown, path: unknown) => lib().updateChapter(int(id, "Chương"), str(path, "File")),
     setChapterTitle: (id: unknown, title: unknown) => lib().setChapter(int(id, "Chương"), { title: str(title, "Tiêu đề") }),
     moveChapter: (id: unknown, to: unknown) => lib().moveChapter(int(id, "Chương"), int(to, "Vị trí")),
@@ -474,6 +484,40 @@ export function makeApi(c: Controller) {
       const err = await c.deps.dialogs.openFolder(dir);
       if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
       return dir;
+    },
+
+    /** Opens the folder of the operation log (created if missing); needs no library, so it works when one cannot be opened. */
+    async openLogFolder() {
+      if (!c.deps.log) throw new ProcessingError("Không có thư mục log.");
+      const dir = c.deps.log.ensureDir();
+      const err = await c.deps.dialogs.openFolder(dir);
+      if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
+      return dir;
+    },
+
+    /** What the renderer reports: the screen it shows and its errors. Needs no library; writes only to the log. */
+    logScreen: (v: unknown) => c.uiLog.screen(v),
+    logUiError: (v: unknown) => c.uiLog.error(v),
+
+    // ---- self-update (no library needed) ----
+    updateStatus: () => c.updates.status(),
+    async checkUpdate() {
+      const problem = await c.updates.check();
+      if (problem) throw new ProcessingError(problem);
+    },
+    // Returns at once: the download takes minutes and progress comes as "update" events.
+    downloadUpdate: () => {
+      void c.updates.download();
+    },
+    cancelUpdate: () => c.updates.cancel(),
+    installUpdate: () => c.updates.install(),
+    dismissUpdate: () => c.updates.dismiss(),
+    async openUpdatePage() {
+      try {
+        await c.updates.openPage();
+      } catch (e) {
+        throw new ProcessingError(`Không mở được trang tải: ${(e as Error)?.message ?? e}`);
+      }
     },
 
     // ---- jobs ----

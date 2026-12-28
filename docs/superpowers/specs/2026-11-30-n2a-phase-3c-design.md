@@ -22,7 +22,7 @@ Cài n2a như một app Windows bình thường: một bộ cài tải từ CI, 
 
 **Không làm** (roadmap 5.8)
 - Ký số. Chấp nhận cảnh báo SmartScreen.
-- Tự cập nhật. Bản mới thì tải bộ cài mới về cài đè.
+- Tự cập nhật. Bản mới thì tải bộ cài mới về cài đè. (Đã được thay: xem `2026-12-28-tu-cap-nhat-design.md`, 2026-12-28.)
 - Tự bật cùng Windows (không bắt buộc; thêm sau nếu muốn).
 - Bản macOS/Linux.
 

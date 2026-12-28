@@ -9,6 +9,8 @@ import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
 import { Sidebar } from "./Sidebar";
 import { FIRST_VIEW, StoryScreen, type StoryViewState } from "./StoryScreen";
+import { UpdateBanner } from "./UpdateBanner";
+import { reportScreen } from "./report";
 import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
@@ -45,29 +47,45 @@ function Shell() {
       }),
     [notify],
   );
+  const kind = state?.kind;
+  const name = kind === undefined ? undefined : kind !== "ready" ? "setup" : screen.name;
+  const slug = screen.name === "story" ? screen.slug : undefined;
+  const job = screen.name === "jobs" && screen.job !== null ? screen.job : undefined;
+  useEffect(() => {
+    if (name === undefined) return;
+    reportScreen({ name, ...(name === "story" && slug !== undefined ? { slug } : {}), ...(name === "jobs" && job !== undefined ? { job } : {}) });
+  }, [name, slug, job]);
   if (!state) return null;
-  if (state.kind !== "ready") return <Setup state={state} onChange={refresh} />;
+  if (state.kind !== "ready") return (
+    <>
+      <UpdateBanner />
+      <Setup state={state} onChange={refresh} />
+    </>
+  );
   const tab = screen.name === "story" ? "library" : screen.name;
   const openJob = (job: number) => setScreen({ name: "jobs", job });
   return (
     <div className="app">
       <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : t === "assets" ? { name: "assets" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
-      <div className="content">
-        {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
-        {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
-        {screen.name === "story" && (
-          <StoryScreen
-            key={screen.slug}
-            slug={screen.slug}
-            view={views.current.get(screen.slug) ?? FIRST_VIEW}
-            setView={(v) => (views.current.set(screen.slug, v), redraw((n) => n + 1))}
-            back={() => setScreen({ name: "library" })}
-            openJob={openJob}
-          />
-        )}
-        {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
-        {screen.name === "assets" && <AssetsScreen />}
-        {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
+      <div className="content-col">
+        <UpdateBanner />
+        <div className="content">
+          {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
+          {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
+          {screen.name === "story" && (
+            <StoryScreen
+              key={screen.slug}
+              slug={screen.slug}
+              view={views.current.get(screen.slug) ?? FIRST_VIEW}
+              setView={(v) => (views.current.set(screen.slug, v), redraw((n) => n + 1))}
+              back={() => setScreen({ name: "library" })}
+              openJob={openJob}
+            />
+          )}
+          {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
+          {screen.name === "assets" && <AssetsScreen />}
+          {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
+        </div>
       </div>
     </div>
   );

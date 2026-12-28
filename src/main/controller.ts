@@ -26,12 +26,15 @@ import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import { DUE_SCAN_MS } from "../core/library/source-sync";
+import { UiLog } from "./ui-log";
 import { sourceEnabled } from "../core/sources/config";
 import { PoliteClient } from "../core/sources/http";
 import { builtinSources } from "../core/sources/index";
 import type { Source } from "../core/sources/types";
 import type { AppEvent, AppState, DownloadStatus, Envelope } from "../shared/ipc";
 import { makeApi } from "./api";
+import { errorFields, eventLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
+import { Updates } from "./updater";
 import { VERSION } from "./version";
 
 export type WorkerHandle = { stop(): void; exited: Promise<void> };
@@ -54,7 +57,7 @@ export type Dialogs = {
 export type ControllerDeps = {
   env?: Record<string, string | undefined>;
   libraryOptions: () => LibraryOptions;
-  launchWorker: (libraryPath: string, onEvent: (e: QueueEvent) => void, onFail: (message: string) => void) => WorkerHandle;
+  launchWorker: (libraryPath: string, onEvent: (e: QueueEvent) => void, onFail: (message: string, stack?: string) => void) => WorkerHandle;
   emit: (e: AppEvent) => void;
   dialogs: Dialogs;
   /**
@@ -73,6 +76,10 @@ export type ControllerDeps = {
   sources?: () => Source[];
   /** The polite HTTP client for sources (tests pass one with a fake `fetch`). Default: `n2a/<version>`. */
   http?: PoliteClient;
+  /** The local operation log (oplog.ts). Without it nothing is recorded. */
+  log?: OpLog;
+  /** The self-update state machine. Without it the app reports "unsupported" (tests, dev). */
+  updates?: Updates;
 };
 
 /** A lock heartbeat older than this means the owner is gone (the worker beats every 10 s). */
@@ -101,10 +108,37 @@ export class Controller {
   private ioPending = new Set<Promise<unknown>>();
   private httpClient: PoliteClient | null = null;
   readonly env: Record<string, string | undefined>;
+  readonly updates: Updates;
   readonly api = makeApi(this);
+  readonly uiLog = new UiLog((level, event, fields) => this.log(level, event, fields));
 
   constructor(readonly deps: ControllerDeps) {
     this.env = deps.env ?? process.env;
+    this.updates =
+      deps.updates ??
+      new Updates({ current: VERSION, backend: null, canInstall: false, emit: () => {}, beforeInstall: async () => {}, relaunch: () => {}, openUrl: (u) => deps.dialogs.openUrl(u) });
+  }
+
+  // ---- operation log ----
+  private log(level: LogLevel, event: string, fields?: LogFields): void {
+    this.deps.log?.write(level, event, fields);
+  }
+
+  /** A background failure that no screen shows. */
+  private warn(what: string, e?: unknown): void {
+    console.warn(e === undefined ? what : `${what}: ${(e as Error)?.message ?? e}`);
+    this.log("warn", "background", { what, ...(e === undefined ? {} : errorFields(e)) });
+  }
+
+  private emit(e: AppEvent): void {
+    if (e.type === "state") {
+      const { kind, ...rest } = this.state;
+      this.log(kind === "ready" || kind === "none" ? "info" : "error", "library", { state: kind, ...rest });
+    } else {
+      const entry = eventLogEntry(e);
+      if (entry) this.log(...entry);
+    }
+    this.deps.emit(e);
   }
 
   // ---- lifecycle ----
@@ -120,6 +154,7 @@ export class Controller {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.closing = true;
+    this.uiLog.flush();
     await this.stopWorker();
     await this.stopSweep();
     await this.stopAssetPrep();
@@ -188,7 +223,7 @@ export class Controller {
             ? { kind: "too-old", path }
             : { kind: "failed", path, message: (e as Error)?.message ?? String(e) };
     }
-    this.deps.emit({ type: "state" });
+    this.emit({ type: "state" });
     this.wakeDownloads();
     void this.tick();
   }
@@ -227,7 +262,7 @@ export class Controller {
     await library.cleanCoverTmp();
     this.scheduleSweep(library);
     this.scheduleAssetPrep(library);
-    this.deps.emit({ type: "state" });
+    this.emit({ type: "state" });
     this.wakeDownloads();
     void this.tick();
     return this.state;
@@ -310,14 +345,14 @@ export class Controller {
       else if (e.type === "check-page") this.progress.set(e.slug, { phase: "check", page: e.page, pages: e.pages });
       else if (e.type === "sync-chapter") this.progress.set(e.slug, { phase: "sync", done: e.done, total: e.total });
       else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.progress.delete(e.slug);
-      this.deps.emit({ type: "downloads", event: e });
-      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.deps.emit({ type: "changed" });
+      this.emit({ type: "downloads", event: e });
+      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.emit({ type: "changed" });
     };
     const done = (async () => {
       try {
         await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent });
       } catch (e) {
-        if (!ac.signal.aborted) console.warn(`Tải chương dừng: ${(e as Error)?.message ?? e}`);
+        if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }
     })();
     const rec = { lib, ctl: ac, done };
@@ -350,9 +385,9 @@ export class Controller {
   private async sweepSafely(lib: Library, signal?: AbortSignal): Promise<void> {
     try {
       const r = await lib.sweepWork({ signal });
-      if (r.removed > 0) this.deps.emit({ type: "changed" });
+      if (r.removed > 0) this.emit({ type: "changed" });
     } catch (e) {
-      console.warn(`Không dọn được file tạm quá hạn: ${(e as Error)?.message ?? e}`);
+      this.warn("Không dọn được file tạm quá hạn", e);
     }
   }
 
@@ -398,12 +433,12 @@ export class Controller {
           try {
             const tools = this.deps.libraryOptions().tools;
             if (!tools) {
-              console.warn("Không chuẩn hoá được tài nguyên: chưa cấu hình ffmpeg.");
+              this.warn("Không chuẩn hoá được tài nguyên: chưa cấu hình ffmpeg.");
               return;
             }
-            await runAssetPrep(lib, { tools: await tools(), signal: ac.signal, onEvent: (event) => this.deps.emit({ type: "assets", event }) });
+            await runAssetPrep(lib, { tools: await tools(), signal: ac.signal, onEvent: (event) => this.emit({ type: "assets", event }) });
           } catch (e) {
-            console.warn(`Không chuẩn hoá được tài nguyên: ${(e as Error)?.message ?? e}`);
+            this.warn("Không chuẩn hoá được tài nguyên", e);
           }
         } while (rec.again && !ac.signal.aborted);
       } finally {
@@ -425,19 +460,21 @@ export class Controller {
   private startWorker(path: string): void {
     const lib = this.library;
     let failed = false;
+    this.log("info", "worker-start");
     const handle = this.deps.launchWorker(
       path,
-      (e) => this.deps.emit({ type: "queue", event: e }),
-      (message) => {
+      (e) => this.emit({ type: "queue", event: e }),
+      (message, stack) => {
         failed = true;
-        this.onWorkerFail(message, lib);
+        this.onWorkerFail(message, lib, stack);
       },
     );
     this.worker = handle;
     void handle.exited.finally(() => {
+      if (!failed) this.log("info", "worker-exit");
       if (!failed) this.workerFailures = 0;
       if (this.worker === handle) this.worker = null;
-      this.deps.emit({ type: "changed" });
+      this.emit({ type: "changed" });
       // The queue is done: sweep, unless the library was closed or replaced meanwhile.
       try {
         if (lib && this.library === lib && lib.queueInfo().pendingJobs === 0) this.scheduleSweep(lib);
@@ -447,10 +484,11 @@ export class Controller {
     });
   }
 
-  private onWorkerFail(message: string, lib: Library | null): void {
+  private onWorkerFail(message: string, lib: Library | null, stack?: string): void {
     this.workerFailures++;
     const failures = this.workerFailures;
     const paused = failures >= WORKER_FAIL_LIMIT;
+    this.log("error", "worker-failed", { message, failures, paused, stack });
     if (paused) {
       try {
         if (lib && this.library === lib) lib.pauseQueue("loi-worker");
@@ -458,8 +496,8 @@ export class Controller {
         // the library has just been closed
       }
     }
-    this.deps.emit({ type: "worker-error", message: message.slice(0, 300), failures, paused });
-    this.deps.emit({ type: "changed" });
+    this.emit({ type: "worker-error", message: message.slice(0, 300), failures, paused });
+    this.emit({ type: "changed" });
   }
 
   async stopWorker(): Promise<void> {
@@ -493,7 +531,7 @@ export class Controller {
     try {
       const v = Number(lib.db.get("PRAGMA data_version")?.data_version);
       if (v !== this.dataVersion) {
-        if (this.dataVersion !== -1) this.deps.emit({ type: "changed" });
+        if (this.dataVersion !== -1) this.emit({ type: "changed" });
         this.dataVersion = v;
       }
       if (this.worker) return;
@@ -526,18 +564,25 @@ export class Controller {
     // Own properties only: `constructor`, `toString`... come down from Object.prototype and are not commands.
     const fn = Object.hasOwn(this.api, name) ? (this.api as Record<string, (...a: any[]) => unknown>)[name] : undefined;
     if (typeof fn !== "function") return { ok: false, error: { code: "InputError", message: `Lệnh không hợp lệ: ${name}` } };
+    const started = Date.now();
     try {
       const value = await fn(...args);
+      if (!READS.has(name) || LOGGED_READS.has(name)) this.log("info", "command", { name, ms: Date.now() - started });
       if (!READS.has(name)) {
-        this.deps.emit({ type: "changed" });
+        this.emit({ type: "changed" });
         void this.tick();
       }
       return { ok: true, value };
     } catch (e) {
       // A write may have got half way before it failed: the screen must reload what is really there.
-      if (!READS.has(name)) this.deps.emit({ type: "changed" });
+      if (!READS.has(name)) this.emit({ type: "changed" });
       const code = errorCode(e);
       const message = (e as Error)?.message ?? String(e);
+      // Only the name of the command, never its arguments: they hold keys and the user's own text.
+      const base = { name, ms: Date.now() - started };
+      if ((e as Error)?.name === "AbortError") this.log("info", "command-cancelled", base);
+      else if (code) this.log("warn", "command-failed", { ...base, code, message });
+      else this.log("error", "command-failed", { ...base, ...errorFields(e) });
       return { ok: false, error: { code: code ?? "Error", message: code ? message : `Lỗi không mong đợi: ${message}` } };
     }
   }
@@ -545,11 +590,19 @@ export class Controller {
 
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
-  "appState", "overview", "story", "chapterText", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
+  "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
   "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
-  "videoPreview", "previewMix", "listVideos", "openVideoFolder",
+  "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",
+  "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
   "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
+]);
+
+/** The reads that a user asks for by hand: logged like the writes. The others are screens loading or polling. */
+const LOGGED_READS = new Set([
+  "openStoryFolder", "openVideoFolder", "openLogFolder", "testProvider", "previewVoice", "generateTestImage", "askTestText",
+  "summarizeStory", "generateCovers", "cancelAi", "exportSettings", "previewImportSettings", "previewMix", "discoverSearch",
+  "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
 ]);

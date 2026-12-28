@@ -176,8 +176,8 @@ test.each([false, true])("a phase-6b library (schema 11) is lifted to 12 (wal=%s
   );
   const lib = openLibrary(root);
   try {
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(12);
-    expect(SCHEMA_VERSION).toBe(12);
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(13);
+    expect(SCHEMA_VERSION).toBe(13);
     expect(lib.db.all("SELECT name, video_mix FROM stories")).toEqual([{ name: "Truyện", video_mix: null }]);
     for (const t of ["assets", "video_jobs", "videos"]) expect(lib.db.all(`SELECT * FROM ${t}`)).toEqual([]);
   } finally {

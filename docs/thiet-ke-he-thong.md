@@ -41,6 +41,8 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/pipeline.ts` | `convert()`: cache, chạy song song, retry, kiểm tra độ phủ, ghép |
 | `src/core/text/loader.ts` | Đọc file, UTF-8 chặt, bỏ BOM |
 | `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
+| `src/core/text/normalize.ts` | Chuẩn hoá đoạn trước khi gửi đọc: bỏ dòng chỉ có dấu chấm, nối dòng kết thúc bằng `:` với đoạn sau |
+| `src/core/text/speech.ts` | Bản gửi TTS: bản tự động, gộp với phần sửa tay ([spec](superpowers/specs/2026-12-28-ban-doc-tts-design.md)); renderer dùng chung |
 | `src/core/text/chunker.ts` | Cắt và gộp đoạn thành chunk (đếm theo code point) |
 | `src/core/providers/base.ts` | Hợp đồng `TTSProvider`, kiểu dữ liệu, lỗi, registry |
 | `src/core/providers/index.ts` | Đăng ký các provider có sẵn; `getProvider`, `providerNames` |
@@ -124,6 +126,8 @@ interface TTSProvider {
 **Xuất / nhập cài đặt (`core/providers/transfer.ts`, `core/library/settings-transfer.ts`):** file JSON `n2a-settings` (version 1, tối đa 1 MiB và 200 provider) chứa `providers.<id>` (không `apiKey`, chỉ `hadKey`), `ai` và `defaults` (giọng mặc định, tốc độ, `auto_job`); không chứa `library`, khóa lạ, trạng thái chạy hay giọng riêng từng truyện. Nhập là hai pha: `parseSettingsFile` + `planSettingsImport` (không ghi, trả Thêm / Cập nhật / Không đổi kèm cảnh báo), rồi `applySettingsImport` ghi `providers` + `ai` bằng một lần `updateUserConfig`, sau đó `setDefaults` / `setSettings` (lỗi ở bước sau chỉ thành cảnh báo, không hoàn tác bước đầu). Id giữ nguyên; entry sai thuộc `kind` biết thì từ chối cả file, `kind` lạ thì bỏ qua có cảnh báo; cập nhật giữ `apiKey` chỉ khi `baseUrl` không đổi. Ở app, `api.ts` giữ token + băm văn bản file giữa xem trước và áp dụng; hộp thoại chọn file chạy ở main.
 
 **`core/ai` nối với provider custom (`src/core/ai/index.ts`, `gateway.ts`):** `getImageProvider(env)` / `getTextProvider(env)` trả bản giả khi `N2A_PROVIDER=fake` (xét trước khi đọc cấu hình); không thì `resolveImage` / `resolveText` gọi `pickAiProvider`, gói `ImageGenerator` thành `GatewayImageProvider` (`count` lần gọi tuần tự, không thử lại, không gọi bù; lỗi ở lần đầu thì ném, lỗi sau đó thì trả các ảnh đã có) và `TextGenerator` thành `GatewayTextProvider`. Không có provider, nhiều mà chưa chọn, hoặc provider biến mất (`UnknownProviderError`) → `AiNotConfigured`. `core/ai` được import `core/providers`; chiều ngược lại bị `src/boundaries/scan.ts` cấm. Ảnh WebP được `Library.storeCoverImage` đổi sang PNG bằng `webpToPng` (`media/ffmpeg.ts`) trước `probeImage`.
+
+**Tự cập nhật (`src/main/updater.ts`, `src/main/update-backend.ts`):** `Updates` là máy trạng thái không phụ thuộc Electron (kiểm, tải, sẵn sàng, cài), mọi việc thật đi qua `UpdatesDeps`; `electronBackend()` bọc `electron-updater` và chỉ dựng cho bản đã cài trên Windows (bản portable chỉ mở trang tải). Nguồn là bản phát hành GitHub (`latest.yml`). Trước khi chạy bộ cài, `beforeInstall` dừng thư viện (worker, quét cache) để không cắt ngang việc đang ghi; cài lỗi thì ghi log và để người dùng thử lại.
 
 **Cấu hình provider** nằm trong `config.json` của người dùng (`%APPDATA%\n2a`, hoặc `N2A_CONFIG_DIR`), không bao giờ trong thư mục thư viện:
 
@@ -348,6 +352,7 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 | `renderer/src/AssetsScreen.tsx`, `VideoDialog.tsx` | Tab "Tài nguyên"; hộp "Tạo video" (khoảng chương, hình, nền, ba thanh âm lượng); mục "Video đã tạo" trong `StoryScreen.tsx`, dòng job video trong `JobsScreen.tsx` |
 
 - **Schema 12** (`store.ts`, migration thứ tư, 11 → 12): bảng `assets`, `video_jobs` (phần riêng của một dòng `jobs` có `kind = 'video'`), `videos`; cột `stories.video_mix`. Bỏ một dòng `videos` không xoá file.
+- **Schema 13** (`store.ts`, migration thứ năm, 12 → 13): bảng `chapter_speech` (`base`, `text`) giữ bản đọc sửa tay; cột `chapters.speech_hash` (`NULL` = không sửa). So audio và cache với chương bằng `contentHash(ch)`, không dùng riêng `text_hash`.
 - **Nghe thử (7b)**: `previewMix` (`core/library/video.ts`) lấy chương đầu có audio trong khoảng, dựng 30 giây bằng `renderMixPreview` (`core/media/video.ts`) trong `.work/preview-<uuid>/`, trả về dữ liệu và xoá thư mục trong mọi trường hợp (nếu app chết giữa chừng thì `sweepWork` xoá nó, vì tên không phải id chương). Lệnh IPC `previewMix` nằm trong `READS`. Không ghi vào `out/` hay `video/`.
 - **Mã hoá tiếng**: `OUT_AAC_ARGS` (`-aac_coder fast`) chỉ `renderVideo` dùng (nghe thử mã hoá mp3), vì AAC chiếm gần hết thời gian dựng (luồng hình được chép thẳng); `fast` gần gấp đôi tốc độ mặc định ở cùng bitrate.
 - **Tên file**: `Chương <from>–<to>` (số đệm 5 chữ số, gạch en dash), trùng thì thêm ` (2)`, ` (3)`…
