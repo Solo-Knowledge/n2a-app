@@ -139,36 +139,48 @@ try {
     res.writeHead(200, { "Content-Length": statSync(file).size, "Content-Type": "application/octet-stream" });
     createReadStream(file).pipe(res);
   });
+  let browser;
   try {
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const port = server.address().port;
     writeFileSync(join(installDir, "resources", "app-update.yml"), `provider: generic\nurl: http://127.0.0.1:${port}\nupdaterCacheDirName: n2a-updater\n`, "utf8");
     const logFile = join(process.env.APPDATA, "n2a", "logs", "n2a.log");
+    // Log lines look like `<ISO time> INFO app-start {"version":"x",...}`; the new build also started in step 4, so compare the time.
+    const startedAfter = (l, since, version) => {
+      const m = /^(\S+)\s+\S+\s+app-start\b/.exec(l);
+      return !!m && Date.parse(m[1]) >= since - 2000 && l.includes(`"version":"${version}"`);
+    };
     const logLines = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split(/\r?\n/).filter(Boolean) : []);
-    const linesBefore = logLines().length;
     const updating = spawn(exe, ["--remote-debugging-port=9333"], { env, detached: true, stdio: "ignore" });
     updating.unref();
     // From here only async waits: this process serves the download, a long execFileSync would block it.
-    let browser;
+    let page;
     for (let i = 0; i < 60 && !browser; i++) {
       browser = await chromium.connectOverCDP("http://127.0.0.1:9333").catch(() => undefined);
-      if (!browser) await sleep(1000);
+      page = browser?.contexts().flatMap((c) => c.pages())[0];
+      if (!page) {
+        // Attached before the window had a page: drop the connection and try again.
+        await browser?.close().catch(() => undefined);
+        browser = undefined;
+        await sleep(1000);
+      }
     }
-    ok(!!browser, "nối được vào app cũ qua CDP");
-    if (browser) {
-      const page = browser.contexts().flatMap((c) => c.pages())[0];
+    ok(!!page, "nối được vào app cũ qua CDP và có trang");
+    let clickedAt = Date.now();
+    if (browser && page) {
       const button = page.getByRole("button", { name: "Cập nhật", exact: true });
       await button.waitFor({ timeout: 120_000 }).catch(() => undefined);
       ok((await button.count()) > 0, "app cũ báo có bản mới và có nút \"Cập nhật\"");
+      clickedAt = Date.now();
       await button.click().catch(() => undefined);
       // The app restarts by itself when the download ends; if a dialog held that back, press the restart button.
       const restart = page.getByRole("button", { name: "Khởi động lại để cập nhật" });
-      await restart.click({ timeout: 90_000 }).catch(() => undefined);
+      await restart.click({ timeout: 5_000 }).catch(() => undefined);
     }
     const untilNew = Date.now() + 180_000;
     let started = false;
     while (Date.now() < untilNew) {
-      started = logLines().slice(linesBefore).some((l) => l.includes('"app-start"') && l.includes(`"version":"${newVersion}"`));
+      started = logLines()..some((l) => startedAfter(l, clickedAt, newVersion));
       if (started && displayVersion() === newVersion && running()) break;
       await sleep(2000);
     }
@@ -177,8 +189,8 @@ try {
     ok(running(), "app chạy lại sau khi cập nhật");
     ok(existsSync(configJson) && existsSync(join(lib, "library.db")), "cập nhật giữ nguyên cấu hình và thư viện");
     ok((await chapterState()) === "co-audio", "cập nhật giữ nguyên chương đã chuyển");
-    await browser?.close().catch(() => undefined);
   } finally {
+    await browser?.close().catch(() => undefined);
     server.close();
     await killApp();
   }
