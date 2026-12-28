@@ -11,6 +11,8 @@
    **Không muốn cài:** tải `n2a-portable-<phiên bản>-<commit>.zip` ở cùng chỗ, giải nén **hết** ra một thư mục rồi chạy `n2a.exe` trong đó. Bản này dùng chung cấu hình (`%APPDATA%\n2a`) với bản cài; muốn bỏ thì xoá thư mục. Lên bản mới thì giải nén bản mới ra thư mục khác.
 3. Mở n2a từ Start menu, chọn thư mục thư viện. Thư viện tạo bằng bản trước giai đoạn 5 (khi chương còn ra `.mp4`) không mở được nữa: n2a báo "thư viện cũ" và để bạn chọn hoặc tạo thư mục khác; file cũ của bạn không bị sửa.
 
+**Cập nhật:** từ bản 0.2.0 trở đi, n2a tự báo khi có bản mới (dải thông báo ở đầu cửa sổ, hoặc Cài đặt → nút kiểm tra); bấm "Cập nhật" thì app tải, cài và tự mở lại. Bản portable không tự cài được, dải thông báo chỉ dẫn tới trang tải. Bản 0.1.0 chưa có tính năng này: cài tay bản 0.2.0 (hoặc mới hơn) một lần, các lần sau cập nhật ngay trong app.
+
 Cài đè bản mới lên bản cũ không làm mất cấu hình, và giữ được thư viện tạo từ giai đoạn 5 trở đi (thư viện cũ hơn xem bước 3).
 
 ## Dùng hằng ngày
@@ -24,6 +26,7 @@ Cài đè bản mới lên bản cũ không làm mất cấu hình, và giữ đ
 - **Nghe truyện:** n2a không có trình phát riêng. Ở màn hình truyện, bấm **Mở thư mục audio** để mở thư mục `out/` rồi mở các file `.mp3` (tên `00001 - <tiêu đề>.mp3`…) bằng trình phát bạn thích (VLC, MPC-HC…). Phụ đề `.srt` cùng tên nằm cạnh nên trình phát tự nạp.
 - **Giữ cache giọng:** giọng đã đọc được giữ lại sau khi render (mặc định 48 giờ kể từ lần cuối dùng) để render lại (ví dụ khi file trong `out/` bị mất) mà không phải đọc lại. Chỉnh số giờ (0 = không giữ) hoặc dọn tay trong Cài đặt.
 - **Provider:** thêm gateway đọc, tạo ảnh hoặc tạo văn bản trong Cài đặt; xuất và nhập cài đặt (không kèm khoá API).
+- **Log vận hành:** app ghi hoạt động và lỗi vào `n2a.log`, chỉ lưu trên máy bạn (Windows: `%APPDATA%\n2a\logs`, tối đa khoảng 10 MB). Mở bằng menu **Trợ giúp > Mở thư mục log** hoặc trong Cài đặt, mục "Hỗ trợ". Log không chứa key API hay nội dung truyện, nhưng có thể có tên truyện và đường dẫn thư mục; hãy xem qua trước khi gửi cho người khác. Khi giao diện gặp lỗi, app hiện màn báo lỗi với nút "Tải lại" và "Mở thư mục log" thay cho cửa sổ trống.
 
 **Khay hệ thống.** Đóng cửa sổ thì n2a ẩn xuống khay: hàng chờ vẫn chạy. Bấm phải vào biểu tượng khay: Mở n2a · Tạm dừng/Tiếp tục hàng chờ · Thoát. **Thoát** dừng sạch (chương đang làm quay về hàng chờ, lần sau làm tiếp từ cache). Tắt máy hoặc đăng xuất cũng dừng sạch. Chỉ chạy được một bản n2a; mở lần hai thì hiện cửa sổ đang chạy.
 

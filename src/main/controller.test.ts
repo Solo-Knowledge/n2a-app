@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -20,6 +20,8 @@ import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
 import { DUE_SCAN_MS } from "../core/library/source-sync";
 import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
+import { OpLog } from "./oplog";
+import { Updates, type UpdateBackend } from "./updater";
 
 let dir: string;
 let events: AppEvent[];
@@ -43,6 +45,9 @@ let settingsOpen: string | null;
 let settingsSave: string | null;
 let savedName: string | null;
 let videoPick: string[] | null;
+
+const logDir = () => join(dir, "cfg", "logs");
+const logText = () => (existsSync(join(logDir(), "n2a.log")) ? readFileSync(join(logDir(), "n2a.log"), "utf8") : "");
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string, onEvent?: (e: QueueEvent) => void): WorkerHandle {
@@ -123,6 +128,7 @@ beforeEach(async () => {
       },
     },
     pollMs: 100_000,
+    log: new OpLog(logDir()),
   });
 });
 afterEach(async () => {
@@ -1763,4 +1769,144 @@ describe("video", () => {
     expect(folder).toBe(opened[0]);
     expect((await ctl.invoke("openVideoFolder", ["khong-co"])).ok).toBe(false);
   }, 120_000);
+});
+
+test("log: a user's command is recorded by name, never with its arguments; polling reads are not", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Tên truyện riêng", description: "Mô tả riêng." });
+  await call("overview");
+  expect(logText()).toMatch(/INFO command \{"name":"addStory","ms":\d+\}/);
+  expect(logText()).toMatch(/INFO library \{"state":"ready"/);
+  expect(logText()).not.toContain("riêng");
+  expect(logText()).not.toContain('"overview"');
+});
+
+test("log: a refused command is a warning, an unexpected failure an error with its stack", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await ctl.invoke("deleteStory", [1]);
+  expect(logText()).toMatch(/WARN command-failed \{"name":"deleteStory","ms":\d+,"code":"InputError"/);
+  (ctl.api as any).setAutoJob = () => {
+    throw new TypeError("hỏng bất ngờ");
+  };
+  await ctl.invoke("setAutoJob", [true]);
+  expect(logText()).toMatch(/ERROR command-failed .*"error":"TypeError","message":"hỏng bất ngờ","stack":/);
+});
+
+test("log: a call the user cancelled is not a failure", async () => {
+  (ctl.api as any).generateCovers = async () => {
+    throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+  };
+  await ctl.invoke("generateCovers", []);
+  expect(logText()).toContain("INFO command-cancelled");
+  expect(logText()).not.toContain("command-failed");
+});
+
+test("log: a failed worker run keeps the stack the worker sent", async () => {
+  ctl.deps.launchWorker = (_p, _e, onFail) => {
+    onFail("worker hỏng", "Error: worker hỏng\n    at somewhere.js:1");
+    return { stop: () => {}, exited: Promise.resolve() };
+  };
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt"));
+  await vi.waitFor(() => expect(logText()).toContain("worker-failed"), 5000);
+  expect(logText()).toContain("INFO worker-start");
+  expect(logText()).toMatch(/ERROR worker-failed .*"message":"worker hỏng".*somewhere\.js:1/);
+});
+
+test("openLogFolder creates and opens the log folder without a library", async () => {
+  expect(await call("openLogFolder")).toBe(logDir());
+  expect(opened).toEqual([logDir()]);
+  expect(existsSync(logDir())).toBe(true);
+  openError = "không có quyền";
+  const r = await ctl.invoke("openLogFolder", []);
+  expect(r.ok).toBe(false);
+});
+
+describe("update commands", () => {
+  function makeUpdating(backend: UpdateBackend | null) {
+    const updates = new Updates({
+      current: "0.1.0",
+      backend,
+      canInstall: true,
+      emit: (status) => events.push({ type: "update", status }),
+      beforeInstall: async () => {},
+      relaunch: () => {},
+      openUrl: async (url) => void openedUrls.push(url),
+    });
+    const c = new Controller({ ...ctl.deps, updates });
+    const run = async (name: string, ...args: unknown[]) => {
+      const r = await c.invoke(name, args);
+      if (!r.ok) throw new Error(r.error.message);
+      return r.value as any;
+    };
+    return { c, run };
+  }
+  const gate = () => {
+    let open!: () => void;
+    const promise = new Promise<void>((r) => (open = r));
+    return { promise, open };
+  };
+
+  test("update commands work without a library and emit no \"changed\"", async () => {
+    const backend: UpdateBackend = { check: async () => "0.2.0", download: async () => {}, install: () => {} };
+    const { c, run } = makeUpdating(backend);
+    await run("checkUpdate");
+    await run("downloadUpdate");
+    await vi.waitFor(async () => expect((await run("updateStatus")).state.kind).toBe("ready"));
+    await run("installUpdate");
+    expect(await run("updateStatus")).toEqual({ current: "0.1.0", state: { kind: "installing", version: "0.2.0" } });
+    expect(events.some((e) => e.type === "changed")).toBe(false);
+    await c.shutdown();
+  });
+
+  test("without an updater the status is unsupported", async () => {
+    const { c, run } = makeUpdating(null);
+    expect(await run("updateStatus")).toEqual({ current: "0.1.0", state: { kind: "unsupported" } });
+    for (const name of ["checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate"]) await run(name);
+    await c.shutdown();
+    // a controller made without `updates` at all answers the same
+    expect((await call("updateStatus")).state).toEqual({ kind: "unsupported" });
+    await call("checkUpdate");
+  });
+
+  test("checkUpdate reports a failure that the state does not show", async () => {
+    let online = true;
+    const backend: UpdateBackend = {
+      check: async () => {
+        if (!online) throw new Error("offline");
+        return "0.2.0";
+      },
+      download: async () => {},
+      install: () => {},
+    };
+    const { c, run } = makeUpdating(backend);
+    await run("checkUpdate");
+    online = false;
+    await expect(run("checkUpdate")).rejects.toThrow("Không kiểm tra được bản mới. Kiểm tra kết nối mạng rồi thử lại.");
+    expect((await run("updateStatus")).state).toMatchObject({ kind: "available", version: "0.2.0" });
+    await c.shutdown();
+  });
+
+  test("downloadUpdate does not wait for the download", async () => {
+    const g = gate();
+    const backend: UpdateBackend = { check: async () => "0.2.0", download: () => g.promise, install: () => {} };
+    const { c, run } = makeUpdating(backend);
+    await run("checkUpdate");
+    await run("downloadUpdate");
+    expect((await run("updateStatus")).state.kind).toBe("downloading");
+    g.open();
+    await vi.waitFor(async () => expect((await run("updateStatus")).state.kind).toBe("ready"));
+    await c.shutdown();
+  });
+});
+
+test("log: screen and UI errors are recorded without a command line or a refresh, even with no library", async () => {
+  events.length = 0;
+  await call("logScreen", { name: "setup" });
+  await call("logUiError", { kind: "error", message: "hỏng", stack: "at x.js:1" });
+  expect(logText()).toContain('INFO screen {"name":"setup"}');
+  expect(logText()).toMatch(/ERROR ui-error \{"screen":"setup",.*"stack":"at x\.js:1"/);
+  expect(logText()).not.toContain('"logScreen"');
+  expect(events).toEqual([]);
 });

@@ -1,14 +1,19 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, Tray, utilityProcess } from "electron";
 import { findFont } from "./font";
 import { getImageProvider, getTextProvider } from "../core/ai/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
-import { readCustomProvider } from "../core/providers/config";
+import { readCustomProvider, readCustomProviders } from "../core/providers/config";
 import { getProvider } from "../core/providers/index";
+import { configDir } from "../core/user-config";
 import type { AppEvent } from "../shared/ipc";
 import { AUDIO_SCHEME, audioResponse, parseAudioUrl } from "./audio-protocol";
 import { Controller, type WorkerHandle } from "./controller";
+import { errorFields, OpLog } from "./oplog";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
+import { electronBackend } from "./update-backend";
+import { Updates } from "./updater";
 import { COMMIT, VERSION } from "./version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 import { appMenu, type MenuSpec } from "./app-menu";
@@ -18,6 +23,22 @@ import { guardNavigation } from "./window-policy";
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
+
+// Only the first copy writes: a second launch leaves at once and would only add noise.
+const log = new OpLog(join(configDir(), "logs"), { secrets: () => readCustomProviders().flatMap((p) => (p.apiKey ? [p.apiKey] : [])) });
+if (gotLock) {
+  log.start({ version: VERSION, commit: COMMIT, packaged: app.isPackaged, platform: process.platform, arch: process.arch, os: process.getSystemVersion(), electron: process.versions.electron });
+  // The monitor only watches: what Electron does with the error stays the same.
+  process.on("uncaughtExceptionMonitor", (e, origin) => log.write("error", "main-uncaught", { origin, ...errorFields(e) }));
+  // Electron only warns about these and keeps running, so the monitor never sees them. A listener replaces that warning: print it here.
+  process.on("unhandledRejection", (e) => {
+    console.error("Unhandled rejection:", e);
+    log.write("error", "main-unhandled-rejection", errorFields(e));
+  });
+  app.on("render-process-gone", (_e, _contents, d) => log.write(d.reason === "clean-exit" ? "info" : "error", "renderer-gone", { reason: d.reason, exitCode: d.exitCode }));
+  app.on("child-process-gone", (_e, d) => log.write(d.reason === "clean-exit" ? "info" : "error", "child-gone", { type: d.type, name: d.name, reason: d.reason, exitCode: d.exitCode }));
+  app.on("will-quit", () => log.quit());
+}
 
 function iconPath(): string {
   return app.isPackaged ? join(process.resourcesPath, "icon.png") : join(import.meta.dirname, "../../../assets/icon.png");
@@ -42,6 +63,7 @@ function toTemplate(items: MenuSpec[]): Electron.MenuItemConstructorOptions[] {
     if (i.action === "about") out.click = () => app.showAboutPanel();
     if (i.action === "hide") out.click = () => win?.hide();
     if (i.action === "quit") out.click = () => quitApp();
+    if (i.action === "logs") out.click = () => void controller.invoke("openLogFolder", []);
     return out;
   });
 }
@@ -70,6 +92,7 @@ function showWindow(): void {
   // A second launch while the first is still starting: the first one opens its window in a moment.
   if (!started) return;
   if (!win) createWindow();
+  void updates.autoCheck();
   win?.show();
   if (win?.isMinimized()) win.restore();
   win?.focus();
@@ -123,15 +146,15 @@ function launchWorker(
 ): WorkerHandle {
   const child = utilityProcess.fork(join(import.meta.dirname, "worker.js"), [], { env: process.env as Record<string, string>, stdio: "ignore" });
   let reported = false; // one failure is counted once, whether the worker says so or only dies
-  const report = (message: string) => {
+  const report = (message: string, stack?: string) => {
     if (reported) return;
     reported = true;
-    onFail(message);
+    onFail(message, stack);
   };
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.on("message", (m: any) => {
     if (m?.type === "event") onEvent(m.event);
-    else if (m?.type === "error") report(String(m.message));
+    else if (m?.type === "error") report(String(m.message), typeof m.stack === "string" ? m.stack : undefined);
   });
   child.once("exit", (code) => {
     if (code !== 0) report(`Tiến trình nền thoát bất thường (mã ${code}).`);
@@ -164,7 +187,23 @@ function noteCheckDone(slug: string, summary: { added: number; unlocked: number 
   }, 60_000);
   checkTimer.unref?.();
 }
+// Self-update only in the installed Windows app; the portable zip (no uninstaller beside it) can only point to the download page.
+const updates = new Updates({
+  current: VERSION,
+  backend: app.isPackaged && process.platform === "win32" ? electronBackend() : null,
+  canInstall: existsSync(join(dirname(process.execPath), "Uninstall n2a.exe")),
+  emit: (status) => win?.webContents.send("n2a:event", { type: "update", status } satisfies AppEvent),
+  // Stop the worker and close the library first: the installer replaces the files the app has open.
+  beforeInstall: () => stopOnce(),
+  relaunch: () => {
+    app.relaunch();
+    app.quit();
+  },
+  openUrl: (url) => shell.openExternal(url),
+  log,
+});
 const controller = new Controller({
+  updates,
   libraryOptions: () => ({
     tools: resolveFfmpeg,
     fontPath: findFont() ?? join(import.meta.dirname, "../../../assets/fonts/DejaVuSans.ttf"),
@@ -173,6 +212,7 @@ const controller = new Controller({
     imageProvider: () => getImageProvider(process.env),
   }),
   launchWorker,
+  log,
   emit: (e: AppEvent) => {
     if (e.type === "queue") {
       activity.apply(e.event);
@@ -276,18 +316,28 @@ if (gotLock) {
     createWindow();
     createTray();
     started = true;
+    void updates.autoCheck();
   });
 }
 
-// Thoát: stop the worker cleanly (the chapter goes back to "cho"), release the lock.
-let shuttingDown = false;
+// Thoát: stop the worker cleanly (the chapter goes back to "cho"), release the lock. The installer path
+// (Updates.beforeInstall) uses the same stop, and it runs once: later callers get the same promise.
+let stopping: Promise<void> | null = null;
+function stopOnce(): Promise<void> {
+  quitting = true;
+  // A worker that does not stop must not keep the app from leaving.
+  stopping ??= withTimeout(controller.shutdown(), SHUTDOWN_TIMEOUT_MS).then(() => {}, () => {});
+  return stopping;
+}
+let stopped = false;
 app.on("before-quit", (e) => {
   quitting = true;
-  if (shuttingDown) return;
+  if (stopped) return;
   e.preventDefault();
-  shuttingDown = true;
-  // A worker that does not stop must not keep the app from leaving.
-  void withTimeout(controller.shutdown(), SHUTDOWN_TIMEOUT_MS).finally(() => app.quit());
+  void stopOnce().finally(() => {
+    stopped = true;
+    app.quit();
+  });
 });
 
 // Stay alive in the tray when every window is gone.

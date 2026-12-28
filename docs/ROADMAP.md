@@ -42,7 +42,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 - CLI. Crawler quét cả website hay tự nạp truyện người dùng chưa chọn.
 - Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, vượt chặn bot, giả mạo user-agent.
 - Trình phát trong app.
-- Ký số bộ cài, tự cập nhật.
+- Ký số bộ cài.
 - Mỗi nhân vật một giọng, nhạc nền trong audio chương, chuẩn hoá tiếng Việt chuyên sâu.
 
 **Phản mục tiêu** (chạy được vẫn tính là thất bại)
@@ -214,6 +214,10 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 - [ ] Kiểm hiệu năng trên Windows thật (đạt khi ≤ 5 phút), ghi thời gian và CPU vào đây. Nếu không đạt: chia phần tiếng thành nhiều đoạn mã hoá song song rồi ghép (cần plan riêng)
 - [ ] Tua và nhảy mốc chương trên VLC, MPC-HC; nghe ở chỗ nối và chỗ quay vòng
 
+### Tự cập nhật (2026-12-28)
+- [x] Máy trạng thái `Updates`, nối `electron-updater`, dải báo bản mới và nút kiểm tra trong Cài đặt; `latest.yml` đi cùng bản phát hành; `installer-windows.mjs` thử cập nhật thật qua máy chủ cục bộ (spec `2026-12-28-tu-cap-nhat-design.md`)
+- [x] Đã kiểm trên Windows ở job `installer` của PR #26 (2026-12-28): app cũ tự tải, cài và mở lại bản mới. Chưa thử với GitHub Releases thật. Bản 0.1.0 phải cài tay một lần
+
 ### Sau này
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).
 - Thêm nguồn truyện khác.
@@ -227,6 +231,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 - [ ] Unit test cho renderer (`*.tsx` 0%); hiện chỉ có `view.ts` và e2e.
 - [x] Đưa e2e app vào CI: job `e2e-app` trong `ci.yml` ([ci-e2e-app.md](ci-e2e-app.md)) (2026-12-13, PR #17).
 - [x] CB-07 (plugin chưa ghim trong `claude-code.yml`): đã xoá workflow, không còn gọi `@claude` trên GitHub (2026-12-16).
+- [ ] Log vận hành trên Windows thật: mở thư mục log từ menu và từ Cài đặt; kết thúc app bằng Task Manager rồi mở lại, log có `previous-run-unclean`
 - [ ] Ffmpeg mồ côi khi main bị kill; kéo thả file bằng chuột thật.
 
 Để lại sau PR #18 (giai đoạn 5, đều là Minor):
@@ -281,5 +286,6 @@ Spec còn giữ:
 - [Làm lại giao diện](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md): trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt (kèm hai bản xem trước `.html`).
 - [Giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md): video ghép, kho `_assets/`, job video, schema 12.
 - [Bản gửi TTS](superpowers/specs/2026-12-28-ban-doc-tts-design.md): chuẩn hoá trước khi đọc, so sánh và sửa tay, schema 13 (2026-12-28).
+- [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.

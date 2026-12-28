@@ -1,3 +1,4 @@
+import type { UpdateStatus } from "../../shared/ipc";
 import type { StoryChapter } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
@@ -273,8 +274,58 @@ export function previewArgs(
   return same ? {} : { provider: patch.provider, voice: patch.voice, rate: patch.rate };
 }
 
+// ---- self-update banner (spec 2026-12-28-tu-cap-nhat) ----
+
+export type UpdateAction = "notes" | "dismiss" | "download" | "page" | "cancel" | "install" | "retry";
+
+const availableText = (s: UpdateStatus, version: string) => `Có bản mới ${version} (đang dùng ${s.current})`;
+
+/** The strip shown above every screen: its text and buttons, or null when nothing is to be shown. */
+export function updateBanner(s: UpdateStatus): { text: string; actions: UpdateAction[] } | null {
+  const k = s.state;
+  switch (k.kind) {
+    case "available":
+      if (k.dismissed) return null;
+      return { text: availableText(s, k.version), actions: k.canInstall ? ["notes", "dismiss", "download"] : ["dismiss", "page"] };
+    case "downloading":
+      return { text: `Đang tải bản ${k.version}… ${k.percent}%`, actions: ["cancel"] };
+    case "ready":
+      return { text: `Đã tải xong bản ${k.version}`, actions: ["install"] };
+    case "installing":
+      return { text: `Đang cài bản ${k.version}, n2a sẽ tự mở lại…`, actions: [] };
+    case "failed":
+      return k.version === null || k.dismissed ? null : { text: k.message, actions: ["dismiss", "retry"] };
+    default:
+      return null;
+  }
+}
+
+/** The line under "Phiên bản" in Settings. */
+export function updateNote(s: UpdateStatus): string {
+  const k = s.state;
+  switch (k.kind) {
+    case "latest":
+      return "Bạn đang dùng bản mới nhất.";
+    case "checking":
+      return "Đang kiểm tra…";
+    case "unsupported":
+      return "Chỉ bản đóng gói trên Windows mới kiểm tra được cập nhật.";
+    case "failed":
+      return k.message;
+    case "available":
+      return availableText(s, k.version);
+    case "downloading":
+    case "ready":
+    case "installing":
+      return updateBanner(s)?.text ?? "";
+    default:
+      return "";
+  }
+}
+
 /** How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be skipped by a screen that does not show them. */
 export function liveDelay(e: { type: string }, o: { queue?: boolean } = {}): number | null {
+  if (e.type === "update") return null; // shown by the banner only
   if (e.type === "assets") return 500; // progress of a normalizing run
   if (e.type !== "queue") return 100;
   return o.queue === false ? null : 500;

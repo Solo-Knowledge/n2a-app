@@ -1,4 +1,4 @@
-import { Download, FolderOpen, Plus, Star, Trash2, Upload } from "lucide-react";
+import { Download, FolderOpen, Plus, RefreshCw, Star, Trash2, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AppState } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
@@ -8,7 +8,8 @@ import { FilterTabs, PageHead, StatusDot } from "./kit";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
 import { fmtBytes, useUi } from "./ui";
-import { aiGroupNote, aiUse, providerStatus, voiceLabel } from "./view";
+import { useUpdate } from "./UpdateBanner";
+import { aiGroupNote, updateNote, aiUse, providerStatus, voiceLabel } from "./view";
 
 type Kind = "tts" | "image" | "text";
 const vn = (n: number) => n.toLocaleString("vi-VN");
@@ -18,6 +19,7 @@ const SECTIONS = [
   { id: "set-sources", label: "Nguồn truyện" },
   { id: "set-library", label: "Thư viện & bộ nhớ" },
   { id: "set-backup", label: "Sao lưu & chuyển máy" },
+  { id: "set-support", label: "Hỗ trợ" },
 ];
 const KINDS: { id: Kind; label: string; add: string; empty: string }[] = [
   { id: "tts", label: "Đọc (TTS)", add: "Thêm provider TTS", empty: "Chưa có provider đọc nào." },
@@ -80,6 +82,7 @@ function Row({ name, note, children, source }: { name: ReactNode; note?: ReactNo
 
 export function SettingsScreen({ state, onLibraryChange }: { state: AppState; onLibraryChange: () => void }) {
   const { notify, confirm } = useUi();
+  const update = useUpdate();
   const { data: d, reload } = useLive(() => api.settings(), []);
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
   const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
@@ -308,6 +311,22 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
             >
               <button className="sm" disabled={fileBusy} onClick={exportFile}><Download size={15} />Xuất cài đặt...</button>
               <button className="sm" disabled={fileBusy} onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
+            </Row>
+          </Card>
+          <Card id="set-support" title="Hỗ trợ">
+            {update && (
+              <Row name={`Phiên bản ${update.current}`} note={updateNote(update)}>
+                <button
+                  className="sm"
+                  disabled={["unsupported", "checking", "downloading", "ready", "installing"].includes(update.state.kind)}
+                  onClick={() => guard(() => api.checkUpdate())}
+                >
+                  <RefreshCw size={15} />Kiểm tra cập nhật
+                </button>
+              </Row>
+            )}
+            <Row name="Log vận hành" note="Ghi lại hoạt động và lỗi của app, chỉ lưu trên máy này. Khi báo lỗi, bạn có thể gửi kèm file n2a.log. Log không chứa key API hay nội dung truyện, nhưng có thể có tên truyện và đường dẫn thư mục.">
+              <button className="sm" onClick={() => guard(() => api.openLogFolder())}><FolderOpen size={15} />Mở thư mục log</button>
             </Row>
           </Card>
         </div>

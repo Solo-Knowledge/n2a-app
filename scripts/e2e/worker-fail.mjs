@@ -2,7 +2,7 @@
 // N2A_PROVIDER names a provider that does not exist, so the worker throws as soon as it starts. The app must show the error
 // on each failure and stop the queue by itself after three, with the reason "loi-worker", instead of relaunching forever.
 // Run after `npm run build:app` and `npm run build:e2e-tools` (xvfb-run -a on Linux).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -51,6 +51,13 @@ try {
   await page.waitForTimeout(6_000);
   const status = (await t.status(lib, undefined, toolEnv)).queue;
   if (!status.paused || status.worker) throw new Error(`hàng chờ phải đứng yên, có: ${JSON.stringify(status)}`);
+
+  // The operation log keeps each failure with the stack from the background process.
+  const log = readFileSync(join(cfg, "logs", "n2a.log"), "utf8");
+  const failed = log.split("\n").filter((l) => l.includes(" ERROR worker-failed "));
+  if (failed.length !== 3 || !failed.every((l) => /"stack":"[^"]*worker\.js/.test(l))) throw new Error(`log vận hành thiếu lỗi worker:\n${log}`);
+  if (!log.includes(" INFO app-start ")) throw new Error(`log vận hành thiếu app-start:\n${log}`);
+  if (log.includes("Truyện thử")) throw new Error("log vận hành chứa tên truyện người dùng nhập");
   console.log("worker-fail e2e OK");
 } catch (e) {
   console.error(`worker-fail e2e FAIL: ${e.stack ?? e}`);

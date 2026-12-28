@@ -127,6 +127,8 @@ interface TTSProvider {
 
 **`core/ai` nối với provider custom (`src/core/ai/index.ts`, `gateway.ts`):** `getImageProvider(env)` / `getTextProvider(env)` trả bản giả khi `N2A_PROVIDER=fake` (xét trước khi đọc cấu hình); không thì `resolveImage` / `resolveText` gọi `pickAiProvider`, gói `ImageGenerator` thành `GatewayImageProvider` (`count` lần gọi tuần tự, không thử lại, không gọi bù; lỗi ở lần đầu thì ném, lỗi sau đó thì trả các ảnh đã có) và `TextGenerator` thành `GatewayTextProvider`. Không có provider, nhiều mà chưa chọn, hoặc provider biến mất (`UnknownProviderError`) → `AiNotConfigured`. `core/ai` được import `core/providers`; chiều ngược lại bị `src/boundaries/scan.ts` cấm. Ảnh WebP được `Library.storeCoverImage` đổi sang PNG bằng `webpToPng` (`media/ffmpeg.ts`) trước `probeImage`.
 
+**Tự cập nhật (`src/main/updater.ts`, `src/main/update-backend.ts`):** `Updates` là máy trạng thái không phụ thuộc Electron (kiểm, tải, sẵn sàng, cài), mọi việc thật đi qua `UpdatesDeps`; `electronBackend()` bọc `electron-updater` và chỉ dựng cho bản đã cài trên Windows (bản portable chỉ mở trang tải). Nguồn là bản phát hành GitHub (`latest.yml`). Trước khi chạy bộ cài, `beforeInstall` dừng thư viện (worker, quét cache) để không cắt ngang việc đang ghi; cài lỗi thì ghi log và để người dùng thử lại.
+
 **Cấu hình provider** nằm trong `config.json` của người dùng (`%APPDATA%\n2a`, hoặc `N2A_CONFIG_DIR`), không bao giờ trong thư mục thư viện:
 
 ```json
