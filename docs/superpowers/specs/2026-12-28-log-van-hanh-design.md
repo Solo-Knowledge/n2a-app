@@ -1,6 +1,6 @@
 # Log vận hành cục bộ
 
-Ngày: 2026-12-28 · Trạng thái: đã duyệt 2026-12-28, chưa làm xong · Cỡ việc: thay đổi nhỏ, mở rộng bản nháp ở nhánh `feat/log-van-hanh` (`src/main/oplog.ts`)
+Ngày: 2026-12-28 · Trạng thái: đã làm · Cỡ việc: thay đổi nhỏ, mở rộng bản nháp ở nhánh `feat/log-van-hanh` (`src/main/oplog.ts`)
 
 Mục có dấu **(đề xuất)** là lựa chọn của người viết spec, được duyệt cùng spec.
 

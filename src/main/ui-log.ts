@@ -9,6 +9,10 @@ const WINDOW_MS = 60_000;
 /** Cut before the text goes to the log (which redacts keys and cuts shorter). */
 const MAX_IN = 20_000;
 
+/** What the renderer sends (the renderer imports these as types only). */
+export type ScreenReport = { name: (typeof UI_SCREENS)[number]; slug?: string; job?: number };
+export type UiErrorReport = { kind: (typeof KINDS)[number]; error?: string; message: string; stack?: string; componentStack?: string };
+
 type Write = (level: LogLevel, event: string, fields: LogFields) => void;
 
 function obj(v: unknown, what: string): Record<string, unknown> {

@@ -9,6 +9,7 @@ import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
 import { Sidebar } from "./Sidebar";
 import { FIRST_VIEW, StoryScreen, type StoryViewState } from "./StoryScreen";
+import { reportScreen } from "./report";
 import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
@@ -45,6 +46,14 @@ function Shell() {
       }),
     [notify],
   );
+  const kind = state?.kind;
+  const name = kind === undefined ? undefined : kind !== "ready" ? "setup" : screen.name;
+  const slug = screen.name === "story" ? screen.slug : undefined;
+  const job = screen.name === "jobs" && screen.job !== null ? screen.job : undefined;
+  useEffect(() => {
+    if (name === undefined) return;
+    reportScreen({ name, ...(name === "story" && slug !== undefined ? { slug } : {}), ...(name === "jobs" && job !== undefined ? { job } : {}) });
+  }, [name, slug, job]);
   if (!state) return null;
   if (state.kind !== "ready") return <Setup state={state} onChange={refresh} />;
   const tab = screen.name === "story" ? "library" : screen.name;
