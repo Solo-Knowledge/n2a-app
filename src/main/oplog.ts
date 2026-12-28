@@ -1,7 +1,8 @@
 // The local operation log: what the app did, which commands the user ran and what failed. Free of Electron so it can be tested.
 // It stays on this machine (`<config folder>/logs/n2a.log`), is bounded in size, and never holds a key, the text of a
 // story or the arguments of a command. One line per entry: `<ISO time> <LEVEL> <event> <JSON fields>`.
-import { appendFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+// `start` / `quit` bracket a run: a log whose last line is not `app-quit` means the previous run did not end normally.
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { redactSecrets } from "../core/providers/http";
@@ -17,6 +18,7 @@ const MAX_TEXT = 4000;
 
 export class OpLog {
   private size: number | null = null;
+  private closed = false;
   private readonly now: () => Date;
   private readonly secrets: () => string[];
   private readonly maxBytes: number;
@@ -35,6 +37,7 @@ export class OpLog {
 
   /** Synchronous, so the last line before a crash is on disk. Never throws: a full disk must not break the app. */
   write(level: LogLevel, event: string, fields: LogFields = {}): void {
+    if (this.closed) return;
     try {
       const line = `${this.now().toISOString()} ${level.toUpperCase()} ${event} ${this.format(fields)}\n`;
       const bytes = Buffer.byteLength(line);
@@ -46,6 +49,33 @@ export class OpLog {
     } catch {
       this.size = null; // unknown now: measure again next time
     }
+  }
+
+  /** Marks the start of a run: reports an earlier run that did not quit normally, then writes `app-start`. */
+  start(fields: LogFields): void {
+    try {
+      const prev = readFileSync(this.file(0), "utf8");
+      const last = prev.split("\n").findLast((l) => l.trim() !== "");
+      if (last !== undefined) {
+        if (!prev.endsWith("\n")) {
+          appendFileSync(this.file(0), "\n", { encoding: "utf8", mode: 0o600 });
+          this.size = null;
+        }
+        if (!/^\S+ \S+ app-quit(\s|$)/.test(last)) {
+          const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) [A-Z]+ (\S+) /.exec(last);
+          this.write("warn", "previous-run-unclean", m ? { lastTime: m[1], lastEvent: m[2] } : {});
+        }
+      }
+    } catch {
+      // no file yet (first run) or unreadable: nothing to report
+    }
+    this.write("info", "app-start", fields);
+  }
+
+  /** Marks a normal end; later writes are dropped so the last line stays `app-quit`. */
+  quit(): void {
+    this.write("info", "app-quit");
+    this.closed = true;
   }
 
   ensureDir(): string {
@@ -61,13 +91,21 @@ export class OpLog {
     return statSync(this.file(0), { throwIfNoEntry: false })?.size ?? 0;
   }
 
-  /** n2a.log → n2a.1.log → … ; the oldest one is dropped. */
+  /**
+   * n2a.log → n2a.1.log → … ; the oldest one is dropped. Files only move up to the first free number, so trying again
+   * after a failure moves nothing twice. On Windows another program may hold `n2a.log`: then it keeps growing until it is free.
+   */
   private rotate(): void {
-    rmSync(this.file(this.maxFiles - 1), { force: true });
-    for (let n = this.maxFiles - 2; n >= 0; n--) {
-      if (statSync(this.file(n), { throwIfNoEntry: false })) renameSync(this.file(n), this.file(n + 1));
+    try {
+      const exists = (n: number) => statSync(this.file(n), { throwIfNoEntry: false }) !== undefined;
+      let free = 1;
+      while (free < this.maxFiles - 1 && exists(free)) free++;
+      rmSync(this.file(free), { force: true });
+      for (let n = free - 1; n >= 0; n--) renameSync(this.file(n), this.file(n + 1));
+      this.size = 0;
+    } catch {
+      // still held: the entry is appended to the current file
     }
-    this.size = 0;
   }
 
   private format(fields: LogFields): string {
@@ -92,7 +130,7 @@ export function errorFields(e: unknown): LogFields {
 
 /**
  * The log entry of an app event; null = not logged (progress ticks, refresh signals, and what the controller logs itself
- * with more detail). Fields are picked by name, so a title, a story name or a file name never gets in.
+ * with more detail). Fields are picked by name, so a title or a file name never gets in (video-started logs `story`, the story's display name).
  */
 export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null {
   if (e.type === "queue") {
@@ -115,6 +153,7 @@ export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null
       case "queue-paused":
         return ["warn", name, { reason: q.reason }];
       case "video-started":
+        return ["info", name, { jobId: q.jobId, story: q.story }];
       case "video-done":
         return ["info", name, { jobId: q.jobId }];
       case "video-failed":

@@ -485,6 +485,10 @@ export function makeApi(c: Controller) {
       return dir;
     },
 
+    /** What the renderer reports: the screen it shows and its errors. Needs no library; writes only to the log. */
+    logScreen: (v: unknown) => c.uiLog.screen(v),
+    logUiError: (v: unknown) => c.uiLog.error(v),
+
     // ---- self-update (no library needed) ----
     updateStatus: () => c.updates.status(),
     checkUpdate: () => c.updates.check(),

@@ -1882,3 +1882,13 @@ describe("update commands", () => {
     await c.shutdown();
   });
 });
+
+test("log: screen and UI errors are recorded without a command line or a refresh, even with no library", async () => {
+  events.length = 0;
+  await call("logScreen", { name: "setup" });
+  await call("logUiError", { kind: "error", message: "hỏng", stack: "at x.js:1" });
+  expect(logText()).toContain('INFO screen {"name":"setup"}');
+  expect(logText()).toMatch(/ERROR ui-error \{"screen":"setup",.*"stack":"at x\.js:1"/);
+  expect(logText()).not.toContain('"logScreen"');
+  expect(events).toEqual([]);
+});

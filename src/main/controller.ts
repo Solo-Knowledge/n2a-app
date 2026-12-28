@@ -26,6 +26,7 @@ import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import { DUE_SCAN_MS } from "../core/library/source-sync";
+import { UiLog } from "./ui-log";
 import { sourceEnabled } from "../core/sources/config";
 import { PoliteClient } from "../core/sources/http";
 import { builtinSources } from "../core/sources/index";
@@ -109,6 +110,7 @@ export class Controller {
   readonly env: Record<string, string | undefined>;
   readonly updates: Updates;
   readonly api = makeApi(this);
+  readonly uiLog = new UiLog((level, event, fields) => this.log(level, event, fields));
 
   constructor(readonly deps: ControllerDeps) {
     this.env = deps.env ?? process.env;
@@ -152,6 +154,7 @@ export class Controller {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.closing = true;
+    this.uiLog.flush();
     await this.stopWorker();
     await this.stopSweep();
     await this.stopAssetPrep();
@@ -592,7 +595,7 @@ const READS = new Set([
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
-  "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder",
+  "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",
   "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
   "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
