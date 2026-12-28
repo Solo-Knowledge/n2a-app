@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
 import { DUE_SCAN_MS } from "../core/library/source-sync";
 import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
+import { OpLog } from "./oplog";
 
 let dir: string;
 let events: AppEvent[];
@@ -43,6 +44,9 @@ let settingsOpen: string | null;
 let settingsSave: string | null;
 let savedName: string | null;
 let videoPick: string[] | null;
+
+const logDir = () => join(dir, "cfg", "logs");
+const logText = () => (existsSync(join(logDir(), "n2a.log")) ? readFileSync(join(logDir(), "n2a.log"), "utf8") : "");
 
 /** A "worker" that runs the real queue in-process with the fake provider. */
 function inProcessWorker(libPath: string, onEvent?: (e: QueueEvent) => void): WorkerHandle {
@@ -123,6 +127,7 @@ beforeEach(async () => {
       },
     },
     pollMs: 100_000,
+    log: new OpLog(logDir()),
   });
 });
 afterEach(async () => {
@@ -1763,4 +1768,56 @@ describe("video", () => {
     expect(folder).toBe(opened[0]);
     expect((await ctl.invoke("openVideoFolder", ["khong-co"])).ok).toBe(false);
   }, 120_000);
+});
+
+test("log: a user's command is recorded by name, never with its arguments; polling reads are not", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Tên truyện riêng", description: "Mô tả riêng." });
+  await call("overview");
+  expect(logText()).toMatch(/INFO command \{"name":"addStory","ms":\d+\}/);
+  expect(logText()).toMatch(/INFO library \{"state":"ready"/);
+  expect(logText()).not.toContain("riêng");
+  expect(logText()).not.toContain('"overview"');
+});
+
+test("log: a refused command is a warning, an unexpected failure an error with its stack", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await ctl.invoke("deleteStory", [1]);
+  expect(logText()).toMatch(/WARN command-failed \{"name":"deleteStory","ms":\d+,"code":"InputError"/);
+  (ctl.api as any).setAutoJob = () => {
+    throw new TypeError("hỏng bất ngờ");
+  };
+  await ctl.invoke("setAutoJob", [true]);
+  expect(logText()).toMatch(/ERROR command-failed .*"error":"TypeError","message":"hỏng bất ngờ","stack":/);
+});
+
+test("log: a call the user cancelled is not a failure", async () => {
+  (ctl.api as any).generateCovers = async () => {
+    throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+  };
+  await ctl.invoke("generateCovers", []);
+  expect(logText()).toContain("INFO command-cancelled");
+  expect(logText()).not.toContain("command-failed");
+});
+
+test("log: a failed worker run keeps the stack the worker sent", async () => {
+  ctl.deps.launchWorker = (_p, _e, onFail) => {
+    onFail("worker hỏng", "Error: worker hỏng\n    at somewhere.js:1");
+    return { stop: () => {}, exited: Promise.resolve() };
+  };
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Truyện A" });
+  await call("addChapters", "truyen-a", await files("1.txt"));
+  await vi.waitFor(() => expect(logText()).toContain("worker-failed"), 5000);
+  expect(logText()).toContain("INFO worker-start");
+  expect(logText()).toMatch(/ERROR worker-failed .*"message":"worker hỏng".*somewhere\.js:1/);
+});
+
+test("openLogFolder creates and opens the log folder without a library", async () => {
+  expect(await call("openLogFolder")).toBe(logDir());
+  expect(opened).toEqual([logDir()]);
+  expect(existsSync(logDir())).toBe(true);
+  openError = "không có quyền";
+  const r = await ctl.invoke("openLogFolder", []);
+  expect(r.ok).toBe(false);
 });

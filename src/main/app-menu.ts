@@ -2,7 +2,7 @@
 // Every item has an explicit label: a role only gives the shortcut, its own label follows the OS language.
 export type MenuSpec =
   | { type: "separator" }
-  | { label: string; role?: string; accelerator?: string; action?: "about" | "hide" | "quit"; submenu?: MenuSpec[] };
+  | { label: string; role?: string; accelerator?: string; action?: "about" | "hide" | "quit" | "logs"; submenu?: MenuSpec[] };
 
 const SEP: MenuSpec = { type: "separator" };
 
@@ -32,6 +32,6 @@ export function appMenu(o: { packaged: boolean }): MenuSpec[] {
     },
     { label: "Xem", submenu: view },
     { label: "Cửa sổ", submenu: [{ label: "Thu nhỏ", role: "minimize" }, { label: "Đóng", role: "close" }] },
-    { label: "Trợ giúp", submenu: [{ label: "Giới thiệu n2a", action: "about" }] },
+    { label: "Trợ giúp", submenu: [{ label: "Mở thư mục log", action: "logs" }, SEP, { label: "Giới thiệu n2a", action: "about" }] },
   ];
 }

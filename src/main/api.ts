@@ -476,6 +476,15 @@ export function makeApi(c: Controller) {
       return dir;
     },
 
+    /** Opens the folder of the operation log (created if missing); needs no library, so it works when one cannot be opened. */
+    async openLogFolder() {
+      if (!c.deps.log) throw new ProcessingError("Không có thư mục log.");
+      const dir = c.deps.log.ensureDir();
+      const err = await c.deps.dialogs.openFolder(dir);
+      if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
+      return dir;
+    },
+
     // ---- jobs ----
     createJob: (story: unknown, chapters: unknown) => lib().createJob({ story: str(story, "Truyện"), chapters: ints(chapters, "Chương") }),
     createRangeJob: (story: unknown, from: unknown, to: unknown) => lib().createJob({ story: str(story, "Truyện"), range: { from: int(from, "Chương đầu"), to: int(to, "Chương cuối") } }),

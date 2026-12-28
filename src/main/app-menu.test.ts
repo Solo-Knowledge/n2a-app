@@ -24,6 +24,10 @@ describe("appMenu", () => {
     const about = top(appMenu({ packaged: true }), "Trợ giúp").submenu!.find((i) => "label" in i && i.label === "Giới thiệu n2a") as Item;
     expect(about.action).toBe("about");
   });
+  it("Trợ giúp có Mở thư mục log", () => {
+    const logs = top(appMenu({ packaged: true }), "Trợ giúp").submenu!.find((i) => "label" in i && i.label === "Mở thư mục log") as Item | undefined;
+    expect(logs?.action).toBe("logs");
+  });
   it("Tệp có Thu về khay và Thoát", () => {
     const sub = top(appMenu({ packaged: true }), "Tệp").submenu!;
     expect(sub.some((i) => "action" in i && i.action === "hide")).toBe(true);
