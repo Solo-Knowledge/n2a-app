@@ -56,7 +56,7 @@ Người dùng muốn lấy truyện từ truyenhh.com (ví dụ `/truyen/tien-n
 
 - Fixture trong `fixtures/truyenhh-com/`, lấy bằng một script chạy tay như với webnovel.vn. Nội dung chương, giới thiệu và `.sr-intro` thay bằng văn bản giả.
 - Test cho từng hàm ở trên, cho `*` và `$` trong `robots.ts`, và cho việc chỉ tìm kiếm mới bỏ qua `robots.txt`.
-- Địa chỉ giả `N2A_SOURCE_BASE_TRUYENHH_COM`, chỉ có tác dụng khi `N2A_E2E=1`. Các flow e2e hiện có phải đặt biến này hoặc tắt nguồn mới, để e2e không gọi ra trang thật.
+- Địa chỉ giả `N2A_SOURCE_BASE_TRUYENHH_COM`, chỉ có tác dụng khi `N2A_E2E=1`. Khi `N2A_E2E=1`, `builtinSources` bỏ khỏi danh sách mọi nguồn không có biến địa chỉ gốc (`N2A_SOURCE_BASE_WEBNOVEL_VN`, `N2A_SOURCE_BASE_TRUYENHH_COM`), nên e2e không bao giờ gọi trang thật và các flow webnovel cũ không phải sửa. Flow riêng `scripts/e2e/flows/discover-truyenhh.mjs` chỉ đặt biến của truyenhh.com.
 - Một `.network.test.ts` chạy tay với trang thật.
 
 ## Khi làm

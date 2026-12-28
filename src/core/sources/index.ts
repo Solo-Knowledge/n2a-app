@@ -1,14 +1,27 @@
-// The sources n2a ships with. Spec phase 6a.
+// The sources n2a ships with. Spec phase 6a; truyenhh.com: docs/superpowers/specs/2026-12-28-nguon-truyenhh-design.md.
 import { InputError } from "../text/loader";
+import { makeTruyenhhCom } from "./truyenhh-com";
 import type { Source } from "./types";
 import { makeWebnovelVn } from "./webnovel-vn";
 
 type Env = Record<string, string | undefined>;
 
-/** A test/e2e base address is honoured only when N2A_E2E=1; a user's build never sets it. */
+/** Each source with the env variable that points it at a test server, in display order. */
+const SOURCES: { baseVar: string; make: (base?: string) => Source }[] = [
+  { baseVar: "N2A_SOURCE_BASE_WEBNOVEL_VN", make: makeWebnovelVn },
+  { baseVar: "N2A_SOURCE_BASE_TRUYENHH_COM", make: makeTruyenhhCom },
+];
+
+/**
+ * A test/e2e base address is honoured only when N2A_E2E=1; a user's build never sets it. Under N2A_E2E=1 a source
+ * without its base address is left out, so an e2e run never calls a real site.
+ */
 export function builtinSources(env: Env = process.env): Source[] {
-  const base = env.N2A_E2E === "1" ? env.N2A_SOURCE_BASE_WEBNOVEL_VN : undefined;
-  return [makeWebnovelVn(base || undefined)];
+  if (env.N2A_E2E !== "1") return SOURCES.map((s) => s.make());
+  return SOURCES.flatMap((s) => {
+    const base = env[s.baseVar]?.trim();
+    return base ? [s.make(base)] : [];
+  });
 }
 
 export function sourceById(id: string, env: Env = process.env): Source {
