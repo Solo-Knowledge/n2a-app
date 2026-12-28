@@ -232,6 +232,21 @@ describe("Updates", () => {
     expect(t.checks.length).toBe(1);
   });
 
+  test("a late check result does not overwrite a download", async () => {
+    for (const fail of [false, true]) {
+      const t = setup();
+      await toAvailable(t);
+      t.clock.t = RECHECK_MS;
+      const p = t.u.autoCheck();
+      void t.u.download();
+      if (fail) t.checks[1]!.reject(new Error("x"));
+      else t.checks[1]!.resolve("0.3.0");
+      await p;
+      expect(t.u.status().state).toEqual({ kind: "downloading", version: "0.2.0", percent: 0 });
+      if (fail) expect(t.logs.some((l) => l.event === "update-check-failed")).toBe(true);
+    }
+  });
+
   test("install closes the app's work first", async () => {
     const t = setup();
     await toReady(t);

@@ -162,6 +162,7 @@ export class Updates {
     const p = (async () => {
       try {
         const version = await backend.check();
+        if (!this.canCheck()) return; // a download began meanwhile: this answer is late
         if (version === null) {
           this.set({ kind: "latest" });
         } else {
@@ -169,7 +170,9 @@ export class Updates {
           this.set({ kind: "available", version, canInstall: this.deps.canInstall, dismissed: this.dismissedVersion === version });
         }
       } catch (e) {
-        if (this.manual) {
+        if (!this.canCheck()) {
+          this.log("warn", "update-check-failed", errorFields(e));
+        } else if (this.manual) {
           this.log("error", "update-check-failed", errorFields(e));
           this.set({ kind: "failed", version: null, message: CHECK_FAILED, dismissed: false });
         } else {
