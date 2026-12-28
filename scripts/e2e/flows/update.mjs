@@ -57,4 +57,20 @@ await run("update", async (h) => {
   await push({ kind: "unsupported" });
   await page.getByText("Phiên bản 0.1.0").waitFor();
   ok(await page.getByRole("button", { name: "Kiểm tra cập nhật" }).isDisabled(), "Cài đặt: có Phiên bản và nút Kiểm tra cập nhật bị tắt");
+
+  // the strip sits above the scrolling area at the smallest window: it covers nothing, and its buttons line up with its text
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 600));
+  await push({ kind: "available", version: v, canInstall: true, dismissed: false });
+  await strip.waitFor();
+  const middle = async (l) => { const b = await l.boundingBox(); return b.y + b.height / 2; };
+  const off = Math.abs((await middle(strip.locator(".text"))) - (await middle(strip.getByRole("button", { name: "Cập nhật" }))));
+  ok(off <= 1, `nút thẳng hàng với chữ của dải (lệch ${off}px)`);
+  const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
+  const bottom = async () => { const b = await strip.boundingBox(); return b.y + b.height; };
+  await toc.getByRole("button", { name: "Hỗ trợ" }).click();
+  await page.waitForTimeout(300);
+  ok((await toc.boundingBox()).y >= (await bottom()), "cuộn xuống cuối Cài đặt: dải không che mục lục");
+  await toc.getByRole("button", { name: "Provider" }).click();
+  await page.waitForTimeout(300);
+  ok((await page.locator("#set-providers").boundingBox()).y >= (await bottom()), "nhảy tới một mục: dải không che đầu mục");
 });

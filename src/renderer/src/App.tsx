@@ -67,23 +67,25 @@ function Shell() {
   return (
     <div className="app">
       <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : t === "assets" ? { name: "assets" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
-      <div className="content">
+      <div className="content-col">
         <UpdateBanner />
-        {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
-        {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
-        {screen.name === "story" && (
-          <StoryScreen
-            key={screen.slug}
-            slug={screen.slug}
-            view={views.current.get(screen.slug) ?? FIRST_VIEW}
-            setView={(v) => (views.current.set(screen.slug, v), redraw((n) => n + 1))}
-            back={() => setScreen({ name: "library" })}
-            openJob={openJob}
-          />
-        )}
-        {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
-        {screen.name === "assets" && <AssetsScreen />}
-        {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
+        <div className="content">
+          {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
+          {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
+          {screen.name === "story" && (
+            <StoryScreen
+              key={screen.slug}
+              slug={screen.slug}
+              view={views.current.get(screen.slug) ?? FIRST_VIEW}
+              setView={(v) => (views.current.set(screen.slug, v), redraw((n) => n + 1))}
+              back={() => setScreen({ name: "library" })}
+              openJob={openJob}
+            />
+          )}
+          {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
+          {screen.name === "assets" && <AssetsScreen />}
+          {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
+        </div>
       </div>
     </div>
   );
