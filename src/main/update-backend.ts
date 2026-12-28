@@ -1,6 +1,7 @@
 // The real UpdateBackend, on electron-updater. Only index.ts builds it, and only for the installed Windows app.
 import updater from "electron-updater";
 import type { UpdateBackend } from "./updater";
+import { createSerial } from "./update-serial";
 
 export function electronBackend(): UpdateBackend {
   // Read `autoUpdater` only here: its getter builds the object, which must not happen outside Windows.
@@ -15,6 +16,7 @@ export function electronBackend(): UpdateBackend {
   let onInstallError: ((e: unknown) => void) | null = null;
   au.on("error", (e) => onInstallError?.(e));
 
+  const serial = createSerial();
   return {
     async check() {
       const r = await au.checkForUpdates();
@@ -28,7 +30,7 @@ export function electronBackend(): UpdateBackend {
       const onProgress = (p: { percent: number }) => onPercent(p.percent);
       au.on("download-progress", onProgress);
       try {
-        await au.downloadUpdate(token);
+        await serial(() => au.downloadUpdate(token));
       } finally {
         au.off("download-progress", onProgress);
         signal.removeEventListener("abort", onAbort);

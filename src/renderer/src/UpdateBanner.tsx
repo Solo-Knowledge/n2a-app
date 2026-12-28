@@ -43,7 +43,8 @@ export function UpdateBanner() {
   const kind = status?.state.kind;
   const prev = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (kind === "ready" && prev.current !== "ready" && !document.querySelector('[role="dialog"]')) run(() => api.installUpdate());
+    // Only a real transition into ready; a banner that mounts already in ready waits for a click.
+    if (kind === "ready" && prev.current !== undefined && prev.current !== "ready" && !document.querySelector('[role="dialog"]')) run(() => api.installUpdate());
     prev.current = kind;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind]);

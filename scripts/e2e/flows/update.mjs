@@ -21,7 +21,7 @@ await run("update", async (h) => {
   const strip = page.getByRole("status").filter({ hasText: "Có bản mới" });
   await strip.getByText("Có bản mới 0.2.0 (đang dùng 0.1.0)").waitFor();
   await strip.getByRole("button", { name: "Cập nhật" }).click();
-  await page.waitForFunction(() => true);
+  for (let i = 0; i < 50 && (await calls("downloadUpdate")) < 1; i++) await page.waitForTimeout(100);
   ok((await calls("downloadUpdate")) === 1, "bấm Cập nhật gọi downloadUpdate");
 
   await push({ kind: "ready", version: v });
