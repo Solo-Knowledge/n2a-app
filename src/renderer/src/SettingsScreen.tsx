@@ -18,6 +18,7 @@ const SECTIONS = [
   { id: "set-sources", label: "Nguồn truyện" },
   { id: "set-library", label: "Thư viện & bộ nhớ" },
   { id: "set-backup", label: "Sao lưu & chuyển máy" },
+  { id: "set-support", label: "Hỗ trợ" },
 ];
 const KINDS: { id: Kind; label: string; add: string; empty: string }[] = [
   { id: "tts", label: "Đọc (TTS)", add: "Thêm provider TTS", empty: "Chưa có provider đọc nào." },
@@ -308,6 +309,11 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
             >
               <button className="sm" disabled={fileBusy} onClick={exportFile}><Download size={15} />Xuất cài đặt...</button>
               <button className="sm" disabled={fileBusy} onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
+            </Row>
+          </Card>
+          <Card id="set-support" title="Hỗ trợ">
+            <Row name="Log vận hành" note="Ghi lại hoạt động và lỗi của app, chỉ lưu trên máy này. Khi báo lỗi, bạn có thể gửi kèm file n2a.log. Log không chứa key API hay nội dung truyện, nhưng có thể có tên truyện và đường dẫn thư mục.">
+              <button className="sm" onClick={() => guard(() => api.openLogFolder())}><FolderOpen size={15} />Mở thư mục log</button>
             </Row>
           </Card>
         </div>

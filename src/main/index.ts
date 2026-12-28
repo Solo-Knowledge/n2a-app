@@ -3,11 +3,13 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, No
 import { findFont } from "./font";
 import { getImageProvider, getTextProvider } from "../core/ai/index";
 import { resolveFfmpeg } from "../core/media/ffmpeg";
-import { readCustomProvider } from "../core/providers/config";
+import { readCustomProvider, readCustomProviders } from "../core/providers/config";
 import { getProvider } from "../core/providers/index";
+import { configDir } from "../core/user-config";
 import type { AppEvent } from "../shared/ipc";
 import { AUDIO_SCHEME, audioResponse, parseAudioUrl } from "./audio-protocol";
 import { Controller, type WorkerHandle } from "./controller";
+import { errorFields, OpLog } from "./oplog";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { COMMIT, VERSION } from "./version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
@@ -18,6 +20,22 @@ import { guardNavigation } from "./window-policy";
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
+
+// Only the first copy writes: a second launch leaves at once and would only add noise.
+const log = new OpLog(join(configDir(), "logs"), { secrets: () => readCustomProviders().flatMap((p) => (p.apiKey ? [p.apiKey] : [])) });
+if (gotLock) {
+  log.start({ version: VERSION, commit: COMMIT, packaged: app.isPackaged, platform: process.platform, arch: process.arch, os: process.getSystemVersion(), electron: process.versions.electron });
+  // The monitor only watches: what Electron does with the error stays the same.
+  process.on("uncaughtExceptionMonitor", (e, origin) => log.write("error", "main-uncaught", { origin, ...errorFields(e) }));
+  // Electron only warns about these and keeps running, so the monitor never sees them. A listener replaces that warning: print it here.
+  process.on("unhandledRejection", (e) => {
+    console.error("Unhandled rejection:", e);
+    log.write("error", "main-unhandled-rejection", errorFields(e));
+  });
+  app.on("render-process-gone", (_e, _contents, d) => log.write(d.reason === "clean-exit" ? "info" : "error", "renderer-gone", { reason: d.reason, exitCode: d.exitCode }));
+  app.on("child-process-gone", (_e, d) => log.write(d.reason === "clean-exit" ? "info" : "error", "child-gone", { type: d.type, name: d.name, reason: d.reason, exitCode: d.exitCode }));
+  app.on("will-quit", () => log.quit());
+}
 
 function iconPath(): string {
   return app.isPackaged ? join(process.resourcesPath, "icon.png") : join(import.meta.dirname, "../../../assets/icon.png");
@@ -42,6 +60,7 @@ function toTemplate(items: MenuSpec[]): Electron.MenuItemConstructorOptions[] {
     if (i.action === "about") out.click = () => app.showAboutPanel();
     if (i.action === "hide") out.click = () => win?.hide();
     if (i.action === "quit") out.click = () => quitApp();
+    if (i.action === "logs") out.click = () => void controller.invoke("openLogFolder", []);
     return out;
   });
 }
@@ -123,15 +142,15 @@ function launchWorker(
 ): WorkerHandle {
   const child = utilityProcess.fork(join(import.meta.dirname, "worker.js"), [], { env: process.env as Record<string, string>, stdio: "ignore" });
   let reported = false; // one failure is counted once, whether the worker says so or only dies
-  const report = (message: string) => {
+  const report = (message: string, stack?: string) => {
     if (reported) return;
     reported = true;
-    onFail(message);
+    onFail(message, stack);
   };
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.on("message", (m: any) => {
     if (m?.type === "event") onEvent(m.event);
-    else if (m?.type === "error") report(String(m.message));
+    else if (m?.type === "error") report(String(m.message), typeof m.stack === "string" ? m.stack : undefined);
   });
   child.once("exit", (code) => {
     if (code !== 0) report(`Tiến trình nền thoát bất thường (mã ${code}).`);
@@ -173,6 +192,7 @@ const controller = new Controller({
     imageProvider: () => getImageProvider(process.env),
   }),
   launchWorker,
+  log,
   emit: (e: AppEvent) => {
     if (e.type === "queue") {
       activity.apply(e.event);
