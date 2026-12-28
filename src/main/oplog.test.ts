@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -50,6 +50,39 @@ test("cuts a very long text", () => {
 test("a folder that cannot be written never throws", () => {
   writeFileSync(join(dir, "logs"), "a file, not a folder");
   expect(() => new OpLog(join(dir, "logs")).write("info", "x")).not.toThrow();
+  expect(() => new OpLog(join(dir, "logs")).start({})).not.toThrow();
+  expect(() => new OpLog(join(dir, "logs")).quit()).not.toThrow();
+});
+
+const events = () => text().trimEnd().split("\n").map((l) => l.split(" ").slice(1, 3).join(" "));
+const open = () => new OpLog(join(dir, "logs"), { now: () => new Date("2026-12-28T01:02:03.004Z") });
+
+test("the first run and a run after a clean quit report nothing", () => {
+  const a = open(); a.start({}); a.quit();
+  open().start({});
+  expect(events()).toEqual(["INFO app-start", "INFO app-quit", "INFO app-start"]);
+});
+
+test("a run that did not quit is reported by the next one, with its last time and event", () => {
+  const a = open(); a.start({}); a.write("info", "command", { name: "x" });
+  open().start({});
+  expect(events()).toEqual(["INFO app-start", "INFO command", "WARN previous-run-unclean", "INFO app-start"]);
+  expect(text()).toContain('previous-run-unclean {"lastTime":"2026-12-28T01:02:03.004Z","lastEvent":"command"}');
+});
+
+test("a last line cut by a power loss is reported and does not swallow the next line", () => {
+  mkdirSync(join(dir, "logs"));
+  writeFileSync(join(dir, "logs", "n2a.log"), "2026-12-28T01:00:00.000Z INFO app-quit {}\n2026-12-2");
+  open().start({ version: "1" });
+  const lines = text().trimEnd().split("\n");
+  expect(lines[1]).toBe("2026-12-2");
+  expect(lines[2]).toMatch(/ WARN previous-run-unclean \{\}$/);
+  expect(lines[3]).toMatch(/ INFO app-start /);
+});
+
+test("nothing is written after quit", () => {
+  const a = open(); a.start({}); a.quit(); a.write("info", "late");
+  expect(events().at(-1)).toBe("INFO app-quit");
 });
 
 test("ensureDir creates the folder so it can be opened before the first line", () => {
@@ -65,11 +98,11 @@ test("errorFields keeps the name, message, stack and cause", () => {
   expect(errorFields("chuỗi")).toEqual({ message: "chuỗi" });
 });
 
-test("queue events: ids and results only, never a title, story or file name", () => {
+test("queue events: ids, results and the story of a video, never a chapter title or a file name", () => {
   expect(eventLogEntry({ type: "queue", event: { event: "chapter-started", jobId: 1, chapterId: 2, title: "Tên bí mật" } })).toEqual(["info", "queue.chapter-started", { jobId: 1, chapterId: 2 }]);
   expect(eventLogEntry({ type: "queue", event: { event: "chapter-done", jobId: 1, chapterId: 2, file: "f.mp3", durationS: 3 } })).toEqual(["info", "queue.chapter-done", { jobId: 1, chapterId: 2, durationS: 3 }]);
   expect(eventLogEntry({ type: "queue", event: { event: "chapter-failed", jobId: 1, chapterId: 2, error: "lỗi" } })).toEqual(["error", "queue.chapter-failed", { jobId: 1, chapterId: 2, error: "lỗi" }]);
-  expect(eventLogEntry({ type: "queue", event: { event: "video-started", jobId: 1, story: "Tên" } })).toEqual(["info", "queue.video-started", { jobId: 1 }]);
+  expect(eventLogEntry({ type: "queue", event: { event: "video-started", jobId: 1, story: "Tên" } })).toEqual(["info", "queue.video-started", { jobId: 1, story: "Tên" }]);
   expect(eventLogEntry({ type: "queue", event: { event: "queue-paused", reason: "edge" } })).toEqual(["warn", "queue.queue-paused", { reason: "edge" }]);
 });
 

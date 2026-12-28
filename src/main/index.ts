@@ -24,7 +24,7 @@ if (!gotLock) app.quit();
 // Only the first copy writes: a second launch leaves at once and would only add noise.
 const log = new OpLog(join(configDir(), "logs"), { secrets: () => readCustomProviders().flatMap((p) => (p.apiKey ? [p.apiKey] : [])) });
 if (gotLock) {
-  log.write("info", "app-start", { version: VERSION, commit: COMMIT, packaged: app.isPackaged, platform: process.platform, arch: process.arch, os: process.getSystemVersion(), electron: process.versions.electron });
+  log.start({ version: VERSION, commit: COMMIT, packaged: app.isPackaged, platform: process.platform, arch: process.arch, os: process.getSystemVersion(), electron: process.versions.electron });
   // The monitor only watches: what Electron does with the error stays the same.
   process.on("uncaughtExceptionMonitor", (e, origin) => log.write("error", "main-uncaught", { origin, ...errorFields(e) }));
   // Electron only warns about these and keeps running, so the monitor never sees them. A listener replaces that warning: print it here.
@@ -34,7 +34,7 @@ if (gotLock) {
   });
   app.on("render-process-gone", (_e, _contents, d) => log.write(d.reason === "clean-exit" ? "info" : "error", "renderer-gone", { reason: d.reason, exitCode: d.exitCode }));
   app.on("child-process-gone", (_e, d) => log.write(d.reason === "clean-exit" ? "info" : "error", "child-gone", { type: d.type, name: d.name, reason: d.reason, exitCode: d.exitCode }));
-  app.on("will-quit", () => log.write("info", "app-quit"));
+  app.on("will-quit", () => log.quit());
 }
 
 function iconPath(): string {
