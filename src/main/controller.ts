@@ -33,6 +33,7 @@ import type { Source } from "../core/sources/types";
 import type { AppEvent, AppState, DownloadStatus, Envelope } from "../shared/ipc";
 import { makeApi } from "./api";
 import { errorFields, eventLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
+import { Updates } from "./updater";
 import { VERSION } from "./version";
 
 export type WorkerHandle = { stop(): void; exited: Promise<void> };
@@ -76,6 +77,8 @@ export type ControllerDeps = {
   http?: PoliteClient;
   /** The local operation log (oplog.ts). Without it nothing is recorded. */
   log?: OpLog;
+  /** The self-update state machine. Without it the app reports "unsupported" (tests, dev). */
+  updates?: Updates;
 };
 
 /** A lock heartbeat older than this means the owner is gone (the worker beats every 10 s). */
@@ -104,10 +107,14 @@ export class Controller {
   private ioPending = new Set<Promise<unknown>>();
   private httpClient: PoliteClient | null = null;
   readonly env: Record<string, string | undefined>;
+  readonly updates: Updates;
   readonly api = makeApi(this);
 
   constructor(readonly deps: ControllerDeps) {
     this.env = deps.env ?? process.env;
+    this.updates =
+      deps.updates ??
+      new Updates({ current: VERSION, backend: null, canInstall: false, emit: () => {}, beforeInstall: async () => {}, relaunch: () => {}, openUrl: (u) => deps.dialogs.openUrl(u) });
   }
 
   // ---- operation log ----
@@ -586,6 +593,7 @@ const READS = new Set([
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
   "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder",
+  "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
   "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
 
@@ -593,4 +601,5 @@ const READS = new Set([
 const LOGGED_READS = new Set([
   "openStoryFolder", "openVideoFolder", "openLogFolder", "testProvider", "previewVoice", "generateTestImage", "askTestText",
   "summarizeStory", "generateCovers", "cancelAi", "exportSettings", "previewImportSettings", "previewMix", "discoverSearch",
+  "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
 ]);

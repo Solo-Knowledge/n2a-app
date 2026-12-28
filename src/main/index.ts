@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, Tray, utilityProcess } from "electron";
 import { findFont } from "./font";
 import { getImageProvider, getTextProvider } from "../core/ai/index";
@@ -11,6 +12,8 @@ import { AUDIO_SCHEME, audioResponse, parseAudioUrl } from "./audio-protocol";
 import { Controller, type WorkerHandle } from "./controller";
 import { errorFields, OpLog } from "./oplog";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
+import { electronBackend } from "./update-backend";
+import { Updates } from "./updater";
 import { COMMIT, VERSION } from "./version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 import { appMenu, type MenuSpec } from "./app-menu";
@@ -89,6 +92,7 @@ function showWindow(): void {
   // A second launch while the first is still starting: the first one opens its window in a moment.
   if (!started) return;
   if (!win) createWindow();
+  void updates.autoCheck();
   win?.show();
   if (win?.isMinimized()) win.restore();
   win?.focus();
@@ -183,7 +187,23 @@ function noteCheckDone(slug: string, summary: { added: number; unlocked: number 
   }, 60_000);
   checkTimer.unref?.();
 }
+// Self-update only in the installed Windows app; the portable zip (no uninstaller beside it) can only point to the download page.
+const updates = new Updates({
+  current: VERSION,
+  backend: app.isPackaged && process.platform === "win32" ? electronBackend() : null,
+  canInstall: existsSync(join(dirname(process.execPath), "Uninstall n2a.exe")),
+  emit: (status) => win?.webContents.send("n2a:event", { type: "update", status } satisfies AppEvent),
+  // Stop the worker and close the library first: the installer replaces the files the app has open.
+  beforeInstall: () => stopOnce(),
+  relaunch: () => {
+    app.relaunch();
+    app.quit();
+  },
+  openUrl: (url) => shell.openExternal(url),
+  log,
+});
 const controller = new Controller({
+  updates,
   libraryOptions: () => ({
     tools: resolveFfmpeg,
     fontPath: findFont() ?? join(import.meta.dirname, "../../../assets/fonts/DejaVuSans.ttf"),
@@ -296,18 +316,28 @@ if (gotLock) {
     createWindow();
     createTray();
     started = true;
+    void updates.autoCheck();
   });
 }
 
-// Thoát: stop the worker cleanly (the chapter goes back to "cho"), release the lock.
-let shuttingDown = false;
+// Thoát: stop the worker cleanly (the chapter goes back to "cho"), release the lock. The installer path
+// (Updates.beforeInstall) uses the same stop, and it runs once: later callers get the same promise.
+let stopping: Promise<void> | null = null;
+function stopOnce(): Promise<void> {
+  quitting = true;
+  // A worker that does not stop must not keep the app from leaving.
+  stopping ??= withTimeout(controller.shutdown(), SHUTDOWN_TIMEOUT_MS).then(() => {}, () => {});
+  return stopping;
+}
+let stopped = false;
 app.on("before-quit", (e) => {
   quitting = true;
-  if (shuttingDown) return;
+  if (stopped) return;
   e.preventDefault();
-  shuttingDown = true;
-  // A worker that does not stop must not keep the app from leaving.
-  void withTimeout(controller.shutdown(), SHUTDOWN_TIMEOUT_MS).finally(() => app.quit());
+  void stopOnce().finally(() => {
+    stopped = true;
+    app.quit();
+  });
 });
 
 // Stay alive in the tray when every window is gone.
