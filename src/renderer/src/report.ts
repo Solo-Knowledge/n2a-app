@@ -20,9 +20,10 @@ function textOf(v: unknown): string {
 export function errorReport(kind: UiErrorReport["kind"], e: unknown, componentStack?: string | null): UiErrorReport {
   const r: UiErrorReport = { kind, message: "" };
   if (e instanceof Error) {
-    r.error = e.name;
-    r.message = e.message;
-    if (e.stack) r.stack = e.stack;
+    const str = (x: unknown): string => (typeof x === "string" ? x : textOf(x));
+    r.error = str(e.name);
+    r.message = str(e.message);
+    if (e.stack) r.stack = str(e.stack);
   } else {
     r.message = textOf(e);
   }
@@ -56,7 +57,7 @@ export function reportScreen(r: ScreenReport): void {
 export function installErrorReporting(): void {
   window.addEventListener("error", (ev) => {
     const e = ev.error ?? ev.message;
-    if (isNoise(e instanceof Error ? e.message : String(e))) return;
+    if (isNoise(e instanceof Error ? textOf(e.message) : textOf(e))) return;
     reportError("error", e);
   });
   window.addEventListener("unhandledrejection", (ev) => reportError("rejection", ev.reason));

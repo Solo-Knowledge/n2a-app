@@ -227,7 +227,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 - [ ] Unit test cho renderer (`*.tsx` 0%); hiện chỉ có `view.ts` và e2e.
 - [x] Đưa e2e app vào CI: job `e2e-app` trong `ci.yml` ([ci-e2e-app.md](ci-e2e-app.md)) (2026-12-13, PR #17).
 - [x] CB-07 (plugin chưa ghim trong `claude-code.yml`): đã xoá workflow, không còn gọi `@claude` trên GitHub (2026-12-16).
-- [ ] Log vận hành: mở thư mục log từ menu và từ Cài đặt trên Windows thật
+- [ ] Log vận hành trên Windows thật: mở thư mục log từ menu và từ Cài đặt; kết thúc app bằng Task Manager rồi mở lại, log có `previous-run-unclean`
 - [ ] Ffmpeg mồ côi khi main bị kill; kéo thả file bằng chuột thật.
 
 Để lại sau PR #18 (giai đoạn 5, đều là Minor):

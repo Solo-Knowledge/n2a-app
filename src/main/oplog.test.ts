@@ -121,3 +121,14 @@ test("downloads and assets: failures carry the reason", () => {
   expect(eventLogEntry({ type: "downloads", event: { type: "chapter-done", slug: "a", chapterId: 1, result: "loi-tai" } })).toEqual(["warn", "downloads.chapter-done", { slug: "a", chapterId: 1, result: "loi-tai" }]);
   expect(eventLogEntry({ type: "assets", event: { event: "asset-failed", id: 1, error: "e" } })).toEqual(["error", "assets.asset-failed", { id: 1, error: "e" }]);
 });
+
+test("start adds the missing newline after a clean quit line cut before its newline", () => {
+  mkdirSync(join(dir, "logs"));
+  writeFileSync(join(dir, "logs", "n2a.log"), "2026-12-28T01:02:03.004Z INFO app-quit {}");
+  const log = new OpLog(join(dir, "logs"));
+  log.start({});
+  const lines = text().split("\n");
+  expect(lines[0]).toMatch(/ app-quit \{\}$/);
+  expect(lines[1]).toMatch(/ INFO app-start /);
+  expect(text()).not.toContain("previous-run-unclean");
+});

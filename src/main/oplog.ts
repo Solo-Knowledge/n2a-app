@@ -57,11 +57,11 @@ export class OpLog {
       const prev = readFileSync(this.file(0), "utf8");
       const last = prev.split("\n").findLast((l) => l.trim() !== "");
       if (last !== undefined) {
-        if (!/^\S+ \S+ app-quit /.test(last)) {
-          if (!prev.endsWith("\n")) {
-            appendFileSync(this.file(0), "\n", { encoding: "utf8", mode: 0o600 });
-            this.size = null;
-          }
+        if (!prev.endsWith("\n")) {
+          appendFileSync(this.file(0), "\n", { encoding: "utf8", mode: 0o600 });
+          this.size = null;
+        }
+        if (!/^\S+ \S+ app-quit(\s|$)/.test(last)) {
           const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) [A-Z]+ (\S+) /.exec(last);
           this.write("warn", "previous-run-unclean", m ? { lastTime: m[1], lastEvent: m[2] } : {});
         }
@@ -122,7 +122,7 @@ export function errorFields(e: unknown): LogFields {
 
 /**
  * The log entry of an app event; null = not logged (progress ticks, refresh signals, and what the controller logs itself
- * with more detail). Fields are picked by name, so a title or a file name never gets in (video-started logs `story`, a slug).
+ * with more detail). Fields are picked by name, so a title or a file name never gets in (video-started logs `story`, the story's display name).
  */
 export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null {
   if (e.type === "queue") {

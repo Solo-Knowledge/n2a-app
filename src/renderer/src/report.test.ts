@@ -19,3 +19,12 @@ test("the ResizeObserver notice is noise, a real error is not", () => {
   expect(isNoise("ResizeObserver loop limit exceeded")).toBe(true);
   expect(isNoise("ResizeObserver is not defined")).toBe(false);
 });
+
+test("errorReport coerces an Error whose fields are not strings", () => {
+  const e = new Error("x");
+  Object.defineProperty(e, "message", { value: { a: 1 } });
+  Object.defineProperty(e, "name", { value: 42 });
+  const r = errorReport("error", e);
+  expect(r.message).toBe('{"a":1}');
+  expect(r.error).toBe("42");
+});
