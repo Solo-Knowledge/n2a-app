@@ -136,5 +136,5 @@ test("chunker fingerprint: change the output and you must raise CHUNKER_VERSION"
   const got = createHash("sha256").update(JSON.stringify(chunks.map((c) => [c.text, c.speak, c.pauseAfterMs]))).digest("hex");
   const EXPECTED = "407cf0f9a46ceaf579db029798c7414ec0d765aafb22eb1278d990af0a1ae8d5";
   expect(got, "chunkParagraphs đổi đầu ra: hãy tăng CHUNKER_VERSION rồi cập nhật EXPECTED").toBe(EXPECTED);
-  expect(CHUNKER_VERSION).toBe(1);
+  expect(CHUNKER_VERSION).toBe(2);
 });

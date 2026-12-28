@@ -254,3 +254,16 @@ test("the result names the hash folder of this render", async () => {
   expect(existsSync(r.workDir)).toBe(true);
   expect(r.workDir.startsWith(join(dir, ".n2a"))).toBe(true);
 });
+
+test("the text sent to the provider is normalized for speech", async () => {
+  writeFileSync(join(dir, "c1.txt"), "Tiêu đề\n\nHắn thở dài:\n“Đi thôi.”\n...\nTrời đã tối.", "utf8");
+  const provider = fake();
+  const sent: string[] = [];
+  const synthesize = provider.synthesize.bind(provider);
+  provider.synthesize = (text, ...rest) => {
+    sent.push(text);
+    return synthesize(text, ...rest);
+  };
+  await run(provider);
+  expect(sent.sort()).toEqual(["Hắn thở dài: “Đi thôi.” Trời đã tối.", "Tiêu đề."].sort());
+});

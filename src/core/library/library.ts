@@ -23,6 +23,7 @@ import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
+import { autoSpeech, hasWords, mergeSpeech, speechLines } from "../text/speech";
 import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
 import { type JobFilter, jobGroup, type JobItemFilter, JOBS_PER_PAGE, jobScope } from "./job-page";
@@ -90,6 +91,8 @@ export type ChapterStatus = {
   gone: boolean;
   /** The source text changed while the local text was edited (`conflict_hash` set). */
   conflict: boolean;
+  /** The reading was edited by hand (`speech_hash` set). */
+  speechEdited: boolean;
   /** Appeared at the source since the last time the user looked. */
   isNew: boolean;
 };
@@ -98,6 +101,9 @@ export type FetchState = "chua-tai" | "bi-khoa" | "loi-tai";
 const IMAGE_EXT = { mjpeg: "jpg", png: "png", gif: "gif" } as const;
 type ImageInfo = NonNullable<Awaited<ReturnType<typeof probeImage>>>;
 const sha256 = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+/** What the chapter's audio is made from: its text, plus the hand-edited reading when there is one. */
+export const contentHash = (ch: Row): string => (ch.speech_hash == null ? (ch.text_hash as string) : sha256(`${ch.text_hash}\0${ch.speech_hash}`));
 
 /** Drops a BOM and turns `\r\n` into `\n`; nothing else is touched (spec 3.5). */
 export function normalizeStoredText(text: string): string {
@@ -205,7 +211,7 @@ export class Library {
     if (ch.audio_file === null) return [];
     const eff = this.effective(story, defaults);
     const reasons: OutdatedReason[] = [];
-    if (ch.text_hash !== ch.audio_text_hash) reasons.push("noi-dung");
+    if (contentHash(ch) !== ch.audio_text_hash) reasons.push("noi-dung");
     if (eff.provider !== ch.audio_provider || eff.voice !== ch.audio_voice || eff.rate !== ch.audio_rate) reasons.push("giong-toc-do");
     return reasons;
   }
@@ -241,6 +247,7 @@ export class Library {
       fetchInferred: ch.fetch_state === "bi-khoa" && ch.fetched_at === null,
       gone: ch.gone_at != null,
       conflict: ch.conflict_hash != null,
+      speechEdited: ch.speech_hash != null,
       isNew: !!ch.is_new,
     };
   }
@@ -251,7 +258,7 @@ export class Library {
     const none = { voiceCache: "can-tao" as const, voiceCacheExpiresAt: null };
     if (ch.work_text_hash === null || !existsSync(this.workDir(ch.id))) return none;
     const eff = this.effective(story, defaults);
-    if (ch.work_text_hash !== ch.text_hash || ch.work_provider !== eff.provider || ch.work_voice !== eff.voice || ch.work_rate !== eff.rate) return none;
+    if (ch.work_text_hash !== contentHash(ch) || ch.work_provider !== eff.provider || ch.work_voice !== eff.voice || ch.work_rate !== eff.rate) return none;
     // NULL = cached before the key existed: not lowered. A provider that cannot be built gives no key either (the chapter cannot render anyway).
     if (ch.work_cache_key !== null) {
       let cur = keys.get(eff.provider);
@@ -298,7 +305,12 @@ export class Library {
         throw new InputError(err.code === "ENOENT" ? `Không tìm thấy file: ${source}` : `Không đọc được file ${source}: ${err.message}`);
       }
     }
-    const text = normalizeStoredText(decodeText(bytes, source === "-" ? "stdin" : source));
+    return this.checkText(decodeText(bytes, source === "-" ? "stdin" : source));
+  }
+
+  /** The text as it is stored; refuses one without a single word. */
+  private checkText(raw: string): string {
+    const text = normalizeStoredText(raw);
     if (!splitParagraphs(cleanText(text)).some((p) => p.kind !== "break")) {
       throw new InputError("Văn bản không có chữ nào để đọc.");
     }
@@ -1485,6 +1497,71 @@ export class Library {
     // A chapter that had no text (not downloaded, locked, failed) has text now.
     this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ?, fetch_state = NULL, fetch_error = NULL WHERE id = ?", hash, this.now(), id);
     return { id, action: "updated" as const, state: this.chapterStatus(this.chapterRow(id), story, this.settingsRow()).state };
+  }
+
+  // ---- the reading: what is really sent to the voice service (spec 2026-12-28-ban-doc-tts) ----
+  private speechRow(id: number): { base: string[]; mine: string[] } | undefined {
+    const r = this.db.get("SELECT base, text FROM chapter_speech WHERE chapter_id = ?", id);
+    return r && { base: (r.base as string).split("\n"), mine: (r.text as string).split("\n") };
+  }
+
+  /** For the worker: turns the chapter's text into the hand-edited reading; undefined = nothing was edited. */
+  speechReader(id: number): ((raw: string) => string[]) | undefined {
+    const s = this.speechRow(id);
+    return s && ((raw) => mergeSpeech(s.base, s.mine, autoSpeech(raw)).lines);
+  }
+
+  /**
+   * The text and its reading for the compare screen. `base` = the automatic reading `mine` was edited from (it may be
+   * older than the text: the screen merges). `token` goes back to `saveReading`.
+   */
+  async chapterReading(id: number) {
+    const ch = this.chapterRow(id);
+    if (ch.fetch_state !== null) throw new InputError("Chương chưa có nội dung.");
+    const s = this.speechRow(id);
+    const raw = normalizeStoredText(await readFile(this.textPath(this.storyById(ch.story_id).slug, id), "utf8"));
+    const auto = autoSpeech(raw);
+    return { id, title: ch.title as string, raw, base: s?.base ?? auto, mine: s?.mine ?? auto, edited: !!s, token: contentHash(ch) };
+  }
+
+  /**
+   * Saves both sides of the compare screen. `raw` absent = the text was not touched. A reading equal to the automatic
+   * one is not stored. Refused when the chapter changed since `token` was read.
+   */
+  async saveReading(id: number, p: { raw?: string; speech: string; token: string }) {
+    const ch = this.chapterRow(id);
+    const story = this.storyById(ch.story_id);
+    const stale = () => new InputError("Nội dung chương đã thay đổi ở nơi khác. Đóng màn hình này rồi mở lại để xem bản mới.");
+    if (ch.fetch_state !== null || contentHash(ch) !== p.token) throw stale();
+    const path = this.textPath(story.slug, id);
+    const raw = p.raw === undefined ? normalizeStoredText(await readFile(path, "utf8")) : this.checkText(p.raw);
+    const mine = speechLines(p.speech);
+    if (!hasWords(mine)) throw new InputError("Bản gửi TTS không có chữ nào để đọc.");
+    const base = autoSpeech(raw).join("\n");
+    const text = mine.join("\n");
+    const speechHash = text === base ? null : sha256(`${base}\0${text}`);
+    const textHash = p.raw === undefined ? (ch.text_hash as string) : sha256(raw);
+    const tmp = textHash === ch.text_hash ? null : await this.stageText(story.slug, raw);
+    try {
+      const done = this.db.tx(() => {
+        const n = this.db.run(
+          "UPDATE chapters SET text_hash = ?, speech_hash = ?, updated_at = ? WHERE id = ? AND text_hash = ? AND speech_hash IS ? AND fetch_state IS NULL",
+          textHash, speechHash, this.now(), id, ch.text_hash, ch.speech_hash,
+        ).changes;
+        if (n === 0) return false;
+        this.db.run("DELETE FROM chapter_speech WHERE chapter_id = ?", id);
+        if (speechHash !== null) this.db.run("INSERT INTO chapter_speech (chapter_id, base, text) VALUES (?, ?, ?)", id, base, text);
+        return true;
+      });
+      if (!done) throw stale();
+      if (tmp) await this.doRename(tmp, path);
+    } catch (e) {
+      if (tmp) await this.doRm(tmp).catch(() => {});
+      // The rename failed after the rows were written: the old text is still on disk, so its hash goes back.
+      if (tmp) this.db.run("UPDATE chapters SET text_hash = ? WHERE id = ? AND text_hash = ? AND speech_hash IS ?", ch.text_hash, id, textHash, speechHash);
+      throw e;
+    }
+    return { id, edited: speechHash !== null, state: this.chapterStatus(this.chapterRow(id), story, this.settingsRow()).state };
   }
 
   async setChapter(id: number, p: { title: string }) {
