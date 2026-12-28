@@ -216,7 +216,7 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 
 ### Tự cập nhật (2026-12-28)
 - [x] Máy trạng thái `Updates`, nối `electron-updater`, dải báo bản mới và nút kiểm tra trong Cài đặt; `latest.yml` đi cùng bản phát hành; `installer-windows.mjs` thử cập nhật thật qua máy chủ cục bộ (spec `2026-12-28-tu-cap-nhat-design.md`)
-- [ ] Chưa kiểm trên Windows: bước cập nhật thật chỉ chạy được ở job `installer`; merge khi job xanh và log có các dòng `ok` của bước đó. Bản 0.1.0 phải cài tay một lần
+- [x] Đã kiểm trên Windows ở job `installer` của PR #26 (2026-12-28): app cũ tự tải, cài và mở lại bản mới. Chưa thử với GitHub Releases thật. Bản 0.1.0 phải cài tay một lần
 
 ### Sau này
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).

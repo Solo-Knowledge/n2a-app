@@ -50,7 +50,7 @@ Không tải được bản cập nhật. Chi tiết có trong log.   [Để sau
 - **Thoát app khi đã tải xong mà chưa cài:** không tự cài.
 - **Bản portable** (cạnh `n2a.exe` không có `Uninstall n2a.exe`): nút là "Mở trang tải".
 - **Bản dev và ngoài Windows:** không kiểm tra; Cài đặt ghi "Chỉ bản đóng gói trên Windows mới kiểm tra được cập nhật."
-- **Lỗi:** tự kiểm tra hỏng thì chỉ ghi log và giữ trạng thái cũ. Bấm kiểm tra tay hoặc tải hỏng thì báo trên màn hình.
+- **Lỗi:** tự kiểm tra hỏng thì chỉ ghi log và giữ trạng thái cũ. Bấm kiểm tra tay hoặc tải hỏng thì báo trên màn hình; bản mới đã tìm thấy trước đó vẫn còn nút để tải. Kiểm tra hỏng không tính vào hạn 6 giờ: lần mở cửa sổ kế tiếp kiểm tra lại.
 
 ## 5. Phát hành
 
@@ -60,5 +60,5 @@ Vẫn đẩy tag `vX.Y.Z`. Release có thêm `latest.yml` (phiên bản, tên fi
 
 - 0.1.0 chưa có tính năng này: phải cài tay một lần lên bản đầu tiên có nó.
 - Chưa ký số: SHA-512 chỉ chứng tỏ file đúng như trên GitHub, không chứng tỏ ai phát hành. Ai chiếm được quyền phát hành của repo thì đẩy được bản độc hại.
-- Bản dựng từ `main` mang số `0.1.<số lần chạy CI>`, có thể cao hơn bản phát hành, nên không thấy bản phát hành là mới. Dùng bản từ Releases.
+- Bản dựng từ `main` lấy `major.minor` trong `package.json` (đang là `0.0`) cộng số lần chạy CI, nên thấp hơn mọi bản phát hành từ 0.1.0 và vẫn được báo cập nhật. Nếu sau này nâng số trong `package.json` lên bằng bản phát hành thì bản dựng từ `main` có thể cao hơn và không thấy bản phát hành là mới.
 - Bộ cài hỏng sau khi app đã thoát (ví dụ bị phần mềm diệt virus chặn): app không tự mở lại; người dùng mở lại tay.

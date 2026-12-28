@@ -1,17 +1,18 @@
 // self-update strip and Settings row (spec 2026-12-28-tu-cap-nhat). The dev build is "unsupported", so the flow records the
-// *Update* commands by wrapping the n2a:invoke handler and pushes `update` events itself.
+// update commands by wrapping the n2a:invoke handler and pushes `update` events itself.
 import { nav, ok, run } from "../lib/harness.mjs";
+const COMMANDS = ["checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage"];
 await run("update", async (h) => {
   const { page, app } = h;
-  await app.evaluate(({ ipcMain }) => {
+  await app.evaluate(({ ipcMain }, commands) => {
     const original = ipcMain._invokeHandlers.get("n2a:invoke");
     globalThis.__calls = [];
     ipcMain.removeHandler("n2a:invoke");
     ipcMain.handle("n2a:invoke", async (e, name, args) => {
-      if (/Update/.test(name) && name !== "updateStatus") { globalThis.__calls.push(name); return { ok: true, value: undefined }; }
+      if (commands.includes(name)) { globalThis.__calls.push(name); return { ok: true, value: undefined }; }
       return original(e, name, args);
     });
-  });
+  }, COMMANDS);
   const calls = (name) => app.evaluate((_a, n) => globalThis.__calls.filter((c) => c === n).length, name);
   const push = (state) => app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send("n2a:event", { type: "update", status: { current: "0.1.0", state: s } }), state);
   const v = "0.2.0";

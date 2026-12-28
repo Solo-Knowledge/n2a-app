@@ -127,6 +127,66 @@ describe("Updates", () => {
     });
   });
 
+  test("a failed automatic check does not hold back the next one for 6 hours", async () => {
+    const t = setup();
+    const p = t.u.autoCheck();
+    t.checks[0]!.reject(new Error("offline"));
+    await p;
+    t.clock.t = 1;
+    await toAvailable(t);
+    expect(t.checks.length).toBe(2);
+    expect(t.u.status().state).toEqual(avail("0.2.0"));
+  });
+
+  test("a failed check by hand keeps a version already found, and says why", async () => {
+    const t = setup();
+    await toAvailable(t);
+    t.u.dismiss();
+    const p = t.u.check();
+    expect(t.u.status().state).toEqual({ kind: "checking" });
+    t.checks[1]!.reject(new Error("offline"));
+    expect(await p).toBe("Không kiểm tra được bản mới. Kiểm tra kết nối mạng rồi thử lại.");
+    expect(t.u.status().state).toEqual(avail("0.2.0"));
+  });
+
+  test("a failed check by hand after a failed download keeps the retry", async () => {
+    const t = setup();
+    await toAvailable(t);
+    const d = t.u.download();
+    t.downloads[0]!.d.reject(new Error("cut"));
+    await d;
+    const p = t.u.check();
+    t.checks[1]!.reject(new Error("offline"));
+    await p;
+    expect(t.u.status().state).toMatchObject({ kind: "failed", version: "0.2.0" });
+    void t.u.download();
+    expect(t.u.status().state).toEqual({ kind: "downloading", version: "0.2.0", percent: 0 });
+  });
+
+  test("a backend whose check throws at once does not block later checks", async () => {
+    let n = 0;
+    const u = new Updates({
+      current: "0.1.0",
+      backend: {
+        check: () => {
+          if (n++ === 0) throw new Error("sync");
+          return Promise.resolve("0.2.0");
+        },
+        download: async () => {},
+        install: () => {},
+      },
+      canInstall: true,
+      emit: () => {},
+      beforeInstall: async () => {},
+      relaunch: () => {},
+      openUrl: async () => {},
+    });
+    await u.check();
+    expect(u.status().state.kind).toBe("failed");
+    await u.check();
+    expect(u.status().state).toEqual(avail("0.2.0"));
+  });
+
   test("check by hand with nothing new gives latest", async () => {
     const t = setup();
     const p = t.u.check();

@@ -35,6 +35,9 @@ export class Updates {
   private lastCheckAt: number | null = null;
   private inflight: Promise<void> | null = null;
   private manual = false;
+  /** What a check by hand replaced with "checking": put back when it fails and a version was already known. */
+  private before: UpdateState | null = null;
+  private checkMessage: string | null = null;
   private dismissedVersion: string | null = null;
   private run = 0;
   private abort: AbortController | null = null;
@@ -58,19 +61,18 @@ export class Updates {
     return this.runCheck();
   }
 
-  async check(): Promise<void> {
-    if (!this.canCheck()) return;
+  /** By hand. Returns the message to show when the check failed but the state still offers a version found earlier. */
+  async check(): Promise<string | null> {
+    if (!this.canCheck()) return null;
     this.dismissedVersion = null;
     this.lastCheckAt = (this.deps.now ?? Date.now)();
-    if (this.inflight) {
-      // Join the running check, but show it like a check by hand.
-      this.manual = true;
-      this.set({ kind: "checking" });
-      return this.inflight;
-    }
     this.manual = true;
+    if (this.state.kind !== "checking") this.before = this.state;
     this.set({ kind: "checking" });
-    return this.runCheck();
+    // A check that already runs is joined, but shown like a check by hand.
+    this.checkMessage = null;
+    await (this.inflight ?? this.runCheck());
+    return this.checkMessage;
   }
 
   async download(): Promise<void> {
@@ -170,20 +172,26 @@ export class Updates {
           this.set({ kind: "available", version, canInstall: this.deps.canInstall, dismissed: this.dismissedVersion === version });
         }
       } catch (e) {
+        this.lastCheckAt = null; // nothing learned: the next time the window opens may try again
         if (!this.canCheck()) {
           this.log("warn", "update-check-failed", errorFields(e));
         } else if (this.manual) {
           this.log("error", "update-check-failed", errorFields(e));
-          this.set({ kind: "failed", version: null, message: CHECK_FAILED, dismissed: false });
+          const b = this.before;
+          if ((b?.kind === "available" || b?.kind === "failed") && b.version !== null) {
+            this.checkMessage = CHECK_FAILED;
+            this.set({ ...b, dismissed: false });
+          } else this.set({ kind: "failed", version: null, message: CHECK_FAILED, dismissed: false });
         } else {
           this.log("warn", "update-check-failed", errorFields(e));
         }
-      } finally {
-        this.inflight = null;
       }
     })();
-    this.inflight = p;
-    return p;
+    // Cleared from the promise, not inside it: a check that fails at once would clear before this assignment.
+    this.inflight = p.finally(() => {
+      this.inflight = null;
+    });
+    return this.inflight;
   }
 
   private set(state: UpdateState): void {

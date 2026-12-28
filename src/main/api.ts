@@ -491,7 +491,10 @@ export function makeApi(c: Controller) {
 
     // ---- self-update (no library needed) ----
     updateStatus: () => c.updates.status(),
-    checkUpdate: () => c.updates.check(),
+    async checkUpdate() {
+      const problem = await c.updates.check();
+      if (problem) throw new ProcessingError(problem);
+    },
     // Returns at once: the download takes minutes and progress comes as "update" events.
     downloadUpdate: () => {
       void c.updates.download();

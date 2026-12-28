@@ -1870,6 +1870,24 @@ describe("update commands", () => {
     await call("checkUpdate");
   });
 
+  test("checkUpdate reports a failure that the state does not show", async () => {
+    let online = true;
+    const backend: UpdateBackend = {
+      check: async () => {
+        if (!online) throw new Error("offline");
+        return "0.2.0";
+      },
+      download: async () => {},
+      install: () => {},
+    };
+    const { c, run } = makeUpdating(backend);
+    await run("checkUpdate");
+    online = false;
+    await expect(run("checkUpdate")).rejects.toThrow("Không kiểm tra được bản mới. Kiểm tra kết nối mạng rồi thử lại.");
+    expect((await run("updateStatus")).state).toMatchObject({ kind: "available", version: "0.2.0" });
+    await c.shutdown();
+  });
+
   test("downloadUpdate does not wait for the download", async () => {
     const g = gate();
     const backend: UpdateBackend = { check: async () => "0.2.0", download: () => g.promise, install: () => {} };
