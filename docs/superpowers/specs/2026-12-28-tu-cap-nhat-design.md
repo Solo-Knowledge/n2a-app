@@ -1,6 +1,6 @@
 # Cập nhật ngay trong app
 
-Ngày: 2026-12-28 · Trạng thái: hướng làm và thiết kế đã duyệt trong hội thoại 2026-12-28, chưa làm · Cỡ việc: thay đổi nhỏ
+Ngày: 2026-12-28 · Trạng thái: đã làm (bước cập nhật thật trên Windows chưa chạy, chờ job `installer`) · Cỡ việc: thay đổi nhỏ
 
 Mục có dấu **(đề xuất)** là chi tiết người viết thêm sau khi thiết kế được duyệt.
 

@@ -42,7 +42,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 - CLI. Crawler quét cả website hay tự nạp truyện người dùng chưa chọn.
 - Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, vượt chặn bot, giả mạo user-agent.
 - Trình phát trong app.
-- Ký số bộ cài, tự cập nhật.
+- Ký số bộ cài.
 - Mỗi nhân vật một giọng, nhạc nền trong audio chương, chuẩn hoá tiếng Việt chuyên sâu.
 
 **Phản mục tiêu** (chạy được vẫn tính là thất bại)
@@ -213,6 +213,10 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 - [ ] Nghe chỗ âm thanh nền quay vòng: đo được khoảng im 13 ms mỗi vòng (tiếng gốc của video: 16 ms). Nghe thấy rõ thì sửa
 - [ ] Kiểm hiệu năng trên Windows thật (đạt khi ≤ 5 phút), ghi thời gian và CPU vào đây. Nếu không đạt: chia phần tiếng thành nhiều đoạn mã hoá song song rồi ghép (cần plan riêng)
 - [ ] Tua và nhảy mốc chương trên VLC, MPC-HC; nghe ở chỗ nối và chỗ quay vòng
+
+### Tự cập nhật (2026-12-28)
+- [x] Máy trạng thái `Updates`, nối `electron-updater`, dải báo bản mới và nút kiểm tra trong Cài đặt; `latest.yml` đi cùng bản phát hành; `installer-windows.mjs` thử cập nhật thật qua máy chủ cục bộ (spec `2026-12-28-tu-cap-nhat-design.md`)
+- [ ] Chưa kiểm trên Windows: bước cập nhật thật chỉ chạy được ở job `installer`; merge khi job xanh và log có các dòng `ok` của bước đó. Bản 0.1.0 phải cài tay một lần
 
 ### Sau này
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).

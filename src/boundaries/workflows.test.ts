@@ -42,6 +42,11 @@ describe.skipIf(!applied)("workflows after the manual changes", () => {
   });
 });
 
+test("the installer is built with the update feed of this repo", () => {
+  const yml = read("electron-builder.yml");
+  expect(yml).toMatch(/^publish:\s*\n\s+provider: github\s*\n\s+owner: Solo-Knowledge\s*\n\s+repo: n2a-app\s*$/m);
+});
+
 test("the manual-change note exists and names its status", () => {
   expect(read("docs/ci-workflow-changes.md")).toMatch(/^Trạng thái: (chưa áp dụng|đã áp dụng)\s*$/mu);
 });
