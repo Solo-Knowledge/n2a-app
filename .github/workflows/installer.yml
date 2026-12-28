@@ -88,6 +88,18 @@ jobs:
           }
           if (Test-Path "dist\installer\win-unpacked\bin") { throw "bin\ không còn: launcher đã bỏ" }
 
+      # What the in-app update reads: app-update.yml (where to look) inside the app, latest.yml (what is there) in the release.
+      - name: Update metadata names this version and this installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if (-not (Test-Path 'dist\installer\win-unpacked\resources\app-update.yml')) { throw 'thiếu resources\app-update.yml' }
+          $latest = Get-Content -Raw dist\installer\latest.yml
+          $setup = (Get-ChildItem dist\installer\n2a-setup-*.exe).Name
+          if ($latest -notmatch "(?m)^version: ['""]?$([regex]::Escape($env:VERSION))['""]?\s*$") { throw "latest.yml sai phiên bản: $latest" }
+          if (-not $latest.Contains($setup)) { throw "latest.yml không trỏ tới $setup" }
+
       # Install, run one chapter in the installed app, install over, uninstall, run the portable zip (scripts/e2e/installer-windows.mjs).
       - name: Install, run, upgrade, uninstall, portable
         shell: pwsh
@@ -104,6 +116,7 @@ jobs:
           path: |
             dist/installer/n2a-setup-*.exe
             dist/installer/n2a-portable-*.zip
+            dist/installer/latest.yml
           retention-days: 14
 
   release:
@@ -127,4 +140,4 @@ jobs:
         run: |
           sums=$(sha256sum n2a-*)
           notes=$(printf '%s\n' '- **n2a-setup-….exe**: bộ cài Windows (x64).' '- **n2a-portable-….zip**: không cần cài; giải nén hết ra một thư mục rồi chạy `n2a.exe`.' '' 'Chưa ký số: nếu SmartScreen cảnh báo, chọn "More info → Run anyway".' '' 'SHA-256:' '' '```' "$sums" '```')
-          gh release create "$GITHUB_REF_NAME" n2a-* --verify-tag --title "n2a $GITHUB_REF_NAME" --notes "$notes" --generate-notes
+          gh release create "$GITHUB_REF_NAME" n2a-* latest.yml --verify-tag --title "n2a $GITHUB_REF_NAME" --notes "$notes" --generate-notes

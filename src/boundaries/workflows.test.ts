@@ -34,6 +34,12 @@ describe.skipIf(!applied)("workflows after the manual changes", () => {
     expect(yml.match(/contents: write/g)).toHaveLength(1);
     expect(release).toContain("contents: write");
   });
+
+  test("the release carries latest.yml, which installed apps read to find a new version", () => {
+    const yml = read(".github/workflows/installer.yml");
+    expect(yml).toMatch(/^ {12}dist\/installer\/latest\.yml$/m);
+    expect(yml).toMatch(/gh release create .* latest\.yml /);
+  });
 });
 
 test("the manual-change note exists and names its status", () => {
