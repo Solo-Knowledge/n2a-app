@@ -1,7 +1,21 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+// Lets one test make `n2a.log` impossible to rename, like a file another Windows program holds open.
+const held = vi.hoisted(() => ({ on: false }));
+vi.mock("node:fs", async (real) => {
+  const fs = await real<typeof import("node:fs")>();
+  return {
+    ...fs,
+    renameSync: (from: string, to: string) => {
+      if (held.on && String(from).endsWith("n2a.log")) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      fs.renameSync(from, to);
+    },
+  };
+});
+
 import { errorFields, eventLogEntry, OpLog } from "./oplog";
 
 let dir: string;
@@ -131,4 +145,24 @@ test("start adds the missing newline after a clean quit line cut before its newl
   expect(lines[0]).toMatch(/ app-quit \{\}$/);
   expect(lines[1]).toMatch(/ INFO app-start /);
   expect(text()).not.toContain("previous-run-unclean");
+});
+
+test("a log file held by another program loses no new line and no older file, and rotates once it is free", () => {
+  const log = new OpLog(join(dir, "logs"), { maxBytes: 200, maxFiles: 3 });
+  const pad = "x".repeat(60);
+  for (let i = 0; i < 5; i++) log.write("info", `before-${i}`, { pad });
+  const all = () => readdirSync(join(dir, "logs")).map((f) => text(f)).join("");
+  const kept = [...all().matchAll(/before-\d/g)].map((m) => m[0]);
+  held.on = true;
+  try {
+    for (let i = 0; i < 6; i++) log.write("info", `held-${i}`, { pad });
+  } finally {
+    held.on = false;
+  }
+  for (let i = 0; i < 6; i++) expect(text()).toContain(`held-${i}`);
+  // One older file may leave to make room, never more, however often the rotation is tried again.
+  expect([...all().matchAll(/before-\d/g)].length).toBeGreaterThanOrEqual(kept.length - 1);
+  log.write("info", "after", { pad });
+  expect(text()).toContain("after");
+  expect(text()).not.toContain("held-5");
 });

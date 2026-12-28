@@ -91,13 +91,21 @@ export class OpLog {
     return statSync(this.file(0), { throwIfNoEntry: false })?.size ?? 0;
   }
 
-  /** n2a.log → n2a.1.log → … ; the oldest one is dropped. */
+  /**
+   * n2a.log → n2a.1.log → … ; the oldest one is dropped. Files only move up to the first free number, so trying again
+   * after a failure moves nothing twice. On Windows another program may hold `n2a.log`: then it keeps growing until it is free.
+   */
   private rotate(): void {
-    rmSync(this.file(this.maxFiles - 1), { force: true });
-    for (let n = this.maxFiles - 2; n >= 0; n--) {
-      if (statSync(this.file(n), { throwIfNoEntry: false })) renameSync(this.file(n), this.file(n + 1));
+    try {
+      const exists = (n: number) => statSync(this.file(n), { throwIfNoEntry: false }) !== undefined;
+      let free = 1;
+      while (free < this.maxFiles - 1 && exists(free)) free++;
+      rmSync(this.file(free), { force: true });
+      for (let n = free - 1; n >= 0; n--) renameSync(this.file(n), this.file(n + 1));
+      this.size = 0;
+    } catch {
+      // still held: the entry is appended to the current file
     }
-    this.size = 0;
   }
 
   private format(fields: LogFields): string {
