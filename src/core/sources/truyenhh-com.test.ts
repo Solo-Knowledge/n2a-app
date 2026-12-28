@@ -27,6 +27,24 @@ function rig(pages: (path: string) => string | undefined, signal?: AbortSignal) 
 }
 
 const BLOCK = "<html><body>Just a moment...</body></html>";
+
+/** Toc page k (2..39) of muc-than-ky: story-long.html with its rows shifted by 50 * (k - 1) and its pager marking k. */
+function longPage(k: number): string {
+  const off = 50 * (k - 1);
+  return fx("story-long.html")
+    .replace(/data-o="(\d+)"/g, (_, n) => `data-o="${Number(n) + off}"`)
+    .replace(/\/chuong-(\d+)\/"><i class="far fa-angle-right"/g, (_, n) => `/chuong-${Number(n) + off}/"><i class="far fa-angle-right"`)
+    .replace('<span class="cp-btn current" aria-current="page">1</span>', `<span class="cp-btn current" aria-current="page">${k}</span>`)
+    .replace("Trang <b>1</b>", `Trang <b>${k}</b>`);
+}
+const longToc = (p: string) => {
+  if (p === "/truyen/muc-than-ky/") return fx("story-long.html");
+  if (p === "/truyen/muc-than-ky/?tc=40") return fx("toc-last.html");
+  const k = /\?tc=(\d+)$/.exec(p);
+  return k ? longPage(Number(k[1])) : undefined;
+};
+const withTotal = (html: string, v: string | null) =>
+  html.replace(/ data-total="\d+"/, v === null ? "" : ` data-total="${v}"`);
 const src = makeTruyenhhCom();
 
 describe("truyenhh-com", () => {
@@ -80,6 +98,17 @@ describe("truyenhh-com", () => {
     await expect(src.search("x", rig(() => fx("story.html")).ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
   });
 
+  test("an .sr-list with no readable hit and no empty-state is SourceLayoutChanged", async () => {
+    const emptyList = `<div class="sr-list"></div>`;
+    await expect(src.search("x", rig(() => emptyList).ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
+    const brokenItems = `<div class="sr-list"><div class="sr-item"><h3 class="sr-title"><span>Mục Thần Ký</span></h3></div><div class="sr-item"></div></div>`;
+    await expect(src.search("x", rig(() => brokenItems).ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
+    const brokenWithEmpty = `<div class="empty-search-state">Không có</div><div class="sr-list"><div class="sr-item"></div></div>`;
+    await expect(src.search("x", rig(() => brokenWithEmpty).ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
+    const listWithEmpty = `<div class="sr-list"><div class="empty-search-state">Không có</div></div>`;
+    expect(await src.search("x", rig(() => listWithEmpty).ctx)).toEqual([]);
+  });
+
   test("a count written with a thousands dot is read whole", async () => {
     const html = `<div class="sr-list"><div class="sr-item"><a class="sr-cover" href="${L}"><img src="/wp-content/uploads/a.jpg"></a>
       <h3 class="sr-title"><a href="${L}">Mục Thần Ký</a></h3>
@@ -121,7 +150,7 @@ describe("truyenhh-com", () => {
   });
 
   test("toc of a long story walks 40 pages through ?tc=N", async () => {
-    const { ctx, requested } = rig((p) => (p === "/truyen/muc-than-ky/?tc=40" ? fx("toc-last.html") : fx("story-long.html")));
+    const { ctx, requested } = rig(longToc);
     const seen: number[] = [];
     const all: TocEntry[] = [];
     await src.toc(L, ctx, async (e, p, n) => {
@@ -155,6 +184,56 @@ describe("truyenhh-com", () => {
     expect(noPager).not.toContain("chuong-pager");
     let called = false;
     await expect(src.toc(L, rig(() => noPager).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    expect(called).toBe(false);
+  });
+
+  test.each([null, "", " ", "abc", "0", "-3", "12.5"])("a paged toc with data-total %j throws before onPage", async (v) => {
+    const html = withTotal(fx("story-long.html"), v);
+    let called = false;
+    await expect(src.toc(L, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    expect(called).toBe(false);
+  });
+
+  test("a pager that cannot hold data-total chapters throws before onPage", async () => {
+    const html = withTotal(fx("story-long.html"), "2001"); // 40 pages * 50 rows = 2000 < 2001
+    let called = false;
+    await expect(src.toc(L, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    expect(called).toBe(false);
+  });
+
+  test("a site that ignores ?tc= (page 1 every time) throws, page 2 is never handed on", async () => {
+    const pages: number[] = [];
+    await expect(src.toc(L, rig(() => fx("story-long.html")).ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    expect(pages).toEqual([1]);
+  });
+
+  test("a page that marks itself k but repeats urls already seen throws", async () => {
+    // Marker says 2 but the rows are page 1's.
+    const fake = fx("story-long.html")
+      .replace('<span class="cp-btn current" aria-current="page">1</span>', '<span class="cp-btn current" aria-current="page">2</span>')
+      .replace("Trang <b>1</b>", "Trang <b>2</b>");
+    const pages: number[] = [];
+    const ctx = rig((p) => (p.endsWith("?tc=2") ? fake : longToc(p))).ctx;
+    await expect(src.toc(L, ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    expect(pages).toEqual([1]);
+  });
+
+  test("a page without a current-page marker throws", async () => {
+    const bare = longPage(2).replace(/<span class="cp-btn current"[^>]*>\d+<\/span>/, "").replace(/Trang <b>\d+<\/b>/, "");
+    const pages: number[] = [];
+    const ctx = rig((p) => (p.endsWith("?tc=2") ? bare : longToc(p))).ctx;
+    await expect(src.toc(L, ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    expect(pages).toEqual([1]);
+  });
+
+  test.each([null, "", "abc"])("story with data-total %j throws SourceLayoutChanged (never 0 chapters)", async (v) => {
+    await expect(src.story(S, rig(() => withTotal(fx("story.html"), v)).ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
+  });
+
+  test("a short toc with data-total \"\" throws instead of reading 0", async () => {
+    let called = false;
+    const html = withTotal(fx("story.html"), "");
+    await expect(src.toc(S, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(called).toBe(false);
   });
 

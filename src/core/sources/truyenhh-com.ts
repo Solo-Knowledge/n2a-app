@@ -21,6 +21,20 @@ function storyName(el: HTMLElement | null): string {
   return clean(el.text);
 }
 
+/** `data-total` of `.truyen-detail` as a whole number, or null when it is missing, blank or not one (never 0 by default). */
+function dataTotal(doc: HTMLElement): number | null {
+  const v = doc.querySelector(".truyen-detail")?.getAttribute("data-total")?.trim();
+  if (!v || !/^\d+$/.test(v)) return null;
+  return Number(v);
+}
+
+/** The page number a toc page marks as current (`.cp-btn.current`, else "Trang <b>k</b>"), or null. */
+function currentPage(doc: HTMLElement): number | null {
+  const pager = doc.querySelector(".chuong-pager");
+  const v = clean(pager?.querySelector(".cp-btn.current")?.text ?? pager?.querySelector(".cp-info b")?.text ?? "");
+  return /^\d+$/.test(v) ? Number(v) : null;
+}
+
 /** The `span` of `.sr-meta` holding the icon `cls`, as text. */
 const metaSpan = (item: HTMLElement, cls: string) =>
   clean(item.querySelectorAll(".sr-meta span").find((s) => s.querySelector(`.${cls}`))?.text ?? "");
@@ -55,16 +69,20 @@ export function makeTruyenhhCom(base: string = DEFAULT_BASE): Source {
     return items;
   }
 
-  /** Number of toc pages; a toc with no readable pager but more chapters than this page shows is refused. */
+  /**
+   * Number of toc pages. The chapter count is required either way: a toc with no readable pager but more chapters than
+   * this page shows, or a pager too short to hold every chapter, is refused (a truncated toc is never saved).
+   */
   function pageCount(doc: HTMLElement, rows: number): number {
+    const total = dataTotal(doc);
+    if (total === null) throw layout("trang truyện không có số chương");
     const pager = doc.querySelector(".chuong-pager");
     if (pager) {
       const max = Math.max(...pager.querySelectorAll("[data-page]").map((e) => Number(e.getAttribute("data-page"))).filter(Number.isInteger));
       if (!Number.isInteger(max) || max < 1) throw layout("không đọc được phân trang mục lục");
+      if (total < 1 || max * rows < total) throw layout("phân trang mục lục không khớp số chương");
       return max;
     }
-    const total = Number(doc.querySelector(".truyen-detail")?.getAttribute("data-total") ?? NaN);
-    if (!Number.isInteger(total)) throw layout("trang truyện không có số chương");
     if (total > rows) throw layout("không thấy phân trang mục lục");
     return 1;
   }
@@ -109,7 +127,8 @@ export function makeTruyenhhCom(base: string = DEFAULT_BASE): Source {
         throw layout("không thấy danh sách kết quả tìm kiếm");
       }
       // Only .sr-list: the sidebar's rankings also link to stories.
-      return list.querySelectorAll(".sr-item").flatMap((it): StoryCard[] => {
+      const items = list.querySelectorAll(".sr-item");
+      const hits = items.flatMap((it): StoryCard[] => {
         const a = it.querySelector(".sr-title a");
         const href = a?.getAttribute("href");
         const name = storyName(a);
@@ -118,14 +137,17 @@ export function makeTruyenhhCom(base: string = DEFAULT_BASE): Source {
         const count = /^([\d.]+)\s*chương/i.exec(metaSpan(it, "fa-list-ol"));
         return [{ url: abs(href), name, cover: cover(it.querySelector("img")), author: author || undefined, chapters: count ? Number(count[1]!.replace(/\./g, "")) : undefined }];
       });
+      // A list with items none of which parse, or with nothing and no "no results" note, is a changed layout, not 0 hits.
+      if (hits.length === 0 && (items.length > 0 || !doc.querySelector(".empty-search-state"))) throw layout("không đọc được kết quả tìm kiếm");
+      return hits;
     },
 
     async story(url, ctx): Promise<StoryInfo> {
       const doc = await page(url, ctx);
       const name = storyName(doc.querySelector("h1"));
       if (!name) throw layout("trang truyện không có tên");
-      const chapters = Number(doc.querySelector(".truyen-detail")?.getAttribute("data-total") ?? NaN);
-      if (!Number.isInteger(chapters) || chapters < 0) throw layout("trang truyện không có số chương");
+      const chapters = dataTotal(doc);
+      if (chapters === null) throw layout("trang truyện không có số chương");
       const og = doc.querySelector('meta[property="og:image"]')?.getAttribute("content");
       const info = doc.querySelector(".truyen-detail-info") ?? doc;
       const author = clean(info.querySelectorAll("a").find((a) => (a.getAttribute("href") ?? "").includes("/tac-gia/"))?.text ?? "");
@@ -149,9 +171,16 @@ export function makeTruyenhhCom(base: string = DEFAULT_BASE): Source {
       const pages = pageCount(first, entries.length); // before onPage: a truncated toc is never handed on
       await onPage(entries, 1, pages);
       const path = new URL(url, root).pathname;
+      const seen = new Set(entries.map((e) => e.url));
       for (let k = 2; k <= pages; k++) {
         if (ctx.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
-        await onPage(tocEntries(await page(`${origin}${path}?tc=${k}`, ctx)), k, pages);
+        const doc = await page(`${origin}${path}?tc=${k}`, ctx);
+        const got = tocEntries(doc);
+        // A site that ignores ?tc= serves page 1 again: the page must say it is page k and bring a url not seen yet.
+        if (currentPage(doc) !== k) throw layout(`trang mục lục ${k} không đúng trang`);
+        if (!got.some((e) => !seen.has(e.url))) throw layout(`trang mục lục ${k} lặp lại các chương đã có`);
+        for (const e of got) seen.add(e.url);
+        await onPage(got, k, pages);
       }
     },
 
