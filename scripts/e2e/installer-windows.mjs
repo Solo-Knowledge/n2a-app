@@ -180,7 +180,7 @@ try {
     const untilNew = Date.now() + 180_000;
     let started = false;
     while (Date.now() < untilNew) {
-      started = logLines()..some((l) => startedAfter(l, clickedAt, newVersion));
+      started = logLines().some((l) => startedAfter(l, clickedAt, newVersion));
       if (started && displayVersion() === newVersion && running()) break;
       await sleep(2000);
     }
