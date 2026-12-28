@@ -485,6 +485,10 @@ export function makeApi(c: Controller) {
       return dir;
     },
 
+    /** What the renderer reports: the screen it shows and its errors. Needs no library; writes only to the log. */
+    logScreen: (v: unknown) => c.uiLog.screen(v),
+    logUiError: (v: unknown) => c.uiLog.error(v),
+
     // ---- jobs ----
     createJob: (story: unknown, chapters: unknown) => lib().createJob({ story: str(story, "Truyện"), chapters: ints(chapters, "Chương") }),
     createRangeJob: (story: unknown, from: unknown, to: unknown) => lib().createJob({ story: str(story, "Truyện"), range: { from: int(from, "Chương đầu"), to: int(to, "Chương cuối") } }),

@@ -122,7 +122,7 @@ export function errorFields(e: unknown): LogFields {
 
 /**
  * The log entry of an app event; null = not logged (progress ticks, refresh signals, and what the controller logs itself
- * with more detail). Fields are picked by name, so a title, a story name or a file name never gets in.
+ * with more detail). Fields are picked by name, so a title or a file name never gets in (video-started logs `story`, a slug).
  */
 export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null {
   if (e.type === "queue") {
