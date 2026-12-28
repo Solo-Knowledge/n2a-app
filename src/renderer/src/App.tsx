@@ -9,6 +9,7 @@ import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
 import { Sidebar } from "./Sidebar";
 import { FIRST_VIEW, StoryScreen, type StoryViewState } from "./StoryScreen";
+import { UpdateBanner } from "./UpdateBanner";
 import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
@@ -46,13 +47,19 @@ function Shell() {
     [notify],
   );
   if (!state) return null;
-  if (state.kind !== "ready") return <Setup state={state} onChange={refresh} />;
+  if (state.kind !== "ready") return (
+    <>
+      <UpdateBanner />
+      <Setup state={state} onChange={refresh} />
+    </>
+  );
   const tab = screen.name === "story" ? "library" : screen.name;
   const openJob = (job: number) => setScreen({ name: "jobs", job });
   return (
     <div className="app">
       <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : t === "assets" ? { name: "assets" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
       <div className="content">
+        <UpdateBanner />
         {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
         {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
         {screen.name === "story" && (

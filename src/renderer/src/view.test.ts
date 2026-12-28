@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { assetHint,
+import type { UpdateState, UpdateStatus } from "../../shared/ipc";
+import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
   videoButtonLabel,
@@ -553,4 +554,30 @@ describe("assetHint", () => {
     expect(assetHint([2, 3], a)).toBe("Có tài nguyên bị lỗi. Bỏ nó khỏi danh sách hoặc thử lại trong tab Tài nguyên.");
     expect(assetHint([2, 9], a)).toBe("Có tài nguyên đã bị xoá khỏi kho. Bỏ nó khỏi danh sách.");
   });
+});
+
+const st = (state: UpdateState): UpdateStatus => ({ current: "0.1.0", state });
+const v = "0.2.0";
+test("updateBanner", () => {
+  const a = { kind: "available", version: v, canInstall: true, dismissed: false } as const;
+  expect(updateBanner(st(a))).toEqual({ text: "Có bản mới 0.2.0 (đang dùng 0.1.0)", actions: ["notes", "dismiss", "download"] });
+  expect(updateBanner(st({ ...a, canInstall: false }))?.actions).toEqual(["dismiss", "page"]);
+  expect(updateBanner(st({ ...a, dismissed: true }))).toBeNull();
+  expect(updateBanner(st({ kind: "downloading", version: v, percent: 45 }))).toEqual({ text: "Đang tải bản 0.2.0… 45%", actions: ["cancel"] });
+  expect(updateBanner(st({ kind: "ready", version: v }))).toEqual({ text: "Đã tải xong bản 0.2.0", actions: ["install"] });
+  expect(updateBanner(st({ kind: "installing", version: v }))).toEqual({ text: "Đang cài bản 0.2.0, n2a sẽ tự mở lại…", actions: [] });
+  expect(updateBanner(st({ kind: "failed", version: v, message: "Hỏng", dismissed: false }))).toEqual({ text: "Hỏng", actions: ["dismiss", "retry"] });
+  expect(updateBanner(st({ kind: "failed", version: null, message: "Hỏng", dismissed: false }))).toBeNull();
+  for (const kind of ["unsupported", "idle", "checking", "latest"] as const) expect(updateBanner(st({ kind }))).toBeNull();
+});
+test("updateNote", () => {
+  expect(updateNote(st({ kind: "latest" }))).toBe("Bạn đang dùng bản mới nhất.");
+  expect(updateNote(st({ kind: "checking" }))).toBe("Đang kiểm tra…");
+  expect(updateNote(st({ kind: "unsupported" }))).toBe("Chỉ bản đóng gói trên Windows mới kiểm tra được cập nhật.");
+  expect(updateNote(st({ kind: "failed", version: null, message: "Hỏng", dismissed: false }))).toBe("Hỏng");
+  expect(updateNote(st({ kind: "available", version: v, canInstall: true, dismissed: true }))).toBe("Có bản mới 0.2.0 (đang dùng 0.1.0)");
+  expect(updateNote(st({ kind: "idle" }))).toBe("");
+});
+test("update events never reload a screen", () => {
+  expect(liveDelay({ type: "update" })).toBeNull();
 });

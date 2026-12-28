@@ -1,0 +1,60 @@
+// self-update strip and Settings row (spec 2026-12-28-tu-cap-nhat). The dev build is "unsupported", so the flow records the
+// *Update* commands by wrapping the n2a:invoke handler and pushes `update` events itself.
+import { nav, ok, run } from "../lib/harness.mjs";
+await run("update", async (h) => {
+  const { page, app } = h;
+  await app.evaluate(({ ipcMain }) => {
+    const original = ipcMain._invokeHandlers.get("n2a:invoke");
+    globalThis.__calls = [];
+    ipcMain.removeHandler("n2a:invoke");
+    ipcMain.handle("n2a:invoke", async (e, name, args) => {
+      if (/Update/.test(name) && name !== "updateStatus") { globalThis.__calls.push(name); return { ok: true, value: undefined }; }
+      return original(e, name, args);
+    });
+  });
+  const calls = (name) => app.evaluate((_a, n) => globalThis.__calls.filter((c) => c === n).length, name);
+  const push = (state) => app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send("n2a:event", { type: "update", status: { current: "0.1.0", state: s } }), state);
+  const v = "0.2.0";
+  await page.getByRole("navigation", { name: "Điều hướng" }).waitFor();
+
+  await push({ kind: "available", version: v, canInstall: true, dismissed: false });
+  const strip = page.getByRole("status").filter({ hasText: "Có bản mới" });
+  await strip.getByText("Có bản mới 0.2.0 (đang dùng 0.1.0)").waitFor();
+  await strip.getByRole("button", { name: "Cập nhật" }).click();
+  await page.waitForFunction(() => true);
+  ok((await calls("downloadUpdate")) === 1, "bấm Cập nhật gọi downloadUpdate");
+
+  await push({ kind: "ready", version: v });
+  await page.waitForTimeout(1000);
+  ok((await calls("installUpdate")) === 1, "ready khi không mở gì: installUpdate được gọi đúng một lần");
+
+  // a chapter with unsaved text: neither the automatic nor the manual restart goes through
+  await push({ kind: "idle" });
+  await nav(page, "Thư viện"); await page.locator(".story-card").first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 1, null, { timeout: 90_000 });
+  await page.locator(".chapters .title").first().click();
+  const dlg = page.getByRole("dialog");
+  await dlg.getByRole("tab", { name: "Sửa" }).click();
+  const box = dlg.getByLabel("Nội dung");
+  await box.fill("Chữ đã sửa chưa lưu.");
+  await push({ kind: "downloading", version: v, percent: 50 });
+  await push({ kind: "ready", version: v });
+  await page.waitForTimeout(1000);
+  ok((await calls("installUpdate")) === 1, "đang sửa chương: ready không tự cài");
+  ok((await box.inputValue()) === "Chữ đã sửa chưa lưu.", "chữ đang sửa còn nguyên");
+  await page.getByRole("status").getByRole("button", { name: "Khởi động lại để cập nhật" }).click();
+  const ask = page.getByRole("dialog", { name: "Xác nhận" });
+  await ask.getByText("Bỏ các thay đổi chưa lưu của chương?").waitFor();
+  await ask.getByRole("button", { name: "Huỷ" }).click();
+  await page.waitForTimeout(500);
+  ok((await calls("installUpdate")) === 1, "chọn ở lại: vẫn không gọi installUpdate");
+  ok((await box.inputValue()) === "Chữ đã sửa chưa lưu.", "chữ còn nguyên sau khi ở lại");
+
+  await page.keyboard.press("Escape");
+  const discard = page.getByRole("dialog", { name: "Xác nhận" });
+  await discard.getByRole("button", { name: /^Bỏ/ }).click();
+  await nav(page, "Cài đặt");
+  await push({ kind: "unsupported" });
+  await page.getByText("Phiên bản 0.1.0").waitFor();
+  ok(await page.getByRole("button", { name: "Kiểm tra cập nhật" }).isDisabled(), "Cài đặt: có Phiên bản và nút Kiểm tra cập nhật bị tắt");
+});

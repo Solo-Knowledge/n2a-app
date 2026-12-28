@@ -374,3 +374,9 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .video-layers li { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .video-list { flex: none; max-height: 30vh; overflow: auto; }
 .video-list .set-row { font-size: 13px; }
+
+/* self-update strip (top of .content, sticky while scrolling) */
+.update-banner { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px; background: var(--surface); border-bottom: 1px solid var(--accent); font-size: 13px; }
+.update-banner .text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.update-banner .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.app.drawer-open .update-banner { margin-right: 460px; } /* the fixed drawer covers the right edge: keep the buttons clear of it */
