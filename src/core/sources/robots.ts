@@ -31,9 +31,33 @@ export function parseRobots(text: string, agent: string): (path: string) => bool
   return (path) => {
     let best: Rule | undefined;
     for (const r of rules) {
-      if (!path.startsWith(r.path)) continue;
+      if (!matches(r.path, path)) continue;
       if (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow)) best = r;
     }
     return best ? best.allow : true;
   };
+}
+
+/**
+ * Rule match: the rule is a prefix of the path, where `*` is any run of characters and a trailing `$` pins the end.
+ * Done by splitting on `*` and scanning with indexOf, never by building a RegExp from the site's text.
+ */
+function matches(rule: string, path: string): boolean {
+  const anchored = rule.endsWith("$");
+  const parts = (anchored ? rule.slice(0, -1) : rule).split("*");
+  const first = parts[0]!;
+  if (!path.startsWith(first)) return false;
+  let at = first.length;
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i]!;
+    const last = i === parts.length - 1;
+    if (last && anchored) {
+      // the final piece must sit exactly at the end of the path, after what has been consumed
+      return path.length - part.length >= at && path.endsWith(part);
+    }
+    const found = path.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return anchored ? at === path.length : true;
 }

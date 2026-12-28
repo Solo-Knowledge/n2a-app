@@ -2,6 +2,7 @@
 // required one that is missing throws SourceLayoutChanged instead of returning an empty list. Spec phase 6a, 4.3.
 import { parse, type HTMLElement } from "node-html-parser";
 import { SourceLayoutChanged } from "./errors";
+import { clean, paragraphs } from "./html";
 import type { ChapterResult, Source, SourceCtx, StoryCard, StoryInfo, TocEntry } from "./types";
 
 const NAME = "webnovel.vn";
@@ -10,16 +11,6 @@ const PER_PAGE = 20;
 const SUGGESTION_ROWS = ["Bảng xếp hạng", "Truyện mới ra mắt"];
 
 const layout = (detail: string) => new SourceLayoutChanged(NAME, detail);
-const clean = (s: string) => s.replace(/\s+/g, " ").trim();
-
-/** HTML with `<br>` as line breaks → decoded text, one trimmed non-empty line per paragraph. */
-function paragraphs(el: HTMLElement): string[] {
-  const html = el.innerHTML.replace(/<br\s*\/?>/gi, "\n");
-  return parse(`<div>${html}</div>`)
-    .text.split("\n")
-    .map(clean)
-    .filter((l) => l.length > 0);
-}
 
 // Lines the site adds around the story: copyright / "published at" notices.
 const JUNK = [/^©/, /truyện được đăng tại/i, /^nguồn:\s*webnovel/i];

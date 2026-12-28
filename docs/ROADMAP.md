@@ -13,7 +13,7 @@
 | | |
 |---|---|
 | **Giai đoạn đang làm** | 7b (nghe thử 30 giây, đo và kiểm trên Windows thật): làm xong phần code, chờ kiểm trên Windows |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16), nguồn truyenhh.com (2026-12-28) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Không có |
@@ -71,7 +71,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 - **Thư viện = thư mục + SQLite.** Thư mục gốc do người dùng chọn. Nội dung nằm trên đĩa, đọc được bằng mắt. Trạng thái nằm trong `library.db` (`node:sqlite`, WAL, giao dịch ngắn). Mọi tiến trình mở DB chạy phía Windows.
 - **Một worker chuyển thể tại một thời điểm** trên toàn thư viện (khoá trong DB), vì edge-tts dễ bị chặn.
 - **Provider TTS:** Edge (mặc định `vi-VN-HoaiMyNeural`) cùng các provider custom tương thích OpenAI do người dùng khai báo (đọc, tạo ảnh, văn bản). Gọi REST bằng `fetch`, không dùng SDK. Key nằm trong `config.json` của người dùng, không nằm trong thư viện.
-- **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ, không lách. Bật/tắt nguồn lưu trong `config.json`.
+- **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ, không lách. Ngoại lệ: tìm kiếm truyenhh.com (`/?s=`) bỏ qua `robots.txt`, chỉ khi người dùng bấm Tìm; người dùng chấp nhận rủi ro vì dùng cá nhân (2026-12-28). Bật/tắt nguồn lưu trong `config.json`.
 - **Video ghép:** video nguồn được chuẩn hoá một lần khi thêm vào kho, rồi lặp bằng chép thẳng luồng. Chỉ phần âm thanh được trộn và mã hoá lại.
 - `ffmpeg.exe` và `ffprobe.exe` đóng gói kèm app.
 
@@ -220,7 +220,7 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 
 ### Sau này
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).
-- Thêm nguồn truyện khác.
+- Thêm nguồn truyện khác (đã có truyenhh.com, 2026-12-28).
 - Thêm provider TTS (FPT.AI, Vbee, ElevenLabs…).
 
 ## 5. Việc tồn đọng và chưa kiểm
@@ -260,6 +260,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-16 | 6b (PR #20) và 7a (PR #21) đã merge. 7b làm xong phần code (nghe thử 30 giây, AAC `fast`); chờ kiểm tốc độ và VLC/MPC-HC trên Windows, chưa khẳng định đạt mục tiêu 5 phút |
 | 2026-12-16 | Chuyển repo sang public: GitHub Actions trên repo private bị chặn vì thanh toán. Xoá workflow `claude-code.yml` vì plugin chưa ghim nằm cùng job với token ghi (CB-07); `Execute plan` gọi workflow của `plan-runner` (private) nên có thể không chạy được, chưa kiểm |
 | 2026-12-24 | Đối chiếu roadmap với code. Chạy tay `CI` và `Installer` trên `main` (`ce23ef7`): xanh cả Linux, `windows-latest`, `e2e-app` và bộ cài. `test:network` qua, 6b không còn mục mở. Còn 3 mục kiểm bằng tay của 7b |
+| 2026-12-28 | Thêm nguồn thứ hai truyenhh.com (đề xuất, tìm kiếm, mục lục nhiều trang, nội dung chương); tìm kiếm của nó bỏ qua `robots.txt` theo lựa chọn của người dùng ([spec](superpowers/specs/2026-12-28-nguon-truyenhh-design.md)) |
 
 ## 7. Tài liệu
 
@@ -285,6 +286,7 @@ Spec còn giữ:
 - [Giai đoạn 6a](superpowers/specs/2026-12-13-giai-doan-6a-discover-design.md): Discover, nguồn webnovel.vn, hàng chờ tải chương, schema 10.
 - [Làm lại giao diện](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md): trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt (kèm hai bản xem trước `.html`).
 - [Giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md): video ghép, kho `_assets/`, job video, schema 12.
+- [Nguồn truyenhh.com](superpowers/specs/2026-12-28-nguon-truyenhh-design.md): nguồn thứ hai, ngoại lệ `robots.txt` cho tìm kiếm.
 - [Bản gửi TTS](superpowers/specs/2026-12-28-ban-doc-tts-design.md): chuẩn hoá trước khi đọc, so sánh và sửa tay, schema 13 (2026-12-28).
 - [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
 

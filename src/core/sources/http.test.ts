@@ -127,6 +127,38 @@ describe("PoliteClient", () => {
     expect((await get("/same")).text).toBe("done");
   });
 
+  describe("ignoreRobots", () => {
+    const robots = "User-agent: *\nDisallow: /?s=*\nDisallow: /w/\n";
+    const h: Handler = (u) => {
+      if (u.endsWith("/robots.txt")) return new Response(robots);
+      if (u.includes("/?s=x")) return new Response("", { status: 302, headers: { location: "/w/x" } });
+      return new Response("hi");
+    };
+
+    test("ignoreRobots lets that one request through; the next one still follows robots.txt", async () => {
+      const { client } = rig((u) => (u.endsWith("/robots.txt") ? new Response(robots) : new Response("hi")));
+      const r = await client.getText("https://a.test/?s=x", { priority: "interactive", ignoreRobots: true });
+      expect(r.text).toBe("hi");
+      await expect(client.getText("https://a.test/?s=x", { priority: "interactive" })).rejects.toBeInstanceOf(SourceRefused);
+    });
+
+    test("ignoreRobots keeps the gap and the User-Agent", async () => {
+      const { client, calls } = rig((u) => (u.endsWith("/robots.txt") ? new Response(robots) : new Response("hi")));
+      await client.getText("https://a.test/?s=1", { priority: "interactive", ignoreRobots: true });
+      await client.getText("https://a.test/?s=2", { priority: "interactive", ignoreRobots: true });
+      const pages = calls.filter((c) => c.url.includes("?s="));
+      expect(pages).toHaveLength(2);
+      expect(pages[1]!.at - pages[0]!.at).toBeGreaterThanOrEqual(1000);
+      expect(calls.every((c) => c.ua === "n2a/1.2.3")).toBe(true);
+    });
+
+    test("ignoreRobots does not follow a redirect into a disallowed path", async () => {
+      const { client, calls } = rig(h);
+      await expect(client.getText("https://a.test/?s=x", { priority: "interactive", ignoreRobots: true })).rejects.toBeInstanceOf(SourceRefused);
+      expect(calls.some((c) => c.url === "https://a.test/w/x")).toBe(false);
+    });
+  });
+
   test("a hung request times out as SourceTransient", async () => {
     const c = new PoliteClient({
       userAgent: "n2a/1",

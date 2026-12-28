@@ -30,4 +30,16 @@ describe("parseRobots", () => {
     expect(ok("/pub/open/1")).toBe(true);
     expect(ok("/pub/closed")).toBe(false);
   });
+
+  test("* matches any run of characters, $ anchors the end, other characters are literal", () => {
+    const ok = parseRobots("User-agent: *\nAllow: /wp-content/uploads/\nDisallow: /?s=*\nDisallow: *?replytocom\nDisallow: */attachment/*\nDisallow: /*.pdf$\n", "n2a");
+    expect(ok("/?s=abc")).toBe(false);
+    expect(ok("/xs=abc")).toBe(true); // "?" is not a wildcard
+    expect(ok("/a/?replytocom=1")).toBe(false);
+    expect(ok("/a/attachment/b")).toBe(false);
+    expect(ok("/a/b.pdf")).toBe(false);
+    expect(ok("/a/b.pdf?x=1")).toBe(true);
+    expect(ok("/truyen/a/?tc=2")).toBe(true);
+    expect(ok("/wp-content/uploads/a.jpg")).toBe(true);
+  });
 });
