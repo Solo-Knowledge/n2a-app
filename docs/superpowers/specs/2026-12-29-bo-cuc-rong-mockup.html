@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Demo bố cục n2a</title>
+<meta name="claude:search" content="Bản demo bấm được của bố cục mới cho ứng dụng n2a: menu rộng 15% chiều ngang, danh sách chương lấp đầy màn hình ngăn đọc chương và màn hình so sánh văn bản gốc với bản gửi TTS. Người xem đổi cỡ cửa sổ, ẩn menu và so với bố cục hiện nay. Giao diện nền tối, nhấn cam.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0f0f23;--side:#0b0b1c;--sf:#17172f;--sel:#1e1b4b;--line:#26264a;--fg:#e8e8f2;--mut:#9a9ab5;--acc:#f97316;--ok:#4ade80;--err:#f87171}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#050510;color:var(--fg);font:13.5px/1.5 "Be Vietnam Pro","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--sf);font-weight:500;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+h1,h2,p{margin:0}h1{font-size:22px;color:#fff}h2{font-size:18px;color:#fff}
+.mut{color:var(--mut)}.grow{flex:1}.pri{background:var(--acc);border-color:var(--acc);color:#1a0e05;font-weight:600}.gh{background:none;border-color:transparent;color:var(--mut);padding:6px 9px}
+/* thanh điều khiển demo */
+#bar{flex:none;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 16px;background:#ecebf5;color:#17172f}
+#bar h1{font-size:16px;color:#17172f}
+#bar fieldset{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+#bar legend{float:left;margin-right:6px;font-size:13px}
+#bar button{background:#fff;border-color:#c5c3da;padding:5px 11px;font-size:13px}
+#bar button[aria-pressed=true]{background:#17172f;color:#fff;border-color:#17172f}
+#info{font-size:13px;flex-basis:100%}
+#stage{flex:1;position:relative;overflow:auto;margin:12px}
+/* khung ứng dụng */
+#app{position:absolute;top:0;left:0;transform-origin:0 0;display:flex;background:var(--bg);overflow:hidden;border:1px solid var(--line)}
+#side{flex:none;display:flex;flex-direction:column;gap:6px;padding:16px 12px;background:var(--side);border-right:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:8px;font-weight:700;color:#fff;padding:0 4px 8px}
+.logo i{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--acc);color:#1a0e05;font:700 10px/1 inherit;font-style:normal;font-size:10px}
+.nav{justify-content:flex-start;border:0;border-radius:10px;background:none;color:var(--mut);padding:9px 12px}
+.nav[aria-current=true]{background:var(--sel);color:#fff}
+.queue{margin-top:auto;display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--sf);font-size:12px}
+.over #side{position:absolute;z-index:12;top:0;bottom:0;left:0;box-shadow:20px 0 40px #0009}
+#shade{display:none;position:absolute;inset:0;background:#05050f99;z-index:11}.over #shade{display:block}
+.off #side{display:none}
+main{flex:1;height:100%;display:flex;flex-direction:column;gap:10px;padding:16px 20px;overflow:hidden}
+.head{flex:none;display:flex;gap:18px;padding:18px;border-radius:14px;background:linear-gradient(120deg,#1e1b4b,#2a1a3a 60%,#3a1e22)}
+.art{flex:none;width:170px;aspect-ratio:16/9;border-radius:8px;overflow:hidden;align-self:flex-start;display:block}
+.hb{flex:1;display:grid;gap:9px;align-content:start}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chip{padding:2px 10px;border-radius:99px;background:#ffffff14;font-size:12px}
+.seg{display:flex;height:8px;border-radius:9px;overflow:hidden}.seg b:nth-child(1){flex:3;background:var(--ok)}.seg b:nth-child(2){flex:68;background:var(--acc)}.seg b:nth-child(3){flex:25;background:repeating-linear-gradient(45deg,#556 0 5px,#334 5px 10px)}.seg b:nth-child(4){flex:4;background:var(--err)}
+.leg{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:12px;color:var(--mut)}.leg b{color:#fff}
+.sm{padding:2px 10px;font-size:12px}
+.tabs{display:flex;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--sf);overflow:auto}
+.tabs button{border:0;background:none;border-radius:8px;padding:4px 11px;color:var(--mut)}.tabs button[aria-pressed=true]{background:var(--sel);color:#fff}
+.box{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--sf);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.list{flex:1;overflow:auto;min-height:0}
+.r{display:grid;grid-template-columns:3em minmax(0,1fr) 150px 60px;gap:12px;align-items:center;min-height:42px;padding:4px 16px;border-bottom:1px solid var(--line)}
+.list .r{cursor:pointer}.list .r:hover{background:#ffffff0a}.list .r.open{background:var(--sel);box-shadow:inset 3px 0 var(--acc)}.list .r.last{background:#f9731614}
+.r>:first-child,.r>:last-child{text-align:right;color:var(--mut)}
+.r .t{justify-content:flex-start;border:0;background:none;padding:0;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
+.hd{font-size:12px;color:var(--mut);min-height:36px}
+.s{font-size:12px;color:var(--mut)}.s::before{content:"";display:inline-block;width:7px;height:7px;border-radius:9px;background:currentColor;margin-right:7px}.s.ok{color:var(--ok)}.s.err{color:var(--err)}.s.none::before{background:none;border:1px solid}
+.old .s.none{visibility:hidden}
+.foot{display:flex;padding:9px 16px;border-top:1px solid var(--line);font-size:12px}
+#dr{flex:none;height:100%;display:flex;flex-direction:column;background:var(--sf);border-left:1px solid var(--line)}
+#dr[hidden]{display:none}
+.dover #dr{position:absolute;right:0;top:0;z-index:8;box-shadow:-20px 0 40px #0009}
+.db{flex:1;overflow:auto;padding:14px 24px}.db>*{max-width:720px;margin:0 auto 12px}
+.txt p{margin-bottom:1.3em;font-size:15.5px;line-height:1.8;color:#d3d3e6}
+.play{display:flex;gap:12px;align-items:center;padding:8px 14px;border-radius:99px;background:#2c2c48}.play i{flex:1;height:4px;border-radius:9px;background:#66668a}
+.df{padding:12px 24px;border-top:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;overflow:auto}
+.card{display:grid;gap:8px;padding:10px;border-radius:12px;text-align:left;justify-content:stretch;white-space:normal}.card .art{width:100%}
+/* so sánh bản đọc */
+#cmp{flex:1;height:100%;display:flex;flex-direction:column;background:var(--bg)}#cmp[hidden]{display:none}
+.ct{flex:none;padding:12px 20px;gap:8px 10px;border-bottom:1px solid var(--line)}.ct h1{font-size:18px}
+.tg[aria-pressed=true]{background:var(--sel);border-color:#6d63d8;color:#fff}
+.cl{flex:1;overflow:auto;min-height:0}
+.p{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr)}
+.p>*{padding:9px 20px 9px 12px}.p>.no{padding:12px 0;text-align:right;color:var(--mut);font-size:12px}
+.p>.b{border-left:1px solid var(--line);padding-left:20px}
+.p .x{font-size:15.5px;line-height:1.7;overflow-wrap:anywhere;color:#d3d3e6}.p .x p+p{margin-top:2px}
+.p.h{position:sticky;top:0;z-index:2;background:var(--sf);border-bottom:1px solid var(--line);font-weight:600}
+.ed{outline:0;border-radius:6px;min-height:1.7em}.ed:focus{box-shadow:0 0 0 2px var(--acc);background:#0a0a1a}
+.ed:empty::before{content:"Không đọc đoạn này";color:var(--mut);font-style:italic}
+.why{display:none;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:12px;color:#a9b8ff}
+.p.dif .why{display:flex}.p.dif>.b{background:#7c8cff14}.p mark{background:#7c8cff40;color:#fff;border-radius:3px}.p .a mark{background:#ffffff1f}
+.p.hand>.b{background:#fbbf2414;box-shadow:inset 3px 0 #fbbf24}.p.hand .b mark{background:#fbbf2440}.p.hand .why{color:#fbbf24}
+.undo{display:none}.p.hand .undo{display:inline-flex}
+.p.at>.no{color:#fff;font-weight:700}.p.at{outline:1px solid #6d63d8;outline-offset:-1px}
+.cf{margin-top:8px;padding:9px 12px;border-radius:8px;border:1px solid #fbbf2466;font-size:13px;color:var(--fg)}.cf .row{margin-top:6px}
+.fold{padding:6px 20px;text-align:center;font-size:12px;color:var(--mut);background:#ffffff06;border-block:1px solid var(--line)}
+.old #cmp{position:absolute;inset:0;z-index:20;background:var(--sf);padding:20px}
+.old #cmp h1{font-size:16px;margin-bottom:10px}.old .cl{background:var(--bg);margin-top:10px}
+.old .p.dif>.a{background:#f8717129}.old .p.dif>.b{background:#4ade8021;box-shadow:none}.old .p .a mark{background:#f8717161}.old .p .b mark{background:#4ade8052}.old .p .why{display:none}
+.old .p.hand>.no{color:#fbbf24}.old .p.cut>.b{background:repeating-linear-gradient(-45deg,transparent 0 6px,var(--line) 6px 7px)}.old .ed:empty::before{content:""}
+.old .p .x{font-size:14.5px}
+</style></head><body>
+<div id="bar"><h1>Demo bố cục n2a</h1>
+<fieldset id="fm"><legend>Bố cục</legend></fieldset>
+<fieldset id="fs"><legend>Màn hình</legend></fieldset>
+<fieldset id="fw"><legend>Cỡ cửa sổ</legend></fieldset>
+<p id="info" role="status"></p></div>
+<div id="stage"><div id="app">
+<nav id="side" aria-label="Menu"></nav><div id="shade"></div><main></main><section id="cmp" aria-label="So sánh bản đọc" hidden></section><aside id="dr" aria-label="Nội dung chương" hidden></aside>
+</div></div>
+<script>{
+const $=q=>document.querySelector(q),app=$('#app'),side=$('#side'),main=$('main'),dr=$('#dr');
+const sizes={'2560':[2560,1340],'1920':[1920,1000],'1366':[1366,760],'1100':[1100,760],'960':[960,640],'fit':null};
+const st={mode:'new',size:'2560',pct:15,view:'story',ch:0,last:0,hide:false,pop:false,filter:'all',note:'',cmp:'',only:false,at:-1,small:false};
+const names=['Buổi học đầu tiên','Mảnh đồng cũ','Người gác cổng','Biến cố','Đừng bỏ cuộc','Chòm sao phương nam','Ông lão bán trà','Học viện trên đồi','Tấm thẻ bí ẩn','Chuyển trường','Khổ luyện','Lần đầu ra tay','Những người xem','Chuyên gia cận chiến','Lá thư từ phương xa','Nguyên nhân thật sự','Đêm trước kỳ thi','Cánh hạc trắng','Đi trên lưỡi đao','Ám chiêu','Kẻ bị đánh giá thấp','Trận đấu tập','Lời hẹn mùa thu','Cơn mưa đêm','Người thầy mới'];
+const chs=Array.from({length:50},(_,i)=>({n:i+1,t:names[i%25]+(i>24?' (tiếp)':''),k:i<3?'ok':[12,20,31,44].includes(i)?'err':'none',d:['9:19','7:05','7:36'][i]||''}));
+const lab={ok:'Có audio',err:'Lỗi tải',none:'Chưa có audio'};
+const paras=['Sân tập buổi sớm còn đọng sương. Cậu đứng ở hàng cuối, tay áo xắn cao, mắt nhìn thẳng về phía cánh cổng gỗ vừa mở.','“Lại là em à?” Người thầy dừng bước, giọng nửa trách nửa cười.','Cậu gật đầu. Ba năm liền, năm nào cậu cũng đứng đúng chỗ này, nghe đúng câu hỏi ấy, và năm nào cũng trả lời bằng một nụ cười.','Tiếng trống vang lên từ phía lầu cao. Đám học trò mới xôn xao, chen nhau nhìn tấm bảng ghi tên. Không ai để ý đến mảnh đồng nhỏ đang ấm dần trong lòng bàn tay cậu.','Gió đổi chiều. Trên nền trời nhạt, một cánh chim lẻ lượn vòng rồi khuất sau rặng núi.','“Vậy thì bắt đầu thôi,” thầy nói, và lần đầu tiên trong ba năm, ông đưa cho cậu một thanh kiếm thật.'];
+const art=h=>`<svg class="art" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="160" height="90" fill="hsl(${h} 45% 62%)"/><circle cx="118" cy="26" r="13" fill="hsl(${h+30} 80% 86%)"/><path d="M0 62 38 28 66 56 98 34 160 70V90H0z" fill="hsl(${h} 38% 42%)"/><path d="M0 74Q50 52 92 72T160 66V90H0z" fill="hsl(${h} 42% 24%)"/></svg>`;
+const seg=(id,key,opts)=>{for(const [v,l] of opts){const b=document.createElement('button');b.textContent=l;b.dataset.v=v;b.onclick=()=>{st[key]=v;st.hide=st.pop=false;st.note='';if(st.cmp){st.view='story';st.ch=st.ch||1}draw()};$(id).append(b)}};
+seg('#fm','mode',[['old','Hiện nay'],['new','Đề xuất']]);
+seg('#fs','cmp',[['','Trang truyện'],['1','So sánh bản đọc']]);
+seg('#fw','size',[['2560','2560'],['1920','1920'],['1366','1366'],['1100','1100 (mặc định)'],['960','960 (nhỏ nhất)'],['fit','Theo trình duyệt, 1:1']]);
+const burger=()=>st.mode==='new'&&app.classList.contains('off')?'<button class="gh" data-a="menu" aria-label="Hiện menu" title="Hiện menu">☰</button>':'';
+function layout(){
+  const s=$('#stage'),[W,H]=sizes[st.size]||[s.clientWidth,s.clientHeight],k=sizes[st.size]?Math.min(1,s.clientWidth/W,s.clientHeight/H):1,old=st.mode==='old';
+  app.style.cssText=`width:${W}px;height:${H}px;transform:scale(${k});left:${Math.max(0,(s.clientWidth-W*k)/2)}px`;
+  const small=!old&&W<(st.cmp?1200:1000),mw=old?188:Math.max(200,Math.round(W*st.pct/100)),off=!old&&(small||st.hide);
+  const rest=W-(off?0:mw),dover=!old&&!!st.ch&&rest<1000,dw=old?460:Math.min(rest,900,Math.max(460,Math.round(rest*.4)));
+  app.className=[old&&'old',off&&!(small&&st.pop)&&'off',small&&st.pop&&'over',dover&&'dover'].filter(Boolean).join(' ');
+  st.small=small;side.style.width=mw+'px';dr.style.width=dw+'px';
+  if(st.cmp){$('#info').textContent=`Cửa sổ ${W}px: ${old?'hộp thoại phủ kín cửa sổ':'menu '+(off?'ẩn':mw+'px')+', phần so sánh '+rest+'px'}. ${st.note||'Bấm vào cột “Bản gửi TTS” để sửa thử. Nội dung là dữ liệu mẫu.'}`;return}
+  const room=rest-(st.ch&&!dover?dw:0);
+  main.style.cssText=old?`max-width:1100px;margin:0 ${st.ch?0:'auto'} 0 auto`:'';
+  const mainW=old?Math.min(1100,room):room;
+  $('#info').textContent=`Cửa sổ ${W}px: menu ${off?'ẩn':mw+'px ('+Math.round(mw/W*100)+'%)'}, trang truyện ${mainW}px${st.ch?`, ngăn đọc ${dw}px${dover?' phủ lên danh sách':''}`:''}, bỏ trống ${room-mainW}px. ${st.note||'Bấm một chương để mở ngăn đọc. Nội dung là dữ liệu mẫu.'}`;
+  return {small};
+}
+function draw(){
+  const top=$('.list')?.scrollTop||0;layout();const old=st.mode==='old';
+  for(const [id,key] of [['#fm','mode'],['#fs','cmp'],['#fw','size']])for(const b of $(id).querySelectorAll('button')){b.setAttribute('aria-pressed',b.dataset.v==st[key])}
+  side.innerHTML=`<div class="logo"><i>n2a</i>n2a<span class="grow"></span>${old?'':'<button class="gh" data-a="menu" aria-label="Ẩn menu" title="Ẩn menu">«</button>'}</div>`+['Thư viện','Discover','Job','Tài nguyên','Cài đặt'].map((n,i)=>`<button class="nav" data-a="nav" data-i="${i}" aria-current="${!i}">${n}</button>`).join('')+'<div class="queue"><b>Hàng chờ trống.</b><button class="sm" disabled>Tạm dừng</button></div>';
+  if(st.view==='lib')main.innerHTML=`<div class="row">${burger()}<h1>Thư viện</h1></div><div class="grid">${['Chiến Thần Bất Bại','Gió qua đèo','Kiếm khách áo xanh','Thành phố không ngủ','Mùa trăng thứ bảy','Hải trình phương bắc','Người giữ lửa','Vườn trà cũ'].map((n,i)=>`<button class="card" data-a="story">${art(205+i*37)}<b>${n}</b><span class="mut">${100+i*42} chương</span></button>`).join('')}</div>`;
+  else{
+    const retry='<button class="sm" disabled>Thử lại</button>',rows=chs.filter(c=>st.filter==='all'||c.k===st.filter);
+    main.innerHTML=`<section class="head">${art(205)}<div class="hb"><div class="row" style="flex-wrap:nowrap">${burger()}<button class="gh" data-a="lib" aria-label="Quay lại thư viện">←</button><h1>Chiến Thần Bất Bại</h1></div>
+<div class="row"><span class="mut">truyenhh.com</span><span class="chip">Giọng: Edge · HoaiMy (mặc định)</span><span class="chip">Tốc độ 1.5 (mặc định)</span></div>
+<div class="seg"><b></b><b></b><b></b><b></b></div><div class="leg"><span>Có audio <b>3</b></span><span>Đã tải, chưa có audio <b>68</b></span><span>Chưa tải <b>25</b></span><span>Lỗi tải <b>4</b></span><span class="grow"></span><span>100 chương</span></div>
+${old?`<p style="margin-top:6px">Đang tải mục lục 1/104 …</p><p style="margin:6px 0 0 9px"><button class="sm" disabled>Thử lại các chương lỗi</button></p>`:`<div class="row"><span>Đang tải mục lục 1/104 …</span><span class="mut">·</span><span style="color:var(--err)">4 chương lỗi</span>${retry}</div>`}
+<div class="row"><button class="pri">Tạo audio</button>${['Mở thư mục audio','Tạo video','Sửa truyện','Làm sạch (7)'].map(x=>`<button>${x}</button>`).join('')}</div></div></section>
+<div class="row"><div class="tabs">${[['all','Tất cả'],['none','Chưa có audio'],['ok','Có audio'],['err','Cần xử lý']].map(([v,l])=>`<button data-a="filter" data-v="${v}" aria-pressed="${st.filter===v}">${l}</button>`).join('')}</div></div>
+<div class="box"><div class="r hd"><span>#</span><span>Tên chương</span><span>Trạng thái</span><span>Dài</span></div><div class="list">${rows.map(c=>`<div class="r${c.n===st.ch?' open':!old&&c.n===st.last?' last':''}" data-a="ch" data-n="${c.n}"><span>${c.n}</span><button class="t">${c.t}</button><span class="s ${c.k}">${lab[c.k]}</span><span>${c.d}</span></div>`).join('')}</div><div class="foot mut">${rows.length} chương trong trang mẫu</div></div>`;
+    $('.list').scrollTop=top;
+  }
+  const c=chs[st.ch-1];dr.hidden=!c||!!st.cmp&&!old;main.hidden=!!st.cmp&&!old;main.style.display=main.hidden?'none':'';drawCmp();
+  if(c)dr.innerHTML=`<div class="db"><div class="row"><button class="gh" data-a="step" data-n="-1" aria-label="Chương trước" ${c.n<2?'disabled':''}>‹</button><button class="gh" data-a="step" data-n="1" aria-label="Chương sau" ${c.n>49?'disabled':''}>›</button><span class="mut">Chương ${c.n} / 100</span><span class="grow"></span><button class="gh" data-a="close" aria-label="Đóng">✕</button></div><h2>${c.t}</h2><div class="row"><span class="s ${c.k}">${lab[c.k]}</span></div>${c.d?`<div class="play">▶ <span>0:00 / ${c.d}</span><i></i></div>`:''}${c.k==='err'?'':'<div class="row"><b>Nội dung</b><span class="grow"></span><button class="sm" data-a="cmp">So sánh và sửa bản đọc</button></div>'}<div class="txt">${c.k==='err'?'<p>Chương này chưa tải được.</p>':[...paras,...paras].map(p=>`<p>${p}</p>`).join('')}</div></div><div class="df"><button class="pri">${c.k==='err'?'Thử lại':c.d?'Tạo lại audio':'Tạo audio chương này'}</button></div>`;
+}
+// a: các dòng gốc, auto: bản tự chuẩn hoá, mine: bản sửa tay, fresh: bản mới khi hai bên cùng đổi
+const seed=()=>[
+{a:['Buổi học đầu tiên'],auto:'Buổi học đầu tiên.',why:'Thêm dấu chấm cuối câu'},
+{a:[paras[0]]},
+{a:['“Lại là em à?” Người thầy dừng bước,','giọng nửa trách nửa cười.'],auto:'“Lại là em à?” Người thầy dừng bước, giọng nửa trách nửa cười.',why:'Nối dòng bị ngắt giữa câu'},
+{a:[paras[2]]},
+{a:['...'],auto:'',why:'Bỏ dòng chỉ có dấu chấm'},
+{a:['Cậu th* d*c, tay vẫn nắm chặt mảnh đồng.'],auto:'Cậu thở dốc, tay vẫn nắm chặt mảnh đồng.',why:'Khôi phục từ bị che'},
+{a:[paras[3]]},{a:[paras[4]]},
+{a:['Người thầy thở dài:','“Vậy thì bắt đầu thôi.”'],auto:'Người thầy thở dài: “Vậy thì bắt đầu thôi.”',why:'Nối câu sau dấu hai chấm'},
+{a:['Thầy đưa cho cậu thanh kiếm số 3, loại A+.'],mine:'Thầy đưa cho cậu thanh kiếm số ba, loại A cộng.'},
+{a:['Truyện được đăng tại trang nguồn, vui lòng không sao chép.'],auto:'',why:'Cắt dòng rác'},
+{a:['***']},
+{a:['Chiều hôm ấy, sân tập vắng lặng. Chỉ còn tiếng lá khô lăn trên nền đá.']},
+{a:['Gió đổi chiều, trời sắp mưa lớn.'],mine:'Gió đổi chiều. Trời sắp mưa.',conf:true},
+{a:['Cậu siết chặt chuôi kiếm và bước lên bậc thềm đầu tiên.']},
+{a:['Cánh cổng gỗ khép lại sau lưng cậu.']}].map(x=>{const auto=x.auto??x.a.join(' ');return{...x,auto,cur:x.mine??auto}});
+let ps=seed(),saved=JSON.stringify(ps);
+const esc=t=>t.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),raw=p=>p.a.join(' '),dif=p=>p.a.length>1||raw(p)!==p.cur,hand=p=>p.cur!==p.auto,dirty=()=>JSON.stringify(ps)!==saved;
+const marks=(x,y)=>{const a=x.split(' '),b=y.split(' '),t=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0));
+  for(let i=a.length;i--;)for(let j=b.length;j--;)t[i][j]=a[i]===b[j]?t[i+1][j+1]+1:Math.max(t[i+1][j],t[i][j+1]);
+  const A=new Set,B=new Set;let i=0,j=0;while(i<a.length||j<b.length){if(i<a.length&&j<b.length&&a[i]===b[j]){i++;j++}else if(j>=b.length||i<a.length&&t[i+1][j]>=t[i][j+1])A.add(i++);else B.add(j++)}
+  const h=(w,S)=>w.map((q,k)=>S.has(k)&&q?`<mark>${esc(q)}</mark>`:esc(q));return[h(a,A),h(b,B)]};
+const cells=p=>{const [A,B]=marks(raw(p),p.cur);let k=0;return[p.a.map(l=>{const n=l.split(' ').length,o=A.slice(k,k+n).join(' ');k+=n;return`<p>${o}</p>`}).join(''),p.cur?B.join(' '):'']};
+const count=()=>`${ps.filter(p=>dif(p)&&!hand(p)).length} chỗ tự chuẩn hoá · ${ps.filter(hand).length} chỗ sửa tay`;
+const cls=(p,i)=>['p',dif(p)&&'dif',hand(p)&&'hand',!p.cur&&'cut',i===st.at&&'at'].filter(Boolean).join(' ');
+const why=p=>hand(p)?(p.conf?'Cần chọn: văn bản gốc đã đổi':'Sửa tay'):p.why||'';
+function refresh(i,cell=true){const e=$(`#cmp [data-p="${i}"]`),p=ps[i],[A,B]=cells(p);e.className=cls(p,i);e.querySelector('.a').innerHTML=A;if(cell)e.querySelector('.ed').innerHTML=B;e.querySelector('.wt').textContent=why(p);$('#cnt').textContent=st.mode==='old'?`${ps.filter(dif).length} chỗ khác nhau, ${ps.filter(hand).length} chỗ sửa tay`:count();$('#cmp [data-a=save]').disabled=!dirty()}
+function drawCmp(){
+  const el=$('#cmp'),old=st.mode==='old';el.hidden=!st.cmp;if(!st.cmp)return;
+  const top=$('.cl')?.scrollTop||0,step='<button class="sm" data-a="df" data-n="-1">↑ Chỗ trước</button><button class="sm" data-a="df" data-n="1">↓ Chỗ sau</button>';
+  let body='',same=0;const flush=()=>{if(same)body+=`<div class="fold">${same} đoạn giống nhau</div>`;same=0};
+  ps.forEach((p,i)=>{if(!old&&st.only&&!dif(p)&&!hand(p)){same++;return}flush();const [A,B]=cells(p);
+    body+=`<div class="${cls(p,i)}" data-p="${i}"><span class="no">${i+1}</span><div class="a x">${A}</div><div class="b"><div class="ed x" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="Bản gửi TTS, đoạn ${i+1}">${B}</div><div class="why"><span class="wt">${why(p)}</span><button class="sm undo" data-a="undo" data-n="${i}">Về bản tự động</button></div>${!old&&p.conf?`<div class="cf">Bản mới từ văn bản gốc: “${esc(p.auto)}”<div class="row"><button class="sm" data-a="keep" data-n="${i}">Giữ bản sửa tay</button><button class="sm" data-a="undo" data-n="${i}">Dùng bản mới</button></div></div>`:''}</div></div>`});flush();
+  const list=`<div class="cl"><div class="p h"><span></span><span>Văn bản gốc</span><span class="b">Bản gửi TTS</span></div>${body}</div>`,cnt='<span class="mut" id="cnt" role="status"></span>';
+  const drop=`<button class="sm" data-a="drop">Bỏ hết sửa tay</button>`,end=`<button class="gh" data-a="cancel">Huỷ</button><button class="pri" data-a="save">Lưu</button>`;
+  el.innerHTML=old?`<h1>So sánh và sửa bản đọc, chương ${st.ch}</h1><div class="row">${step}${cnt}<span class="grow"></span><span class="mut">Số dòng màu vàng là dòng sửa tay. Ở bản gửi TTS, mỗi dòng là một đoạn.</span></div>${list}${ps.map((p,i)=>p.conf?`<div class="cf row"><span class="grow">Văn bản gốc đã đổi ở đoạn bạn sửa tay, đang giữ bản sửa tay. Bản mới: “${esc(p.auto)}”</span><button class="sm" data-a="keep" data-n="${i}">Giữ bản sửa tay</button><button class="sm" data-a="undo" data-n="${i}">Dùng bản mới</button></div>`:'').join('')}<div class="row" style="padding-top:14px">${drop}<span class="grow"></span>${end}</div>`
+  :`<div class="ct row">${burger()}<button class="gh" data-a="cancel" aria-label="Quay lại chương">←</button><h1>Chương ${st.ch}: ${chs[st.ch-1].t}</h1><span class="grow"></span>${end}</div><div class="ct row">${step}<button class="sm tg" data-a="only" aria-pressed="${st.only}">Chỉ hiện chỗ khác</button>${cnt}<span class="grow"></span>${drop}</div>${list}`;
+  $('.cl').scrollTop=top;refresh(ps.findIndex(dif));
+}
+const cmpEl=$('#cmp'),idx=e=>+e.target.closest('[data-p]').dataset.p;
+cmpEl.addEventListener('input',e=>{const i=idx(e);ps[i].cur=e.target.textContent.replace(/\s+/g,' ').trim();refresh(i,false)});
+cmpEl.addEventListener('focusout',e=>{if(e.target.matches('.ed'))refresh(idx(e))});
+cmpEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.ed'))e.preventDefault()});
+const close=()=>{st.last=st.ch;st.ch=0};
+app.onclick=e=>{
+  if(e.target.id==='shade'){st.pop=false;return draw()}
+  const b=e.target.closest('[data-a]');st.note='';
+  if(!b){if(e.target.closest('button')){st.note='Nút này không hoạt động trong demo.';layout()}return}
+  const a=b.dataset.a;
+  if(a==='menu')st.small?st.pop=!st.pop:st.hide=!st.hide;
+  if(a==='nav'){if(b.dataset.i==='0'){st.view='lib';st.ch=0;st.pop=false}else st.note='Demo chỉ có Thư viện và trang truyện.'}
+  if(a==='lib'){st.view='lib';st.ch=0}
+  if(a==='story')st.view='story';
+  if(a==='filter')st.filter=b.dataset.v;
+  if(a==='ch')st.ch=+b.dataset.n;
+  if(a==='step')st.ch+=+b.dataset.n;
+  if(a==='close')close();
+  if(a==='cmp')st.cmp='1';
+  if(a==='only')st.only=!st.only;
+  if(a==='undo'){const p=ps[+b.dataset.n];p.cur=p.auto;p.conf=false}
+  if(a==='keep')ps[+b.dataset.n].conf=false;
+  if(a==='drop')ps.forEach(p=>{p.cur=p.auto;p.conf=false});
+  if(a==='save'){saved=JSON.stringify(ps);st.cmp='';st.note='Đã lưu bản đọc (chỉ trong demo).'}
+  if(a==='cancel'){ps=JSON.parse(saved);st.cmp=''}
+  if(a==='nav'&&!b.dataset.i.localeCompare('0'))st.cmp='';
+  if(a==='df'){const d=ps.map((p,i)=>dif(p)?i:-1).filter(i=>i>=0),n=+b.dataset.n;st.at=n>0?d.find(i=>i>st.at)??d[0]:d.findLast(i=>i<st.at)??d.at(-1)}
+  draw();
+  if(a==='df')$('#cmp .at')?.scrollIntoView({block:'center'});
+};
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(st.pop)st.pop=false;else if(st.cmp)st.cmp='';else if(st.ch)close();else return;draw()}});
+const ro=new ResizeObserver(()=>st.size==='fit'?draw():layout());draw();ro.observe($('#stage'));
+}</script></body></html>
