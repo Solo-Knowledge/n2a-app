@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { BUILTIN_MASKS, BUILTIN_RULES_VERSION } from "../text/builtin-rules";
 import { cleanText } from "../text/paragraphs";
-import { applyRules, cutSuffix, findIssues, type IssueKind, type RuleKind, type RuleSet, type TextIssue, type TextRule } from "../text/rules";
+import { DEFAULT_READING, applyRules, cutSuffix, findIssues, type IssueKind, type RuleKind, type RuleSet, type TextIssue, type TextRule } from "../text/rules";
 import { autoSpeech, mergeSpeech } from "../text/speech";
 import { sourceById } from "../sources/index";
 import { readCustomProvider } from "../providers/config";
@@ -40,9 +40,11 @@ export function effectiveRules(lib: Library, story: Row): RuleSet {
   return {
     builtinCuts: CUT_SOURCES.has(source) && !off.has("cat"),
     builtinMasks: !off.has("che"),
+    global: [],
     source: pick("nguon"),
     story: pick("truyen"),
     provider: pick("provider"),
+    reading: DEFAULT_READING,
     ignored: rows.filter((r) => r.scope === "truyen" && r.kind === "bo-qua").map((r) => r.pattern as string),
   };
 }
