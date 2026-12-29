@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
 import { matchLines } from "./lcs";
+import { normalizeForSpeech } from "./normalize";
+import { cleanText, splitParagraphs } from "./paragraphs";
+import { NO_RULES } from "./rules";
 import { autoSpeech, countHandEdits, joinSpeech, mergeSpeech, speechLines, speechParagraphs } from "./speech";
 
 const L = (s: string) => s.split(" ");
@@ -78,4 +81,14 @@ test("random merges: without overlap nothing is lost, and merging with an unchan
 test("countHandEdits counts places, not lines", () => {
   expect(countHandEdits(L("a b c d"), L("a b c d"))).toBe(0);
   expect(countHandEdits(L("a b c d"), L("a B1 B2 c"))).toBe(2);
+});
+
+test("rules run before the automatic reading; a line that was only a watermark leaves no trace", () => {
+  const raw = "Đoạn giả số 1\n\n…. Nguồn: http://truyenfull.vn\n\nTiếng th* d*c";
+  expect(autoSpeech(raw, { ...NO_RULES, builtinCuts: true, builtinMasks: true })).toEqual(["Đoạn giả số 1.", "Tiếng thở dốc."]);
+});
+test("reading lines give the same paragraphs as the plain pipeline", () => {
+  const raw = "Tiêu đề\n\nHắn nói:\n“Đi.”\n...\nChương 2: Tên\n————\nHết";
+  const plain = normalizeForSpeech(splitParagraphs(cleanText(raw)));
+  expect(speechParagraphs(autoSpeech(raw)).map((p) => p.kind)).toEqual(plain.map((p) => p.kind));
 });

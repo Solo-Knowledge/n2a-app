@@ -43,6 +43,11 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
 | `src/core/text/normalize.ts` | Chuẩn hoá đoạn trước khi gửi đọc: bỏ dòng chỉ có dấu chấm, nối dòng kết thúc bằng `:` với đoạn sau |
 | `src/core/text/speech.ts` | Bản gửi TTS: bản tự động, gộp với phần sửa tay ([spec](superpowers/specs/2026-12-28-ban-doc-tts-design.md)); renderer dùng chung |
+| `src/core/text/rules.ts` | Quy tắc làm sạch (cắt, chữ che, thay), `applyRules`, `findIssues`; thuần, renderer dùng chung ([spec](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md)) |
+| `src/core/text/builtin-rules.ts` | Bảng có sẵn (watermark, cụm chữ che) và `BUILTIN_RULES_VERSION` |
+| `src/core/library/text-rules.ts` | Bộ quy tắc hiệu lực của truyện, quét chương (`scan_key`, `rules_hash`, `text_issues`), API danh sách duyệt và quản lý quy tắc |
+| `src/renderer/src/CleanDialog.tsx` | Hộp "Làm sạch": tab "Cần xem" và tab "Quy tắc" |
+| `scripts/e2e/lib/truyenhh-server.mjs` | Server giả truyenhh.com dùng chung cho các flow e2e (`chapterHtml` sửa trang chương) |
 | `src/core/text/chunker.ts` | Cắt và gộp đoạn thành chunk (đếm theo code point) |
 | `src/core/providers/base.ts` | Hợp đồng `TTSProvider`, kiểu dữ liệu, lỗi, registry |
 | `src/core/providers/index.ts` | Đăng ký các provider có sẵn; `getProvider`, `providerNames` |

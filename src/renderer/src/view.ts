@@ -1,4 +1,5 @@
 import type { UpdateStatus } from "../../shared/ipc";
+import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core/text/rules";
 import type { StoryChapter } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
@@ -608,4 +609,28 @@ export function assetHint(chosen: number[], assets: { id: number; state: string 
   if (states.some((s) => s === "loi")) return "Có tài nguyên bị lỗi. Bỏ nó khỏi danh sách hoặc thử lại trong tab Tài nguyên.";
   if (states.some((s) => s !== "san-sang")) return "Đang chờ tài nguyên chuẩn hoá xong.";
   return null;
+}
+
+// ---- "Làm sạch" dialog ----
+export type FixScope = "here" | "truyen" | "nguon";
+
+/** What "Sửa"/"Cắt" sends: a hand edit at one place, or a rule for the story or the whole source. */
+export function fixRequest(
+  g: { kind: IssueKind; phrase: string },
+  value: string,
+  scope: FixScope,
+): { here: true; replacement: string } | { here: false; scope: "truyen" | "nguon"; kind: RuleKind; pattern: string; replacement: string } {
+  const v = value.trim();
+  if (g.kind === "rac") return scope === "here" ? { here: true, replacement: "" } : { here: false, scope, kind: "cat", pattern: cutPattern(v), replacement: "" };
+  if (scope === "here") return { here: true, replacement: v };
+  // A masked word typed back in full is a "che" rule (the true phrase); anything else replaces the phrase as it stands.
+  if (g.kind === "che" && fitsExact(g.phrase, v)) return { here: false, scope, kind: "che", pattern: v, replacement: "" };
+  return { here: false, scope, kind: "thay", pattern: g.phrase, replacement: v };
+}
+
+/** "3 chỗ · chương 12, 31": how many places, and the first chapters (at most 5, each once). */
+export function placesLabel(count: number, positions: number[]): string {
+  const uniq = [...new Set(positions)];
+  const shown = uniq.slice(0, 5).join(", ");
+  return `${count} chỗ · chương ${shown}${uniq.length > 5 ? "…" : ""}`;
 }

@@ -192,6 +192,33 @@ export const MIGRATIONS: string[] = [
     text TEXT NOT NULL
   );
   `,
+  // Step 5 (13 -> 14): cleaning rules at three levels, the issues found in each chapter's reading, and what each chapter's
+  // text was scanned with (spec 2026-12-29-lam-sach-van-ban). rules_hash NULL = the rules change nothing in that chapter.
+  `
+  CREATE TABLE text_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    scope_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    replacement TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    UNIQUE (scope, scope_key, kind, pattern)
+  );
+  CREATE TABLE text_issues (
+    chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+    line INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    phrase TEXT NOT NULL,
+    key TEXT NOT NULL,
+    snippet TEXT NOT NULL,
+    suggestions TEXT NOT NULL
+  );
+  CREATE INDEX text_issues_chapter ON text_issues(chapter_id);
+  ALTER TABLE stories ADD COLUMN rules_off TEXT NOT NULL DEFAULT '';
+  ALTER TABLE chapters ADD COLUMN rules_hash TEXT;
+  ALTER TABLE chapters ADD COLUMN scan_key TEXT;
+  `,
 ];
 
 export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;

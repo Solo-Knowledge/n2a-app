@@ -69,6 +69,8 @@ Văn bản chương phải đọc được và là tiếng Việt UTF-8. Nếu k
 - Chuẩn hoá dấu tiếng Việt, để cùng một chữ luôn được mã hoá giống nhau.
 - Xoá ký tự ẩn và rác, gộp các khoảng trắng thừa.
 
+Sau đó áp **quy tắc làm sạch** theo thứ tự: cắt câu watermark đã biết (và các câu người dùng thêm), sửa chữ bị che (ví dụ "th* d*c" thành "thở dốc"), rồi thay từ theo quy tắc của nguồn, của truyện, của giọng đọc (cấp truyện thắng cấp nguồn khi cùng một cụm). Quét nền ghi những chỗ còn nghi (chữ che chưa đoán chắc, chữ có thể hỏng, câu giống watermark) để người dùng duyệt trong hộp "Làm sạch". Chỉ bản gửi đi đọc bị đổi, file văn bản gốc không bao giờ bị sửa. Chương nào quy tắc làm đổi chữ thì audio cũ thành "lệch" (đọc từ bản khác); chương quy tắc không đổi chữ nào giữ nguyên audio. Spec: [làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md).
+
 ### Bước 4. Nhận diện cấu trúc truyện
 Văn bản được chia thành các đoạn. Mỗi đoạn được xếp vào một trong ba loại:
 

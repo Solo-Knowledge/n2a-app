@@ -10,6 +10,7 @@ import { getProvider } from "../providers/index";
 import { Busy } from "./errors";
 import { chapterFileName } from "./naming";
 import { contentHash, type Library } from "./library";
+import { isScanned, MAX_ATTEMPTS, scanChapter } from "./text-rules";
 import type { Row } from "./store";
 import { endVideoJobStoryDeleted, runVideoJob } from "./video";
 
@@ -219,13 +220,21 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
 
   async function runChapter(jobId: number, itemId: number, chapterId: number): Promise<"done" | "failed" | Stop | "skipped"> {
     // Everything the chapter needs is read now, not when the job was created (spec 3.6).
-    const snap = db.tx(() => {
-      const ch = db.get("SELECT * FROM chapters WHERE id = ?", chapterId);
-      if (!ch) return undefined;
-      const story = db.get("SELECT * FROM stories WHERE id = ?", ch.story_id)!;
-      db.run("UPDATE job_items SET status = 'dang-lam', progress_done = 0, progress_total = 0, error = NULL WHERE id = ?", itemId);
-      return { ch, story, eff: lib.effective(story, lib.settingsRow()), speech: lib.speechReader(chapterId) };
-    });
+    const take = () =>
+      db.tx(() => {
+        const ch = db.get("SELECT * FROM chapters WHERE id = ?", chapterId);
+        if (!ch) return undefined;
+        const story = db.get("SELECT * FROM stories WHERE id = ?", ch.story_id)!;
+        db.run("UPDATE job_items SET status = 'dang-lam', progress_done = 0, progress_total = 0, error = NULL WHERE id = ?", itemId);
+        const scanned = ch.fetch_state !== null || isScanned(lib, ch, story);
+        return { ch, story, eff: lib.effective(story, lib.settingsRow()), speech: lib.speechReader(chapterId), scanned };
+      });
+    // The rules must be applied to this very text before the audio is made; a failed scan shows up as a read error below.
+    let snap = take();
+    for (let k = 0; k < MAX_ATTEMPTS && snap && !snap.scanned; k++) {
+      await scanChapter(lib, chapterId).catch(() => {});
+      snap = take();
+    }
     if (!snap) {
       db.run("UPDATE job_items SET status = 'bo-qua', note = 'chương đã bị xoá' WHERE id = ?", itemId);
       return "skipped";

@@ -1,0 +1,322 @@
+// Cleaning rules, the chapter scan and the audio that matches the reading (spec 2026-12-29-lam-sach-van-ban).
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { FakeProvider } from "../providers/fake";
+import { openLibrary } from "./library";
+import { type Ctx, makeLibrary, makeV13Library, run, textFile } from "./test-helpers";
+import { addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, removeTextRule, scanChapter, scanStale, setRulesOff } from "./text-rules";
+
+const WM = "Đoạn giả số 1. Nguồn: http://truyenfull.vn";
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+let c: Ctx, slug: string;
+beforeEach(async () => {
+  c = await makeLibrary();
+  c.lib.setSettings({ autoJob: false });
+  slug = (await c.lib.addStory({ name: "Truyện" })).slug;
+});
+afterEach(() => c.cleanup());
+
+const add = async (body: string) => (await c.lib.addChapter(slug, { input: await textFile(c.dir, `t${Math.random()}.txt`, body) })).id;
+const rule = (scope: string, key: string, kind: string, pattern: string, replacement = "") =>
+  c.lib.db.run("INSERT INTO text_rules (scope, scope_key, kind, pattern, replacement, created_at) VALUES (?, ?, ?, ?, ?, 1)", scope, key, kind, pattern, replacement);
+const storyId = () => c.lib.storyRow(slug).id as string | number;
+const state = async (id: number) => c.lib.showChapter(id);
+const col = (id: number, name: string) => c.lib.db.get(`SELECT ${name} AS v FROM chapters WHERE id = ?`, id)!.v;
+async function sent(): Promise<string[]> {
+  const p = new FakeProvider();
+  const out: string[] = [];
+  const real = p.synthesize.bind(p);
+  p.synthesize = (text, ...rest) => (out.push(text), real(text, ...rest));
+  await run(c.lib, p);
+  return out;
+}
+const render = async (id: number) => {
+  c.lib.createJob({ story: slug, chapters: [id] });
+  return sent();
+};
+
+test("upgrade: a clean chapter keeps its audio, one with a watermark becomes outdated", async () => {
+  const root = join(c.dir, "old");
+  const txt = { clean: "Đoạn giả số 1. Trời đẹp.\n", dirty: `${WM}\n` };
+  await makeV13Library(root, (db) => {
+    const d = db.get("SELECT provider, voice, rate FROM settings WHERE id = 1")!;
+    db.run("INSERT INTO stories (slug, name, thumbnail_file, thumbnail_auto, sort_order, created_at) VALUES ('t', 'Truyện', 'thumbnail.png', 1, 1, 500)");
+    for (const [i, k] of (["clean", "dirty"] as const).entries()) {
+      db.run(
+        `INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, audio_file, audio_text_hash, audio_provider, audio_voice, audio_rate, audio_duration, audio_at)
+         VALUES (1, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, 1, 1)`,
+        i + 1, `Chương ${i + 1}`, sha(txt[k]), `0000${i + 1} - c`, sha(txt[k]), d.provider, d.voice, d.rate,
+      );
+    }
+  });
+  for (const [i, k] of (["clean", "dirty"] as const).entries()) {
+    await mkdir(join(root, "t", "text"), { recursive: true });
+    await writeFile(join(root, "t", "text", `${i + 1}.txt`), txt[k], "utf8");
+    await mkdir(join(root, "t", "out"), { recursive: true });
+    await writeFile(join(root, "t", "out", `0000${i + 1} - c.mp3`), "x");
+  }
+  const lib = openLibrary(root);
+  try {
+    expect(await scanStale(lib)).toBe(1);
+    expect(await lib.showChapter(1)).toMatchObject({ state: "co-audio" });
+    expect(await lib.showChapter(2)).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+    expect(await scanStale(lib)).toBe(0);
+  } finally {
+    lib.close();
+  }
+});
+
+test("what is read has no watermark, the text file keeps it, the audio is in step", async () => {
+  const raw = `Chương 1: Khởi đầu\n\n${WM}\n\nĐoạn giả số 2.\n`;
+  const id = await add(raw);
+  await scanChapter(c.lib, id);
+  const said = (await render(id)).join(" ");
+  expect(said).not.toContain("truyenfull");
+  expect(said).toContain("Đoạn giả số 1.");
+  expect(await readFile(c.lib.textPath(slug, id), "utf8")).toBe(raw);
+  expect(await state(id)).toMatchObject({ state: "co-audio" });
+  const srt = await readFile(join(c.lib.outDir(slug), `${(await state(id)).audioFile}.srt`), "utf8");
+  expect(srt).not.toContain("truyenfull");
+});
+
+test("a rule that matches one chapter outdates only that one; removing it makes the old audio fit again", async () => {
+  const a = await add("Đoạn giả số 1. Mời xem quảng cáo giả\n");
+  const b = await add("Đoạn giả số 2. Trời đẹp.\n");
+  await render(a);
+  await render(b);
+  const hash = col(a, "audio_text_hash");
+  rule("truyen", String(storyId()), "cat", "quảng cáo giả");
+  expect(await scanStale(c.lib)).toBe(1);
+  expect(await state(a)).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+  expect(await state(b)).toMatchObject({ state: "co-audio" });
+  c.lib.db.run("DELETE FROM text_rules");
+  expect(await scanStale(c.lib)).toBe(1);
+  expect(col(a, "rules_hash")).toBeNull();
+  expect(await state(a)).toMatchObject({ state: "co-audio" });
+  expect(col(a, "audio_text_hash")).toBe(hash);
+});
+
+test("webnovel.vn stories get no built-in cuts; stories from a file do", async () => {
+  const story = c.lib.storyRow(slug);
+  expect(effectiveRules(c.lib, story)).toMatchObject({ builtinCuts: true, builtinMasks: true });
+  c.lib.db.run("UPDATE stories SET source = 'webnovel-vn' WHERE id = ?", story.id);
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug))).toMatchObject({ builtinCuts: false, builtinMasks: true });
+  c.lib.db.run("UPDATE stories SET source = 'truyenhh-com' WHERE id = ?", story.id);
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug)).builtinCuts).toBe(true);
+});
+
+test("rules_off = 'cat' turns off the built-in and the source's own cuts, not the masks", async () => {
+  rule("nguon", FILE_SOURCE, "cat", "quảng cáo giả");
+  rule("nguon", FILE_SOURCE, "che", "thở dốc");
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug))).toMatchObject({ builtinCuts: true, builtinMasks: true, source: [{ kind: "cat" }, { kind: "che" }] });
+  c.lib.db.run("UPDATE stories SET rules_off = 'cat'");
+  const r = effectiveRules(c.lib, c.lib.storyRow(slug));
+  expect(r.builtinCuts).toBe(false);
+  expect(r.builtinMasks).toBe(true);
+  expect(r.source.map((x) => x.kind)).toEqual(["che"]);
+  const id = await add(`${WM}\n`);
+  await scanChapter(c.lib, id);
+  expect(col(id, "rules_hash")).toBeNull();
+});
+
+test("a provider rule applies only while the story uses that provider", async () => {
+  rule("provider", "c-aaaaaa", "thay", "Đoạn", "Bài");
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug)).provider).toEqual([]);
+  c.lib.db.run("UPDATE stories SET provider = 'c-aaaaaa', voice = 'v'");
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug)).provider).toEqual([{ kind: "thay", pattern: "Đoạn", replacement: "Bài" }]);
+});
+
+test("a rule added while the chapter is being read leaves the new audio outdated", async () => {
+  const id = await add("Đoạn giả số 1. Mời xem quảng cáo giả\n");
+  await scanChapter(c.lib, id);
+  c.lib.createJob({ story: slug, chapters: [id] });
+  const p = new FakeProvider();
+  const real = p.synthesize.bind(p);
+  let first = true;
+  p.synthesize = (text, ...rest) => {
+    if (first) (first = false, rule("truyen", String(storyId()), "cat", "quảng cáo giả"));
+    return real(text, ...rest);
+  };
+  await run(c.lib, p);
+  expect(await state(id)).toMatchObject({ state: "co-audio" });
+  await scanStale(c.lib);
+  expect(await state(id)).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+});
+
+test("a hand edit in the same paragraph survives adding and removing a rule", async () => {
+  const id = await add("Hắn nh*c nh*i mọi người. Trời đẹp.\n");
+  const save = async (speech: string) => c.lib.saveReading(id, { speech, token: (await c.lib.chapterReading(id)).token });
+  const mine = "Hắn nh*c nh*i mọi người. Nắng đẹp.";
+  await save(mine);
+  const read = async () => (await c.lib.chapterReading(id)).mine;
+  expect(await read()).toEqual([mine]);
+  rule("truyen", String(storyId()), "che", "nhắc nhở");
+  await scanStale(c.lib);
+  expect(await read()).toEqual([mine]);
+  expect((await render(id)).join(" ")).toContain("Nắng đẹp");
+  c.lib.db.run("DELETE FROM text_rules");
+  await scanStale(c.lib);
+  expect(await read()).toEqual([mine]);
+});
+
+test("issues come from the final reading: fixing it by hand empties the list", async () => {
+  const id = await add("Hắn kh* q*a mãi. Trời đẹp.\n");
+  await scanChapter(c.lib, id);
+  const issues = () => c.lib.db.all("SELECT kind, phrase FROM text_issues WHERE chapter_id = ?", id);
+  expect(issues()).toEqual([{ kind: "che", phrase: "kh* q*a" }]);
+  await c.lib.saveReading(id, { speech: "Hắn khá qua mãi. Trời đẹp.", token: (await c.lib.chapterReading(id)).token });
+  expect(issues()).toEqual([]);
+});
+
+test("a chapter whose file no longer matches text_hash is left alone, and still renders", async () => {
+  const id = await add("Đoạn giả số 1. Trời đẹp.\n");
+  await writeFile(c.lib.textPath(slug, id), "Đoạn giả khác hẳn.\n", "utf8");
+  expect(await scanChapter(c.lib, id)).toBe(false);
+  expect(col(id, "scan_key")).toBeNull();
+  expect((await render(id)).join(" ")).toContain("khác hẳn");
+});
+
+test("deleting a story deletes its rules and issues", async () => {
+  const id = await add("Hắn kh* q*a mãi.\n");
+  await scanChapter(c.lib, id);
+  rule("truyen", String(storyId()), "cat", "x");
+  rule("nguon", FILE_SOURCE, "cat", "y");
+  await c.lib.deleteStory(slug);
+  expect(c.lib.db.get("SELECT COUNT(*) AS n FROM text_issues")!.n).toBe(0);
+  expect(c.lib.db.all("SELECT scope FROM text_rules")).toEqual([{ scope: "nguon" }]);
+});
+
+test("scanStale stops at the signal and the next call goes on", async () => {
+  const ids = [await add("Đoạn giả số 1.\n"), await add("Đoạn giả số 2.\n"), await add("Đoạn giả số 3.\n")];
+  const ac = new AbortController();
+  ac.abort();
+  await scanStale(c.lib, { signal: ac.signal });
+  expect(ids.filter((i) => col(i, "scan_key") !== null)).toEqual([]);
+  await scanStale(c.lib);
+  expect(ids.every((i) => col(i, "scan_key") !== null)).toBe(true);
+});
+
+test("a chapter that is only not in NFC keeps rules_hash NULL", async () => {
+  const id = await add("Đoạn giả số 1. Trời đẹp.\n".normalize("NFD"));
+  await scanChapter(c.lib, id);
+  expect(col(id, "rules_hash")).toBeNull();
+});
+
+// ---- review operations ----
+const addRule = (kind: string, pattern: string, replacement = "", scope = "truyen") => addTextRule(c.lib, slug, { scope, kind, pattern, replacement } as any);
+const refuses = (f: () => unknown, msg?: string) => expect(f).toThrow(msg ? new RegExp(msg) : /./);
+
+test("cleanView joins the same hidden phrase from two chapters into one group", async () => {
+  const a = await add("Hắn nh*c nh*i mọi người.\n");
+  const b = await add("Đoạn giả. Nh*c nh*i hoài.\n");
+  await scanStale(c.lib);
+  const v = cleanView(c.lib, slug);
+  expect(v.groups).toHaveLength(1);
+  expect(v.groups[0]).toMatchObject({ kind: "che", key: "nh*c nh*i", count: 2 });
+  expect(v.groups[0]!.places.map((p) => [p.chapterId, p.position])).toEqual([[a, 1], [b, 2]]);
+  expect(c.lib.storyRow(slug).id).toBeDefined();
+  expect((await c.lib.showStory(slug)).textIssues).toBe(1);
+});
+
+test("staleAudio: content changes count, speed changes and chapters in a job do not", async () => {
+  const a = await add("Đoạn giả số 1. Mời xem quảng cáo giả\n");
+  const b = await add("Đoạn giả số 2. Trời đẹp.\n");
+  await render(a);
+  await render(b);
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([]);
+  await c.lib.setDefaults({ rate: 1.5 });
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([]);
+  addRule("cat", "quảng cáo giả");
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([a]);
+  c.lib.createJob({ story: slug, chapters: [a] });
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([]);
+});
+
+test("a source rule is stored under the source and outdates a chapter of another story of it", async () => {
+  const other = (await c.lib.addStory({ name: "Truyện khác" })).slug;
+  const id = (await c.lib.addChapter(other, { input: await textFile(c.dir, "o.txt", "Đoạn giả số 1. Mời xem quảng cáo giả\n") })).id;
+  for (const sl of [slug, other]) c.lib.db.run("UPDATE stories SET source = 'truyenhh-com', toc_done = 1 WHERE slug = ?", sl);
+  c.lib.createJob({ story: other, chapters: [id] });
+  await run(c.lib, new FakeProvider());
+  const { id: rid } = addRule("cat", "quảng cáo giả", "", "nguon");
+  expect(c.lib.db.get("SELECT scope_key FROM text_rules WHERE id = ?", rid)!.scope_key).toBe("truyenhh-com");
+  await scanStale(c.lib);
+  expect(await c.lib.showChapter(id)).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+});
+
+test("addTextRule refuses what the engine cannot use", () => {
+  refuses(() => addRule("cat", "   "), "trống");
+  addRule("thay", "foo", "bar");
+  refuses(() => addRule("thay", "  foo ", "baz"), "Quy tắc này đã có.");
+  refuses(() => addRule("cat", "x", "", "provider"));
+  refuses(() => addRule("bo-qua", "x", "", "nguon"));
+  refuses(() => addRule("che", "th* dốc"));
+  refuses(() => addRule("che", "123"));
+  refuses(() => addRule("thay", "a\nb", "c"));
+  refuses(() => addRule("thay", "a", "b\nc"));
+  refuses(() => addRule("thay", "a".repeat(201), "b"));
+  refuses(() => addRule("thay", "a", "b".repeat(201)));
+  expect(() => addRule("thay", "a".repeat(200), "b".repeat(200))).not.toThrow();
+});
+
+test("an empty replacement deletes the phrase and the chapter keeps text to read", async () => {
+  const id = await add("Đoạn giả số 1. Mời xem quảng cáo giả. Trời đẹp.\n");
+  addRule("thay", "quảng cáo giả", "");
+  await scanStale(c.lib);
+  const said = (await render(id)).join(" ");
+  expect(said).not.toContain("quảng cáo giả");
+  expect(said).toContain("Trời đẹp");
+});
+
+test("fixIssueHere changes that line only, makes a hand edit, and refuses a moved line", async () => {
+  const id = await add("Hắn kh* q*a mãi.\n\nHắn kh* q*a nữa.\n");
+  await scanStale(c.lib);
+  const place = cleanView(c.lib, slug).groups[0]!.places[0]!;
+  await fixIssueHere(c.lib, { chapterId: id, line: place.line, phrase: "kh* q*a", replacement: "khá qua" });
+  const r = await c.lib.chapterReading(id);
+  expect(r.edited).toBe(true);
+  expect(r.mine.join("\n")).toContain("Hắn khá qua mãi.");
+  expect(r.mine.join("\n")).toContain("Hắn kh* q*a nữa.");
+  const hash = col(id, "speech_hash");
+  await expect(fixIssueHere(c.lib, { chapterId: id, line: place.line, phrase: "kh* q*a", replacement: "x" })).rejects.toThrow("Chỗ này đã thay đổi, hãy xem lại danh sách.");
+  expect(col(id, "speech_hash")).toBe(hash);
+});
+
+test("a proposed watermark cut really removes the issue, even with glued lines", async () => {
+  const id = await add("Đoạn giả số 1\nĐọc nhanh tại www.abc.xyz\n\nĐoạn giả số 2. Đọc nhanh tại www.abc.xyz\n");
+  await scanStale(c.lib);
+  const groups = cleanView(c.lib, slug).groups.filter((g) => g.kind === "rac");
+  expect(groups.length).toBeGreaterThan(0);
+  for (const g of groups) addTextRule(c.lib, slug, { scope: "truyen", kind: "cat", pattern: g.phrase, replacement: "" });
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).groups.filter((g) => g.kind === "rac")).toEqual([]);
+  expect((await c.lib.chapterReading(id)).rules.story.length).toBeGreaterThan(0);
+});
+
+test("each place keeps its own phrase, so a fix on place 2 works with a different case", async () => {
+  await add("Hắn kh* q*a mãi.\n\nKH* Q*A nữa.\n");
+  await scanStale(c.lib);
+  const g = cleanView(c.lib, slug).groups[0]!;
+  expect(g.places.map((p) => p.phrase)).toEqual(["kh* q*a", "KH* Q*A"]);
+});
+
+test("bo-qua hides a group, and removing the rule brings it back after a scan", async () => {
+  await add("Hắn kh* q*a mãi.\n");
+  await scanStale(c.lib);
+  const { id } = addRule("bo-qua", "KH* Q*A");
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).groups).toEqual([]);
+  expect(cleanView(c.lib, slug).story.ignored).toEqual([{ id, key: "kh* q*a" }]);
+  removeTextRule(c.lib, id);
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).groups).toHaveLength(1);
+});
+
+test("setRulesOff is read back by cleanView and effectiveRules", () => {
+  setRulesOff(c.lib, slug, { cat: true, che: false });
+  expect(cleanView(c.lib, slug).story.off).toEqual({ cat: true, che: false });
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug)).builtinCuts).toBe(false);
+});

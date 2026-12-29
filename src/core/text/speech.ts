@@ -3,15 +3,16 @@
 import { matchLines } from "./lcs";
 import { normalizeForSpeech } from "./normalize";
 import { cleanText, endsSentence, type Paragraph, splitParagraphs } from "./paragraphs";
+import { applyRules, NO_RULES, type RuleSet } from "./rules";
 
 const ALNUM = /[\p{L}\p{N}]/u;
 const WORD = /[\p{L}\p{N}]+/gu;
 /** Below this share of common words, the new text is another text and the hand edit no longer belongs to it. */
 const SAME_TEXT = 0.5;
 
-/** The reading of a text nobody edited: one paragraph per line, every sentence closed. */
-export function autoSpeech(raw: string): string[] {
-  return normalizeForSpeech(splitParagraphs(cleanText(raw))).map((p) => (p.kind === "break" || endsSentence(p.text) ? p.text : `${p.text}.`));
+/** The reading of a text nobody edited, after the cleaning rules: one paragraph per line, every sentence closed. */
+export function autoSpeech(raw: string, rules: RuleSet = NO_RULES): string[] {
+  return normalizeForSpeech(splitParagraphs(applyRules(cleanText(raw), rules))).map((p) => (p.kind === "break" || endsSentence(p.text) ? p.text : `${p.text}.`));
 }
 
 /** The lines of a reading as typed; blank lines only space them out. */

@@ -24,6 +24,7 @@ import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
 import { cleanText, splitParagraphs } from "../text/paragraphs";
 import { autoSpeech, hasWords, mergeSpeech, speechLines } from "../text/speech";
+import { effectiveRules, isScanned, scanChapter } from "./text-rules";
 import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
 import { type JobFilter, jobGroup, type JobItemFilter, JOBS_PER_PAGE, jobScope } from "./job-page";
@@ -103,7 +104,12 @@ type ImageInfo = NonNullable<Awaited<ReturnType<typeof probeImage>>>;
 const sha256 = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 /** What the chapter's audio is made from: its text, plus the hand-edited reading when there is one. */
-export const contentHash = (ch: Row): string => (ch.speech_hash == null ? (ch.text_hash as string) : sha256(`${ch.text_hash}\0${ch.speech_hash}`));
+export const contentHash = (ch: Row): string =>
+  ch.rules_hash != null
+    ? sha256(`${ch.text_hash}\0${ch.speech_hash ?? ""}\0${ch.rules_hash}`)
+    : ch.speech_hash == null
+      ? (ch.text_hash as string)
+      : sha256(`${ch.text_hash}\0${ch.speech_hash}`);
 
 /** Drops a BOM and turns `\r\n` into `\n`; nothing else is touched (spec 3.5). */
 export function normalizeStoredText(text: string): string {
@@ -650,6 +656,7 @@ export class Library {
       checkError: (s.check_error ?? null) as string | null,
       checkWanted: !!s.check_wanted,
       newChapters: this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND is_new = 1", s.id)!.n as number,
+      textIssues: this.db.get("SELECT COUNT(*) AS n FROM (SELECT DISTINCT i.kind, i.key FROM text_issues i JOIN chapters c ON c.id = i.chapter_id WHERE c.story_id = ?)", s.id)!.n as number,
       removedCount: this.db.get("SELECT COUNT(*) AS n FROM source_removed WHERE story_id = ?", s.id)!.n as number,
       id: s.id as number,
       slug: s.slug as string,
@@ -826,6 +833,7 @@ export class Library {
       for (const id of ids) this.db.run("DELETE FROM job_items WHERE chapter_id = ?", id);
       // A job left with no chapters held only this story's: cancel and remove it.
       this.db.run("DELETE FROM jobs WHERE kind != 'video' AND id NOT IN (SELECT DISTINCT job_id FROM job_items) AND status IN ('cho','dang-chay','tam-dung')");
+      this.db.run("DELETE FROM text_rules WHERE scope = 'truyen' AND scope_key = ?", String(s.id));
       this.db.run("DELETE FROM stories WHERE id = ?", s.id);
     });
     const warnings: string[] = [];
@@ -1496,6 +1504,7 @@ export class Library {
     await this.writeText(story.slug, id, text);
     // A chapter that had no text (not downloaded, locked, failed) has text now.
     this.db.run("UPDATE chapters SET text_hash = ?, updated_at = ?, fetch_state = NULL, fetch_error = NULL WHERE id = ?", hash, this.now(), id);
+    await scanChapter(this, id).catch(() => {});
     return { id, action: "updated" as const, state: this.chapterStatus(this.chapterRow(id), story, this.settingsRow()).state };
   }
 
@@ -1508,7 +1517,12 @@ export class Library {
   /** For the worker: turns the chapter's text into the hand-edited reading; undefined = nothing was edited. */
   speechReader(id: number): ((raw: string) => string[]) | undefined {
     const s = this.speechRow(id);
-    return s && ((raw) => mergeSpeech(s.base, s.mine, autoSpeech(raw)).lines);
+    const ch = this.chapterRow(id);
+    const story = this.storyById(ch.story_id);
+    // The rules are read now, not when the closure runs: the reading stays the one the audio is marked with.
+    const rules = effectiveRules(this, story);
+    if (!s && ch.rules_hash == null && isScanned(this, ch, story)) return undefined;
+    return (raw) => (s ? mergeSpeech(s.base, s.mine, autoSpeech(raw, rules)).lines : autoSpeech(raw, rules));
   }
 
   /**
@@ -1518,10 +1532,15 @@ export class Library {
   async chapterReading(id: number) {
     const ch = this.chapterRow(id);
     if (ch.fetch_state !== null) throw new InputError("Chương chưa có nội dung.");
+    // Scan first so the token is the one the chapter keeps.
+    await scanChapter(this, id).catch(() => {});
+    const now = this.chapterRow(id);
+    const story = this.storyById(now.story_id);
+    const rules = effectiveRules(this, story);
     const s = this.speechRow(id);
-    const raw = normalizeStoredText(await readFile(this.textPath(this.storyById(ch.story_id).slug, id), "utf8"));
-    const auto = autoSpeech(raw);
-    return { id, title: ch.title as string, raw, base: s?.base ?? auto, mine: s?.mine ?? auto, edited: !!s, token: contentHash(ch) };
+    const raw = normalizeStoredText(await readFile(this.textPath(story.slug, id), "utf8"));
+    const auto = autoSpeech(raw, rules);
+    return { id, title: now.title as string, raw, base: s?.base ?? auto, mine: s?.mine ?? auto, edited: !!s, token: contentHash(now), rules };
   }
 
   /**
@@ -1537,7 +1556,7 @@ export class Library {
     const raw = p.raw === undefined ? normalizeStoredText(await readFile(path, "utf8")) : this.checkText(p.raw);
     const mine = speechLines(p.speech);
     if (!hasWords(mine)) throw new InputError("Bản gửi TTS không có chữ nào để đọc.");
-    const base = autoSpeech(raw).join("\n");
+    const base = autoSpeech(raw, effectiveRules(this, story)).join("\n");
     const text = mine.join("\n");
     const speechHash = text === base ? null : sha256(`${base}\0${text}`);
     const textHash = p.raw === undefined ? (ch.text_hash as string) : sha256(raw);
@@ -1561,6 +1580,7 @@ export class Library {
       if (tmp) this.db.run("UPDATE chapters SET text_hash = ? WHERE id = ? AND text_hash = ? AND speech_hash IS ?", ch.text_hash, id, textHash, speechHash);
       throw e;
     }
+    await scanChapter(this, id).catch(() => {});
     return { id, edited: speechHash !== null, state: this.chapterStatus(this.chapterRow(id), story, this.settingsRow()).state };
   }
 

@@ -5,6 +5,7 @@ import { goToNextChunk, goToPreviousChunk, MergeView } from "@codemirror/merge";
 import { type Extension, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, gutter, GutterMarker, keymap, lineNumbers } from "@codemirror/view";
 import { autoSpeech, countHandEdits, joinSpeech, mergeSpeech, type SpeechConflict, speechLines } from "../../core/text/speech";
+import type { RuleSet } from "../../core/text/rules";
 import { type LineBlock, lineDiff, rightNumbers } from "./line-diff";
 
 export type SpeechStatus = { differences: number; edits: number; conflicts: SpeechConflict[]; dirty: boolean };
@@ -65,7 +66,7 @@ function indexOfLines(lines: string[], part: string[]): number {
   return -1;
 }
 
-export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: string[]; mine: string[] }, onStatus: (s: SpeechStatus) => void): SpeechMerge {
+export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: string[]; mine: string[]; rules: RuleSet }, onStatus: (s: SpeechStatus) => void): SpeechMerge {
   // The renderer's CSP refuses the <style> elements CodeMirror adds to a page; in a shadow root it uses adopted sheets.
   const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   const sheet = new CSSStyleSheet();
@@ -73,7 +74,7 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
   root.adoptedStyleSheets = [sheet];
 
   const spaced = /\n[ \t]*\n/.test(start.raw);
-  let base = autoSpeech(start.raw);
+  let base = autoSpeech(start.raw, start.rules);
   const first = mergeSpeech(start.base, start.mine, base);
   let conflicts = first.conflicts;
   let resolved = false;
@@ -111,7 +112,7 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
     clearTimeout(timer);
     timer = undefined;
     if (!view) return;
-    const fresh = autoSpeech(view.a.state.doc.toString());
+    const fresh = autoSpeech(view.a.state.doc.toString(), start.rules);
     const mine = mineNow();
     if (!same(fresh, base)) {
       const r = mergeSpeech(base, mine, fresh);
