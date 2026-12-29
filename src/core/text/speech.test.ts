@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { matchLines } from "./lcs";
 import { normalizeForSpeech } from "./normalize";
 import { cleanText, splitParagraphs } from "./paragraphs";
-import { NO_RULES } from "./rules";
+import { DEFAULT_READING, NO_RULES, type ReadingOpts } from "./rules";
 import { autoSpeech, countHandEdits, joinSpeech, mergeSpeech, speechLines, speechParagraphs } from "./speech";
 
 const L = (s: string) => s.split(" ");
@@ -91,4 +91,16 @@ test("reading lines give the same paragraphs as the plain pipeline", () => {
   const raw = "Tiêu đề\n\nHắn nói:\n“Đi.”\n...\nChương 2: Tên\n————\nHết";
   const plain = normalizeForSpeech(splitParagraphs(cleanText(raw)));
   expect(speechParagraphs(autoSpeech(raw)).map((p) => p.kind)).toEqual(plain.map((p) => p.kind));
+});
+
+const RAW = "Tiêu đề\n\nHắn nói:\n“Đi.”\n...\nHậu viện\nrất rộng.";
+const read = (o: Partial<ReadingOpts>) => autoSpeech(RAW, { ...NO_RULES, reading: { ...DEFAULT_READING, ...o } });
+test("each reading switch turns off its own step only", () => {
+  expect(read({})).toEqual(["Tiêu đề.", "Hắn nói: “Đi.”", "Hậu viện rất rộng."]);
+  expect(read({ dots: false })).toEqual(["Tiêu đề.", "Hắn nói: “Đi.”", "...", "Hậu viện rất rộng."]);
+  expect(read({ colon: false })).toEqual(["Tiêu đề.", "Hắn nói:.", "“Đi.”", "Hậu viện rất rộng."]);
+  expect(read({ lines: false })).toEqual(["Tiêu đề.", "Hắn nói: “Đi.”", "Hậu viện.", "rất rộng."]);
+});
+test("a kept line of dots is read as a change of scene", () => {
+  expect(speechParagraphs(read({ dots: false })).map((p) => p.kind)).toEqual(["heading", "text", "break", "text"]);
 });

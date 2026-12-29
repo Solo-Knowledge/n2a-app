@@ -27,12 +27,12 @@ export function endsSentence(text: string): boolean {
   return SENTENCE_END.test(text);
 }
 
-function splitBlock(block: string): string[] {
+function splitBlock(block: string, joinLines: boolean): string[] {
   const paragraphs: string[] = [];
   for (const line of block.split("\n")) {
     if (!line) continue;
     const last = paragraphs.length - 1;
-    if (last >= 0 && !endsSentence(paragraphs[last]!) && LOWER_START.test(line)) {
+    if (joinLines && last >= 0 && !endsSentence(paragraphs[last]!) && LOWER_START.test(line)) {
       paragraphs[last] += " " + line;
     } else {
       paragraphs.push(line);
@@ -41,8 +41,9 @@ function splitBlock(block: string): string[] {
   return paragraphs;
 }
 
-export function splitParagraphs(cleaned: string): Paragraph[] {
-  const texts = cleaned.split(BLANK_LINES).flatMap(splitBlock);
+/** `joinLines` false keeps every line as its own paragraph (no gluing of a line that starts lowercase). */
+export function splitParagraphs(cleaned: string, joinLines = true): Paragraph[] {
+  const texts = cleaned.split(BLANK_LINES).flatMap((b) => splitBlock(b, joinLines));
   return texts.map((text, i) => {
     let kind: ParagraphKind;
     if (!ALNUM.test(text)) kind = "break";

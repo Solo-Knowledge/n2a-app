@@ -12,7 +12,8 @@ const SAME_TEXT = 0.5;
 
 /** The reading of a text nobody edited, after the cleaning rules: one paragraph per line, every sentence closed. */
 export function autoSpeech(raw: string, rules: RuleSet = NO_RULES): string[] {
-  return normalizeForSpeech(splitParagraphs(applyRules(cleanText(raw), rules))).map((p) => (p.kind === "break" || endsSentence(p.text) ? p.text : `${p.text}.`));
+  const { dots, colon, lines } = rules.reading;
+  return normalizeForSpeech(splitParagraphs(applyRules(cleanText(raw), rules), lines), { dots, colon }).map((p) => (p.kind === "break" || endsSentence(p.text) ? p.text : `${p.text}.`));
 }
 
 /** The lines of a reading as typed; blank lines only space them out. */
