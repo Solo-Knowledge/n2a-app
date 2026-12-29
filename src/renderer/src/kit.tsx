@@ -1,6 +1,7 @@
 // The pieces the redesigned screens share (spec 4.7). Look: the "kit" block of styles.css.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { MenuToggle } from "./menu";
 import { useLayer } from "./ui";
 import { type DotTone, pageButtons } from "./view";
 
@@ -10,6 +11,7 @@ export function PageHead({ title, sub, actions, children }: { title: ReactNode; 
   return (
     <header className="page-head">
       <div className="page-head-top">
+        <MenuToggle />
         <h1>{title}</h1>
         {actions && <div className="page-head-actions">{actions}</div>}
       </div>

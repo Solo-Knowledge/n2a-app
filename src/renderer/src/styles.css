@@ -66,7 +66,16 @@ input[type="checkbox"] { accent-color: var(--accent); padding: 0; width: 15px; h
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } * { transition: none !important; } }
 
 /* ---- khung ---- */
-.app { display: grid; grid-template-columns: 188px minmax(0, 1fr); height: 100vh; }
+.app { --menu: max(200px, 15vw); display: grid; grid-template-columns: var(--menu) minmax(0, 1fr); height: 100vh; }
+.app.menu-hidden, .app.menu-over { --menu: 0px; }
+.app > .content-col { grid-column: 2; }
+.app.menu-hidden > .sidebar { display: none; }
+.app.menu-over > .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: max(200px, 15vw); z-index: 12; box-shadow: 20px 0 40px rgb(0 0 0 / .5); }
+.sidebar:focus-visible { outline: none; }
+.menu-shade { position: fixed; inset: 0; z-index: 11; background: rgb(5 5 15 / .6); }
+.logo .menu-hide { margin-left: auto; width: 28px; height: 28px; padding: 0; }
+.menu-toggle { position: relative; flex: none; }
+.menu-toggle .dot { position: absolute; top: 4px; right: 4px; margin: 0; }
 .sidebar { display: flex; flex-direction: column; gap: 16px; padding: 16px 12px; background: var(--side); border-right: 1px solid var(--line); min-height: 0; }
 .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--strong); padding: 0 4px; }
 .logo-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; }
@@ -84,7 +93,10 @@ button.queue-text:hover { text-decoration: none; }
 .dot.run { background: var(--ok); } .dot.warn { background: var(--warn); }
 .content-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .content { flex: 1; overflow: auto; min-width: 0; min-height: 0; }
-main { padding: 16px 20px; max-width: 1100px; margin: 0 auto; }
+main { padding: 16px 20px; }
+main.setup { max-width: 1100px; margin: 0 auto; }
+.page-head-sub, main > p { max-width: 720px; }
+main input:not([type]), main input[type="text"], main input[type="search"], main input[type="url"] { max-width: 720px; }
 main.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 12px; }
 .toolbar { display: flex; gap: 8px; align-items: center; margin: 8px 0 16px; flex-wrap: wrap; }
 .thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--line); }

@@ -647,3 +647,11 @@ export function parseSeconds(text: string): number | null {
 export function secondsText(ms: number): string {
   return String(ms / 1000).replace(".", ",");
 }
+
+export type MenuMode = "docked" | "hidden" | "over";
+
+/** How the side menu shows: the user's own choice only counts while the window is wide; a narrow window hides it unless it was popped open. */
+export function menuMode(p: { narrow: boolean; userHidden: boolean; popped: boolean }): MenuMode {
+  if (p.narrow) return p.popped ? "over" : "hidden";
+  return p.userHidden ? "hidden" : "docked";
+}

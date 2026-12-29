@@ -4,6 +4,7 @@ import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
 import { CleanDialog } from "./CleanDialog";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
+import { MenuToggle } from "./menu";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
 import { VideoDialog } from "./VideoDialog";
@@ -275,7 +276,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   };
 
   // A failed reload keeps what is on screen (the drawer may hold unsaved text): the error goes above it.
-  if (!s) return error ? <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main> : <main />;
+  if (!s) return error ? <main><MenuToggle /><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main> : <main><MenuToggle /></main>;
   const locked = editLockedWhileToc(s);
   const lockNote = locked ? "Đang tải mục lục" : undefined;
   const sourceName = s.source ? (sources?.find((x) => x.id === s.source)?.name ?? s.source) : null;
@@ -330,6 +331,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
         <div className="story-head-thumb"><Thumb slug={s.slug} rev={s.thumbnailRev} /></div>
         <div className="story-head-body">
           <div className="story-head-title">
+            <MenuToggle />
             <button className="icon ghost" onClick={() => leave(back)} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
             <h1>{s.name}</h1>
           </div>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
-import { fixRequest, parseSeconds, placesLabel, secondsText } from "./view";
+import { fixRequest, menuMode, parseSeconds, placesLabel, secondsText } from "./view";
 import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
@@ -609,4 +609,12 @@ describe("pause seconds", () => {
     ["", null], ["99", null], ["0,05", null], ["-1", null], ["1,2,3", null], ["abc", null],
   ])("parseSeconds(%j)", (t, ms) => expect(parseSeconds(t)).toBe(ms));
   test.each([[450, "0,45"], [1200, "1,2"], [1000, "1"]])("secondsText(%i)", (ms, t) => expect(secondsText(ms)).toBe(t));
+});
+
+test("menuMode: all eight combinations", () => {
+  for (const userHidden of [false, true])
+    for (const popped of [false, true]) {
+      expect(menuMode({ narrow: false, userHidden, popped })).toBe(userHidden ? "hidden" : "docked");
+      expect(menuMode({ narrow: true, userHidden, popped })).toBe(popped ? "over" : "hidden");
+    }
 });

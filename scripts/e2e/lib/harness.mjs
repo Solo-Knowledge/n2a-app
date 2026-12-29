@@ -31,7 +31,14 @@ export async function start({ withChapter = true } = {}) {
   const close = async () => { await app.close().catch(() => {}); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
   return Object.assign(h, { dir, cfg, lib, env, tools, app, page, db, stubOpen, stubSave, chap, close, relaunch, existsSync });
 }
-export const nav = (page, name) => page.getByRole("navigation", { name: "Điều hướng" }).getByRole("button", { name: new RegExp(`^${name}`) }).click();
+// A hidden menu (narrow window or the user's choice) is shown first with "Hiện menu".
+export async function nav(page, name) {
+  const item = page.getByRole("navigation", { name: "Điều hướng" }).getByRole("button", { name: new RegExp(`^${name}`) });
+  const show = page.getByRole("button", { name: /^Hiện menu/ });
+  await item.or(show).first().waitFor();
+  if (!(await item.isVisible())) await show.click();
+  await item.click();
+}
 export const ok = (c, m) => { if (!c) throw new Error(m); console.log("ok  ", m); };
 export async function run(name, body) {
   let h; const t0 = Date.now();
