@@ -1,6 +1,6 @@
 # Cấu hình chung cho normalize: kế thừa và ghi đè
 
-> 2026-12-29. Chờ duyệt.
+> 2026-12-29. Người dùng đã duyệt.
 > Nối tiếp [Bản gửi TTS](2026-12-28-ban-doc-tts-design.md) và [Làm sạch văn bản](2026-12-29-lam-sach-van-ban-design.md). Chỗ nào khác hai bản đó thì theo bản này.
 
 ## Vì sao
