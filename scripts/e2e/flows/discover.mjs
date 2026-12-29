@@ -96,6 +96,18 @@ const flow = async (h) => {
   await page.keyboard.press("Escape");
   await drawer.waitFor({ state: "detached" });
   ok(true, "bấm thẻ mở ngăn chi tiết có 'Mở truyện', Esc đóng");
+  // the detail drawer is as wide as the reader drawer: 40% of what the menu leaves (1920 -> 653)
+  await page.setViewportSize({ width: 1920, height: 900 });
+  if ((await page.evaluate(() => innerWidth)) === 1920) {
+    await page.waitForTimeout(150);
+    await saved.click();
+    await drawer.waitFor();
+    await page.waitForTimeout(250);
+    const wd = await drawer.evaluate((d) => d.getBoundingClientRect().width);
+    ok(Math.abs(wd - 653) <= 1, `1920: ngăn chi tiết ở Discover rộng ${wd} (cần 653)`);
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "detached" });
+  } else console.log("skip 1920: màn hình ảo nhỏ hơn 1920");
   const chip = page.getByRole("button", { name: "webnovel.vn", exact: true });
   await chip.click();
   await page.locator(".discover-card").first().waitFor({ state: "detached" });

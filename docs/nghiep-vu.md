@@ -105,6 +105,8 @@ Trước khi gửi đọc, các đoạn được chuẩn hoá thêm (file truy�
 - Sửa văn bản gốc (hoặc nguồn có bản mới) thì phần đó được chuẩn hoá lại, chỗ sửa tay ở đoạn khác giữ nguyên.
 - Cùng một đoạn đổi ở cả hai bên thì giữ bản sửa tay và hỏi khi mở màn hình; nếu đoạn mới khác hẳn (dưới nửa số từ chung) thì dùng bản mới, để không bao giờ đọc nội dung cũ của một chương đã được thay.
 - Sửa bản đọc làm audio đã có bị "lệch" vì "nội dung". Bỏ hết sửa tay thì audio cũ lại khớp.
+- Mỗi dòng mà app đã đổi so với văn bản gốc có một chú thích lý do (cắt dòng rác, khôi phục từ bị che, thay từ theo quy tắc, bỏ dòng chỉ có dấu chấm, nối dòng, nối câu sau dấu hai chấm, thêm dấu chấm cuối câu); đoạn không được đọc có chú thích "Không đọc đoạn này". Dòng sửa tay chỉ có chú thích "Sửa tay" kèm nút "Về bản tự động" (đoạn xoá tay thì nút "Lấy lại"); cả hai nút nằm trong lịch sử hoàn tác của cột phải. Chú thích chỉ để xem, không bao giờ nằm trong văn bản được lưu.
+- Đoạn đổi ở cả hai bên hiện thành khung "chọn" ngay dưới đoạn đó, với hai nút "Giữ bản sửa tay" và "Dùng bản mới"; thanh trạng thái ghi `N tự chuẩn hoá · M sửa tay · K chỗ cần chọn`. "Chỉ hiện chỗ khác" gập các dòng giống nhau ở cả hai cột.
 
 ### Bước 5. Chia thành các lượt gửi đi đọc
 Dịch vụ đọc chỉ nhận tối đa khoảng 1000 ký tự mỗi lần, nên văn bản được chia thành các **lượt gửi**:

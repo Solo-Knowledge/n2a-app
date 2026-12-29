@@ -4,6 +4,7 @@ import { api } from "./api";
 import { AssetsScreen } from "./AssetsScreen";
 import { DiscoverScreen } from "./DiscoverScreen";
 import { JobsScreen } from "./JobsScreen";
+import { MenuProvider } from "./menu";
 import { LibraryScreen } from "./LibraryScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { Setup } from "./Setup";
@@ -65,7 +66,7 @@ function Shell() {
   const tab = screen.name === "story" ? "library" : screen.name;
   const openJob = (job: number) => setScreen({ name: "jobs", job });
   return (
-    <div className="app">
+    <MenuProvider>
       <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : t === "assets" ? { name: "assets" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
       <div className="content-col">
         <UpdateBanner />
@@ -88,6 +89,6 @@ function Shell() {
           {screen.name === "settings" && <SettingsScreen section={screen.section} state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
         </div>
       </div>
-    </div>
+    </MenuProvider>
   );
 }

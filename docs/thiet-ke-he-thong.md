@@ -43,10 +43,12 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
 | `src/core/text/normalize.ts` | Chuẩn hoá đoạn trước khi gửi đọc: bỏ dòng chỉ có dấu chấm, nối dòng kết thúc bằng `:` với đoạn sau (mỗi bước có công tắc, nhận qua `autoSpeech`) |
 | `src/core/text/speech.ts` | Bản gửi TTS: bản tự động, gộp với phần sửa tay ([spec](superpowers/specs/2026-12-28-ban-doc-tts-design.md)); renderer dùng chung |
+| `src/core/text/explain.ts` | Lý do từng dòng của bản tự động (`traceSpeech`) và các đoạn bị bỏ; dùng lại đúng các hàm thật, rơi về `autoSpeech` nếu hai bên lệch; thuần, renderer dùng chung |
 | `src/core/media/pauses.ts` | Tìm và rút khoảng im trong PCM của một lượt đọc, trả bảng dời mốc cho phụ đề; thuần ([spec](superpowers/specs/2026-12-29-khoang-nghi-design.md)) |
 | `src/core/providers/pauses.ts` | Mức nghỉ theo provider trong khoá `pauses` của `config.json`: mặc định, đọc, ghi |
 | `src/renderer/src/PauseDialog.tsx` | Hộp thoại "Khoảng nghỉ" trong Cài đặt |
 | `src/core/text/rules.ts` | Quy tắc làm sạch (cắt, chữ che, thay) ở bốn cấp Chung → Nguồn → Giọng đọc → Truyện, thay từ trong một lượt, công tắc cách đọc `RuleSet.reading`, `applyRules`, `findIssues`; thuần, renderer dùng chung ([spec](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md), [cấu hình chung](superpowers/specs/2026-12-29-cau-hinh-chung-normalize-design.md)) |
+| `src/renderer/src/speech-notes.ts` | Chú thích của màn hình so sánh bản đọc (`speechNotes`: tự động, sửa tay, không đọc); thuần, có test. Vẽ trong `speech-merge.ts`, giữ hai cột thẳng hàng bằng `PadWidget` ở cột trái |
 | `src/core/text/builtin-rules.ts` | Bảng có sẵn (watermark, cụm chữ che) và `BUILTIN_RULES_VERSION` |
 | `src/core/library/text-rules.ts` | Bộ quy tắc và công tắc hiệu lực của truyện (`effectiveRules`, `inheritedRules`), công tắc chung và của truyện, tắt quy tắc kế thừa (`setRuleOff`), quét chương (`scan_key`, `rules_hash`, `text_issues`), API danh sách duyệt, `textConfigView` và `textImpact` cho Cài đặt |
 | `src/renderer/src/CleanDialog.tsx` | Hộp "Làm sạch": tab "Cần xem" và tab "Quy tắc" (công tắc của truyện, quy tắc riêng, kế thừa với Ghi đè/Tắt, đã tắt, đã bỏ qua) |

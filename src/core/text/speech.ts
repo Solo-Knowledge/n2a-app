@@ -56,14 +56,22 @@ function editsOf(base: string[], next: string[]): Edit[] {
   return out;
 }
 
-/** Number of places where `mine` differs from `base`. */
-export function countHandEdits(base: string[], mine: string[]): number {
-  let n = 0, last = -1;
-  for (const e of editsOf(base, mine)) {
-    if (e.from !== last || n === 0) n++;
-    last = e.to;
-  }
-  return n;
+/** base[from..to) became mine[at..at + lines.length). */
+export type HandEdit = { from: number; to: number; at: number; lines: string[] };
+
+/** Every place where `mine` differs from `base`, in order; `at` is where the edit starts in `mine`. */
+export function handEdits(base: string[], mine: string[]): HandEdit[] {
+  let shift = 0;
+  return editsOf(base, mine).map((e) => {
+    const at = e.from + shift;
+    shift += e.lines.length - (e.to - e.from);
+    return { from: e.from, to: e.to, at, lines: e.lines };
+  });
+}
+
+/** `mine` without that one edit. */
+export function undoHandEdit(base: string[], mine: string[], edit: HandEdit): string[] {
+  return [...mine.slice(0, edit.at), ...base.slice(edit.from, edit.to), ...mine.slice(edit.at + edit.lines.length)];
 }
 
 /** The share of words two texts have in common (0..1). */

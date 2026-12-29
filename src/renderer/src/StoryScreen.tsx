@@ -1,14 +1,16 @@
 import { ArrowLeft, Eraser, ExternalLink, Film, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
+import { SpeechEditor } from "./SpeechEditor";
 import { CleanDialog } from "./CleanDialog";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
+import { MenuToggle } from "./menu";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
 import { VideoDialog } from "./VideoDialog";
 import {
-  checkLine, editLockedWhileToc, formatDuration, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
+  checkLine, editLockedWhileToc, formatDuration, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, chapterLength, voiceLabel, skippedText } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
 export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
@@ -96,7 +98,12 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
   // The chapter open in the drawer; `edit` counts the requests for its "Sửa" tab.
-  const [open, setOpen] = useState<{ position: number; edit: number } | null>(null);
+  const [open, setOpen] = useState<{ position: number; edit: number; id?: number } | null>(null);
+  // The compare page: while it is up the story page stays mounted but hidden (filters, page and ticks stay), the drawer is closed.
+  const [compare, setCompare] = useState<{ id: number; position: number; title: string; hasAudio: boolean } | null>(null);
+  const savedScroll = useRef<number | null>(null);
+  // The row of the chapter just closed in the drawer: it stays tinted so the eye finds its place again.
+  const [lastId, setLastId] = useState<number | null>(null);
   const [editStory, setEditStory] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [makeVideo, setMakeVideo] = useState(false);
@@ -211,10 +218,26 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
       for (const x of r.rejected) notify(`Không thêm được ${x.file}: ${x.error}`, "error");
       reload();
     });
+  // A hidden list loses its scroll position: put it back once the story page shows again.
+  useLayoutEffect(() => {
+    if (compare || savedScroll.current === null) return;
+    const el = listRef.current;
+    if (el) el.scrollTop = savedScroll.current;
+    savedScroll.current = null;
+  }, [compare]);
+  const openCompare = (c: { id: number; position: number; title: string; hasAudio: boolean }) => {
+    savedScroll.current = listRef.current?.scrollTop ?? 0;
+    setOpen(null);
+    setCompare(c);
+  };
+  const closeCompare = () => {
+    if (compare) setOpen({ position: compare.position, edit: 0, id: compare.id });
+    setCompare(null);
+  };
   const showJob = (id: number) => leave(() => openJob(id));
   const openRow = (position: number, edit = false) => {
     if (open?.position === position) return void (edit && setOpen({ position, edit: open.edit + 1 }));
-    leave(() => setOpen({ position, edit: edit ? 1 : 0 }));
+    leave(() => (setLastId(null), setOpen({ position, edit: edit ? 1 : 0 })));
   };
   const pick = async () => {
     const paths = await api.pickTextFiles();
@@ -276,7 +299,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
   };
 
   // A failed reload keeps what is on screen (the drawer may hold unsaved text): the error goes above it.
-  if (!s) return error ? <main><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main> : <main />;
+  if (!s) return error ? <main><MenuToggle /><p className="error">{error}</p><button onClick={back}><ArrowLeft size={15} />Quay lại</button></main> : <main><MenuToggle /></main>;
   const locked = editLockedWhileToc(s);
   const lockNote = locked ? "Đang tải mục lục" : undefined;
   const sourceName = s.source ? (sources?.find((x) => x.id === s.source)?.name ?? s.source) : null;
@@ -313,7 +336,9 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
     });
 
   return (
+    <>
     <main
+      hidden={!!compare}
       className={`story${dropping ? " dropping" : ""}`}
       onDragOver={(e) => !editStory && !locked && e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
       onDragLeave={(e) => e.currentTarget === e.target && setDropping(false)}
@@ -331,6 +356,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
         <div className="story-head-thumb"><Thumb slug={s.slug} rev={s.thumbnailRev} /></div>
         <div className="story-head-body">
           <div className="story-head-title">
+            <MenuToggle />
             <button className="icon ghost" onClick={() => leave(back)} aria-label="Quay lại thư viện"><ArrowLeft size={18} /></button>
             <h1>{s.name}</h1>
           </div>
@@ -352,10 +378,16 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
               { value: counts.fetchFailed, tone: "err", label: "Lỗi tải" },
             ]}
           />
-          {tocLine && <p className="source-line" role="status">{tocLine}</p>}
-          {s.source && counts.fetchFailed > 0 && (
-            <p className="source-line">
-              <button className="sm" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại các chương lỗi</button>
+          {(tocLine || (s.source && counts.fetchFailed > 0)) && (
+            <p className="source-line" role="status">
+              {tocLine}
+              {tocLine && s.source && counts.fetchFailed > 0 && " · "}
+              {s.source && counts.fetchFailed > 0 && (
+                <>
+                  {vn(counts.fetchFailed)} chương lỗi
+                  <button className="sm" aria-label="Thử lại các chương lỗi" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại</button>
+                </>
+              )}
             </p>
           )}
           {s.source && s.fetchError && (
@@ -471,8 +503,9 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
           ) : (
             <>
               <span className="pos">#</span>
-              <span className="grow">Tên chương</span>
-              <span>{vn(from)}–{vn(to)} / {vn(s.total)}</span>
+              <span>Tên chương</span>
+              <span>Trạng thái</span>
+              <span className="len">Dài</span>
             </>
           )}
         </div>
@@ -494,7 +527,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
                 <li
                   key={c.id}
                   data-id={c.id}
-                  className={[overId === c.id && "over", selected.has(c.id) && "sel", c.fetch === "bi-khoa" && "locked", flash === c.id && "flash", open?.position === c.position && "open"].filter(Boolean).join(" ")}
+                  className={[overId === c.id && "over", selected.has(c.id) && "sel", lastId === c.id && open === null && "last", c.fetch === "bi-khoa" && "locked", flash === c.id && "flash", open?.position === c.position && "open"].filter(Boolean).join(" ")}
                   draggable={draggable}
                   onClick={(e) => !(e.target as HTMLElement).closest("button, input") && openRow(c.position)}
                   onDragStart={(e) => {
@@ -520,22 +553,22 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
                   <span className="pos">{c.position}</span>
                   <button className="link title" title={c.title} onClick={() => openRow(c.position)}>{c.title}{c.isNew && <em className="new-dot">mới</em>}</button>
                   <span className="chapter-meta">
-                    {status &&
-                      (c.job && (status.action === "open-job" || status.action === "retry-tts") ? (
-                        <button className={`link jobstate ${c.job.status}`} title={c.job.error ?? undefined} onClick={() => showJob(c.job!.jobId)}>
-                          <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
-                        </button>
-                      ) : (
-                        <span title={c.fetchError ?? (c.notes.join(", ") || undefined)}>
-                          <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
-                        </span>
-                      ))}
-                    {status?.action === "retry-fetch" && <button className="link" onClick={() => void guard(async () => (await api.retryFetch(c.id), notify("Đã đưa chương vào hàng chờ tải lại.")))}><RotateCw size={13} />Thử lại</button>}
-                    {status?.action === "retry-locked" && <button className="link" onClick={() => void guard(async () => (await api.retryLocked(c.id), notify("Đã thử mở lại chương.")))}><RotateCw size={13} />Thử mở lại</button>}
-                    {status?.action === "open-drawer" && <button className="link" onClick={() => openRow(c.position)}>Xem</button>}
-                    {status?.action === "retry-tts" && <button className="link" onClick={() => void guard(() => api.retryChapter(c.job!.jobId, c.id))}><RotateCw size={13} />Thử lại</button>}
-                    {status?.action === "redo" && <button className="link" onClick={() => void job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
+                    {c.job && (status.action === "open-job" || status.action === "retry-tts") ? (
+                      <button className={`link jobstate ${c.job.status}`} title={c.job.error ?? undefined} onClick={() => showJob(c.job!.jobId)}>
+                        <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
+                      </button>
+                    ) : (
+                      <span title={c.fetchError ?? (c.notes.join(", ") || undefined)}>
+                        <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
+                      </span>
+                    )}
+                    {status.action === "retry-fetch" && <button className="link" onClick={() => void guard(async () => (await api.retryFetch(c.id), notify("Đã đưa chương vào hàng chờ tải lại.")))}><RotateCw size={13} />Thử lại</button>}
+                    {status.action === "retry-locked" && <button className="link" onClick={() => void guard(async () => (await api.retryLocked(c.id), notify("Đã thử mở lại chương.")))}><RotateCw size={13} />Thử mở lại</button>}
+                    {status.action === "open-drawer" && <button className="link" onClick={() => openRow(c.position)}>Xem</button>}
+                    {status.action === "retry-tts" && <button className="link" onClick={() => void guard(() => api.retryChapter(c.job!.jobId, c.id))}><RotateCw size={13} />Thử lại</button>}
+                    {status.action === "redo" && <button className="link" onClick={() => void job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
                   </span>
+                  <span className="len">{chapterLength(c)}</span>
                   <span className="tools">
                     {!s.source && (
                       <button
@@ -593,15 +626,17 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
       {open && (
         <ChapterDrawer
           slug={slug}
+          chapterId={open.id}
           position={open.position}
           total={counts.total}
           sourceName={sourceName}
           sourceUrl={s.sourceUrl}
           locked={locked}
           edit={open.edit}
-          onNavigate={(position) => setOpen({ position, edit: 0 })}
-          onClose={() => setOpen(null)}
+          onNavigate={(position) => (setLastId(null), setOpen({ position, edit: 0 }))}
+          onClose={() => (setLastId(s.chapters.find((c) => c.position === open.position)?.id ?? null), setOpen(null))}
           openJob={openJob}
+          onCompare={openCompare}
         />
       )}
       {makeVideo && (
@@ -610,5 +645,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
       {cleaning && <CleanDialog slug={slug} name={s.name} onClose={() => (setCleaning(false), reload())} openTextSettings={openTextSettings} />}
       {editStory && <StoryDialog story={{ ...s, chapterCount: s.counts.total }} onClose={() => (setEditStory(false), reload())} />}
     </main>
+    {compare && <SpeechEditor chapterId={compare.id} position={compare.position} title={compare.title} hasAudio={compare.hasAudio} onClose={closeCompare} />}
+    </>
   );
 }

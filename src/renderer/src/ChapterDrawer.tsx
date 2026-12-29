@@ -3,15 +3,16 @@ import { ChevronLeft, ChevronRight, ExternalLink, FolderOpen, MoreHorizontal, Tr
 import { useEffect, useRef, useState } from "react";
 import { audioUrl } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
-import { SpeechEditor } from "./SpeechEditor";
 import { Drawer, MenuButton, type MenuItem, StatusDot } from "./kit";
 import { Modal, Pill, Progress, useCloseGuard, useLeaveGuard, useUi } from "./ui";
-import { closeMessage, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
+import { closeMessage, drawerStatusText, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
 
 type Draft = { id: number; title?: string; text?: string };
 
-export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, locked, edit, onNavigate, onClose, openJob }: {
+export function ChapterDrawer({ slug, chapterId, position, total, sourceName, sourceUrl, locked, edit, onNavigate, onClose, openJob, onCompare }: {
   slug: string;
+  /** Pins the chapter that was open before (the compare page closed): same one even if its position moved. */
+  chapterId?: number;
   position: number;
   total: number;
   sourceName: string | null;
@@ -24,10 +25,12 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
   onNavigate: (position: number) => void;
   onClose: () => void;
   openJob: (id: number) => void;
+  /** Opens the compare page for this chapter (the drawer closes). */
+  onCompare: (c: { id: number; position: number; title: string; hasAudio: boolean }) => void;
 }) {
   const { notify, confirm } = useUi();
   // The chapter opened, by id: a reload must show the same one even when its position moved.
-  const pin = useRef<{ position: number; id: number } | null>(null);
+  const pin = useRef<{ position: number; id: number } | null>(chapterId === undefined ? null : { position, id: chapterId });
   const { data, error } = useLive(
     () => api.storyChapter(slug, position, pin.current?.position === position ? pin.current.id : undefined),
     [slug, position],
@@ -42,7 +45,7 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
     if (c.position !== position) onNavigate(c.position);
   }, [c]);
   const hasText = c?.fetch === null;
-  const { data: loaded, reload: reloadText } = useLive(
+  const { data: loaded } = useLive(
     async () => (c && c.fetch === null ? { id: c.id, text: (await api.chapterText(c.id)).text } : null),
     [c?.id, hasText],
     { keep: true },
@@ -52,7 +55,6 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tab, setTab] = useState<"read" | "edit">(edit ? "edit" : "read");
   const [moveTo, setMoveTo] = useState<string | null>(null);
-  const [comparing, setComparing] = useState(false);
   useEffect(() => {
     if (edit) setTab("edit");
   }, [edit]);
@@ -189,7 +191,7 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
         <>
           <h2>{c.title}</h2>
           <div className="drawer-meta">
-            <StatusDot tone={status?.tone ?? "none"}>{status?.text ?? "Chưa có audio"}</StatusDot>
+            <StatusDot tone={status?.tone ?? "none"}>{status && c ? drawerStatusText(c, status) : "Chưa có audio"}</StatusDot>
             {text !== undefined && <span>{text.split(/\s+/).filter(Boolean).length.toLocaleString("vi-VN")} chữ</span>}
             {sourceName && <span>{sourceName}</span>}
             {hasText && <Pill badge={voiceCacheBadge(c, Date.now())} />}
@@ -224,7 +226,7 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
                 <button role="tab" aria-selected={tab === "read"} onClick={() => setTab("read")}>Đọc</button>
                 <button role="tab" aria-selected={tab === "edit"} onClick={() => setTab("edit")}>Sửa</button>
                 <span className="grow" />
-                <button className="link" onClick={() => guard(() => setComparing(true))}>So sánh và sửa bản đọc</button>
+                <button className="link" onClick={() => guard(() => onCompare({ id: c.id, position: c.position, title: c.title, hasAudio: !!c.audioFile }))}>So sánh và sửa bản đọc</button>
               </div>
               {tab === "read" ? (
                 <div className="drawer-text">{body}</div>
@@ -250,9 +252,6 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
             </div>
           )}
         </>
-      )}
-      {comparing && c && (
-        <SpeechEditor chapterId={c.id} position={c.position} hasAudio={!!c.audioFile} onClose={() => (setComparing(false), reloadText())} />
       )}
       {moveTo !== null && (
         <Modal title="Chuyển đến vị trí" onClose={() => setMoveTo(null)}>

@@ -1,6 +1,7 @@
 import { Library, Plus, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { api, errorText, useLive } from "./api";
+import { MenuToggle } from "./menu";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, Pill, Progress, Thumb, useUi } from "./ui";
 import { cardFacts, jobCreatedMessage, skippedText } from "./view";
@@ -27,6 +28,7 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
   return (
     <main>
       <div className="screen-head">
+        <MenuToggle />
         <h1>Thư viện</h1>
         {data && <span className="muted">· {data.stories.length} truyện</span>}
         <span className="grow" />

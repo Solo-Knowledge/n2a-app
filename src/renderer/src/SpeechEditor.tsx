@@ -1,22 +1,38 @@
-// Full-window compare screen: the chapter's text beside what is sent to the voice service, both editable
+// The compare page: the chapter's text beside what is sent to the voice service, both editable
 // (spec 2026-12-28-ban-doc-tts). The editors live in speech-merge.ts; this holds the buttons, conflicts and saving.
-import { ArrowDown, ArrowUp } from "lucide-react";
+// It is a page next to the menu, not a dialog; `data-holds-text` tells the update banner not to restart the app under it.
+import { ArrowDown, ArrowLeft, ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { openSpeechMerge, type SpeechMerge, type SpeechStatus } from "./speech-merge";
-import { Modal, useCloseGuard, useUi } from "./ui";
-import { closeMessage } from "./view";
+import { MenuToggle, useNarrowLimit } from "./menu";
+import { useCloseGuard, useLayer, useLeaveGuard, useUi } from "./ui";
+import { chapterHeading, closeMessage } from "./view";
 
-export function SpeechEditor({ chapterId, position, hasAudio, onClose }: { chapterId: number; position: number; hasAudio: boolean; onClose: () => void }) {
+export function SpeechEditor({ chapterId, position, title, hasAudio, onClose }: { chapterId: number; position: number; title: string; hasAudio: boolean; onClose: () => void }) {
   const { notify } = useUi();
+  useNarrowLimit(1200);
   const host = useRef<HTMLDivElement>(null);
   const merge = useRef<SpeechMerge | null>(null);
   const token = useRef("");
   const [status, setStatus] = useState<SpeechStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const guard = useCloseGuard(status?.dirty ?? false, closeMessage("chapter"));
+  const [onlyChanges, setOnlyChanges] = useState(false);
+  const ask = useCloseGuard(true, closeMessage("chapter"));
+  // The cached status lags typing by the sync delay, so ask the editor itself.
+  const guard = (go: () => void) => ((merge.current?.dirty() ?? status?.dirty ?? false) ? ask(go) : go());
   const close = () => guard(onClose);
+  // Leaving through the menu or the queue asks first too; the only place that holds unsaved text now.
+  useLeaveGuard(guard);
+  const isTop = useLayer();
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && isTop() && closeRef.current();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isTop]);
 
   useEffect(() => {
     let live = true;
@@ -48,37 +64,32 @@ export function SpeechEditor({ chapterId, position, hasAudio, onClose }: { chapt
   };
 
   return (
-    <Modal title={`So sánh và sửa bản đọc, chương ${position}`} onClose={close} full>
-      <div className="speech-bar">
-        <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.previous()}><ArrowUp size={14} />Chỗ trước</button>
-        <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.next()}><ArrowDown size={14} />Chỗ sau</button>
-        {status && <span className="muted" role="status">{status.differences} chỗ khác nhau, {status.edits} chỗ sửa tay</span>}
-        <span className="grow" />
-        <span className="muted">Số dòng màu vàng là dòng sửa tay. Ở bản gửi TTS, mỗi dòng là một đoạn.</span>
-      </div>
-      <div className="speech-heads"><span>Văn bản gốc</span><span>Bản gửi TTS</span></div>
-      {error ? <p className="error">{error}</p> : <div ref={host} className="speech-host" />}
-      {status && status.conflicts.length > 0 && (
-        <ul className="speech-conflicts" aria-label="Đoạn thay đổi ở cả hai bên">
-          {status.conflicts.map((c, i) => (
-            <li key={i}>
-              <p>
-                {c.kept === "mine" ? "Văn bản gốc đã đổi ở đoạn bạn sửa tay, đang giữ bản sửa tay. Bản mới: " : "Đoạn bạn sửa tay đã bị thay bằng nội dung khác, đang dùng bản mới. Bản sửa tay: "}
-                <q>{(c.kept === "mine" ? c.fresh : c.mine).join(" / ") || "(đã xoá)"}</q>
-              </p>
-              <button className="sm" onClick={() => merge.current?.resolve(c, "mine")}>Giữ bản sửa tay</button>
-              <button className="sm" onClick={() => merge.current?.resolve(c, "fresh")}>Dùng bản mới</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="actions">
-        <button disabled={!status || (status.edits === 0 && status.conflicts.length === 0)} onClick={() => merge.current?.dropEdits()}>Bỏ hết sửa tay</button>
+    <main className="compare" aria-label="So sánh và sửa bản đọc" data-holds-text="">
+      <div className="compare-top">
+        <MenuToggle />
+        <button className="ghost icon" aria-label="Quay lại chương" title="Quay lại chương" onClick={close}><ArrowLeft size={18} /></button>
+        <h1>{chapterHeading(position, title)}</h1>
         <span className="grow" />
         {hasAudio && status?.dirty && <span className="muted">Lưu sẽ làm audio hiện có thành “lệch”.</span>}
         <button className="ghost" onClick={close}>Huỷ</button>
         <button className="primary" disabled={!status?.dirty || saving} onClick={() => void save()}>Lưu</button>
       </div>
-    </Modal>
+      <div className="speech-bar">
+        <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.previous()}><ArrowUp size={14} />Chỗ trước</button>
+        <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.next()}><ArrowDown size={14} />Chỗ sau</button>
+        <button className="sm" aria-pressed={onlyChanges} disabled={!status} onClick={() => { merge.current?.onlyChanges(!onlyChanges); setOnlyChanges(!onlyChanges); }}>Chỉ hiện chỗ khác</button>
+        {status && (
+          <span className="muted" role="status">
+            {status.auto} tự chuẩn hoá · {status.edits} sửa tay
+            {status.conflicts.length > 0 && <> · <button className="link" onClick={() => merge.current?.showConflict()}>{status.conflicts.length} chỗ cần chọn</button></>}
+          </span>
+        )}
+        <button className="sm" disabled={!status || (status.edits === 0 && status.conflicts.length === 0)} onClick={() => merge.current?.dropEdits()}>Bỏ hết sửa tay</button>
+        <span className="grow" />
+        <span className="muted">Dòng vàng là dòng sửa tay, dòng xanh là dòng app tự chuẩn hoá. Ở bản gửi TTS, mỗi dòng là một đoạn.</span>
+      </div>
+      <div className="speech-heads"><span>Văn bản gốc</span><span>Bản gửi TTS</span></div>
+      {error ? <p className="error">{error}</p> : <div ref={host} className="speech-host" />}
+    </main>
   );
 }
