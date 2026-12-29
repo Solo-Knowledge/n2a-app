@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
 import { SWITCH_IDS } from "../../core/library/text-rules";
-import { impactQuestion, SWITCH_LABELS, fixRequest, parseSeconds, placesLabel, secondsText } from "./view";
+import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, parseSeconds, placesLabel, secondsText } from "./view";
 import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
@@ -592,6 +592,11 @@ describe("cleaning dialog (fixRequest, placesLabel)", () => {
     expect(fixRequest(che, "nhức nhối", "here")).toEqual({ here: true, replacement: "nhức nhối" });
     expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "nguon")).toEqual({ here: false, scope: "nguon", kind: "cat", pattern: "Đọc tại abc.xyz", replacement: "" });
     expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "here")).toEqual({ here: true, replacement: "" });
+  });
+  test("switchOptions and the shared scope", () => {
+    expect(switchOptions(true).map((o) => o.label)).toEqual(["Theo chung (Bật)", "Bật", "Tắt"]);
+    expect(switchOptions(false)[0]!.label).toBe("Theo chung (Tắt)");
+    expect(fixRequest(che, "nhức nhối", "chung")).toEqual({ here: false, scope: "chung", kind: "che", pattern: "nhức nhối", replacement: "" });
   });
   test("fixRequest saves a che rule only when the visible letters match", () => {
     const m = { kind: "che" as const, phrase: "d*c" };

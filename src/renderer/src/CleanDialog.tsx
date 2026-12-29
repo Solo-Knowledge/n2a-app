@@ -5,7 +5,8 @@ import { FilterTabs } from "./kit";
 import { RuleBlock } from "./RuleBlock";
 import { Empty, Modal, useCloseGuard, useUi } from "./ui";
 import { cutPattern } from "../../core/text/rules";
-import { type FixScope, fixRequest, placesLabel } from "./view";
+import { type FixScope, SWITCH_LABELS, fixRequest, impactQuestion, placesLabel, switchOptions } from "./view";
+import type { SwitchId } from "../../core/library/index";
 
 type View = Awaited<ReturnType<typeof api.cleanView>>;
 type Group = View["groups"][number];
@@ -17,7 +18,9 @@ const SCOPES: { id: FixScope; label: string }[] = [
   { id: "here", label: "Chỉ chỗ này" },
   { id: "truyen", label: "Cả truyện" },
   { id: "nguon", label: "Cả nguồn" },
+  { id: "chung", label: "Mọi truyện" },
 ];
+const SWITCH_IDS = Object.keys(SWITCH_LABELS) as SwitchId[];
 
 function firstDraft(g: Group): Draft {
   return {
@@ -28,7 +31,7 @@ function firstDraft(g: Group): Draft {
 }
 
 /** The "Làm sạch" dialog: places to look at (tab 1) and the cleaning rules of the three levels (tab 2). */
-export function CleanDialog({ slug, name, onClose }: { slug: string; name: string; onClose: () => void }) {
+export function CleanDialog({ slug, name, onClose, openTextSettings }: { slug: string; name: string; onClose: () => void; openTextSettings: () => void }) {
   const { notify, confirm } = useUi();
   const { data, error, reload } = useLive(() => api.cleanView(slug), [slug], { keep: true });
   const [tab, setTab] = useState<"xem" | "quy-tac">("xem");
@@ -40,6 +43,7 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
   const dirty = data ? Object.keys(drafts).some((k) => live.has(k)) : Object.keys(drafts).length > 0;
   const guard = useCloseGuard(dirty, "Bỏ các chữ đang nhập chưa áp dụng?");
   const close = () => guard(onClose);
+  const openSettings = () => guard(() => (onClose(), openTextSettings()));
 
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -70,12 +74,24 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
       return rest;
     });
 
+  // "Cả nguồn" and "Mọi truyện" reach other stories: ask first when some of them change their reading.
+  const confirmImpact = async (req: { scope: "nguon" | "chung" | "truyen"; kind: "cat" | "che" | "thay"; pattern: string }) => {
+    try {
+      const n = await api.textImpact({ scope: req.scope, key: req.scope === "nguon" ? data!.source.key : "", kind: req.kind, pattern: req.pattern });
+      return n === 0 || (await confirm(impactQuestion(n), "Tiếp tục"));
+    } catch (e) {
+      notify(errorText(e), "error");
+      return false;
+    }
+  };
   const apply = async (g: Group) => {
     const d = draftOf(g);
     const req = fixRequest(g, d.value, d.scope);
     if (req.here) {
       const place = g.places[Math.min(d.place, g.places.length - 1)]!;
       if (await run(() => api.fixIssueHere({ chapterId: place.chapterId, line: place.line, phrase: place.phrase, replacement: req.replacement }), "Đã sửa chỗ này.")) dropDraft(g);
+    } else if (req.scope !== "truyen" && !(await confirmImpact(req))) {
+      return;
     } else if (await run(() => api.addTextRule(slug, { scope: req.scope, kind: req.kind, pattern: req.pattern, replacement: req.replacement }), "Đã thêm quy tắc.")) dropDraft(g);
   };
   const ignore = async (g: Group) => {
@@ -158,7 +174,7 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
               </ul>
             )
           ) : (
-            <Rules slug={slug} data={data} busy={busy} run={run} />
+            <Rules slug={slug} data={data} busy={busy} run={run} openSettings={openSettings} />
           )}
           {data.staleAudio.length > 0 && (
             <div className="clean-foot">
@@ -175,36 +191,80 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
   );
 }
 
-function Rules({ slug, data, busy, run }: { slug: string; data: View; busy: boolean; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
-  const { source, story, provider } = data;
+type Run = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
+
+function Rules({ slug, data, busy, run, openSettings }: { slug: string; data: View; busy: boolean; run: Run; openSettings: () => void }) {
+  const { story } = data;
   const [seeMasks, setSeeMasks] = useState(false);
-  const sw = { ...data.globalSwitches, ...story.switches };
   return (
     <div className="clean-rules">
       <section>
-        <h3>Nguồn {source.name} <span className="muted">(áp dụng cho {source.stories} truyện)</span></h3>
-        {source.builtinCuts > 0 && (
-          <label className="check">
-            <input type="checkbox" checked={sw.cat} disabled={busy} onChange={(e) => void run(() => api.setStorySwitch(slug, "cat", e.target.checked))} />
-            <span className="grow">Cắt watermark <span className="muted">· mẫu có sẵn</span></span>
-          </label>
-        )}
-        <label className="check">
-          <input type="checkbox" checked={sw.che} disabled={busy} onChange={(e) => void run(() => api.setStorySwitch(slug, "che", e.target.checked))} />
-          <span className="grow">Sửa chữ bị che <span className="muted">· {data.builtinMasks.length} cụm có sẵn</span></span>
-          <button type="button" className="link" onClick={() => setSeeMasks(!seeMasks)}>{seeMasks ? "Ẩn" : "Xem"}</button>
-        </label>
-        {seeMasks && <p className="muted clean-masks">{data.builtinMasks.join(", ")}</p>}
-        <Level slug={slug} scope="nguon" rules={source.rules} count={source.stories} busy={busy} run={run} />
+        <h3>Công tắc cho truyện này</h3>
+        {SWITCH_IDS.map((id) => (
+          <div key={id}>
+            <label className="field">
+              <span>{SWITCH_LABELS[id].label}</span>
+              <select
+                aria-label={SWITCH_LABELS[id].label}
+                value={story.switches[id] === undefined ? "" : story.switches[id] ? "on" : "off"}
+                disabled={busy}
+                onChange={(e) => void run(() => api.setStorySwitch(slug, id, e.target.value === "" ? null : e.target.value === "on"))}
+              >
+                {switchOptions(data.globalSwitches[id]).map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+            <p className="muted field-note">
+              {SWITCH_LABELS[id].off}
+              {id === "che" && (
+                <> <button type="button" className="link" onClick={() => setSeeMasks(!seeMasks)}>{seeMasks ? "Ẩn cụm có sẵn" : `Xem ${data.builtinMasks.length} cụm có sẵn`}</button></>
+              )}
+            </p>
+            {id === "che" && seeMasks && <p className="muted clean-masks">{data.builtinMasks.join(", ")}</p>}
+          </div>
+        ))}
       </section>
       <section>
         <h3>Riêng truyện này</h3>
-        <Level slug={slug} scope="truyen" rules={story.rules} busy={busy} run={run} />
+        <RuleBlock
+          rules={story.rules}
+          kinds={["cat", "che", "thay"] as const}
+          busy={busy}
+          onAdd={(r) => run(() => api.addTextRule(slug, { scope: "truyen", ...r }), "Đã thêm quy tắc.")}
+          onRemove={(r) => run(() => api.removeTextRule(r.id))}
+        />
       </section>
       <section>
-        <h3>Giọng đọc {provider.name} <span className="muted">(áp dụng cho {provider.stories} truyện)</span></h3>
-        <Level slug={slug} scope="provider" rules={provider.rules} count={provider.stories} busy={busy} run={run} />
+        <h3>Kế thừa</h3>
+        {story.inherited.length === 0 ? (
+          <p className="muted">Chưa có quy tắc dùng chung.</p>
+        ) : (
+          <ul className="clean-rule-list">
+            {story.inherited.map((r) => (
+              <Inherited key={r.id} slug={slug} rule={r} busy={busy} run={run} />
+            ))}
+          </ul>
+        )}
+        <div className="actions">
+          <button type="button" className="ghost" onClick={openSettings}>Mở Cài đặt</button>
+        </div>
       </section>
+      {story.off.length > 0 && (
+        <section>
+          <h3>Đã tắt cho truyện này</h3>
+          <ul className="clean-rule-list">
+            {story.off.map((o) => (
+              <li key={`${o.kind}:${o.pattern}`}>
+                <span className="grow">
+                  <span className="muted">{KIND_NAME[o.kind]}</span> “{o.pattern}”
+                </span>
+                <button type="button" className="link" disabled={busy} onClick={() => void run(() => api.setRuleOff(slug, { kind: o.kind, pattern: o.pattern, off: false }))}>Bật lại</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {story.ignored.length > 0 && (
         <section>
           <h3>Đã bỏ qua</h3>
@@ -222,25 +282,43 @@ function Rules({ slug, data, busy, run }: { slug: string; data: View; busy: bool
   );
 }
 
-/** One level of the dialog: saves through `addTextRule`/`removeTextRule` and shows how many stories share it. */
-function Level({ slug, scope, rules, count, busy, run }: {
-  slug: string;
-  scope: "nguon" | "truyen" | "provider";
-  rules: View["source"]["rules"];
-  count?: number;
-  busy: boolean;
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-}) {
+const KIND_NAME: Record<string, string> = { cat: "Cắt", che: "Chữ che", thay: "Thay từ" };
+
+/** One inherited rule: turn it off for this story, or (a "thay" rule) override its replacement in place. */
+function Inherited({ slug, rule, busy, run }: { slug: string; rule: View["story"]["inherited"][number]; busy: boolean; run: Run }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(rule.replacement);
   return (
-    <>
-      <RuleBlock
-        rules={rules}
-        kinds={scope === "provider" ? (["thay"] as const) : (["cat", "che", "thay"] as const)}
-        busy={busy}
-        onAdd={(r) => run(() => api.addTextRule(slug, { scope, ...r }), "Đã thêm quy tắc.")}
-        onRemove={(r) => run(() => api.removeTextRule(r.id))}
-      />
-      {count !== undefined && <p className="muted field-note">Áp dụng cho {count} truyện.</p>}
-    </>
+    <li>
+      <span className="grow">
+        <span className="muted">{rule.levelName} · {KIND_NAME[rule.kind]}</span> “{rule.pattern}”{rule.kind === "thay" && <> → “{rule.replacement}”</>}
+      </span>
+      {editing ? (
+        <>
+          <label className="field">
+            <span>Thay bằng</span>
+            <input value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={async () => {
+              if (await run(() => api.addTextRule(slug, { scope: "truyen", kind: "thay", pattern: rule.pattern, replacement: value }), "Đã ghi đè.")) setEditing(false);
+            }}
+          >
+            Lưu
+          </button>
+          <button type="button" className="ghost" onClick={() => setEditing(false)}>Huỷ</button>
+        </>
+      ) : (
+        <>
+          {rule.kind === "thay" && (
+            <button type="button" className="link" disabled={busy} onClick={() => (setValue(rule.replacement), setEditing(true))}>Ghi đè</button>
+          )}
+          <button type="button" className="link" disabled={busy} onClick={() => void run(() => api.setRuleOff(slug, { kind: rule.kind, pattern: rule.pattern, off: true }))}>Tắt</button>
+        </>
+      )}
+    </li>
   );
 }

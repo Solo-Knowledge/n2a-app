@@ -612,20 +612,29 @@ export function assetHint(chosen: number[], assets: { id: number; state: string 
 }
 
 // ---- "Làm sạch" dialog ----
-export type FixScope = "here" | "truyen" | "nguon";
+export type FixScope = "here" | "truyen" | "nguon" | "chung";
 
 /** What "Sửa"/"Cắt" sends: a hand edit at one place, or a rule for the story or the whole source. */
 export function fixRequest(
   g: { kind: IssueKind; phrase: string },
   value: string,
   scope: FixScope,
-): { here: true; replacement: string } | { here: false; scope: "truyen" | "nguon"; kind: RuleKind; pattern: string; replacement: string } {
+): { here: true; replacement: string } | { here: false; scope: "truyen" | "nguon" | "chung"; kind: RuleKind; pattern: string; replacement: string } {
   const v = value.trim();
   if (g.kind === "rac") return scope === "here" ? { here: true, replacement: "" } : { here: false, scope, kind: "cat", pattern: cutPattern(v), replacement: "" };
   if (scope === "here") return { here: true, replacement: v };
   // A masked word typed back in full is a "che" rule (the true phrase); anything else replaces the phrase as it stands.
   if (g.kind === "che" && fitsExact(g.phrase, v)) return { here: false, scope, kind: "che", pattern: v, replacement: "" };
   return { here: false, scope, kind: "thay", pattern: g.phrase, replacement: v };
+}
+
+/** The three choices of a story's switch: follow the shared one (shown with its value), or force on/off. */
+export function switchOptions(globalOn: boolean): { value: "" | "on" | "off"; label: string }[] {
+  return [
+    { value: "", label: `Theo chung (${globalOn ? "Bật" : "Tắt"})` },
+    { value: "on", label: "Bật" },
+    { value: "off", label: "Tắt" },
+  ];
 }
 
 /** "3 chỗ · chương 12, 31": how many places, and the first chapters (at most 5, each once). */

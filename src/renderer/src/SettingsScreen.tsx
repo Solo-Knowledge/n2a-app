@@ -83,7 +83,7 @@ function Row({ name, note, children, source }: { name: ReactNode; note?: ReactNo
   );
 }
 
-export function SettingsScreen({ state, onLibraryChange }: { state: AppState; onLibraryChange: () => void }) {
+export function SettingsScreen({ state, onLibraryChange, section }: { state: AppState; onLibraryChange: () => void; section?: string }) {
   const { notify, confirm } = useUi();
   const update = useUpdate();
   const { data: d, reload } = useLive(() => api.settings(), []);
@@ -100,6 +100,10 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const [editing, setEditing] = useState<{ kind: Kind; id: string | null } | null>(null);
   const [kind, setKind] = useState<Kind>("tts");
   const [active, goTo] = useActiveSection();
+  // Opened from elsewhere with a section: scroll to it once.
+  useEffect(() => {
+    if (section) goTo(section);
+  }, [section]);
   const [pausing, setPausing] = useState<{ id: string; label: string; builtin: boolean } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [importing, setImporting] = useState<Awaited<ReturnType<typeof api.previewImportSettings>>>(null);

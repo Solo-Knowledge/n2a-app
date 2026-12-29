@@ -75,12 +75,13 @@ function RangeForm({ slug, total, onMake }: { slug: string; total: number; onMak
   );
 }
 
-export function StoryScreen({ slug, view, setView, back, openJob }: {
+export function StoryScreen({ slug, view, setView, back, openJob, openTextSettings }: {
   slug: string;
   view: StoryViewState;
   setView: (v: StoryViewState) => void;
   back: () => void;
   openJob: (id: number) => void;
+  openTextSettings: () => void;
 }) {
   const { notify, confirm } = useUi();
   const { filter, page, size } = view;
@@ -606,7 +607,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       {makeVideo && (
         <VideoDialog slug={slug} name={s.name} total={counts.total} onClose={() => setMakeVideo(false)} onCreated={(id) => (setMakeVideo(false), showJob(id))} />
       )}
-      {cleaning && <CleanDialog slug={slug} name={s.name} onClose={() => (setCleaning(false), reload())} />}
+      {cleaning && <CleanDialog slug={slug} name={s.name} onClose={() => (setCleaning(false), reload())} openTextSettings={openTextSettings} />}
       {editStory && <StoryDialog story={{ ...s, chapterCount: s.counts.total }} onClose={() => (setEditStory(false), reload())} />}
     </main>
   );
