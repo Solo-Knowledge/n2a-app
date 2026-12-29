@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
 import { findSilences, shapePauses, type PauseLevel, type PauseMark, type Pauses, type VoiceSegment } from "./pauses";
 
@@ -111,4 +113,21 @@ test("no segments: empty layout", async () => {
   const r = await shape([], P);
   expect(r.layout).toEqual([]);
   expect(r.totalMs).toBe(0);
+});
+test("the layout does not keep the segments alive", async () => {
+  const before = process.memoryUsage().arrayBuffers;
+  const r = await shapePauses(
+    (async function* () {
+      for (let i = 0; i < 150; i++) yield seg(join(tone(5000), hush(900)), { pauseMs: 0 });
+    })(),
+    P,
+    async () => {},
+  );
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  gc();
+  const grown = process.memoryUsage().arrayBuffers - before;
+  expect(r.layout).toHaveLength(150);
+  // 150 segments are about 70 MB; two at a time are under 1 MB
+  expect(grown).toBeLessThan(20 * 1024 * 1024);
 });

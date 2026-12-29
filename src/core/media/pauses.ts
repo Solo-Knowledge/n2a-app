@@ -100,19 +100,18 @@ function prepare(seg: VoiceSegment, first: boolean, pauses: Pauses): Prepared {
   const len = seg.pcm.length;
   let headLen = 0;
   let tailStart = len;
-  let inner = silences;
+  const inner = voice ? silences : [];
   if (voice) {
     if (!first && silences.length > 0 && silences[0]!.from === 0) headLen = silences[0]!.to;
     const last = silences[silences.length - 1];
     if (last && last.to === len && last.from > 0) tailStart = last.from;
-    inner = silences.filter((s) => s.from > 0 && s.to < len);
-  } else inner = [];
+  }
   const cuts: Cut[] = [];
   const keepers: [number, number][] = []; // old ranges copied to the output
   const fadeAt: { outEnd: number; kind: "out" | "in" }[] = [];
   let pos = headLen;
   let outLen = 0;
-  for (const s of inner) {
+  for (const s of inner.filter((x) => x.from > 0 && x.to < len)) {
     const t = targetFor(s, seg.marks, pauses);
     if (t === null) continue;
     const target = Math.round(t * PER_MS);
@@ -184,7 +183,10 @@ export async function shapePauses(
       await out(all);
     }
     const keptInTail = Math.min(tailLen, keptHead);
-    const rel = (p: number): number => relative(prev, Math.min(p, prev.seg.pcm.length), keptHead);
+    // Keep only small numbers here: the layout outlives the segments.
+    const map: MapState = { remStart: prev.remStart, tailStart: prev.tailStart, cuts: prev.cuts, keptHead };
+    const oldLen = prev.seg.pcm.length;
+    const rel = (p: number): number => relative(map, Math.min(p, oldLen));
     const audioSamples = rel(prev.tailStart) + keptInTail;
     const start = prev.startSamples;
     layout.push({
@@ -209,11 +211,12 @@ export async function shapePauses(
 }
 
 // New position (samples, from the segment's start in the result) of old position p.
-function relative(s: Prepared, p: number, keptHead: number): number {
+type MapState = { remStart: number; tailStart: number; cuts: Cut[]; keptHead: number };
+function relative(s: MapState, p: number): number {
   if (p < s.remStart) return 0;
   const at = Math.min(p, s.tailStart);
   let removed = 0;
   for (const c of s.cuts) removed += Math.max(0, Math.min(at - c.start, c.len));
   const base = at - s.remStart - removed;
-  return p > s.tailStart ? base + Math.min(p - s.tailStart, keptHead) : base;
+  return p > s.tailStart ? base + Math.min(p - s.tailStart, s.keptHead) : base;
 }
