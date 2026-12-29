@@ -18,6 +18,7 @@ export function SpeechEditor({ chapterId, position, title, hasAudio, onClose }: 
   const [status, setStatus] = useState<SpeechStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [onlyChanges, setOnlyChanges] = useState(false);
   const guard = useCloseGuard(status?.dirty ?? false, closeMessage("chapter"));
   const close = () => guard(onClose);
   // Leaving through the menu or the queue asks first too; the only place that holds unsaved text now.
@@ -74,27 +75,19 @@ export function SpeechEditor({ chapterId, position, title, hasAudio, onClose }: 
       <div className="speech-bar">
         <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.previous()}><ArrowUp size={14} />Chỗ trước</button>
         <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.next()}><ArrowDown size={14} />Chỗ sau</button>
-        {status && <span className="muted" role="status">{status.differences} chỗ khác nhau, {status.edits} chỗ sửa tay</span>}
+        <button className="sm" aria-pressed={onlyChanges} disabled={!status} onClick={() => { merge.current?.onlyChanges(!onlyChanges); setOnlyChanges(!onlyChanges); }}>Chỉ hiện chỗ khác</button>
+        {status && (
+          <span className="muted" role="status">
+            {status.auto} tự chuẩn hoá · {status.edits} sửa tay
+            {status.conflicts.length > 0 && <> · <button className="link" onClick={() => merge.current?.showConflict()}>{status.conflicts.length} chỗ cần chọn</button></>}
+          </span>
+        )}
         <button className="sm" disabled={!status || (status.edits === 0 && status.conflicts.length === 0)} onClick={() => merge.current?.dropEdits()}>Bỏ hết sửa tay</button>
         <span className="grow" />
-        <span className="muted">Số dòng màu vàng là dòng sửa tay. Ở bản gửi TTS, mỗi dòng là một đoạn.</span>
+        <span className="muted">Dòng vàng là dòng sửa tay, dòng xanh là dòng app tự chuẩn hoá. Ở bản gửi TTS, mỗi dòng là một đoạn.</span>
       </div>
       <div className="speech-heads"><span>Văn bản gốc</span><span>Bản gửi TTS</span></div>
       {error ? <p className="error">{error}</p> : <div ref={host} className="speech-host" />}
-      {status && status.conflicts.length > 0 && (
-        <ul className="speech-conflicts" aria-label="Đoạn thay đổi ở cả hai bên">
-          {status.conflicts.map((c, i) => (
-            <li key={i}>
-              <p>
-                {c.kept === "mine" ? "Văn bản gốc đã đổi ở đoạn bạn sửa tay, đang giữ bản sửa tay. Bản mới: " : "Đoạn bạn sửa tay đã bị thay bằng nội dung khác, đang dùng bản mới. Bản sửa tay: "}
-                <q>{(c.kept === "mine" ? c.fresh : c.mine).join(" / ") || "(đã xoá)"}</q>
-              </p>
-              <button className="sm" onClick={() => merge.current?.resolve(c, "mine")}>Giữ bản sửa tay</button>
-              <button className="sm" onClick={() => merge.current?.resolve(c, "fresh")}>Dùng bản mới</button>
-            </li>
-          ))}
-        </ul>
-      )}
     </main>
   );
 }

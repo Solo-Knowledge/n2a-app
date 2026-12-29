@@ -265,6 +265,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-24 | Đối chiếu roadmap với code. Chạy tay `CI` và `Installer` trên `main` (`ce23ef7`): xanh cả Linux, `windows-latest`, `e2e-app` và bộ cài. `test:network` qua, 6b không còn mục mở. Còn 3 mục kiểm bằng tay của 7b |
 | 2026-12-28 | Thêm nguồn thứ hai truyenhh.com (đề xuất, tìm kiếm, mục lục nhiều trang, nội dung chương); tìm kiếm của nó bỏ qua `robots.txt` theo lựa chọn của người dùng ([spec](superpowers/specs/2026-12-28-nguon-truyenhh-design.md)) |
 | 2026-12-29 | Làm sạch văn bản đợt 1 xong (lõi, schema 14, API, hộp "Làm sạch", e2e `clean`). Đo quét truyện lớn: 3.649 chương, mỗi chương khoảng 11.000 ký tự giả; lần quét đầu 27 s, lần hai (không còn gì để quét) 7 ms, khoảng chặn vòng lặp sự kiện dài nhất 17,8 ms (máy Linux 4 nhân, Xeon 6975P, 15 GB RAM; chưa đo trên Windows) |
+| 2026-12-29 | Bố cục rộng ([spec](superpowers/specs/2026-12-29-bo-cuc-rong-design.md)): menu 15% ẩn được, trang trải hết chiều ngang, màn hình so sánh bản đọc thành một trang; chú thích lý do từng dòng, khung xung đột tại chỗ, gập đoạn, hoàn tác từng chỗ sửa tay (e2e `speech`, `layout`) |
 
 ## 7. Tài liệu
 
@@ -295,5 +296,6 @@ Spec còn giữ:
 - [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
 - [Làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md): quy tắc ba cấp, watermark, chữ che, danh sách duyệt, schema 14 (đợt 1; đợt 2 và 3 còn mở).
 - [Khoảng nghỉ](superpowers/specs/2026-12-29-khoang-nghi-design.md): rút khoảng im trong audio, ba mức theo provider TTS (đợt 2).
+- [Bố cục rộng](superpowers/specs/2026-12-29-bo-cuc-rong-design.md): menu ẩn được, trang rộng, so sánh bản đọc thành trang, chú thích lý do.
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.
