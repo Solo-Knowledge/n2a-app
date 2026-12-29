@@ -38,10 +38,12 @@ const flow = async (h) => {
   ok(true, "đủ 10 chương, nút 'Làm sạch' hiện số 1");
 
   const state = async () => (await h.tools.status(h.lib, story, h.env)).stories[0].chapters.find((c) => c.id === ch1);
+  // "" while there is none: publishing removes the old .srt before the new one is renamed into place.
   const srt = () => {
     const out = join(h.lib, story, "out");
     const f = readdirSync(out).filter((n) => n.endsWith(".srt") && !n.includes(".part")).sort()[0];
-    return readFileSync(join(out, f), "utf8");
+    if (!f) return "";
+    try { return readFileSync(join(out, f), "utf8"); } catch (e) { if (e.code === "ENOENT") return ""; throw e; }
   };
   const waitAudio = (n) => page.waitForFunction((k) => document.querySelectorAll(".chapters .state.co-audio").length === k, n, { timeout: 90_000 });
 
