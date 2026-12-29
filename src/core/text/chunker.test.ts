@@ -138,3 +138,10 @@ test("chunker fingerprint: change the output and you must raise CHUNKER_VERSION"
   expect(got, "chunkParagraphs đổi đầu ra: hãy tăng CHUNKER_VERSION rồi cập nhật EXPECTED").toBe(EXPECTED);
   expect(CHUNKER_VERSION).toBe(2);
 });
+
+test("paragraphEnds marks where each paragraph of the chunk ends", () => {
+  const ends = (s: string, max: number) => chunkParagraphs(splitParagraphs(cleanText(s)), max).map((c) => [c.text, c.paragraphEnds]);
+  expect(ends("Tên\n\nMột hai.\n\nBa bốn.", 100)).toEqual([["Tên.", [4]], ["Một hai. Ba bốn.", [8, 16]]]);
+  expect(ends("Tên\n\nMột hai ba. Bốn năm sáu.", 12)).toEqual([["Tên.", [4]], ["Một hai ba.", []], ["Bốn năm sáu.", [12]]]);
+  expect(ends("Tên\n\n***\n\nHết.", 100)[1]).toEqual(["***", []]);
+});

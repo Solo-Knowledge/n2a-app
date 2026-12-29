@@ -1,12 +1,13 @@
 // Orchestration: read → split → synthesize each chunk (retries, coverage check, cache) → assemble.
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { decodeToPcm, encodeAudio, FfmpegError, type FfmpegTools, probeDuration, type Segment } from "./media/ffmpeg";
+import { decodeFile, decodeToPcm, encodeAudio, FfmpegError, type FfmpegTools, probeDuration } from "./media/ffmpeg";
+import { type PauseLevel, type PauseMark, type Pauses, shapePauses, type ShapedSegment, type VoiceSegment } from "./media/pauses";
 import { publishPair, srtPath } from "./output-files";
 import { buildCues, formatSrt } from "./subtitles/srt";
-import { timeChunk, type TimedSentence } from "./subtitles/timeline";
+import { alignSentences, timeChunk, type TimedSentence } from "./subtitles/timeline";
 import {
   cacheKeyPart,
   PermanentProviderError,
@@ -15,11 +16,11 @@ import {
   TransientProviderError,
   type TTSProvider,
 } from "./providers/base";
-import { type Chunk, CHUNKER_VERSION, chunkParagraphs, contentSignature } from "./text/chunker";
+import { type Chunk, CHUNKER_VERSION, chunkParagraphs, contentSignature, LONG_PAUSE_MS, PARAGRAPH_PAUSE_MS } from "./text/chunker";
 import { limiter } from "./limiter";
 import { loadText } from "./text/loader";
 import { normalizeForSpeech } from "./text/normalize";
-import { cleanText, splitParagraphs } from "./text/paragraphs";
+import { cleanText, endsSentence, splitParagraphs } from "./text/paragraphs";
 import { speechParagraphs } from "./text/speech";
 
 export const CHARS_PER_SECOND = 11.5; // letters+digits per second, measured with edge (god-eater-chapter1, 2026-11-30)
@@ -93,7 +94,32 @@ export type ConvertOptions = {
   speech?: (raw: string) => string[];
   /** Called once when every chunk has its audio and none failed, before the audio is merged (the library records "voice complete"). */
   onVoiceReady?: () => void;
+  /** Shorten the silences of the merged audio to these levels. Absent or null: as the provider read it. */
+  pauses?: Pauses | null;
 };
+
+type Seg = { path: string; pauseMs: number; after: PauseLevel | null };
+
+/** Sentence marks of a chunk, or null when the provider's timing does not fit its text. */
+function marksOf(c: Chunk, sentences: ProviderSentence[] | null): PauseMark[] | null {
+  const aligned = sentences && sentences.length > 0 ? alignSentences(c.text, sentences) : null;
+  if (!aligned) return null;
+  const marks: PauseMark[] = [];
+  let pos = 0;
+  for (let i = 0; i + 1 < aligned.length; i++) {
+    const slice = Array.from(aligned[i]!.text);
+    pos += slice.length;
+    let end = pos;
+    for (let k = slice.length - 1; k >= 0 && /\s/u.test(slice[k]!); k--) end--;
+    const a = aligned[i]!.sentence;
+    marks.push({
+      fromMs: a.offsetMs + a.durationMs,
+      toMs: aligned[i + 1]!.sentence.offsetMs,
+      level: c.paragraphEnds.includes(end) ? "paragraph" : "sentence",
+    });
+  }
+  return marks;
+}
 
 const sha16 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
 
@@ -237,28 +263,65 @@ export async function convert(
 
   o.onVoiceReady?.();
 
-  const segments: Segment[] = [];
+  const segments: Seg[] = [];
   const segChunks: Chunk[] = [];
   for (const c of chunks) {
     if (c.speak) {
-      segments.push({ path: files.get(c.index)!, pauseMs: c.pauseAfterMs });
+      const after: PauseLevel | null =
+        c.pauseAfterMs === LONG_PAUSE_MS ? "scene" : c.pauseAfterMs === PARAGRAPH_PAUSE_MS ? "paragraph" : endsSentence(c.text) ? "sentence" : null;
+      segments.push({ path: files.get(c.index)!, pauseMs: c.pauseAfterMs, after });
       segChunks.push(c);
-    } else if (segments.length > 0) segments.at(-1)!.pauseMs += c.pauseAfterMs;
+    } else if (segments.length > 0) {
+      const last = segments.at(-1)!;
+      last.pauseMs += c.pauseAfterMs;
+      last.after = "scene";
+    }
   }
   const outputPath = resolve(cwd, output);
   const pcm = join(work, "all.pcm");
   let selfSplit = 0;
   let durationMs: number;
   try {
-    const { layout, totalMs } = await decodeToPcm(tools, segments, pcm, signal);
+    let layout: { startMs: number; audioMs: number }[];
+    let totalMs: number;
+    let shaped: ShapedSegment[] | null = null;
+    if (o.pauses) {
+      const fh = await open(pcm, "w");
+      try {
+        async function* voices(): AsyncGenerator<VoiceSegment> {
+          for (let i = 0; i < segments.length; i++) {
+            const buf = await decodeFile(tools, segments[i]!.path, signal);
+            const samples = new Int16Array(buf.length >> 1);
+            for (let k = 0; k < samples.length; k++) samples[k] = buf.readInt16LE(k * 2);
+            yield {
+              pcm: samples,
+              marks: marksOf(segChunks[i]!, timings.get(segChunks[i]!.index) ?? null),
+              after: segments[i]!.after,
+              pauseMs: segments[i]!.pauseMs,
+            };
+          }
+        }
+        const r = await shapePauses(voices(), o.pauses, async (a) => {
+          await fh.write(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+        });
+        layout = shaped = r.layout;
+        totalMs = r.totalMs;
+      } finally {
+        await fh.close();
+      }
+    } else {
+      ({ layout, totalMs } = await decodeToPcm(tools, segments, pcm, signal));
+    }
     durationMs = totalMs;
     const sentences: TimedSentence[] = [];
     segChunks.forEach((c, i) => {
+      const at = shaped?.[i]?.at;
+      const given = timings.get(c.index) ?? null;
       const t = timeChunk({
         text: c.text,
         startMs: layout[i]!.startMs,
         audioMs: layout[i]!.audioMs,
-        sentences: timings.get(c.index) ?? null,
+        sentences: at && given ? given.map((x) => ({ ...x, offsetMs: at(x.offsetMs), durationMs: at(x.offsetMs + x.durationMs) - at(x.offsetMs) })) : given,
       });
       if (t.selfSplit) selfSplit++;
       sentences.push(...t.sentences);

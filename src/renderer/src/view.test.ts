@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
-import { fixRequest, placesLabel } from "./view";
+import { fixRequest, parseSeconds, placesLabel, secondsText } from "./view";
 import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
@@ -601,4 +601,12 @@ describe("cleaning dialog (fixRequest, placesLabel)", () => {
     expect(placesLabel(3, [12, 31, 31])).toBe("3 chỗ · chương 12, 31");
     expect(placesLabel(9, [1, 2, 3, 4, 5, 6])).toBe("9 chỗ · chương 1, 2, 3, 4, 5…");
   });
+});
+
+describe("pause seconds", () => {
+  test.each<[string, number | null]>([
+    ["0,45", 450], ["0.45", 450], [" 1,2 ", 1200], [".5", 500], ["3", 3000], ["0,1", 100],
+    ["", null], ["99", null], ["0,05", null], ["-1", null], ["1,2,3", null], ["abc", null],
+  ])("parseSeconds(%j)", (t, ms) => expect(parseSeconds(t)).toBe(ms));
+  test.each([[450, "0,45"], [1200, "1,2"], [1000, "1"]])("secondsText(%i)", (ms, t) => expect(secondsText(ms)).toBe(t));
 });

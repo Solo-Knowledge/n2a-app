@@ -8,7 +8,14 @@ export const PARAGRAPH_PAUSE_MS = 600;
 export const LONG_PAUSE_MS = 1500;
 const ALNUM = /[\p{L}\p{N}]/u;
 
-export type Chunk = { index: number; text: string; speak: boolean; pauseAfterMs: number };
+export type Chunk = {
+  index: number;
+  text: string;
+  speak: boolean;
+  pauseAfterMs: number;
+  /** Code-point offsets in `text` right after the last character of every paragraph that ends in this chunk. */
+  paragraphEnds: number[];
+};
 
 export class NothingToSpeak extends InputError {
   override name = "NothingToSpeak";
@@ -79,36 +86,42 @@ export function chunkParagraphs(paragraphs: Paragraph[], maxChars: number): Chun
   if (!Number.isInteger(maxChars) || maxChars < 1) throw new InputError(`Số ký tự tối đa mỗi đoạn không hợp lệ: ${maxChars}.`);
   const out: Omit<Chunk, "index">[] = [];
   let buffer = "";
+  let bufferEnds: number[] = [];
   const flush = () => {
     if (buffer) {
-      out.push({ text: buffer, speak: true, pauseAfterMs: PARAGRAPH_PAUSE_MS });
+      out.push({ text: buffer, speak: true, pauseAfterMs: PARAGRAPH_PAUSE_MS, paragraphEnds: bufferEnds });
       buffer = "";
+      bufferEnds = [];
     }
   };
 
   for (const p of paragraphs) {
     if (p.kind === "break") {
       flush();
-      out.push({ text: p.text, speak: false, pauseAfterMs: LONG_PAUSE_MS });
+      out.push({ text: p.text, speak: false, pauseAfterMs: LONG_PAUSE_MS, paragraphEnds: [] });
       continue;
     }
     const text = endsSentence(p.text) ? p.text : p.text + ".";
     const pieces = splitLong(text, maxChars);
-    const head = pieces.slice(0, -1).map((t) => ({ text: t, speak: true, pauseAfterMs: 0 }));
+    const head = pieces.slice(0, -1).map((t) => ({ text: t, speak: true, pauseAfterMs: 0, paragraphEnds: [] as number[] }));
     if (p.kind === "heading") {
       flush();
-      out.push(...head, { text: pieces.at(-1)!, speak: true, pauseAfterMs: LONG_PAUSE_MS });
+      const last = pieces.at(-1)!;
+      out.push(...head, { text: last, speak: true, pauseAfterMs: LONG_PAUSE_MS, paragraphEnds: [cpLen(last)] });
       continue;
     }
     if (pieces.length > 1) {
       flush();
       out.push(...head);
       buffer = pieces.at(-1)!;
+      bufferEnds = [cpLen(buffer)];
     } else if (buffer && cpLen(buffer) + 1 + cpLen(text) <= maxChars) {
       buffer += " " + text;
+      bufferEnds.push(cpLen(buffer));
     } else {
       flush();
       buffer = text;
+      bufferEnds = [cpLen(text)];
     }
   }
   flush();

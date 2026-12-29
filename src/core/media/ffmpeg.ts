@@ -149,6 +149,11 @@ export async function probeDuration(tools: FfmpegTools, path: string, signal?: A
   return seconds;
 }
 
+/** One audio file decoded to 24 kHz mono s16le bytes. */
+export function decodeFile(tools: FfmpegTools, path: string, signal?: AbortSignal): Promise<Buffer> {
+  return runTool("ffmpeg", tools.ffmpeg, ["-v", "error", "-i", path, "-f", "s16le", "-ac", "1", "-ar", String(SAMPLE_RATE), "-"], signal);
+}
+
 export type SegmentLayout = { startMs: number; audioMs: number };
 export type PcmResult = { layout: SegmentLayout[]; totalMs: number };
 
@@ -168,12 +173,7 @@ export async function decodeToPcm(
   const fh = await open(pcmPath, "w");
   try {
     for (const seg of segments) {
-      const decoded = await runTool(
-        "ffmpeg",
-        tools.ffmpeg,
-        ["-v", "error", "-i", seg.path, "-f", "s16le", "-ac", "1", "-ar", String(SAMPLE_RATE), "-"],
-        signal,
-      );
+      const decoded = await decodeFile(tools, seg.path, signal);
       layout.push({ startMs: bytes / BYTES_PER_MS, audioMs: decoded.length / BYTES_PER_MS });
       await fh.write(decoded);
       bytes += decoded.length;

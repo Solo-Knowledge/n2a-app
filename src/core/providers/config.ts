@@ -167,10 +167,18 @@ function writeEntry(id: string, entry: Record<string, unknown> | undefined, env:
       } else if (isObject(raw) && raw.kind !== undefined) providers[k] = raw;
     }
     if (!placed && entry) providers[id] = entry;
-    if (entry || !isObject(cur.ai)) return { ...cur, providers };
+    if (entry) return { ...cur, providers };
+    // A removed provider takes its pause levels along (same write).
+    let base: UserConfig = cur;
+    if (isObject(cur.pauses) && Object.hasOwn(cur.pauses, id)) {
+      const { [id]: _gone, ...left } = cur.pauses;
+      const { pauses: _p, ...rest } = cur;
+      base = Object.keys(left).length > 0 ? { ...rest, pauses: left } : rest;
+    }
+    if (!isObject(cur.ai)) return { ...base, providers };
     // A removed provider is no longer chosen for any AI feature (same write, so the file never points at nothing).
     const ai = Object.fromEntries(Object.entries(cur.ai).filter(([, v]) => v !== id));
-    return { ...cur, providers, ai };
+    return { ...base, providers, ai };
   }, env);
 }
 

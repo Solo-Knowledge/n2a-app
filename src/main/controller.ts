@@ -642,7 +642,7 @@ export class Controller {
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
   "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus",
-  "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "previewVoice", "generateTestImage",
+  "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
   "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",

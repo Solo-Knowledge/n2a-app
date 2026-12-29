@@ -404,3 +404,8 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .clean-rule-list li { display: flex; gap: 8px; align-items: center; }
 .clean-masks { font-size: 12px; overflow-wrap: anywhere; }
 .clean-foot { display: flex; gap: 12px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pause-field { grid-template-columns: 110px auto; align-items: center; column-gap: 10px; }
+.pause-field .field-note { grid-column: 2; }
+.pause-input { display: flex; gap: 8px; align-items: center; }
+.pause-input input { width: 90px; }
+.pause-input input[aria-invalid="true"] { border-color: var(--err, #e5484d); }

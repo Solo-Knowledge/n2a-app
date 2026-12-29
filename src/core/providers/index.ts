@@ -16,7 +16,7 @@ type Env = Record<string, string | undefined>;
 
 registerProvider({ name: "edge", label: "Edge" }, () => new EdgeProvider());
 // N2A_FAKE_DELAY_MS lets a test slow down the fake provider (see registry.test.ts).
-registerProvider({ name: "fake", label: "Fake", hidden: true }, () => new FakeProvider({ delayMs: Number(process.env.N2A_FAKE_DELAY_MS) || 0 }));
+registerProvider({ name: "fake", label: "Fake", hidden: true }, () => new FakeProvider({ delayMs: Number(process.env.N2A_FAKE_DELAY_MS) || 0, tone: process.env.N2A_FAKE_TONE === "1" }));
 
 /** The built-in provider names (edge, fake, and any a test registers). */
 export function providerNames(): string[] {

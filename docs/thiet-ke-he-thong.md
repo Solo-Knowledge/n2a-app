@@ -43,6 +43,9 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
 | `src/core/text/normalize.ts` | Chuẩn hoá đoạn trước khi gửi đọc: bỏ dòng chỉ có dấu chấm, nối dòng kết thúc bằng `:` với đoạn sau |
 | `src/core/text/speech.ts` | Bản gửi TTS: bản tự động, gộp với phần sửa tay ([spec](superpowers/specs/2026-12-28-ban-doc-tts-design.md)); renderer dùng chung |
+| `src/core/media/pauses.ts` | Tìm và rút khoảng im trong PCM của một lượt đọc, trả bảng dời mốc cho phụ đề; thuần ([spec](superpowers/specs/2026-12-29-khoang-nghi-design.md)) |
+| `src/core/providers/pauses.ts` | Mức nghỉ theo provider trong khoá `pauses` của `config.json`: mặc định, đọc, ghi |
+| `src/renderer/src/PauseDialog.tsx` | Hộp thoại "Khoảng nghỉ" trong Cài đặt |
 | `src/core/text/rules.ts` | Quy tắc làm sạch (cắt, chữ che, thay), `applyRules`, `findIssues`; thuần, renderer dùng chung ([spec](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md)) |
 | `src/core/text/builtin-rules.ts` | Bảng có sẵn (watermark, cụm chữ che) và `BUILTIN_RULES_VERSION` |
 | `src/core/library/text-rules.ts` | Bộ quy tắc hiệu lực của truyện, quét chương (`scan_key`, `rules_hash`, `text_issues`), API danh sách duyệt và quản lý quy tắc |

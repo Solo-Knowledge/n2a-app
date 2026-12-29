@@ -21,6 +21,8 @@ export type FakeOptions = {
   sentences?: boolean;
   /** Return sentence `text` that differs from the input, to test a failed alignment. */
   misalign?: boolean;
+  /** Audible output: a tone per clause with edge-like pauses (default false: silence). */
+  tone?: boolean;
 };
 
 const VOICES: Voice[] = [
@@ -38,6 +40,7 @@ export class FakeProvider implements TTSProvider {
   private readonly delayMs: number;
   private readonly withSentences: boolean;
   private readonly misalign: boolean;
+  private readonly tone: boolean;
 
   constructor(o: FakeOptions = {}) {
     this.maxChunkChars = o.maxChunkChars ?? 1000;
@@ -47,6 +50,7 @@ export class FakeProvider implements TTSProvider {
     this.delayMs = o.delayMs ?? 0;
     this.withSentences = o.sentences ?? true;
     this.misalign = o.misalign ?? false;
+    this.tone = o.tone ?? false;
   }
 
   async synthesize(text: string, settings: SynthesisSettings, signal?: AbortSignal): Promise<AudioChunk> {
@@ -57,6 +61,7 @@ export class FakeProvider implements TTSProvider {
     for (const [key, errors] of this.failures) {
       if (text.includes(key) && errors.length > 0) throw errors.shift()!;
     }
+    if (this.tone) return this.toneAudio(text, settings.rate);
     let seconds = Array.from(text).length / FAKE_CHARS_PER_SECOND / settings.rate;
     if (this.truncate.some((t) => text.includes(t))) seconds *= 0.1;
     const frames = roundHalfEven(seconds * FAKE_SAMPLE_RATE);
@@ -66,6 +71,42 @@ export class FakeProvider implements TTSProvider {
       sampleRate: FAKE_SAMPLE_RATE,
       sentences: this.withSentences ? this.sentenceTimings(text, frames) : null,
     };
+  }
+
+  /** A 440 Hz tone per clause (60 ms per letter or digit), with the pauses edge leaves between clauses and sentences. */
+  private toneAudio(text: string, rate: number): AudioChunk {
+    const frames = (ms: number) => roundHalfEven((ms * FAKE_SAMPLE_RATE) / 1000);
+    const pcm: number[] = [];
+    const quiet = (ms: number) => void pcm.push(...new Array<number>(frames(ms)).fill(0));
+    const sounds = (ms: number) => {
+      const n = frames(ms);
+      for (let i = 0; i < n; i++) pcm.push(Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / FAKE_SAMPLE_RATE)));
+    };
+    const ms = () => (pcm.length * 1000) / FAKE_SAMPLE_RATE;
+    const sentences: ProviderSentence[] = [];
+    const parts = splitSentenceSegments(text).map((t) => t.trim()).filter((t) => t !== "");
+    quiet(140);
+    parts.forEach((part, si) => {
+      const clauses = part.match(/[^,;:]+[,;:]?/g) ?? [part];
+      const from = ms();
+      let end = from;
+      clauses.forEach((c, ci) => {
+        const letters = Array.from(c).filter((ch) => /[\p{L}\p{N}]/u.test(ch)).length;
+        sounds((letters * 60) / rate);
+        end = ms();
+        if (ci < clauses.length - 1) quiet(300);
+      });
+      sentences.push({ text: part, offsetMs: from, durationMs: end - from });
+      quiet(si === parts.length - 1 ? 840 : 900);
+    });
+    const data = silentWav(0, FAKE_SAMPLE_RATE);
+    const wav = new Uint8Array(44 + pcm.length * 2);
+    wav.set(data.subarray(0, 44));
+    const view = new DataView(wav.buffer);
+    view.setUint32(4, 36 + pcm.length * 2, true);
+    view.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((v, i) => view.setInt16(44 + i * 2, v, true));
+    return { data: wav, format: "wav", sampleRate: FAKE_SAMPLE_RATE, sentences: this.withSentences ? sentences : null };
   }
 
   /** Splits the WAV length over the sentences by code point count; the durations sum to the WAV length. */

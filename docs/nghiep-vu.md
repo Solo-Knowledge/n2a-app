@@ -76,9 +76,11 @@ Văn bản được chia thành các đoạn. Mỗi đoạn được xếp vào 
 
 | Loại | Nhận biết | Cách đọc |
 |---|---|---|
-| **Tiêu đề** | Dòng đầu tiên, hoặc dòng bắt đầu bằng "Chương N" | Đọc, rồi ngừng dài (1,5 giây) |
-| **Ngắt cảnh** | Dòng chỉ có ký hiệu như `***`, `____` hoặc `————` | Không đọc, chỉ ngừng dài (1,5 giây) |
-| **Đoạn văn** | Các đoạn còn lại | Đọc, rồi ngừng ngắn (0,6 giây) |
+| **Tiêu đề** | Dòng đầu tiên, hoặc dòng bắt đầu bằng "Chương N" | Đọc, rồi ngừng dài (1,5 giây; xem ghi chú dưới bảng) |
+| **Ngắt cảnh** | Dòng chỉ có ký hiệu như `***`, `____` hoặc `————` | Không đọc, chỉ ngừng dài (1,5 giây; xem ghi chú dưới bảng) |
+| **Đoạn văn** | Các đoạn còn lại | Đọc, rồi ngừng ngắn (0,6 giây; xem ghi chú dưới bảng) |
+
+Các khoảng ngừng 0,6 và 1,5 giây chỉ đúng khi provider ở chế độ **giữ nguyên**. Ở chế độ rút ngắn (mặc định của Edge) app còn rút các khoảng im dài trong audio xuống mức hết câu, hết đoạn, ngắt cảnh của provider (Edge: 0,45, 0,65, 1,2 giây); xem bước 10.
 
 Truyện chép từ web hay bị xuống dòng giữa câu. Nếu một dòng chưa kết thúc câu và dòng sau bắt đầu bằng chữ thường, công cụ nối hai dòng lại để đọc không bị ngắt giữa chừng.
 
@@ -124,6 +126,7 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 
 ### Bước 10. Ghép thành sách nói
 - Nối audio của các lượt theo đúng thứ tự, chèn khoảng lặng đã định ở bước 4 (0,6 giây hoặc 1,5 giây).
+- **Rút khoảng nghỉ:** nếu provider đang ở chế độ rút ngắn, ngay trước khi ghép, mỗi lượt đọc được tìm các chỗ im (ô 10 ms dưới -45 dBFS, liên tục từ 120 ms) và rút ngắn chỗ nào dài hơn mức đã đặt; chỉ rút, không kéo dài, không cắt chỗ có tiếng, lượt im hoàn toàn giữ nguyên. Mốc phụ đề dời theo phần đã rút. Cache giọng không đổi nên đổi mức nghỉ không phải đọc lại và không làm chương "lệch". Spec: [khoảng nghỉ](superpowers/specs/2026-12-29-khoang-nghi-design.md).
 - Audio ghép được giữ dưới dạng PCM 24 kHz mono. Vị trí bắt đầu của từng đoạn đọc được tính chính xác từ số byte PCM đã ghi (1 ms = 48 byte), không đo bằng ffprobe.
 - **Phụ đề:** mỗi chunk đọc được chia thành câu. Nếu provider trả mốc thời gian theo câu và chữ-số của chúng khớp với văn bản của chunk thì dùng mốc đó (mỗi câu của provider "ăn" đúng số chữ-số của nó trong văn bản chunk). Ngược lại (không có mốc, hoặc edge đổi số thành chữ...) thì **tự chia**: tách văn bản chunk bằng regex ranh giới câu của chunker, chia thời lượng audio thật của chunk theo số code point từng câu. Văn bản hiển thị luôn là văn bản chunk, không phải văn bản provider trả về.
 - Mỗi câu thành một hoặc nhiều cue; một cue không chứa hai câu, tối đa 2 dòng × 42 code point (câu dài hơn 84 được tách tại `, ; :` rồi tại khoảng trắng). Cue kết thúc lúc câu đọc xong, hiện ít nhất 1 giây nhưng không chồng cue sau và không quá hết audio. Tiêu đề chương là một cue riêng; dấu `***` không có phụ đề.
@@ -155,7 +158,7 @@ Dịch vụ đôi khi trả về audio **bị cụt**: không báo lỗi gì nh�
 | BR-02 | Không bao giờ xuất file mp3/srt thiếu nội dung |
 | BR-03 | Mỗi lượt gửi được thử tối đa 4 lần với lỗi tạm thời; lỗi cố định thì không thử lại |
 | BR-04 | Audio ngắn hơn 40% mức ước tính thì coi là hỏng (chỉ áp dụng với lượt có từ 20 chữ trở lên) |
-| BR-05 | Ngừng 0,6 giây sau đoạn văn; ngừng 1,5 giây sau tiêu đề và ngắt cảnh |
+| BR-05 | Ngừng 0,6 giây sau đoạn văn; ngừng 1,5 giây sau tiêu đề và ngắt cảnh (chế độ giữ nguyên; ở chế độ rút ngắn, các khoảng im dài bị rút xuống mức của provider) |
 | BR-06 | Kết quả đã đọc chỉ được dùng lại khi trùng cả nội dung, dịch vụ, giọng và tốc độ (với provider custom: cả base URL, model và tham số thêm) |
 | BR-07 | Mỗi lượt gửi tối đa 1000 ký tự với Edge; provider custom theo cấu hình (mặc định 4000, cho phép 200–10000) |
 
