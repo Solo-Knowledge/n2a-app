@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
+import { fixRequest, placesLabel } from "./view";
 import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
@@ -580,4 +581,19 @@ test("updateNote", () => {
 });
 test("update events never reload a screen", () => {
   expect(liveDelay({ type: "update" })).toBeNull();
+});
+
+describe("cleaning dialog (fixRequest, placesLabel)", () => {
+  const che = { kind: "che" as const, phrase: "nh*c nh*i" };
+  test("fixRequest turns a typed value into a hand edit or a rule", () => {
+    expect(fixRequest(che, " nhức nhối ", "truyen")).toEqual({ here: false, scope: "truyen", kind: "che", pattern: "nhức nhối", replacement: "" });
+    expect(fixRequest(che, "đau", "nguon")).toEqual({ here: false, scope: "nguon", kind: "thay", pattern: "nh*c nh*i", replacement: "đau" });
+    expect(fixRequest(che, "nhức nhối", "here")).toEqual({ here: true, replacement: "nhức nhối" });
+    expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "nguon")).toEqual({ here: false, scope: "nguon", kind: "cat", pattern: "Đọc tại abc.xyz", replacement: "" });
+    expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "here")).toEqual({ here: true, replacement: "" });
+  });
+  test("placesLabel lists at most five chapters, once each", () => {
+    expect(placesLabel(3, [12, 31, 31])).toBe("3 chỗ · chương 12, 31");
+    expect(placesLabel(9, [1, 2, 3, 4, 5, 6])).toBe("9 chỗ · chương 1, 2, 3, 4, 5…");
+  });
 });

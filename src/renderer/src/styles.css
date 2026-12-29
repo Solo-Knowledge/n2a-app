@@ -391,3 +391,16 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .update-banner .text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .update-banner .actions { flex-wrap: wrap; margin-top: 0; }
 .app.drawer-open .update-banner { margin-right: 460px; } /* the fixed drawer covers the right edge: keep the buttons clear of it */
+
+/* "Làm sạch" dialog */
+.clean-list, .clean-rule-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.clean-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
+.clean-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.clean-snippet { margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+.clean-row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-top: 6px; }
+.clean-rules { display: grid; gap: 16px; margin-top: 12px; }
+.clean-rules h3 { font-size: 14px; margin-bottom: 6px; }
+.clean-rule-list { margin: 6px 0; gap: 4px; }
+.clean-rule-list li { display: flex; gap: 8px; align-items: center; }
+.clean-masks { font-size: 12px; overflow-wrap: anywhere; }
+.clean-foot { display: flex; gap: 12px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }

@@ -1,7 +1,8 @@
-import { ArrowLeft, ExternalLink, Film, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Eraser, ExternalLink, Film, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
+import { CleanDialog } from "./CleanDialog";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
@@ -96,6 +97,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   // The chapter open in the drawer; `edit` counts the requests for its "Sửa" tab.
   const [open, setOpen] = useState<{ position: number; edit: number } | null>(null);
   const [editStory, setEditStory] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const [makeVideo, setMakeVideo] = useState(false);
   const { data: videos, reload: reloadVideos } = useLive(() => api.listVideos(slug), [slug]);
   const [dropping, setDropping] = useState(false);
@@ -410,6 +412,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
             <button onClick={() => void guard(() => api.openStoryFolder(slug))}><FolderOpen size={15} />Mở thư mục audio</button>
             <button disabled={counts.total === 0} onClick={() => setMakeVideo(true)}><Film size={15} />Tạo video</button>
             <button onClick={() => setEditStory(true)}><Pencil size={15} />Sửa truyện</button>
+            <button onClick={() => setCleaning(true)}><Eraser size={15} />Làm sạch{s.textIssues > 0 ? ` (${s.textIssues})` : ""}</button>
             <span className="grow" />
             <MenuButton
               label="Thêm lựa chọn"
@@ -603,6 +606,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       {makeVideo && (
         <VideoDialog slug={slug} name={s.name} total={counts.total} onClose={() => setMakeVideo(false)} onCreated={(id) => (setMakeVideo(false), showJob(id))} />
       )}
+      {cleaning && <CleanDialog slug={slug} name={s.name} onClose={() => (setCleaning(false), reload())} />}
       {editStory && <StoryDialog story={{ ...s, chapterCount: s.counts.total }} onClose={() => (setEditStory(false), reload())} />}
     </main>
   );
