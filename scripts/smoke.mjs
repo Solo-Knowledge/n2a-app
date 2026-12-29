@@ -33,11 +33,11 @@ try {
   const out = existsSync(join(lib, story.slug, "out")) ? readdirSync(join(lib, story.slug, "out")) : [];
   expectThat("out", out.some((n) => n.endsWith(".mp3")) && out.some((n) => n.endsWith(".srt")), ".mp3 + .srt trong out/", out);
   expectThat("thumbnail", existsSync(join(lib, story.slug, story.thumbnail)), "có file thumbnail", story.thumbnail);
-  // A phase-5 library (schema 9) is lifted to 14 with its data intact.
+  // A phase-5 library (schema 9) is lifted to 15 with its data intact.
   const old = join(dir, "v9");
   t.makeV9Library(old);
   const f = await t.v10Facts(old, env);
-  expectThat("nâng 9 → 14", f.userVersion === 14, 14, f.userVersion);
+  expectThat("nâng 9 → 15", f.userVersion === 15, 15, f.userVersion);
   expectThat("nâng 9 → 12: truyện", f.story?.name === "Truyện" && f.story.source === null && f.story.toc_done === 0 && f.story.auto_check === 1, "truyện còn nguyên", f.story);
   expectThat("nâng 9 → 12: chương", f.chapter?.text_hash === "abc" && f.chapter.audio_file === "00001 - Một" && f.chapter.fetch_state === null, "chương còn nguyên", f.chapter);
 } catch (e) {

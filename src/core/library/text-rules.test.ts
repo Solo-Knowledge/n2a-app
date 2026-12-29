@@ -1,12 +1,18 @@
 // Cleaning rules, the chapter scan and the audio that matches the reading (spec 2026-12-29-lam-sach-van-ban).
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeProvider } from "../providers/fake";
 import { openLibrary } from "./library";
-import { type Ctx, makeLibrary, makeV13Library, run, textFile } from "./test-helpers";
-import { addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, removeTextRule, scanChapter, scanStale, setRulesOff } from "./text-rules";
+import { applyRules, NO_RULES } from "../text/rules";
+import { cleanText } from "../text/paragraphs";
+import { autoSpeech } from "../text/speech";
+import { type Ctx, makeLibrary, makeV13Library, makeV14Library, run, textFile } from "./test-helpers";
+import {
+  addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, globalSwitches, inheritedRules, removeTextRule, scanChapter, scanStale,
+  setGlobalSwitch, setRuleOff, setStorySwitch, storySwitches,
+} from "./text-rules";
 
 const WM = "Đoạn giả số 1. Nguồn: http://truyenfull.vn";
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -107,11 +113,11 @@ test("webnovel.vn stories get no built-in cuts; stories from a file do", async (
   expect(effectiveRules(c.lib, c.lib.storyRow(slug)).builtinCuts).toBe(true);
 });
 
-test("rules_off = 'cat' turns off the built-in and the source's own cuts, not the masks", async () => {
+test("a story's cat switch off turns off the built-in and the source's own cuts, not the masks", async () => {
   rule("nguon", FILE_SOURCE, "cat", "quảng cáo giả");
   rule("nguon", FILE_SOURCE, "che", "thở dốc");
   expect(effectiveRules(c.lib, c.lib.storyRow(slug))).toMatchObject({ builtinCuts: true, builtinMasks: true, source: [{ kind: "cat" }, { kind: "che" }] });
-  c.lib.db.run("UPDATE stories SET rules_off = 'cat'");
+  setStorySwitch(c.lib, slug, "cat", false);
   const r = effectiveRules(c.lib, c.lib.storyRow(slug));
   expect(r.builtinCuts).toBe(false);
   expect(r.builtinMasks).toBe(true);
@@ -315,8 +321,195 @@ test("bo-qua hides a group, and removing the rule brings it back after a scan", 
   expect(cleanView(c.lib, slug).groups).toHaveLength(1);
 });
 
-test("setRulesOff is read back by cleanView and effectiveRules", () => {
-  setRulesOff(c.lib, slug, { cat: true, che: false });
+test("setStorySwitch is read back by cleanView and effectiveRules", () => {
+  setStorySwitch(c.lib, slug, "cat", false);
   expect(cleanView(c.lib, slug).story.off).toEqual({ cat: true, che: false });
   expect(effectiveRules(c.lib, c.lib.storyRow(slug)).builtinCuts).toBe(false);
+});
+
+// ---- schema 15: shared rules, switches, inherited rules turned off (spec 2026-12-29-cau-hinh-chung-normalize) ----
+
+const DEFAULT_FILE_RULES = { ...NO_RULES, builtinCuts: true, builtinMasks: true };
+
+test("upgrade 14 -> 15: rules_off becomes the story's switches, the rules stay", async () => {
+  const root = join(c.dir, "v14");
+  await makeV14Library(root, (db) => {
+    for (const [i, off] of ["", "cat", "che", "cat,che"].entries()) {
+      db.run("INSERT INTO stories (slug, name, thumbnail_file, thumbnail_auto, sort_order, created_at, rules_off) VALUES (?, ?, 'thumbnail.png', 1, ?, 500, ?)", `t${i}`, `Truyện ${i}`, i, off);
+    }
+    for (const [scope, key] of [["nguon", "file"], ["truyen", "1"], ["provider", "edge"]]) {
+      db.run("INSERT INTO text_rules (scope, scope_key, kind, pattern, replacement, created_at) VALUES (?, ?, 'thay', 'a', 'b', 1)", scope, key);
+    }
+  });
+  const lib = openLibrary(root);
+  try {
+    expect(["t0", "t1", "t2", "t3"].map((s) => storySwitches(lib.storyRow(s)))).toEqual([{}, { cat: false }, { che: false }, { cat: false, che: false }]);
+    expect(lib.db.all("SELECT scope, scope_key FROM text_rules ORDER BY id")).toEqual([
+      { scope: "nguon", scope_key: "file" }, { scope: "truyen", scope_key: "1" }, { scope: "provider", scope_key: "edge" },
+    ]);
+    expect(globalSwitches(lib)).toEqual({ cat: true, che: true, dots: true, colon: true, lines: true });
+    expect(effectiveRules(lib, lib.storyRow("t3"))).toMatchObject({ builtinCuts: false, builtinMasks: false });
+  } finally {
+    lib.close();
+  }
+});
+
+test("upgrade 14 -> 15 keeps the audio of clean, watermarked and hand-edited chapters", async () => {
+  const root = join(c.dir, "v14");
+  const txt = ["Đoạn giả số 1.\n\n...\n\nHắn nói:\n\n“Đi.”\n", `${WM}\n`, "Đoạn giả số 3.\n\nHắn nói:\n\n“Đi.”\n"];
+  const rh = sha(applyRules(cleanText(txt[1]!), DEFAULT_FILE_RULES));
+  const base = autoSpeech(txt[2]!, DEFAULT_FILE_RULES).join("\n");
+  const mine = base.replace("Đoạn giả số 3.", "Đoạn giả số ba.");
+  const sh = sha(`${base}\0${mine}`);
+  const audioHash = [sha(txt[0]!), sha(`${sha(txt[1]!)}\0\0${rh}`), sha(`${sha(txt[2]!)}\0${sh}`)];
+  await makeV14Library(root, (db) => {
+    const d = db.get("SELECT provider, voice, rate FROM settings WHERE id = 1")!;
+    db.run("INSERT INTO stories (slug, name, thumbnail_file, thumbnail_auto, sort_order, created_at) VALUES ('t', 'Truyện', 'thumbnail.png', 1, 1, 500)");
+    for (let i = 0; i < 3; i++) {
+      db.run(
+        `INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, audio_file, audio_text_hash, audio_provider, audio_voice, audio_rate, audio_duration, audio_at, rules_hash, scan_key, speech_hash)
+         VALUES (1, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, 1, 1, ?, 'old', ?)`,
+        i + 1, `Chương ${i + 1}`, sha(txt[i]!), `0000${i + 1} - c`, audioHash[i]!, d.provider, d.voice, d.rate, i === 1 ? rh : null, i === 2 ? sh : null,
+      );
+    }
+    db.run("INSERT INTO chapter_speech (chapter_id, base, text) VALUES (3, ?, ?)", base, mine);
+  });
+  await mkdir(join(root, "t", "text"), { recursive: true });
+  await mkdir(join(root, "t", "out"), { recursive: true });
+  for (let i = 0; i < 3; i++) {
+    await writeFile(join(root, "t", "text", `${i + 1}.txt`), txt[i]!, "utf8");
+    await writeFile(join(root, "t", "out", `0000${i + 1} - c.mp3`), "x");
+  }
+  const lib = openLibrary(root);
+  try {
+    await scanStale(lib);
+    for (let i = 1; i <= 3; i++) expect(await lib.showChapter(i)).toMatchObject({ state: "co-audio" });
+    expect([1, 2, 3].map((i) => lib.db.get("SELECT rules_hash AS v FROM chapters WHERE id = ?", i)!.v)).toEqual([null, rh, null]);
+    expect(await scanStale(lib)).toBe(0);
+  } finally {
+    lib.close();
+  }
+});
+
+test("a chung rule acts on stories from a file, from a source, and on stories added later", async () => {
+  rule("chung", "", "thay", "%", "phần trăm");
+  const web = (await c.lib.addStory({ name: "Truyện web" })).slug;
+  c.lib.db.run("UPDATE stories SET source = 'webnovel-vn' WHERE slug = ?", web);
+  const later = (await c.lib.addStory({ name: "Truyện sau" })).slug;
+  for (const s of [slug, web, later]) {
+    expect(effectiveRules(c.lib, c.lib.storyRow(s)).global).toEqual([{ kind: "thay", pattern: "%", replacement: "phần trăm" }]);
+  }
+});
+
+test("the cat switch: off at chung drops inherited cuts, a story can turn it on again or follow", () => {
+  rule("chung", "", "cat", "quảng cáo chung");
+  rule("nguon", FILE_SOURCE, "cat", "quảng cáo nguồn");
+  rule("truyen", String(storyId()), "cat", "quảng cáo truyện");
+  const eff = () => effectiveRules(c.lib, c.lib.storyRow(slug));
+  setGlobalSwitch(c.lib, "cat", false);
+  expect(globalSwitches(c.lib).cat).toBe(false);
+  expect(eff()).toMatchObject({ builtinCuts: false, global: [], source: [], story: [{ pattern: "quảng cáo truyện" }] });
+  setStorySwitch(c.lib, slug, "cat", true);
+  expect(eff()).toMatchObject({ builtinCuts: true, global: [{ pattern: "quảng cáo chung" }], source: [{ pattern: "quảng cáo nguồn" }] });
+  setStorySwitch(c.lib, slug, "cat", null);
+  expect(storySwitches(c.lib.storyRow(slug))).toEqual({});
+  expect(eff()).toMatchObject({ builtinCuts: false, global: [], source: [] });
+});
+
+test("setRuleOff turns a phrase off at every shared level for one story only, and survives the rule being re-added", async () => {
+  const other = (await c.lib.addStory({ name: "Truyện khác" })).slug;
+  rule("chung", "", "thay", "%", "phần trăm");
+  rule("nguon", FILE_SOURCE, "thay", "%", "phân");
+  rule("provider", "edge", "thay", "%", "phẩy");
+  const pct = (s: string) => {
+    const r = effectiveRules(c.lib, c.lib.storyRow(s));
+    return [...r.global, ...r.source, ...r.provider].filter((x) => x.pattern === "%").length;
+  };
+  setRuleOff(c.lib, slug, { kind: "thay", pattern: "%", off: true });
+  expect(pct(slug)).toBe(0);
+  expect(pct(other)).toBe(3);
+  c.lib.db.run("DELETE FROM text_rules WHERE scope = 'chung'");
+  rule("chung", "", "thay", "%", "phần trăm");
+  expect(pct(slug)).toBe(0);
+  setRuleOff(c.lib, slug, { kind: "thay", pattern: "%", off: false });
+  expect(pct(slug)).toBe(3);
+});
+
+test("inheritedRules: the most specific shared level only, nothing the story replaces, nothing turned off", async () => {
+  rule("chung", "", "thay", "%", "phần trăm");
+  rule("nguon", FILE_SOURCE, "thay", "%", "phân");
+  rule("chung", "", "thay", "km", "ki lô mét");
+  rule("chung", "", "cat", "quảng cáo");
+  const got = () => inheritedRules(c.lib, c.lib.storyRow(slug)).map((r) => [r.scope, r.kind, r.pattern, r.replacement]);
+  expect(got()).toEqual([["chung", "thay", "km", "ki lô mét"], ["chung", "cat", "quảng cáo", ""], ["nguon", "thay", "%", "phân"]]);
+  setRuleOff(c.lib, slug, { kind: "thay", pattern: "%", off: true });
+  expect(got()).toEqual([["chung", "thay", "km", "ki lô mét"], ["chung", "cat", "quảng cáo", ""]]);
+  rule("truyen", String(storyId()), "thay", "km", "cây số");
+  setStorySwitch(c.lib, slug, "cat", false);
+  expect(got()).toEqual([]);
+  await c.lib.deleteStory(slug);
+  expect(c.lib.db.get("SELECT COUNT(*) AS n FROM text_rules_off")!.n).toBe(0);
+});
+
+test("dots off at chung outdates only chapters with a '...' line, and on again they fit", async () => {
+  const a = await add("Đoạn giả số 1.\n\n...\n\nĐoạn giả số 2.\n");
+  const b = await add("Đoạn giả số 3. Trời đẹp.\n");
+  await render(a);
+  await render(b);
+  setGlobalSwitch(c.lib, "dots", false);
+  await scanStale(c.lib);
+  expect(await state(a)).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+  expect(await state(b)).toMatchObject({ state: "co-audio" });
+  setGlobalSwitch(c.lib, "dots", true);
+  await scanStale(c.lib);
+  expect(await state(a)).toMatchObject({ state: "co-audio" });
+});
+
+test("a story that sets dots on itself does not move when chung turns dots off", async () => {
+  const a = await add("Đoạn giả số 1.\n\n...\n\nĐoạn giả số 2.\n");
+  setStorySwitch(c.lib, slug, "dots", true);
+  await render(a);
+  setGlobalSwitch(c.lib, "dots", false);
+  await scanStale(c.lib);
+  expect(await state(a)).toMatchObject({ state: "co-audio" });
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug)).reading.dots).toBe(true);
+});
+
+test("colon off does not outdate a chapter whose hand edit covers the joined line", async () => {
+  const id = await add("Đoạn giả số 1.\n\nHắn nói:\n\n“Đi.”\n");
+  const r = await c.lib.chapterReading(id);
+  const line = r.mine.findIndex((l) => l.includes("Hắn nói:"));
+  expect(r.mine[line]).toContain("“Đi.”");
+  const mine = [...r.mine];
+  mine[line] = "Hắn nói: “Đi nào.”";
+  await c.lib.saveReading(id, { speech: mine.join("\n"), token: r.token });
+  await render(id);
+  const before = col(id, "rules_hash");
+  setGlobalSwitch(c.lib, "colon", false);
+  await scanStale(c.lib);
+  expect(col(id, "rules_hash")).toBe(before);
+  expect(await state(id)).toMatchObject({ state: "co-audio" });
+});
+
+test("what the worker sends matches chapterReading for every reading switch", async () => {
+  const body = "Đoạn giả số 1\nvẫn tiếp tục câu.\n\n...\n\nHắn nói:\n\n“Đi.”\n";
+  const squash = (s: string) => s.replace(/\s+/gu, "");
+  for (let k = 0; k < 8; k++) {
+    const sw = { dots: !!(k & 1), colon: !!(k & 2), lines: !!(k & 4) };
+    for (const [id, on] of Object.entries(sw)) setGlobalSwitch(c.lib, id as "dots", on);
+    const id = await add(body.replace("1", String(k + 1)));
+    const reading = (await c.lib.chapterReading(id)).mine.filter((l) => /[\p{L}\p{N}]/u.test(l));
+    expect(squash((await render(id)).join(""))).toBe(squash(reading.join("")));
+  }
+});
+
+test("a chapter whose text file is gone does not stop the scan of the others", async () => {
+  const gone = await add("Đoạn giả số 1.\n");
+  const kept = await add("Đoạn giả số 2.\n");
+  await scanStale(c.lib);
+  await rm(c.lib.textPath(slug, gone));
+  const key = col(kept, "scan_key");
+  setGlobalSwitch(c.lib, "dots", false);
+  await expect(scanStale(c.lib)).resolves.toBeTypeOf("number");
+  expect(col(kept, "scan_key")).not.toBe(key);
 });
