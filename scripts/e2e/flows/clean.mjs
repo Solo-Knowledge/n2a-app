@@ -57,6 +57,25 @@ const flow = async (h) => {
   const d = page.getByRole("dialog", { name: /Làm sạch văn bản/ });
   await d.getByText("nh*c nh*i").first().waitFor();
   await d.getByLabel("Sửa thành").fill("nhức nhối");
+  // A double click on a shared scope asks once, and "no" adds nothing. A second question would replace the first on
+  // screen, so the calls that lead to a question are counted in the main process.
+  await h.app.evaluate(({ ipcMain }) => {
+    globalThis.__impacts = 0;
+    for (const [ch, fn] of ipcMain._invokeHandlers) ipcMain._invokeHandlers.set(ch, (e, ...a) => {
+      if (ch.includes("textImpact") || a[0] === "textImpact") globalThis.__impacts++;
+      return fn(e, ...a);
+    });
+  });
+  await d.getByLabel("Phạm vi").selectOption({ label: "Mọi truyện" });
+  await d.getByRole("button", { name: "Sửa", exact: true }).evaluate((b) => { b.click(); b.click(); });
+  const asked = page.getByRole("dialog").filter({ hasText: "Áp dụng cho 2 truyện" });
+  await asked.first().waitFor();
+  await new Promise((r) => setTimeout(r, 500));
+  ok((await h.app.evaluate(() => globalThis.__impacts)) === 1, "bấm đúp 'Sửa' với phạm vi 'Mọi truyện': chỉ hỏi một lần");
+  await page.keyboard.press("Escape");
+  await asked.waitFor({ state: "detached" });
+  await new Promise((r) => setTimeout(r, 300));
+  ok((await page.getByRole("dialog").filter({ hasText: "Áp dụng cho" }).count()) === 0 && (await d.getByText("nh*c nh*i").count()) > 0, "không đồng ý: không thêm quy tắc, không hỏi lại");
   await d.getByLabel("Phạm vi").selectOption({ label: "Cả truyện" });
   await d.getByRole("button", { name: "Sửa", exact: true }).click();
   await d.getByText("Không còn chỗ nào cần xem.").waitFor();

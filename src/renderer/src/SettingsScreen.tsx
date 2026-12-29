@@ -100,9 +100,23 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
   const [editing, setEditing] = useState<{ kind: Kind; id: string | null } | null>(null);
   const [kind, setKind] = useState<Kind>("tts");
   const [active, goTo] = useActiveSection();
-  // Opened from elsewhere with a section: scroll to it once.
+  // Opened from elsewhere with a section: go to it, and stay on it while the cards above are still loading and growing.
+  // The user's first action, or 3 s, ends that.
+  const cards = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (section) goTo(section);
+    if (!section || !cards.current) return;
+    goTo(section);
+    const grown = new ResizeObserver(() => goTo(section));
+    grown.observe(cards.current);
+    const inputs = ["wheel", "pointerdown", "keydown"] as const;
+    const stop = () => {
+      grown.disconnect();
+      clearTimeout(timer);
+      for (const e of inputs) window.removeEventListener(e, stop, true);
+    };
+    const timer = setTimeout(stop, 3000);
+    for (const e of inputs) window.addEventListener(e, stop, true);
+    return stop;
   }, [section]);
   const [pausing, setPausing] = useState<{ id: string; label: string; builtin: boolean } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -249,7 +263,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
             <button key={s.id} aria-current={s.id === active || undefined} onClick={() => goTo(s.id)}>{s.label}</button>
           ))}
         </nav>
-        <div className="settings-cards">
+        <div className="settings-cards" ref={cards}>
           <Card id="set-read" title="Đọc mặc định">
             <Row name="Giọng" note={d ? voiceLabel(d.provider, d.voice, labels) : "…"}>
               <button className="sm" disabled={!d} onClick={() => d && (setKind("tts"), setEditing({ kind: "tts", id: d.provider }))}>Đổi giọng…</button>

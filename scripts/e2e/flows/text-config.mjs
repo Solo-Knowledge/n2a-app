@@ -132,7 +132,19 @@ const flow = async (h) => {
   ok((await state(A)) === "co-audio", "B đặt 'Tắt': chỉ B lệch, A vẫn có audio");
   await d.getByRole("button", { name: "Đóng" }).click();
 
-  // 6. The text files are byte for byte the same, and no console error.
+  // 6. "Mở Cài đặt" lands on the section, also once the cards above have loaded.
+  d = await openClean("Truyện B");
+  await d.getByRole("button", { name: "Mở Cài đặt" }).click();
+  await set.getByLabel("Cấp quy tắc").waitFor();
+  await page.locator("#set-sources .set-row").first().waitFor();
+  await page.locator("#set-providers .provider-list li").first().waitFor();
+  await new Promise((r) => setTimeout(r, 500));
+  const top = await set.evaluate((el) => el.getBoundingClientRect().top);
+  const height = await page.evaluate(() => window.innerHeight);
+  ok(top >= -1 && top < height / 3, `'Mở Cài đặt' cuộn tới mục Chuẩn hoá văn bản (cách mép trên ${Math.round(top)}px / ${height}px)`);
+  if (process.env.N2A_SHOT) await page.screenshot({ path: join(process.env.N2A_SHOT, "text-config-open-settings.png") });
+
+  // 7. The text files are byte for byte the same, and no console error.
   ok(readFileSync(txt(A)).equals(before[A]) && readFileSync(txt(B)).equals(before[B]), "file trong text/ của hai chương không đổi byte nào");
   ok(errors.length === 0, `không có lỗi console (${errors.slice(0, 2).join("; ")})`);
 };

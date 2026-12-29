@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { FilterTabs } from "./kit";
 import { RuleBlock } from "./RuleBlock";
@@ -84,7 +84,18 @@ export function CleanDialog({ slug, name, onClose, openTextSettings }: { slug: s
       return false;
     }
   };
+  // A double click must not ask twice. A ref, not `busy`: a disabled button could not take the focus back from the question.
+  const applying = useRef(false);
   const apply = async (g: Group) => {
+    if (applying.current) return;
+    applying.current = true;
+    try {
+      await applyFix(g);
+    } finally {
+      applying.current = false;
+    }
+  };
+  const applyFix = async (g: Group) => {
     const d = draftOf(g);
     const req = fixRequest(g, d.value, d.scope);
     if (req.here) {
