@@ -847,3 +847,46 @@ describe("chapters without text", () => {
     }
   });
 });
+
+describe("pause levels", () => {
+  const P = { sentence: 450, paragraph: 650, scene: 1200 };
+  /** Runs one story of `n` chapters through the queue, returning the duration of each chapter by its position. */
+  async function durations(n: number, o: Parameters<typeof run>[2], fake = new FakeProvider({ tone: true })) {
+    const { s, ids } = await story(n, false, "Truyện thử", true);
+    c.lib.createJob({ story: s.slug, chapters: ids });
+    const r = await run(c.lib, fake, o);
+    const d = r.events.flatMap((e) => (e.event === "chapter-done" ? [e.durationS] : []));
+    return { s, ids, d, fake };
+  }
+
+  test("a story using edge gets the edge levels; null keeps the pauses as read", async () => {
+    const seen: string[] = [];
+    const short = await durations(1, { pausesFor: (id) => (seen.push(id), P) });
+    expect(seen).toEqual(["edge"]);
+    await c.cleanup();
+    c = await makeLibrary();
+    const kept = await durations(1, { pausesFor: () => null });
+    expect(kept.d[0]!).toBeGreaterThan(short.d[0]!);
+  });
+
+  test("the levels are read again for each chapter of one job", async () => {
+    let n = 0;
+    const { d } = await durations(2, { pausesFor: () => (n++ === 0 ? null : P) });
+    expect(n).toBe(2);
+    expect(d[1]!).toBeLessThan(d[0]!);
+  });
+
+  test("changing the levels after a render leaves the chapter co-audio with its voice kept; a new render does not call the provider", async () => {
+    const fake = new FakeProvider({ tone: true });
+    const { s, ids, d } = await durations(1, { pausesFor: () => null }, fake);
+    const list = async () => (await c.lib.showStory(s.slug)).chapterList[0]!;
+    expect(await list()).toMatchObject({ state: "co-audio", voiceCache: "san-sang" });
+    const calls = fake.calls.length;
+    c.lib.createJob({ story: s.slug, chapters: ids });
+    const r = await run(c.lib, fake, { pausesFor: () => P });
+    expect(fake.calls.length).toBe(calls);
+    const d2 = r.events.flatMap((e) => (e.event === "chapter-done" ? [e.durationS] : []));
+    expect(d2[0]!).toBeLessThan(d[0]!);
+    expect(await list()).toMatchObject({ state: "co-audio", voiceCache: "san-sang" });
+  });
+});

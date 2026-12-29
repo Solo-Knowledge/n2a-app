@@ -2005,3 +2005,18 @@ test("shutdown waits for a running text scan before it closes the library", asyn
   await down;
   expect(order).toEqual(["close"]);
 });
+
+test("pauses and savePauses: three fields, no changed event, TTS providers only, Vietnamese error", async () => {
+  events.length = 0;
+  const r = await call("pauses", "edge");
+  expect(r).toEqual({ value: { sentence: 450, paragraph: 650, scene: 1200 }, default: { sentence: 450, paragraph: 650, scene: 1200 }, suggested: { sentence: 450, paragraph: 650, scene: 1200 } });
+  expect(events.filter((e) => e.type === "changed").length).toBe(0);
+  await expect(call("savePauses", "fake", null)).rejects.toThrow("Chỉ provider đọc giọng");
+  await expect(call("savePauses", "c-nothere", null)).rejects.toThrow("Chỉ provider đọc giọng");
+  await expect(call("savePauses", "edge", "x")).rejects.toThrow("Mỗi mức nghỉ phải từ 0,1 đến 3 giây.");
+  await expect(call("savePauses", "edge", { sentence: 5, paragraph: 650, scene: 1200 })).rejects.toThrow("Mỗi mức nghỉ phải từ 0,1 đến 3 giây.");
+  await call("savePauses", "edge", null);
+  expect((await call("pauses", "edge")).value).toBeNull();
+  const { id } = await call("createProvider", "tts", ttsForm());
+  expect((await call("pauses", id)).default).toBeNull();
+});

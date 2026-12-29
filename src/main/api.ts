@@ -26,6 +26,8 @@ import {
   validateCustomProvider,
   withoutKey,
 } from "../core/providers/config";
+import type { Pauses } from "../core/media/pauses";
+import { defaultPauses, readPauses, savePauses, SHORT_PAUSES } from "../core/providers/pauses";
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
 import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
@@ -225,6 +227,13 @@ export function makeApi(c: Controller) {
     const saved = readCustomProvider(id, c.env);
     if (!saved) throw new InputError(`Provider '${id}' không còn tồn tại.`);
     return saved;
+  };
+  /** Pause levels belong to a TTS provider: edge or a saved custom one of kind tts. */
+  const ttsId = (id: string): string => {
+    if (id === "edge") return id;
+    const saved = readCustomProvider(id, c.env);
+    if (saved?.kind !== "tts") throw new InputError("Chỉ provider đọc giọng mới có khoảng nghỉ.");
+    return id;
   };
   const removable = (id: string): string => {
     if (isBuiltinProvider(id)) throw new InputError(`Không xóa được ${id === "edge" ? "Edge" : id}.`);
@@ -716,6 +725,19 @@ export function makeApi(c: Controller) {
         const t0 = Date.now();
         const text = await c.textGenerator(cfg.id, cfg).complete(q);
         return { text, ms: Date.now() - t0 };
+      }),
+    /** The pause levels of a TTS provider: what is saved (or the default), the default, and the suggested short levels. */
+    pauses: (id: unknown) =>
+      providerCall(() => {
+        const n = ttsId(str(id, "Provider"));
+        return { value: readPauses(n, c.env), default: defaultPauses(n), suggested: { ...SHORT_PAUSES } };
+      }),
+    savePauses: (id: unknown, value: unknown) =>
+      providerCall(async () => {
+        const n = ttsId(str(id, "Provider"));
+        if (value !== null && (typeof value !== "object" || Array.isArray(value))) throw new InputError("Mỗi mức nghỉ phải từ 0,1 đến 3 giây.");
+        await savePauses(n, value as Pauses | null, c.env);
+        return null;
       }),
     providerVoices: (id: unknown) => providerCall(() => c.ttsProvider(str(id, "Provider")).listVoices("vi")),
     /** A sample of one voice as a data URL; `draft` tries the form as typed (`id` null: not saved yet). No chunk cache. */

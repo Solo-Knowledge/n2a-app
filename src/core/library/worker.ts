@@ -7,6 +7,8 @@ import type { FfmpegTools } from "../media/ffmpeg";
 import { cacheIdentity, convert, type ConvertOptions } from "../pipeline";
 import { synthesisSettings, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
+import { readPauses } from "../providers/pauses";
+import type { Pauses } from "../media/pauses";
 import { Busy } from "./errors";
 import { chapterFileName } from "./naming";
 import { contentHash, type Library } from "./library";
@@ -49,6 +51,8 @@ export type RunOptions = {
    * Used when `provider` is absent. Default: `getProvider`, which reads the keys in config.json.
    */
   providerFor?: (name: string) => TTSProvider;
+  /** The pause levels a chapter of this provider is merged with, read at the start of each chapter. Default: `readPauses`. */
+  pausesFor?: (providerId: string) => Pauses | null;
   tools: FfmpegTools;
   signal?: AbortSignal;
   onEvent?: (e: QueueEvent) => void;
@@ -283,6 +287,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
           keepWork: true,
           speech,
           onVoiceReady: () => lib.noteVoiceReady(chapterId),
+          pauses: (o.pausesFor ?? ((id: string) => readPauses(id)))(eff.provider),
           ...o.convert,
           tools: o.tools,
           cwd: lib.root,
