@@ -116,7 +116,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ✅ Xong (PR #20, 2026-12-15) |
 | 7a | Video ghép: kho tài nguyên, hộp "Tạo video", job video, danh sách video đã tạo | ✅ Xong (PR #21, 2026-12-16) |
 | 8.1 | Làm sạch văn bản, đợt 1: quy tắc ba cấp, cắt watermark, sửa chữ che, danh sách duyệt (schema 14) | ✅ Xong (2026-12-29) |
-| 8.2 | Làm sạch văn bản, đợt 2: rút khoảng lặng trong audio, cấu hình theo provider | Chưa làm |
+| 8.2 | Làm sạch văn bản, đợt 2: rút khoảng lặng trong audio, cấu hình theo provider | Xong phần code (2026-12-29); còn mở: nghe lại trên chương Edge thật ở tốc độ 1.0 và 1.5, và nghe một chỗ ngắt cảnh |
 | 8.3 | Làm sạch văn bản, đợt 3: AI đề xuất cho chữ che khó và lỗi chính tả, danh sách tên riêng | Chưa làm |
 | 7b | Video ghép: nghe thử 30 giây, đo và kiểm trên Windows thật | Làm xong phần code, chờ kiểm trên Windows |
 
@@ -294,5 +294,6 @@ Spec còn giữ:
 - [Bản gửi TTS](superpowers/specs/2026-12-28-ban-doc-tts-design.md): chuẩn hoá trước khi đọc, so sánh và sửa tay, schema 13 (2026-12-28).
 - [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
 - [Làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md): quy tắc ba cấp, watermark, chữ che, danh sách duyệt, schema 14 (đợt 1; đợt 2 và 3 còn mở).
+- [Khoảng nghỉ](superpowers/specs/2026-12-29-khoang-nghi-design.md): rút khoảng im trong audio, ba mức theo provider TTS (đợt 2).
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.
