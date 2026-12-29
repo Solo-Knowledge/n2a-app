@@ -53,6 +53,8 @@ import { updateBanner, updateNote, assetHint,
   pageButtons,
   jumpTarget,
   statusOf,
+  chapterLength,
+  drawerStatusText,
   checkLine,
   syncAsk,
   sourceWorkText,
@@ -422,9 +424,9 @@ test("jumpTarget takes a whole chapter number of the story and finds its page", 
 describe("statusOf", () => {
   const base = { id: 1, state: "chua-co-audio", reasons: [] as string[], fetch: null, durationS: null, job: null };
   const of = (o: object, downloading: number | null = null) => statusOf({ ...base, ...o } as never, downloading);
-  test("a chapter with text, no audio and no job says nothing", () => expect(of({})).toBeNull());
+  test("a chapter with text, no audio and no job says so", () => expect(of({})).toEqual({ tone: "none", text: "Chưa có audio" }));
   test("audio states", () => {
-    expect(of({ state: "co-audio", durationS: 754.6 })).toEqual({ tone: "ok", text: "Có audio · 12:35" });
+    expect(of({ state: "co-audio", durationS: 754.6 })).toEqual({ tone: "ok", text: "Có audio" });
     expect(of({ state: "co-audio" })).toEqual({ tone: "ok", text: "Có audio" });
     expect(of({ state: "lech", reasons: ["noi-dung"] })).toEqual({ tone: "warn", text: "Lệch nội dung", action: "redo" });
     expect(of({ state: "lech", reasons: ["noi-dung", "giong-toc-do"] })).toEqual({ tone: "warn", text: "Lệch nội dung, giọng/tốc độ", action: "redo" });
@@ -447,9 +449,24 @@ describe("statusOf", () => {
     expect(of({ conflict: true })).toEqual({ tone: "warn", text: "Khác nguồn", action: "open-drawer" });
     expect(of({ conflict: true, state: "co-audio" })).toEqual({ tone: "warn", text: "Khác nguồn", action: "open-drawer" });
     expect(of({ gone: true })).toEqual({ tone: "warn", text: "Không còn ở nguồn" });
-    expect(of({ gone: true, state: "co-audio", durationS: 754.6 })).toEqual({ tone: "ok", text: "Có audio · 12:35 · Không còn ở nguồn" });
+    expect(of({ gone: true, state: "co-audio", durationS: 754.6 })).toEqual({ tone: "ok", text: "Có audio · Không còn ở nguồn" });
     expect(of({ gone: true, state: "lech", reasons: ["noi-dung"] })).toEqual({ tone: "warn", text: "Lệch nội dung", action: "redo" });
     expect(of({ gone: true, fetch: "bi-khoa" })).toMatchObject({ text: "Bị khoá" });
+  });
+});
+
+describe("chapterLength", () => {
+  test("only for a chapter with audio and a known length", () => {
+    expect(chapterLength({ state: "co-audio", durationS: 754.6 })).toBe("12:35");
+    expect(chapterLength({ state: "lech", durationS: 754.6 })).toBe("12:35");
+    expect(chapterLength({ state: "chua-co-audio", durationS: 754.6 })).toBeNull();
+    expect(chapterLength({ state: "mat-file", durationS: 10 })).toBeNull();
+    expect(chapterLength({ state: "co-audio", durationS: null })).toBeNull();
+  });
+  test("the drawer keeps `Có audio · 12:35`", () => {
+    const c = { state: "co-audio", durationS: 754.6 } as const;
+    expect(drawerStatusText(c, { tone: "ok", text: "Có audio" })).toBe("Có audio · 12:35");
+    expect(drawerStatusText({ state: "lech", durationS: 5 }, { tone: "warn", text: "Lệch nội dung" })).toBe("Lệch nội dung");
   });
 });
 

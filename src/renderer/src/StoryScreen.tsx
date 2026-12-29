@@ -9,7 +9,7 @@ import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
 import { VideoDialog } from "./VideoDialog";
 import {
-  checkLine, editLockedWhileToc, formatDuration, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, voiceLabel, skippedText } from "./view";
+  checkLine, editLockedWhileToc, formatDuration, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, chapterLength, voiceLabel, skippedText } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
 export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
@@ -97,6 +97,8 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   const [anchor, setAnchor] = useState<number | null>(null);
   // The chapter open in the drawer; `edit` counts the requests for its "Sửa" tab.
   const [open, setOpen] = useState<{ position: number; edit: number } | null>(null);
+  // The row of the chapter just closed in the drawer: it stays tinted so the eye finds its place again.
+  const [lastId, setLastId] = useState<number | null>(null);
   const [editStory, setEditStory] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [makeVideo, setMakeVideo] = useState(false);
@@ -214,7 +216,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   const showJob = (id: number) => leave(() => openJob(id));
   const openRow = (position: number, edit = false) => {
     if (open?.position === position) return void (edit && setOpen({ position, edit: open.edit + 1 }));
-    leave(() => setOpen({ position, edit: edit ? 1 : 0 }));
+    leave(() => (setLastId(null), setOpen({ position, edit: edit ? 1 : 0 })));
   };
   const pick = async () => {
     const paths = await api.pickTextFiles();
@@ -353,10 +355,16 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
               { value: counts.fetchFailed, tone: "err", label: "Lỗi tải" },
             ]}
           />
-          {tocLine && <p className="source-line" role="status">{tocLine}</p>}
-          {s.source && counts.fetchFailed > 0 && (
-            <p className="source-line">
-              <button className="sm" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại các chương lỗi</button>
+          {(tocLine || (s.source && counts.fetchFailed > 0)) && (
+            <p className="source-line" role="status">
+              {tocLine}
+              {tocLine && s.source && counts.fetchFailed > 0 && " · "}
+              {s.source && counts.fetchFailed > 0 && (
+                <>
+                  {vn(counts.fetchFailed)} chương lỗi
+                  <button className="sm" aria-label="Thử lại các chương lỗi" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại</button>
+                </>
+              )}
             </p>
           )}
           {s.source && s.fetchError && (
@@ -472,8 +480,9 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
           ) : (
             <>
               <span className="pos">#</span>
-              <span className="grow">Tên chương</span>
-              <span>{vn(from)}–{vn(to)} / {vn(s.total)}</span>
+              <span>Tên chương</span>
+              <span>Trạng thái</span>
+              <span className="len">Dài</span>
             </>
           )}
         </div>
@@ -495,7 +504,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
                 <li
                   key={c.id}
                   data-id={c.id}
-                  className={[overId === c.id && "over", selected.has(c.id) && "sel", c.fetch === "bi-khoa" && "locked", flash === c.id && "flash", open?.position === c.position && "open"].filter(Boolean).join(" ")}
+                  className={[overId === c.id && "over", selected.has(c.id) && "sel", lastId === c.id && open === null && "last", c.fetch === "bi-khoa" && "locked", flash === c.id && "flash", open?.position === c.position && "open"].filter(Boolean).join(" ")}
                   draggable={draggable}
                   onClick={(e) => !(e.target as HTMLElement).closest("button, input") && openRow(c.position)}
                   onDragStart={(e) => {
@@ -521,22 +530,22 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
                   <span className="pos">{c.position}</span>
                   <button className="link title" title={c.title} onClick={() => openRow(c.position)}>{c.title}{c.isNew && <em className="new-dot">mới</em>}</button>
                   <span className="chapter-meta">
-                    {status &&
-                      (c.job && (status.action === "open-job" || status.action === "retry-tts") ? (
-                        <button className={`link jobstate ${c.job.status}`} title={c.job.error ?? undefined} onClick={() => showJob(c.job!.jobId)}>
-                          <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
-                        </button>
-                      ) : (
-                        <span title={c.fetchError ?? (c.notes.join(", ") || undefined)}>
-                          <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
-                        </span>
-                      ))}
-                    {status?.action === "retry-fetch" && <button className="link" onClick={() => void guard(async () => (await api.retryFetch(c.id), notify("Đã đưa chương vào hàng chờ tải lại.")))}><RotateCw size={13} />Thử lại</button>}
-                    {status?.action === "retry-locked" && <button className="link" onClick={() => void guard(async () => (await api.retryLocked(c.id), notify("Đã thử mở lại chương.")))}><RotateCw size={13} />Thử mở lại</button>}
-                    {status?.action === "open-drawer" && <button className="link" onClick={() => openRow(c.position)}>Xem</button>}
-                    {status?.action === "retry-tts" && <button className="link" onClick={() => void guard(() => api.retryChapter(c.job!.jobId, c.id))}><RotateCw size={13} />Thử lại</button>}
-                    {status?.action === "redo" && <button className="link" onClick={() => void job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
+                    {c.job && (status.action === "open-job" || status.action === "retry-tts") ? (
+                      <button className={`link jobstate ${c.job.status}`} title={c.job.error ?? undefined} onClick={() => showJob(c.job!.jobId)}>
+                        <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
+                      </button>
+                    ) : (
+                      <span title={c.fetchError ?? (c.notes.join(", ") || undefined)}>
+                        <StatusDot tone={status.tone} className={`state ${c.state}`}>{status.text}</StatusDot>
+                      </span>
+                    )}
+                    {status.action === "retry-fetch" && <button className="link" onClick={() => void guard(async () => (await api.retryFetch(c.id), notify("Đã đưa chương vào hàng chờ tải lại.")))}><RotateCw size={13} />Thử lại</button>}
+                    {status.action === "retry-locked" && <button className="link" onClick={() => void guard(async () => (await api.retryLocked(c.id), notify("Đã thử mở lại chương.")))}><RotateCw size={13} />Thử mở lại</button>}
+                    {status.action === "open-drawer" && <button className="link" onClick={() => openRow(c.position)}>Xem</button>}
+                    {status.action === "retry-tts" && <button className="link" onClick={() => void guard(() => api.retryChapter(c.job!.jobId, c.id))}><RotateCw size={13} />Thử lại</button>}
+                    {status.action === "redo" && <button className="link" onClick={() => void job(() => api.createJob(slug, [c.id]))}><RotateCw size={13} />Tạo lại</button>}
                   </span>
+                  <span className="len">{chapterLength(c)}</span>
                   <span className="tools">
                     {!s.source && (
                       <button
@@ -600,8 +609,8 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
           sourceUrl={s.sourceUrl}
           locked={locked}
           edit={open.edit}
-          onNavigate={(position) => setOpen({ position, edit: 0 })}
-          onClose={() => setOpen(null)}
+          onNavigate={(position) => (setLastId(null), setOpen({ position, edit: 0 }))}
+          onClose={() => (setLastId(s.chapters.find((c) => c.position === open.position)?.id ?? null), setOpen(null))}
           openJob={openJob}
         />
       )}

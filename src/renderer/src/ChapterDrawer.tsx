@@ -6,7 +6,7 @@ import { api, errorText, useLive } from "./api";
 import { SpeechEditor } from "./SpeechEditor";
 import { Drawer, MenuButton, type MenuItem, StatusDot } from "./kit";
 import { Modal, Pill, Progress, useCloseGuard, useLeaveGuard, useUi } from "./ui";
-import { closeMessage, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
+import { closeMessage, drawerStatusText, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
 
 type Draft = { id: number; title?: string; text?: string };
 
@@ -189,7 +189,7 @@ export function ChapterDrawer({ slug, position, total, sourceName, sourceUrl, lo
         <>
           <h2>{c.title}</h2>
           <div className="drawer-meta">
-            <StatusDot tone={status?.tone ?? "none"}>{status?.text ?? "Chưa có audio"}</StatusDot>
+            <StatusDot tone={status?.tone ?? "none"}>{status && c ? drawerStatusText(c, status) : "Chưa có audio"}</StatusDot>
             {text !== undefined && <span>{text.split(/\s+/).filter(Boolean).length.toLocaleString("vi-VN")} chữ</span>}
             {sourceName && <span>{sourceName}</span>}
             {hasText && <Pill badge={voiceCacheBadge(c, Date.now())} />}

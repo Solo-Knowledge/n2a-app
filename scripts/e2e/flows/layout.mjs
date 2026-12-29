@@ -107,6 +107,106 @@ const flow = async (h) => {
   await setWidth(1366);
   ok(Math.abs((await menuWidth()) - 205) <= 1 && !(await appClass()).includes("menu-hidden"), "hiện rồi 960 rồi 1366: vẫn hiện");
 
+  // 3b. the reader drawer: 40% of what the menu leaves, 460-900px; lies over the page when less than 1000px is left
+  await h.tools.addChapter(h.lib, "truyen-thu", h.chap(2), h.env);
+  const title = (n) => page.locator(".chapters li").filter({ has: page.locator(".pos", { hasText: new RegExp(`^${n}$`) }) }).locator(".title");
+  const measure = () => page.evaluate(() => {
+    const c = document.querySelector(".content"), m = document.querySelector("main"), d = document.querySelector(".drawer");
+    const side = document.querySelector(".sidebar");
+    const menu = side && getComputedStyle(side).display !== "none" && getComputedStyle(side).position !== "fixed" ? side.getBoundingClientRect().width : 0;
+    const t = document.querySelector(".drawer-text");
+    const row = document.querySelector(".chapters li .title");
+    return { drawer: d.getBoundingClientRect().width, main: m.getBoundingClientRect().width, bar: c.offsetWidth - c.clientWidth, menu, inner: innerWidth, text: t ? t.getBoundingClientRect().width : null, title: row ? row.getBoundingClientRect().width : null };
+  });
+  const drawerCase = async (w, drawer, push, label, stay = false) => {
+    if (!stay) {
+      await setWidth(w);
+      await openStory(); // (it shows a hidden menu again)
+    }
+    await title(1).click();
+    await page.getByRole("dialog", { name: "Chương 1" }).waitFor();
+    await page.locator(".drawer-text").waitFor();
+    await page.waitForTimeout(250);
+    const r = await measure();
+    ok(Math.abs(r.drawer - drawer) <= 1, `${label}: ngăn đọc rộng ${r.drawer} (cần ${drawer})`);
+    const main = r.inner - r.menu - r.bar - (push ? drawer : 0);
+    ok(Math.abs(r.main - main) <= 1, `${label}: main rộng ${r.main} (cần ${main}${push ? "" : ", ngăn phủ lên"})`);
+    ok(r.text !== null && r.text <= 720.5, `${label}: chữ trong ngăn rộng ${r.text} (tối đa 720)`);
+    return r;
+  };
+  const closeDrawer = async () => {
+    await page.keyboard.press("Escape");
+    await page.locator(".drawer").waitFor({ state: "detached" });
+  };
+  await page.mouse.move(0, 0);
+  for (const [w, d, push] of [[2560, 870, true], [1920, 653, true], [1366, 464, true], [1100, 460, false]]) {
+    await drawerCase(w, d, push, `ngăn ${w}`);
+    if (w === 1100) {
+      await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("n2a:event", { type: "update", status: { current: "0.1.0", state: { kind: "available", version: "0.2.0", canInstall: true, dismissed: false } } }));
+      await page.locator(".update-banner").waitFor();
+      const b = await page.evaluate(() => ({ right: document.querySelector(".update-banner").getBoundingClientRect().right, left: document.querySelector(".drawer").getBoundingClientRect().left }));
+      ok(b.right <= b.left + 1, `1100: dải cập nhật không bị ngăn che (${b.right} <= ${b.left})`);
+      await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("n2a:event", { type: "update", status: { current: "0.1.0", state: { kind: "idle" } } }));
+      await title(2).click();
+      await page.getByRole("dialog", { name: "Chương 2" }).waitFor();
+      ok(true, "1100: bấm được chương 2 bên cạnh ngăn");
+    }
+    await closeDrawer();
+  }
+  await setWidth(960);
+  await openStory();
+  await title(1).click();
+  await page.locator(".drawer-text").waitFor();
+  await page.waitForTimeout(250);
+  {
+    const r = await measure();
+    ok(Math.abs(r.drawer - 460) <= 1 && Math.abs(r.main - (960 - r.bar)) <= 1, `960: ngăn 460, main ${r.main} (ngăn phủ lên)`);
+  }
+  await closeDrawer();
+  await setWidth(1366);
+  await openStory();
+  await hideBtn().click();
+  await setWidth(1000);
+  {
+    const r = await drawerCase(1000, 460, true, "ngăn 1000, đã ẩn menu", true);
+    ok(r.title >= 120, `1000: tên chương rộng ${r.title} (ít nhất 120)`);
+  }
+  await closeDrawer();
+
+  // header and rows share the columns
+  {
+    const cols = await page.evaluate(() => {
+      const head = [...document.querySelectorAll(".chapters-head > span")];
+      const at = (t) => head.find((e) => e.textContent === t).getBoundingClientRect();
+      const li = document.querySelector(".chapters li");
+      return {
+        status: [at("Trạng thái").left, li.querySelector(".chapter-meta").getBoundingClientRect().left],
+        len: [at("Dài").right, li.querySelector(".len").getBoundingClientRect().right],
+      };
+    });
+    ok(Math.abs(cols.status[0] - cols.status[1]) <= 1 && Math.abs(cols.len[0] - cols.len[1]) <= 1, `đầu bảng thẳng cột với dòng (${JSON.stringify(cols)})`);
+  }
+
+  // the row just viewed stays tinted; a ring only after the keyboard
+  await title(1).click();
+  await page.locator(".drawer-text").waitFor();
+  await page.getByRole("dialog", { name: "Chương 1" }).getByRole("button", { name: "Đóng" }).click();
+  await page.locator(".drawer").waitFor({ state: "detached" });
+  ok((await page.locator(".chapters li.last").count()) === 1 && (await page.locator(".chapters li.last .pos").innerText()) === "1", "đóng ngăn bằng chuột: dòng vừa xem có class last");
+  ok(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle === "none"), "đóng bằng chuột: dòng vừa xem không viền tiêu điểm");
+  await title(2).click();
+  await page.getByRole("dialog", { name: "Chương 2" }).waitFor();
+  ok((await page.locator(".chapters li.last").count()) === 0, "mở chương khác thì bỏ class last");
+  await closeDrawer();
+  await title(1).focus();
+  await page.keyboard.press("Enter");
+  await page.locator(".drawer-text").waitFor();
+  await closeDrawer();
+  ok((await page.locator(".chapters li.last .pos").innerText()) === "1", "đóng bằng Esc: dòng vừa xem có class last");
+  ok(await page.evaluate(() => document.activeElement?.classList.contains("title") && getComputedStyle(document.activeElement).outlineStyle !== "none"), "mở bằng Enter, đóng bằng Esc: tiêu điểm trở lại dòng, có viền");
+  await setWidth(1366);
+  await toggleBtn().click();
+
   // 4. across a restart
   await hideBtn().click();
   ok((await menuWidth()) === 0, "ẩn trước khi khởi động lại");
