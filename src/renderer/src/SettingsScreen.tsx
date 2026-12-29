@@ -5,6 +5,7 @@ import { api, errorText, useLive } from "./api";
 import { ImageProviderDialog } from "./ImageProviderDialog";
 import { ImportSettingsDialog } from "./ImportSettingsDialog";
 import { FilterTabs, PageHead, StatusDot } from "./kit";
+import { PauseDialog } from "./PauseDialog";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
 import { fmtBytes, useUi } from "./ui";
@@ -97,6 +98,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const [editing, setEditing] = useState<{ kind: Kind; id: string | null } | null>(null);
   const [kind, setKind] = useState<Kind>("tts");
   const [active, goTo] = useActiveSection();
+  const [pausing, setPausing] = useState<{ id: string; label: string; builtin: boolean } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [importing, setImporting] = useState<Awaited<ReturnType<typeof api.previewImportSettings>>>(null);
   useEffect(() => {
@@ -215,6 +217,9 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
             d?.provider === p.id && <span className="ai-use"><Star size={14} className="star" />Giọng mặc định</span>
           )}
           <span className="provider-actions">
+            {kind === "tts" && (
+              <button className="sm" onClick={() => setPausing({ id: p.id, label: p.label, builtin: p.builtin })}>Khoảng nghỉ</button>
+            )}
             <button className="sm" onClick={() => setEditing({ kind, id: p.id })}>{p.builtin ? "Giọng" : "Sửa"}</button>
             {!p.builtin && (
               <button className="sm danger" onClick={() => (kind === "tts" ? setRemoving(p.id) : removeAi(p))}>
@@ -331,6 +336,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
           </Card>
         </div>
       </div>
+      {pausing && <PauseDialog key={pausing.id} {...pausing} onClose={() => setPausing(null)} />}
       {importing && (
         <ImportSettingsDialog
           preview={importing}

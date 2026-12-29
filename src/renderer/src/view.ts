@@ -634,3 +634,16 @@ export function placesLabel(count: number, positions: number[]): string {
   const shown = uniq.slice(0, 5).join(", ");
   return `${count} chỗ · chương ${shown}${uniq.length > 5 ? "…" : ""}`;
 }
+
+/** A pause typed in seconds ("0,45", "0.45", ".5") -> whole milliseconds within 100..3000, else null. */
+export function parseSeconds(text: string): number | null {
+  const t = text.trim().replace(",", ".");
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const ms = Math.round(Number(t) * 1000);
+  return ms >= 100 && ms <= 3000 ? ms : null;
+}
+
+/** Milliseconds as seconds with a decimal comma: 450 -> "0,45", 1000 -> "1". */
+export function secondsText(ms: number): string {
+  return String(ms / 1000).replace(".", ",");
+}
