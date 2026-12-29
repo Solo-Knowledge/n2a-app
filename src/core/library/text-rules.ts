@@ -315,7 +315,6 @@ export function cleanView(lib: Library, slug: string) {
     .filter((c) => !busy.has(c.id as number) && lib.reasonsFor(c, story, defaults).includes("noi-dung"))
     .map((c) => c.id as number);
 
-  const sw = switchesOf(lib, story);
   const srcKey = sourceKeyOf(story);
   const provKey = lib.effective(story, defaults).provider;
   const countStories = (where: string, key: string) => lib.db.get(`SELECT COUNT(*) AS n FROM stories WHERE ${where}`, key)!.n as number;
@@ -328,23 +327,30 @@ export function cleanView(lib: Library, slug: string) {
       name: sourceName(srcKey),
       stories: srcKey === FILE_SOURCE ? lib.db.get("SELECT COUNT(*) AS n FROM stories WHERE source IS NULL")!.n as number : countStories("source = ?", srcKey),
       builtinCuts: CUT_SOURCES.has(srcKey) ? 1 : 0,
-      builtinMasks: BUILTIN_MASKS.map((m) => m),
       rules: ruleRows(lib, "nguon", srcKey),
     },
+    builtinMasks: BUILTIN_MASKS.map((m) => m),
+    globalSwitches: globalSwitches(lib),
     story: {
+      id: sid,
       rules: ruleRows(lib, "truyen", String(sid)),
       ignored: lib.db
         .all("SELECT id, pattern FROM text_rules WHERE scope = 'truyen' AND scope_key = ? AND kind = 'bo-qua' ORDER BY id", String(sid))
         .map((r) => ({ id: r.id as number, key: r.pattern as string })),
-      off: { cat: !sw.cat, che: !sw.che },
+      switches: storySwitches(story),
+      inherited: inheritedRules(lib, story).map((r) => ({ ...r, levelName: r.scope === "chung" ? "Chung" : r.scope === "nguon" ? sourceName(srcKey) : providerName(provKey) })),
+      off: lib.db
+        .all("SELECT kind, pattern FROM text_rules_off WHERE story_id = ? ORDER BY rowid", sid)
+        .map((r) => ({ kind: r.kind as RuleKind, pattern: r.pattern as string })),
     },
     provider: { key: provKey, name: providerName(provKey), stories: provStories, rules: ruleRows(lib, "provider", provKey) },
   };
 }
 
-/** Adds a rule at a level; a pattern the engine could not use is refused here, with a message. */
-export function addTextRule(lib: Library, slug: string, p: { scope: RuleScope; kind: RuleKind | "bo-qua"; pattern: string; replacement: string }): { id: number } {
-  const story = lib.storyRow(slug);
+type NewRule = { scope: RuleScope; kind: RuleKind | "bo-qua"; pattern: string; replacement: string };
+
+/** The one set of checks for every way to add a rule; a pattern the engine could not use is refused here, with a message. */
+function insertRule(lib: Library, key: string, p: NewRule): { id: number } {
   if (!["chung", "nguon", "truyen", "provider"].includes(p.scope)) throw new InputError("Cấp quy tắc không hợp lệ.");
   if (!["cat", "che", "thay", "bo-qua"].includes(p.kind)) throw new InputError("Loại quy tắc không hợp lệ.");
   if (p.scope === "provider" && p.kind !== "thay") throw new InputError("Quy tắc theo giọng đọc chỉ có loại thay thế.");
@@ -360,13 +366,96 @@ export function addTextRule(lib: Library, slug: string, p: { scope: RuleScope; k
     if (!/\p{L}/u.test(pattern)) throw new InputError("Cụm từ phải có chữ cái.");
   }
   if (p.kind === "bo-qua") pattern = pattern.toLowerCase();
-  const key = p.scope === "chung" ? "" : p.scope === "nguon" ? sourceKeyOf(story) : p.scope === "truyen" ? String(story.id) : lib.effective(story, lib.settingsRow()).provider;
   if (lib.db.get("SELECT 1 AS x FROM text_rules WHERE scope = ? AND scope_key = ? AND kind = ? AND pattern = ?", p.scope, key, p.kind, pattern)) {
     throw new InputError("Quy tắc này đã có.");
   }
   lib.db.run("INSERT INTO text_rules (scope, scope_key, kind, pattern, replacement, created_at) VALUES (?, ?, ?, ?, ?, ?)", p.scope, key, p.kind, pattern, replacement, lib.now());
-  const id = lib.db.get("SELECT last_insert_rowid() AS id")!.id as number;
-  return { id };
+  return { id: lib.db.get("SELECT last_insert_rowid() AS id")!.id as number };
+}
+
+/** Adds a rule at a level for one story (its source, its voice, the library, or the story itself). */
+export function addTextRule(lib: Library, slug: string, p: NewRule): { id: number } {
+  const story = lib.storyRow(slug);
+  const key = p.scope === "chung" ? "" : p.scope === "nguon" ? sourceKeyOf(story) : p.scope === "truyen" ? String(story.id) : lib.effective(story, lib.settingsRow()).provider;
+  return insertRule(lib, key, p);
+}
+
+// ---- the shared levels, seen from Settings ----
+
+export type SharedScope = "chung" | "nguon" | "provider";
+export type TextConfigView = {
+  switches: Switches;
+  builtinMasks: string[];
+  groups: { scope: SharedScope; key: string; name: string; stories: number; rules: RuleRow[] }[];
+};
+type Known = { sources: { key: string; name: string }[]; providers: { key: string; name: string }[] };
+
+const sharedScope = (s: unknown): SharedScope => {
+  if (s !== "chung" && s !== "nguon" && s !== "provider") throw new InputError("Cấp quy tắc không hợp lệ.");
+  return s;
+};
+
+/** Every shared level with its rules and how many stories it reaches. A level that only has rules left (a removed provider) is listed too. */
+export function textConfigView(lib: Library, known: Known): TextConfigView {
+  const defaults = lib.settingsRow();
+  const stories = lib.db.all("SELECT * FROM stories");
+  const providerOf = new Map(stories.map((s) => [s.id as number, lib.effective(s, defaults).provider]));
+  const countSource = (key: string) => stories.filter((s) => sourceKeyOf(s) === key).length;
+  const countProvider = (key: string) => [...providerOf.values()].filter((p) => p === key).length;
+  const group = (scope: SharedScope, key: string, name: string, n: number) => ({ scope, key, name, stories: n, rules: ruleRows(lib, scope, key) });
+
+  const sources = [...known.sources];
+  if (!sources.some((x) => x.key === FILE_SOURCE)) sources.push({ key: FILE_SOURCE, name: sourceName(FILE_SOURCE) });
+  const used = lib.db.all("SELECT DISTINCT scope, scope_key AS k FROM text_rules WHERE scope IN ('nguon', 'provider') AND kind != 'bo-qua' ORDER BY scope, k");
+  const orphans = (scope: "nguon" | "provider", list: { key: string }[]) =>
+    used.filter((r) => r.scope === scope && !list.some((x) => x.key === r.k)).map((r) => ({ key: r.k as string, name: r.k as string }));
+  const srcAll = [...sources, ...orphans("nguon", sources)];
+  const provAll = [...known.providers, ...orphans("provider", known.providers)];
+  return {
+    switches: globalSwitches(lib),
+    builtinMasks: BUILTIN_MASKS.map((m) => m),
+    groups: [
+      group("chung", "", "Chung", stories.length),
+      ...srcAll.map((x) => group("nguon", x.key, x.name, countSource(x.key))),
+      ...provAll.map((x) => group("provider", x.key, x.name, countProvider(x.key))),
+    ],
+  };
+}
+
+/** Adds a rule to a shared level; the key of `chung` is always empty. */
+export function addSharedRule(lib: Library, p: { scope: SharedScope; key: string; kind: RuleKind; pattern: string; replacement: string }): { id: number } {
+  const scope = sharedScope(p.scope);
+  const key = scope === "chung" ? "" : String(p.key ?? "").trim();
+  if (scope !== "chung" && key === "") throw new InputError("Thiếu nguồn hoặc giọng đọc.");
+  return insertRule(lib, key, { ...p, scope });
+}
+
+/** Stories a change would touch. A rule is judged as if it existed already; a switch counts the stories that follow it. */
+export function textImpact(lib: Library, p: { switch: SwitchId } | { scope: SharedScope; key: string; kind: RuleKind; pattern: string }): number {
+  const stories = lib.db.all("SELECT * FROM stories");
+  if ("switch" in p) {
+    const id = switchId(p.switch);
+    return stories.filter((s) => storySwitches(s)[id] === undefined).length;
+  }
+  const scope = sharedScope(p.scope);
+  if (!["cat", "che", "thay"].includes(p.kind)) throw new InputError("Loại quy tắc không hợp lệ.");
+  const want = phraseKey(p.kind, p.pattern);
+  if (nfc(String(p.pattern ?? "")).trim() === "") return 0;
+  const key = scope === "chung" ? "" : String(p.key ?? "");
+  const rank = (s: RuleScope) => (s === "truyen" ? 3 : SHARED.indexOf(s));
+  const defaults = lib.settingsRow();
+  let n = 0;
+  for (const s of stories) {
+    const reaches = scope === "chung" || (scope === "nguon" ? sourceKeyOf(s) === key : lib.effective(s, defaults).provider === key);
+    if (!reaches) continue;
+    const { sw, rows } = storyLevels(lib, s); // rows are already without turned-off phrases and switched-off kinds
+    if ((p.kind === "cat" && !sw.cat) || (p.kind === "che" && !sw.che)) continue;
+    const off = lib.db.get("SELECT 1 AS x FROM text_rules_off WHERE story_id = ? AND kind = ? AND pattern = ?", s.id, p.kind, nfc(p.pattern).trim());
+    if (off) continue;
+    if (rows.some((r) => r.kind !== "bo-qua" && phraseKey(r.kind, r.pattern) === want && rank(r.scope) > rank(scope))) continue;
+    n++;
+  }
+  return n;
 }
 
 export function removeTextRule(lib: Library, id: number): void {

@@ -179,23 +179,23 @@ type RuleList = View["source"]["rules"];
 function Rules({ slug, data, busy, run }: { slug: string; data: View; busy: boolean; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
   const { source, story, provider } = data;
   const [seeMasks, setSeeMasks] = useState(false);
-  const off = story.off;
+  const sw = { ...data.globalSwitches, ...story.switches };
   return (
     <div className="clean-rules">
       <section>
         <h3>Nguồn {source.name} <span className="muted">(áp dụng cho {source.stories} truyện)</span></h3>
         {source.builtinCuts > 0 && (
           <label className="check">
-            <input type="checkbox" checked={!off.cat} disabled={busy} onChange={(e) => void run(() => api.setStorySwitch(slug, "cat", e.target.checked))} />
+            <input type="checkbox" checked={sw.cat} disabled={busy} onChange={(e) => void run(() => api.setStorySwitch(slug, "cat", e.target.checked))} />
             <span className="grow">Cắt watermark <span className="muted">· mẫu có sẵn</span></span>
           </label>
         )}
         <label className="check">
-          <input type="checkbox" checked={!off.che} disabled={busy} onChange={(e) => void run(() => api.setStorySwitch(slug, "che", e.target.checked))} />
-          <span className="grow">Sửa chữ bị che <span className="muted">· {source.builtinMasks.length} cụm có sẵn</span></span>
+          <input type="checkbox" checked={sw.che} disabled={busy} onChange={(e) => void run(() => api.setStorySwitch(slug, "che", e.target.checked))} />
+          <span className="grow">Sửa chữ bị che <span className="muted">· {data.builtinMasks.length} cụm có sẵn</span></span>
           <button type="button" className="link" onClick={() => setSeeMasks(!seeMasks)}>{seeMasks ? "Ẩn" : "Xem"}</button>
         </label>
-        {seeMasks && <p className="muted clean-masks">{source.builtinMasks.join(", ")}</p>}
+        {seeMasks && <p className="muted clean-masks">{data.builtinMasks.join(", ")}</p>}
         <RuleBlock slug={slug} scope="nguon" rules={source.rules} count={source.stories} busy={busy} run={run} />
       </section>
       <section>

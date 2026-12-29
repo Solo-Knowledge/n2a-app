@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { addAssets, addTextRule, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addAssets, addSharedRule, addTextRule, setGlobalSwitch, setRuleOff, textConfigView, textImpact, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -112,6 +112,7 @@ const oneOf = <T extends string>(v: unknown, values: readonly T[]): T => {
   if (!values.includes(v as T)) throw new InputError("Bộ lọc không hợp lệ.");
   return v as T;
 };
+const SHARED_SCOPES = ["chung", "nguon", "provider"] as const;
 const videoMix = (v: unknown): VideoMix => {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new InputError("Bản trộn không hợp lệ.");
   const m = v as Record<string, unknown>;
@@ -453,7 +454,7 @@ export function makeApi(c: Controller) {
     addTextRule: (slug: unknown, o: any) => {
       if (typeof o !== "object" || o === null) throw new InputError("Quy tắc không hợp lệ.");
       return addTextRule(lib(), str(slug, "Truyện"), {
-        scope: oneOf(o.scope, ["nguon", "truyen", "provider"] as const),
+        scope: oneOf(o.scope, ["chung", "nguon", "truyen", "provider"] as const),
         kind: oneOf(o.kind, ["cat", "che", "thay", "bo-qua"] as const),
         pattern: str(o.pattern, "Cụm từ"),
         replacement: str(o.replacement ?? "", "Chữ thay thế"),
@@ -464,6 +465,37 @@ export function makeApi(c: Controller) {
     setStorySwitch: (slug: unknown, id: unknown, on: unknown) => {
       if (on !== null && typeof on !== "boolean") throw new InputError("Lựa chọn không hợp lệ.");
       return setStorySwitch(lib(), str(slug, "Truyện"), oneOf(id, SWITCH_IDS), on);
+    },
+    /** The shared levels (Chung, sources, voices) for Settings: read only. */
+    textConfig: () =>
+      textConfigView(lib(), {
+        sources: c.sources().map((x) => ({ key: x.id, name: x.name })),
+        providers: [{ key: "edge", name: "Edge" }, ...readCustomProviders(c.env, "tts").map((x) => ({ key: x.id, name: x.label }))],
+      }),
+    textImpact: (o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu không hợp lệ.");
+      if (o.switch !== undefined) return textImpact(lib(), { switch: oneOf(o.switch, SWITCH_IDS) });
+      return textImpact(lib(), { scope: oneOf(o.scope, SHARED_SCOPES), key: str(o.key ?? "", "Cấp"), kind: oneOf(o.kind, ["cat", "che", "thay"] as const), pattern: str(o.pattern ?? "", "Cụm từ") });
+    },
+    setGlobalSwitch: (id: unknown, on: unknown) => {
+      if (typeof on !== "boolean") throw new InputError("Lựa chọn không hợp lệ.");
+      return setGlobalSwitch(lib(), oneOf(id, SWITCH_IDS), on);
+    },
+    addSharedRule: (o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Quy tắc không hợp lệ.");
+      return addSharedRule(lib(), {
+        scope: oneOf(o.scope, SHARED_SCOPES),
+        key: str(o.key ?? "", "Cấp"),
+        kind: oneOf(o.kind, ["cat", "che", "thay"] as const),
+        pattern: str(o.pattern, "Cụm từ"),
+        replacement: str(o.replacement ?? "", "Chữ thay thế"),
+      });
+    },
+    /** Turns an inherited phrase off for one story, or back on. */
+    setRuleOff: (slug: unknown, o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu không hợp lệ.");
+      if (typeof o.off !== "boolean") throw new InputError("Lựa chọn không hợp lệ.");
+      return setRuleOff(lib(), str(slug, "Truyện"), { kind: oneOf(o.kind, ["cat", "che", "thay"] as const), pattern: str(o.pattern, "Cụm từ"), off: o.off });
     },
     fixIssueHere: (o: any) => {
       if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu không hợp lệ.");

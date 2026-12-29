@@ -10,7 +10,7 @@ import { cleanText } from "../text/paragraphs";
 import { autoSpeech } from "../text/speech";
 import { type Ctx, makeLibrary, makeV13Library, makeV14Library, run, textFile } from "./test-helpers";
 import {
-  addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, globalSwitches, inheritedRules, removeTextRule, scanChapter, scanStale,
+  addSharedRule, addTextRule, cleanView, textConfigView, textImpact, effectiveRules, FILE_SOURCE, fixIssueHere, globalSwitches, inheritedRules, removeTextRule, scanChapter, scanStale,
   setGlobalSwitch, setRuleOff, setStorySwitch, storySwitches,
 } from "./text-rules";
 
@@ -323,7 +323,7 @@ test("bo-qua hides a group, and removing the rule brings it back after a scan", 
 
 test("setStorySwitch is read back by cleanView and effectiveRules", () => {
   setStorySwitch(c.lib, slug, "cat", false);
-  expect(cleanView(c.lib, slug).story.off).toEqual({ cat: true, che: false });
+  expect(cleanView(c.lib, slug).story.switches).toEqual({ cat: false });
   expect(effectiveRules(c.lib, c.lib.storyRow(slug)).builtinCuts).toBe(false);
 });
 
@@ -512,4 +512,64 @@ test("a chapter whose text file is gone does not stop the scan of the others", a
   setGlobalSwitch(c.lib, "dots", false);
   await expect(scanStale(c.lib)).resolves.toBeTypeOf("number");
   expect(col(kept, "scan_key")).not.toBe(key);
+});
+
+// ---- shared levels seen from Settings (task 4) ----
+const KNOWN = { sources: [{ key: "webnovel-vn", name: "Webnovel" }], providers: [{ key: "edge", name: "Edge" }, { key: "c-aaaaaa", name: "Cổng A" }] };
+
+test("textConfigView lists the levels in order, orphan levels included and removable", async () => {
+  rule("provider", "c-gone", "thay", "a", "b");
+  rule("nguon", "old-src", "thay", "c", "d");
+  const v = textConfigView(c.lib, KNOWN);
+  expect(v.groups.map((g) => `${g.scope}:${g.key}`)).toEqual(["chung:", "nguon:webnovel-vn", "nguon:file", "nguon:old-src", "provider:edge", "provider:c-aaaaaa", "provider:c-gone"]);
+  expect(v.groups[0]!.name).toBe("Chung");
+  expect(v.groups[2]!.name).toBe("Tệp văn bản");
+  const gone = v.groups.find((g) => g.key === "c-gone")!;
+  expect(gone).toMatchObject({ name: "c-gone", stories: 0 });
+  removeTextRule(c.lib, gone.rules[0]!.id);
+  expect(textConfigView(c.lib, KNOWN).groups.some((g) => g.key === "c-gone")).toBe(false);
+  expect(v.groups.find((g) => g.key === "edge")!.stories).toBe(1);
+});
+
+test("addSharedRule shares the checks of addTextRule", () => {
+  const base = { scope: "chung" as const, key: "zzz", kind: "thay" as const, pattern: "%", replacement: "phần trăm" };
+  expect(() => addSharedRule(c.lib, { ...base, scope: "provider", key: "edge", kind: "cat" })).toThrow(/giọng đọc/);
+  expect(() => addSharedRule(c.lib, { ...base, pattern: "  " })).toThrow(/trống/);
+  const { id } = addSharedRule(c.lib, base);
+  expect(c.lib.db.get("SELECT scope_key AS k FROM text_rules WHERE id = ?", id)!.k).toBe("");
+  expect(() => addSharedRule(c.lib, base)).toThrow("Quy tắc này đã có.");
+  expect(() => addSharedRule(c.lib, { ...base, kind: "cat" })).not.toThrow();
+  expect(() => addTextRule(c.lib, slug, { scope: "chung", kind: "bo-qua", pattern: "q", replacement: "" })).toThrow(/một truyện/);
+});
+
+test("textImpact counts the stories a change reaches", async () => {
+  const s2 = (await c.lib.addStory({ name: "Hai" })).slug;
+  const s3 = (await c.lib.addStory({ name: "Ba" })).slug;
+  addTextRule(c.lib, slug, { scope: "truyen", kind: "thay", pattern: "%", replacement: "phân" });
+  setRuleOff(c.lib, s2, { kind: "thay", pattern: "%", off: true });
+  void s3;
+  expect(textImpact(c.lib, { scope: "chung", key: "", kind: "thay", pattern: "%" })).toBe(1);
+  setStorySwitch(c.lib, slug, "dots", false);
+  setStorySwitch(c.lib, s2, "dots", true);
+  expect(textImpact(c.lib, { switch: "dots" })).toBe(1);
+  expect(textImpact(c.lib, { scope: "provider", key: "edge", kind: "thay", pattern: "q" })).toBe(3);
+  expect(textImpact(c.lib, { scope: "provider", key: "c-other", kind: "thay", pattern: "q" })).toBe(0);
+  expect(textImpact(c.lib, { scope: "nguon", key: FILE_SOURCE, kind: "cat", pattern: "q" })).toBe(3);
+  setGlobalSwitch(c.lib, "cat", false);
+  expect(textImpact(c.lib, { scope: "chung", key: "", kind: "cat", pattern: "q" })).toBe(0);
+});
+
+test("cleanView gives inherited rules with their level name and the turned-off phrases, even when the rule is gone", () => {
+  rule("chung", "", "thay", "%", "phần trăm");
+  rule("nguon", FILE_SOURCE, "cat", "quảng cáo");
+  setRuleOff(c.lib, slug, { kind: "cat", pattern: "quảng cáo", off: true });
+  c.lib.db.run("DELETE FROM text_rules WHERE scope = 'nguon'");
+  setRuleOff(c.lib, slug, { kind: "thay", pattern: "%", off: true });
+  setRuleOff(c.lib, slug, { kind: "thay", pattern: "%", off: false });
+  const v = cleanView(c.lib, slug);
+  expect(v.story.inherited).toMatchObject([{ scope: "chung", levelName: "Chung", pattern: "%" }]);
+  expect(v.story.off).toEqual([{ kind: "cat", pattern: "quảng cáo" }]);
+  expect(v.globalSwitches.dots).toBe(true);
+  expect(v.source.key).toBe(FILE_SOURCE);
+  expect(v.builtinMasks.length).toBeGreaterThan(0);
 });
