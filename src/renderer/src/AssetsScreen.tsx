@@ -78,11 +78,11 @@ export function AssetsScreen() {
     );
   };
   return (
-    <>
+    <main>
       <PageHead title="Tài nguyên" sub="Video nguồn và âm thanh nền cho video ghép. Tệp được chuẩn hoá ở nền sau khi thêm." />
       {error && <p className="error">{error}</p>}
       {block("video", "Video nguồn", "Thêm video…", "Chưa có video nào.")}
       {block("sound", "Âm thanh nền", "Thêm âm thanh…", "Chưa có âm thanh nào.")}
-    </>
+    </main>
   );
 }

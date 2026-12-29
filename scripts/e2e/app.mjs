@@ -75,13 +75,21 @@ try {
   await noHScroll("Truyện");
   // the sidebar: Settings has a second navigation (its table of contents)
   const nav = page.getByRole("navigation", { name: "Điều hướng" });
+  // At 960 wide the menu is hidden: "Hiện menu" first, then the item (choosing one closes the menu again).
+  const goTo = async (name) => {
+    const item = nav.getByRole("button", { name });
+    const show = page.getByRole("button", { name: /^Hiện menu/ });
+    await item.or(show).first().waitFor();
+    if (!(await item.isVisible())) await show.click();
+    await item.click();
+  };
   const providerTab = async (name) => {
     await page.getByRole("tab", { name: new RegExp(`^${name.replace(/[()]/g, "\\$&")}`) }).click();
   };
-  await nav.getByRole("button", { name: /^Thư viện/ }).click();
+  await goTo(/^Thư viện/);
   await page.getByRole("heading", { name: "Thư viện" }).waitFor();
   await noHScroll("Thư viện");
-  await nav.getByRole("button", { name: /^Job/ }).click();
+  await goTo(/^Job/);
   await page.getByRole("heading", { name: "Job", exact: true }).waitFor();
   await noHScroll("Job");
 
@@ -104,7 +112,7 @@ try {
     }
   };
   const openStory = async () => {
-    await nav.getByRole("button", { name: /^Thư viện/ }).click();
+    await goTo(/^Thư viện/);
     await page.locator(".story-card").first().click();
     await page.getByRole("heading", { name: "Truyện thử" }).waitFor();
   };
@@ -120,7 +128,7 @@ try {
   };
 
   await check("Esc chỉ đóng hộp thoại trên cùng", async () => {
-    await nav.getByRole("button", { name: /^Thư viện/ }).click();
+    await goTo(/^Thư viện/);
     await page.getByRole("button", { name: "Truyện", exact: true }).click();
     const add = page.getByRole("dialog", { name: "Thêm truyện" });
     await add.getByLabel("Tên truyện").fill("Truyện Esc");
@@ -235,7 +243,7 @@ try {
     } finally {
       db.close();
     }
-    await nav.getByRole("button", { name: /^Job/ }).click();
+    await goTo(/^Job/);
     await page.locator(".job-item").first().click();
     const note = page.locator(".job-item-note", { hasText: "Không gửi được" }).first();
     await note.waitFor({ timeout: 15_000 });
@@ -257,7 +265,7 @@ try {
     } finally {
       db.close();
     }
-    await nav.getByRole("button", { name: /^Job/ }).click();
+    await goTo(/^Job/);
     const tab = (name) => page.getByRole("tab", { name: new RegExp(`^${name}`) });
     await tab("Đang hoạt động").waitFor();
     await tab("Tất cả").first().click();
@@ -382,7 +390,7 @@ try {
 
   // Bấm đôi "Nhập cài đặt" chỉ mở một hộp thoại gốc (IE-04)
   await check("Cài đặt: bấm đôi Nhập cài đặt chỉ mở một hộp thoại chọn file", async () => {
-    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await goTo(/^Cài đặt/);
     await page.getByRole("button", { name: "Nhập cài đặt..." }).waitFor();
     await app.evaluate(({ dialog }) => {
       globalThis.__pickCalls = 0;
@@ -403,7 +411,7 @@ try {
   await check("Cài đặt: thêm provider TTS custom, kiểm tra, nghe thử và đặt làm giọng mặc định", async () => {
     // Thông báo lỗi của các kiểm tra trước còn treo (9 giây): chờ chúng tắt để chỉ thấy lỗi mới, nếu có.
     await page.waitForFunction(() => document.querySelectorAll(".toast.error").length === 0, null, { timeout: 20_000 });
-    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await goTo(/^Cài đặt/);
     const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
     await toc.waitFor();
     const items = await toc.getByRole("button").allInnerTexts();
@@ -474,7 +482,7 @@ try {
   });
 
   await check("Cài đặt: thêm provider ảnh, tạo ảnh thử rồi lưu", async () => {
-    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await goTo(/^Cài đặt/);
     await page.getByRole("navigation", { name: "Mục cài đặt" }).getByRole("button", { name: "Provider" }).click();
     await providerTab("Tạo ảnh");
     await page.getByText("Chưa có provider tạo ảnh nào.").waitFor();
@@ -507,7 +515,7 @@ try {
   // Nối ảnh bìa với provider custom (spec 2026-12-03-noi-anh-bia-provider-custom). N2A_PROVIDER=fake: các nút "thử" trả kết
   // quả giả, và ảnh bìa/tóm tắt dùng provider giả của core/ai (đường gọi HTTP thật nằm ở src/core/library/gateway.test.ts).
   await check("Cài đặt: chọn provider ảnh cho ảnh bìa, thêm provider văn bản, rồi tạo ảnh bìa", async () => {
-    await nav.getByRole("button", { name: /^Cài đặt/ }).click();
+    await goTo(/^Cài đặt/);
     await providerTab("Tạo ảnh");
     const gemini = page.locator(".provider-row", { hasText: "Gemini ảnh" });
     // một provider ảnh duy nhất: tự dùng cho ảnh bìa, không cần bấm

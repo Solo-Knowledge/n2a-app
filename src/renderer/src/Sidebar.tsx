@@ -1,19 +1,30 @@
-import { Clapperboard, Compass, Library, ListChecks, Pause, Play, Settings } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronsLeft, Clapperboard, Compass, Library, ListChecks, Pause, Play, Settings } from "lucide-react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
-import { fmtClock, Progress, useUi } from "./ui";
+import { useMenu } from "./menu";
+import { fmtClock, Progress, useLayer, useUi } from "./ui";
 import { nameLookup, queueView } from "./view";
 
 type Tab = "library" | "discover" | "jobs" | "assets" | "settings";
 
 export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; openJob: (id: number) => void }) {
   const { notify } = useUi();
+  const { mode, close, hide } = useMenu();
+  const box = useRef<HTMLElement>(null);
+  const isTop = useLayer(mode === "over");
+  useEffect(() => {
+    if (mode !== "over") return;
+    box.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && isTop() && close(true);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, isTop, close]);
   const { data: q } = useLive(() => api.queueStatus(), []);
   const { data: overview } = useLive(() => api.overview(), []);
   const labels = useProviderLabels();
   const act = (fn: () => Promise<unknown>) => fn().catch((e) => notify(errorText(e), "error"));
   const item = (t: Tab, icon: ReactNode, label: string, badge?: number) => (
-    <button className="nav-item" aria-current={tab === t} onClick={() => go(t)}>
+    <button className="nav-item" aria-current={tab === t} onClick={() => (close(), go(t))}>
       {icon}
       <span>{label}</span>
       {badge ? <span className="nav-badge">{badge}</span> : null}
@@ -27,10 +38,13 @@ export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; 
     </>
   );
   return (
-    <aside className="sidebar">
+    <>
+    {mode === "over" && <div className="menu-shade" onClick={() => close(true)} aria-hidden="true" />}
+    <aside className="sidebar" ref={box} tabIndex={-1} aria-label="Menu">
       <div className="logo">
         <span className="logo-mark">n2a</span>
         <span>n2a</span>
+        <button className="ghost icon menu-hide" aria-label="Ẩn menu" title="Ẩn menu" onClick={hide}><ChevronsLeft size={16} /></button>
       </div>
       <nav aria-label="Điều hướng">
         {item("library", <Library size={16} />, "Thư viện")}
@@ -44,7 +58,7 @@ export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; 
           <div className="queue-head">
             <span className={`dot ${v.tone}`} aria-hidden="true" />
             {v.jobId !== null ? (
-              <button className="link queue-text" onClick={() => openJob(v.jobId!)}>{text}</button>
+              <button className="link queue-text" onClick={() => (close(), openJob(v.jobId!))}>{text}</button>
             ) : (
               <div className="queue-text">{text}</div>
             )}
@@ -59,5 +73,6 @@ export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; 
         </div>
       )}
     </aside>
+    </>
   );
 }

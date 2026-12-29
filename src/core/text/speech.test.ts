@@ -3,7 +3,7 @@ import { matchLines } from "./lcs";
 import { normalizeForSpeech } from "./normalize";
 import { cleanText, splitParagraphs } from "./paragraphs";
 import { NO_RULES } from "./rules";
-import { autoSpeech, countHandEdits, joinSpeech, mergeSpeech, speechLines, speechParagraphs } from "./speech";
+import { autoSpeech, handEdits, joinSpeech, mergeSpeech, speechLines, speechParagraphs, undoHandEdit } from "./speech";
 
 const L = (s: string) => s.split(" ");
 const merged = (base: string, mine: string, fresh: string) => mergeSpeech(L(base), L(mine), L(fresh));
@@ -78,9 +78,10 @@ test("random merges: without overlap nothing is lost, and merging with an unchan
   }
 });
 
-test("countHandEdits counts places, not lines", () => {
-  expect(countHandEdits(L("a b c d"), L("a b c d"))).toBe(0);
-  expect(countHandEdits(L("a b c d"), L("a B1 B2 c"))).toBe(2);
+test("handEdits counts places, not lines; neighbours changed in place count one by one", () => {
+  expect(handEdits(L("a b c d"), L("a b c d"))).toHaveLength(0);
+  expect(handEdits(L("a b c d"), L("a B1 B2 c"))).toHaveLength(2);
+  expect(handEdits(L("a b c d"), L("a B C d"))).toHaveLength(2);
 });
 
 test("rules run before the automatic reading; a line that was only a watermark leaves no trace", () => {
@@ -91,4 +92,18 @@ test("reading lines give the same paragraphs as the plain pipeline", () => {
   const raw = "Tiêu đề\n\nHắn nói:\n“Đi.”\n...\nChương 2: Tên\n————\nHết";
   const plain = normalizeForSpeech(splitParagraphs(cleanText(raw)));
   expect(speechParagraphs(autoSpeech(raw)).map((p) => p.kind)).toEqual(plain.map((p) => p.kind));
+});
+
+test("handEdits lists each place; undoHandEdit removes only one", () => {
+  const base = ["a.", "b.", "c.", "d."];
+  expect(handEdits(base, ["a.", "B.", "C.", "d."])).toEqual([
+    { from: 1, to: 2, at: 1, lines: ["B."] }, { from: 2, to: 3, at: 2, lines: ["C."] }]);
+  expect(handEdits(base, ["a.", "c.", "d.", "e."])).toEqual([
+    { from: 1, to: 2, at: 1, lines: [] }, { from: 4, to: 4, at: 3, lines: ["e."] }]);
+  expect(undoHandEdit(base, ["a.", "B.", "C.", "d."], { from: 1, to: 2, at: 1, lines: ["B."] })).toEqual(["a.", "b.", "C.", "d."]);
+  expect(undoHandEdit(base, ["a.", "c.", "d.", "e."], { from: 1, to: 2, at: 1, lines: [] })).toEqual(["a.", "b.", "c.", "d.", "e."]);
+  const mine = ["a.", "x.", "y.", "z.", "d.", "e."];
+  let cur = mine;
+  for (const e of handEdits(base, mine).reverse()) cur = undoHandEdit(base, cur, e);
+  expect(cur).toEqual(base);
 });

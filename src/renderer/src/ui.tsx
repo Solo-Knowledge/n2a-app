@@ -123,7 +123,7 @@ export function useLayer(open = true): () => boolean {
   return useCallback(() => layers[layers.length - 1] === me, [me]);
 }
 
-export function Modal({ title, children, onClose, wide, full }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; full?: boolean }) {
+export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -154,7 +154,7 @@ export function Modal({ title, children, onClose, wide, full }: { title: string;
   return (
     // Files dropped on a dialog belong to the dialog: nothing underneath it (the story screen adds chapters) may see them.
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onDragEnter={swallow} onDragOver={swallow} onDrop={swallow}>
-      <div ref={box} tabIndex={-1} className={`modal${wide ? " wide" : ""}${full ? " full" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={box} tabIndex={-1} className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         {children}
       </div>

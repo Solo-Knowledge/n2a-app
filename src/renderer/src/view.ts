@@ -475,8 +475,8 @@ const clockTime = (seconds: number) => {
 
 const GONE_TEXT = "Không còn ở nguồn";
 
-/** The quiet status of a chapter row; null = nothing to say (has text, no audio, no job). */
-export function statusOf(c: StoryChapter & { selectable: boolean }, downloadingId: number | null): ChapterStatusView | null {
+/** The status of a chapter row; a chapter with text, no audio and no job reads "Chưa có audio". */
+export function statusOf(c: StoryChapter & { selectable: boolean }, downloadingId: number | null): ChapterStatusView {
   if (c.fetch === "bi-khoa") return { tone: "lock", text: "Bị khoá", action: "retry-locked" };
   if (c.fetch === "loi-tai") return { tone: "err", text: "Lỗi tải", action: "retry-fetch" };
   if (c.fetch === "chua-tai") return c.id === downloadingId ? { tone: "run", text: "Đang tải" } : { tone: "none", text: "Chưa tải" };
@@ -487,11 +487,26 @@ export function statusOf(c: StoryChapter & { selectable: boolean }, downloadingI
   if (c.state === "lech") return { tone: "warn", text: `Lệch ${c.reasons.map((r) => REASON[r] ?? r).join(", ")}`, action: "redo" };
   if (c.state === "mat-file") return { tone: "warn", text: "Mất file audio", action: "redo" };
   if (c.state === "co-audio") {
-    const audio = c.durationS === null ? "Có audio" : `Có audio · ${clockTime(c.durationS)}`;
-    return c.gone ? { tone: "ok", text: `${audio} · ${GONE_TEXT}` } : { tone: "ok", text: audio };
+    return c.gone ? { tone: "ok", text: `Có audio · ${GONE_TEXT}` } : { tone: "ok", text: "Có audio" };
   }
   if (c.gone) return { tone: "warn", text: GONE_TEXT };
-  return null;
+  return { tone: "none", text: "Chưa có audio" };
+}
+
+/** "Chương 2: Quán trọ"; the number is added only when the title does not already start with one. */
+export function chapterHeading(position: number, title: string): string {
+  return /^chương\s+\d/iu.test(title.normalize("NFC").trim()) ? title : `Chương ${position}: ${title}`;
+}
+
+/** The length column of a chapter row ("12:35"); null unless the chapter has audio (current or outdated) with a known length. */
+export function chapterLength(c: Pick<StoryChapter, "state" | "durationS">): string | null {
+  return (c.state === "co-audio" || c.state === "lech") && c.durationS !== null ? clockTime(c.durationS) : null;
+}
+
+/** The status text of the reader drawer: "Có audio" gets its length, "Có audio · 12:35". */
+export function drawerStatusText(c: Pick<StoryChapter, "state" | "durationS">, status: ChapterStatusView): string {
+  const len = chapterLength(c);
+  return len && c.state === "co-audio" && status.text.startsWith("Có audio") ? status.text.replace("Có audio", `Có audio · ${len}`) : status.text;
 }
 
 /** The stories of a job, in one line. */
@@ -646,4 +661,12 @@ export function parseSeconds(text: string): number | null {
 /** Milliseconds as seconds with a decimal comma: 450 -> "0,45", 1000 -> "1". */
 export function secondsText(ms: number): string {
   return String(ms / 1000).replace(".", ",");
+}
+
+export type MenuMode = "docked" | "hidden" | "over";
+
+/** How the side menu shows: the user's own choice only counts while the window is wide; a narrow window hides it unless it was popped open. */
+export function menuMode(p: { narrow: boolean; userHidden: boolean; popped: boolean }): MenuMode {
+  if (p.narrow) return p.popped ? "over" : "hidden";
+  return p.userHidden ? "hidden" : "docked";
 }

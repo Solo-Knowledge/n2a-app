@@ -54,6 +54,28 @@ await run("update", async (h) => {
   await page.keyboard.press("Escape");
   const discard = page.getByRole("dialog", { name: "Xác nhận" });
   await discard.getByRole("button", { name: /^Bỏ/ }).click();
+
+  // the compare page holds unsaved text too: no automatic restart, and the manual one asks first
+  await page.locator(".chapters .title").first().click();
+  await page.getByRole("button", { name: "So sánh và sửa bản đọc" }).click();
+  const cmp = page.getByRole("main", { name: "So sánh và sửa bản đọc" });
+  await cmp.getByRole("status").waitFor();
+  await page.getByLabel("Văn bản gốc", { exact: true }).locator(".cm-line").first().click();
+  await page.keyboard.type("x");
+  await cmp.getByRole("button", { name: "Lưu", exact: true }).isEnabled();
+  await push({ kind: "downloading", version: v, percent: 50 });
+  await push({ kind: "ready", version: v });
+  await page.waitForTimeout(1000);
+  ok((await calls("installUpdate")) === 1, "đang so sánh có chữ chưa lưu: ready không tự cài");
+  await page.getByRole("status").getByRole("button", { name: "Khởi động lại để cập nhật" }).click();
+  const ask2 = page.getByRole("dialog", { name: "Xác nhận" });
+  await ask2.getByText("Bỏ các thay đổi chưa lưu của chương?").waitFor();
+  await ask2.getByRole("button", { name: "Huỷ" }).click();
+  await page.waitForTimeout(300);
+  ok((await calls("installUpdate")) === 1 && (await cmp.isVisible()) && (await cmp.getByRole("button", { name: "Lưu", exact: true }).isEnabled()), "chọn ở lại: không cài, chữ còn");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "Xác nhận" }).getByRole("button", { name: /^Bỏ/ }).click();
+  await cmp.waitFor({ state: "detached" });
   await nav(page, "Cài đặt");
   await push({ kind: "unsupported" });
   await page.getByText("Phiên bản 0.1.0").waitFor();
