@@ -15,12 +15,13 @@ const flow = async (h) => {
   const file = join(h.dir, "pauses.txt");
   writeFileSync(file, "Chương 1: Khoảng nghỉ\n\nAnh nói: đi thôi. Cô đáp: được rồi.\n\nTrời tối: đèn sáng. Gió thổi: lá rơi.\n\nĐêm xuống: yên lặng. Mọi người: ngủ say.\n", "utf8");
   await tools.addChapter(lib, "truyen-thu", file, env);
-  const state = () => h.db((d) => d.prepare("SELECT audio_file f, audio_duration t FROM chapters").get());
+  const state = () => h.db((d) => d.prepare("SELECT audio_file f, audio_duration t, audio_at at FROM chapters WHERE position = 1").get());
+  // Waits until the chapter's audio_at differs from `prev` (a new render finished); returns { t, at }.
   const waitAudio = async (prev) => {
     const t0 = Date.now();
     for (;;) {
       const r = state();
-      if (r.f != null && r.t != null && (prev === null || Math.abs(r.t - prev) > 0.001)) return r.t;
+      if (r.f != null && r.t != null && r.at !== prev) return r;
       if (Date.now() - t0 > 120_000) throw new Error(`hết giờ chờ audio: ${JSON.stringify(r)}`);
       await page.waitForTimeout(300);
     }
@@ -30,7 +31,8 @@ const flow = async (h) => {
   await page.locator(".story-card").first().click();
   await page.waitForFunction(() => document.querySelectorAll(".chapters .state.co-audio").length === 1, null, { timeout: 120_000 })
     .catch((e) => { throw new Error(`${e.message}; job_items: ${JSON.stringify(h.db((d) => d.prepare("SELECT status, error FROM job_items").all()))}`); });
-  const a = await waitAudio(null);
+  const first = await waitAudio(null);
+  const a = first.t;
   ok(a > 0, `bước 1: có audio, dài A = ${a} giây`);
 
   await nav(page, "Cài đặt");
@@ -50,7 +52,10 @@ const flow = async (h) => {
   await dlg.getByRole("button", { name: "Lưu", exact: true }).click();
   await dlg.waitFor({ state: "detached", timeout: 10_000 });
   ok(cfg().pauses && cfg().pauses.edge === null, "bước 4: config.json có pauses.edge = null");
-  ok(state().f !== null, "bước 4: chương vẫn 'co-audio'");
+  await nav(page, "Thư viện");
+  await page.locator(".story-card").first().click();
+  await page.locator(".chapters .state.co-audio").first().waitFor({ timeout: 10_000 });
+  ok(state().f !== null && (await page.locator(".chapters .state.co-audio").count()) === 1, "bước 4: chương vẫn 'co-audio' trên giao diện");
 
   const rerun = async () => {
     await nav(page, "Thư viện");
@@ -60,7 +65,8 @@ const flow = async (h) => {
     await page.getByRole("dialog", { name: "Xác nhận" }).getByRole("button", { name: "Tạo audio" }).click();
   };
   await rerun();
-  const b = await waitAudio(a);
+  const second = await waitAudio(first.at);
+  const b = second.t;
   ok(b > a, `bước 5: giữ nguyên thì B = ${b} > A = ${a}`);
 
   await nav(page, "Cài đặt");
@@ -71,9 +77,10 @@ const flow = async (h) => {
   await dlg.waitFor({ state: "detached", timeout: 10_000 });
   ok(!("pauses" in cfg()), "bước 6: config.json không còn khoá pauses");
   await rerun();
-  const c = await waitAudio(b);
+  const c = (await waitAudio(second.at)).t;
   ok(Math.abs(c - a) <= 0.05, `bước 6: về mặc định, độ dài ${c} ≈ A ${a}`);
 
   ok(errors.length === 0, `bước 7: không có lỗi console (${errors.slice(0, 2).join("; ")})`);
 };
+flow.opts = { withChapter: false }; // the six-sentence chapter is added in the flow
 await run("pauses", flow);
