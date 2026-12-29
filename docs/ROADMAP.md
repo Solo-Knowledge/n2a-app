@@ -117,7 +117,8 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 7a | Video ghép: kho tài nguyên, hộp "Tạo video", job video, danh sách video đã tạo | ✅ Xong (PR #21, 2026-12-16) |
 | 8.1 | Làm sạch văn bản, đợt 1: quy tắc ba cấp, cắt watermark, sửa chữ che, danh sách duyệt (schema 14) | ✅ Xong (2026-12-29) |
 | 8.2 | Làm sạch văn bản, đợt 2: rút khoảng lặng trong audio, cấu hình theo provider | Xong phần code (2026-12-29); còn mở: nghe lại trên chương Edge thật ở tốc độ 1.0 và 1.5, và nghe một chỗ ngắt cảnh |
-| 8.3 | Làm sạch văn bản, đợt 3: AI đề xuất cho chữ che khó và lỗi chính tả, danh sách tên riêng | Chưa làm |
+| 8.3 | Làm sạch văn bản, đợt 3: AI đề xuất cho chữ che khó và lỗi chính tả, danh sách tên riêng | Chưa làm (làm sau 8.4, dựa trên các cấp quy tắc của 8.4) |
+| 8.4 | Cấu hình chung cho normalize: cấp Chung, năm công tắc, truyện kế thừa, ghi đè hoặc tắt (schema 15) | Xong phần code (2026-12-29); còn mở: xem giao diện Cài đặt > Chuẩn hoá văn bản và tab Quy tắc trên Windows |
 | 7b | Video ghép: nghe thử 30 giây, đo và kiểm trên Windows thật | Làm xong phần code, chờ kiểm trên Windows |
 
 **Thứ tự:**
@@ -265,6 +266,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-24 | Đối chiếu roadmap với code. Chạy tay `CI` và `Installer` trên `main` (`ce23ef7`): xanh cả Linux, `windows-latest`, `e2e-app` và bộ cài. `test:network` qua, 6b không còn mục mở. Còn 3 mục kiểm bằng tay của 7b |
 | 2026-12-28 | Thêm nguồn thứ hai truyenhh.com (đề xuất, tìm kiếm, mục lục nhiều trang, nội dung chương); tìm kiếm của nó bỏ qua `robots.txt` theo lựa chọn của người dùng ([spec](superpowers/specs/2026-12-28-nguon-truyenhh-design.md)) |
 | 2026-12-29 | Làm sạch văn bản đợt 1 xong (lõi, schema 14, API, hộp "Làm sạch", e2e `clean`). Đo quét truyện lớn: 3.649 chương, mỗi chương khoảng 11.000 ký tự giả; lần quét đầu 27 s, lần hai (không còn gì để quét) 7 ms, khoảng chặn vòng lặp sự kiện dài nhất 17,8 ms (máy Linux 4 nhân, Xeon 6975P, 15 GB RAM; chưa đo trên Windows) |
+| 2026-12-29 | 8.4 Cấu hình chung cho normalize xong phần code (schema 15, Cài đặt > Chuẩn hoá văn bản, tab Quy tắc của truyện, e2e `text-config`). Đo lại quét truyện 3.649 chương, mỗi chương khoảng 11.000 ký tự giả (có dòng `...`, dòng `Hắn nói:`, số `%`), cùng máy Linux 4 nhân Xeon 6975P, 15 GB RAM: `main` (`2360080`) quét đầu 10,5 s, chặn dài nhất 7,3 ms; nhánh này mặc định 10,6 s / 7,4 ms, thêm 20 quy tắc "thay" ở Chung 11,6 s / 14,1 ms, tắt `dots` 13,2 s / 5,3 ms; lần quét thứ hai 7–30 ms. Mốc cũ 27 s / 17,8 ms đo với văn bản giả khác nên không so trực tiếp được; so với `main` đo lại thì mặc định không chậm hơn |
 
 ## 7. Tài liệu
 
@@ -295,5 +297,6 @@ Spec còn giữ:
 - [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
 - [Làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md): quy tắc ba cấp, watermark, chữ che, danh sách duyệt, schema 14 (đợt 1; đợt 2 và 3 còn mở).
 - [Khoảng nghỉ](superpowers/specs/2026-12-29-khoang-nghi-design.md): rút khoảng im trong audio, ba mức theo provider TTS (đợt 2).
+- [Cấu hình chung cho normalize](superpowers/specs/2026-12-29-cau-hinh-chung-normalize-design.md): cấp Chung, năm công tắc cách đọc, kế thừa, ghi đè và tắt theo truyện, schema 15 (8.4).
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.
