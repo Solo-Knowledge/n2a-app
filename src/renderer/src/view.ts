@@ -493,6 +493,11 @@ export function statusOf(c: StoryChapter & { selectable: boolean }, downloadingI
   return { tone: "none", text: "Chưa có audio" };
 }
 
+/** "Chương 2: Quán trọ"; the number is added only when the title does not already start with one. */
+export function chapterHeading(position: number, title: string): string {
+  return /^chương\s+\d/iu.test(title.normalize("NFC").trim()) ? title : `Chương ${position}: ${title}`;
+}
+
 /** The length column of a chapter row ("12:35"); null unless the chapter has audio (current or outdated) with a known length. */
 export function chapterLength(c: Pick<StoryChapter, "state" | "durationS">): string | null {
   return (c.state === "co-audio" || c.state === "lech") && c.durationS !== null ? clockTime(c.durationS) : null;

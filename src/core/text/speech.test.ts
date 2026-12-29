@@ -3,7 +3,7 @@ import { matchLines } from "./lcs";
 import { normalizeForSpeech } from "./normalize";
 import { cleanText, splitParagraphs } from "./paragraphs";
 import { NO_RULES } from "./rules";
-import { autoSpeech, countHandEdits, handEdits, joinSpeech, mergeSpeech, speechLines, speechParagraphs, undoHandEdit } from "./speech";
+import { autoSpeech, handEdits, joinSpeech, mergeSpeech, speechLines, speechParagraphs, undoHandEdit } from "./speech";
 
 const L = (s: string) => s.split(" ");
 const merged = (base: string, mine: string, fresh: string) => mergeSpeech(L(base), L(mine), L(fresh));
@@ -78,9 +78,10 @@ test("random merges: without overlap nothing is lost, and merging with an unchan
   }
 });
 
-test("countHandEdits counts places, not lines", () => {
-  expect(countHandEdits(L("a b c d"), L("a b c d"))).toBe(0);
-  expect(countHandEdits(L("a b c d"), L("a B1 B2 c"))).toBe(2);
+test("handEdits counts places, not lines; neighbours changed in place count one by one", () => {
+  expect(handEdits(L("a b c d"), L("a b c d"))).toHaveLength(0);
+  expect(handEdits(L("a b c d"), L("a B1 B2 c"))).toHaveLength(2);
+  expect(handEdits(L("a b c d"), L("a B C d"))).toHaveLength(2);
 });
 
 test("rules run before the automatic reading; a line that was only a watermark leaves no trace", () => {

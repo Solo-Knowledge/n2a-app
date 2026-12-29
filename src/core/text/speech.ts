@@ -73,16 +73,6 @@ export function undoHandEdit(base: string[], mine: string[], edit: HandEdit): st
   return [...mine.slice(0, edit.at), ...base.slice(edit.from, edit.to), ...mine.slice(edit.at + edit.lines.length)];
 }
 
-/** Number of places where `mine` differs from `base`. */
-export function countHandEdits(base: string[], mine: string[]): number {
-  let n = 0, last = -1;
-  for (const e of editsOf(base, mine)) {
-    if (e.from !== last || n === 0) n++;
-    last = e.to;
-  }
-  return n;
-}
-
 /** The share of words two texts have in common (0..1). */
 function likeness(a: string[], b: string[]): number {
   const words = (l: string[]) => l.join(" ").toLowerCase().match(WORD) ?? [];

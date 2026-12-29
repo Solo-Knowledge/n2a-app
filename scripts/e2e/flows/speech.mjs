@@ -89,6 +89,7 @@ const body = async (h) => {
   const note = (cls, text) => page.locator(`.speech-note.${cls}`, text ? { hasText: text } : {});
 
   let d = await open();
+  ok((await d.getByRole("heading", { level: 1 }).textContent()) === "Chương 2: Lên đường", "tiêu đề không lặp số chương");
   ok((await summary(d)).startsWith("4 tự chuẩn hoá · 0 sửa tay"), `mở màn hình: 4 tự chuẩn hoá, 0 sửa tay (${await summary(d)})`);
   ok((await lineOf(right, "Người lữ khách thở dài").textContent()) === "Người lữ khách thở dài: “Đi thôi.”", "bên phải hiện dòng đã nối");
   ok((await d.locator(".cm-mergeSpacer").count()) > 0, "dòng bị bỏ: bên phải có vùng giữ chỗ cho chú thích");
@@ -110,6 +111,13 @@ const body = async (h) => {
   ok((await only.getAttribute("aria-pressed")) === "true" && /^\d+ dòng giống nhau$/.test((await folds().first().textContent()).trim()), `gập đoạn: hiện "N dòng giống nhau" (${await folds().first().textContent()})`);
   a = await straight("khi gập đoạn");
   ok(NOTES.every((t) => a.notes.some((n) => n.includes(t))) && a.notes.length === 4, `khi gập đoạn mọi chú thích còn khi cuộn hết (${a.notes.length})`);
+  const bar = await folds().first().evaluate((e) => {
+    // Any CSS color to its lightness 0..255, transparent = 0 (the page behind is dark).
+    const light = (c) => { const x = document.createElement("canvas").getContext("2d"); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const [r, g, b] = x.getImageData(0, 0, 1, 1).data; return (r + g + b) / 3; };
+    const s = getComputedStyle(e);
+    return { image: s.backgroundImage, bg: light(s.backgroundColor), fg: light(s.color), icon: getComputedStyle(e, "::before").content };
+  });
+  ok(bar.image === "none" && bar.bg < 80 && bar.fg - bar.bg > 80 && !bar.icon.includes("⦚"), `thanh gập nền tối, chữ đọc được (${JSON.stringify(bar)})`);
   const folded = await folds().count();
   await folds().first().click();
   await page.waitForTimeout(300);

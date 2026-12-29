@@ -6,7 +6,7 @@ import { EditorState, type Extension, StateEffect, StateField, type Text } from 
 import { Decoration, type DecorationSet, drawSelection, EditorView, gutter, GutterMarker, keymap, lineNumbers, WidgetType } from "@codemirror/view";
 import { traceSpeech } from "../../core/text/explain";
 import { cleanText } from "../../core/text/paragraphs";
-import { autoSpeech, countHandEdits, type HandEdit, handEdits, joinSpeech, mergeSpeech, type SpeechConflict, speechLines, undoHandEdit } from "../../core/text/speech";
+import { autoSpeech, type HandEdit, handEdits, joinSpeech, mergeSpeech, type SpeechConflict, speechLines, undoHandEdit } from "../../core/text/speech";
 import type { RuleSet } from "../../core/text/rules";
 import { type LineBlock, lineDiff, rightNumbers } from "./line-diff";
 import { reportError } from "./report";
@@ -60,7 +60,10 @@ const CSS = `
 .speech-note button { font: inherit; font-size: 11.5px; padding: 0 8px; color: var(--fg); background: var(--surface, transparent); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 .speech-note button:hover, .speech-note button:focus-visible { border-color: var(--accent); }
 .speech-note.conflict button { margin-right: 8px; padding: 2px 10px; }
-.cm-foldPlaceholder, .cm-merge-a .cm-collapsedLines, .cm-merge-b .cm-collapsedLines { color: var(--muted); }
+.cm-merge-a .cm-collapsedLines, .cm-merge-b .cm-collapsedLines { color: var(--label) !important; background: var(--surface) !important; }
+.cm-merge-a .cm-collapsedLines:hover, .cm-merge-b .cm-collapsedLines:hover { color: var(--accent-text) !important; }
+/* the library's mark is not in the app's fonts */
+.cm-collapsedLines::before, .cm-collapsedLines::after { content: "⋯" !important; }
 .hand { color: var(--warn); font-weight: 600; }
 `;
 
@@ -366,7 +369,7 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
     applyPads();
     settle();
     const mine = mineNow();
-    onStatus({ differences: blocks.length, auto: notes.auto, edits: countHandEdits(base, mine), conflicts, dirty: resolved || rawChanged() || !same(mine, first.lines) });
+    onStatus({ differences: blocks.length, auto: notes.auto, edits: handEdits(base, mine).length, conflicts, dirty: resolved || rawChanged() || !same(mine, first.lines) });
   }
 
   /** The left side may have changed: normalize it again and put the hand edits back on top. */
@@ -424,6 +427,7 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
     column,
     ...more,
     EditorState.phrases.of({ "$ unchanged lines": "$ dòng giống nhau" }),
+    EditorView.darkTheme.of(true),
     drawSelection(),
     history(),
     keymap.of([...defaultKeymap, ...historyKeymap]),

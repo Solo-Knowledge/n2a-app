@@ -54,6 +54,7 @@ import { updateBanner, updateNote, assetHint,
   jumpTarget,
   statusOf,
   chapterLength,
+  chapterHeading,
   drawerStatusText,
   checkLine,
   syncAsk,
@@ -453,6 +454,13 @@ describe("statusOf", () => {
     expect(of({ gone: true, state: "lech", reasons: ["noi-dung"] })).toEqual({ tone: "warn", text: "Lệch nội dung", action: "redo" });
     expect(of({ gone: true, fetch: "bi-khoa" })).toMatchObject({ text: "Bị khoá" });
   });
+});
+
+test("chapterHeading: thêm số chương chỉ khi tên chưa có", () => {
+  expect(chapterHeading(2, "Chương 2: Quán trọ")).toBe("Chương 2: Quán trọ");
+  expect(chapterHeading(7, "CHƯƠNG 05 - Lên núi")).toBe("CHƯƠNG 05 - Lên núi");
+  expect(chapterHeading(3, "Lên núi")).toBe("Chương 3: Lên núi");
+  expect(chapterHeading(4, "Chương cuối")).toBe("Chương 4: Chương cuối");
 });
 
 describe("chapterLength", () => {

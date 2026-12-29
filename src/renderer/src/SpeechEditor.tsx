@@ -7,7 +7,7 @@ import { api, errorText } from "./api";
 import { openSpeechMerge, type SpeechMerge, type SpeechStatus } from "./speech-merge";
 import { MenuToggle, useNarrowLimit } from "./menu";
 import { useCloseGuard, useLayer, useLeaveGuard, useUi } from "./ui";
-import { closeMessage } from "./view";
+import { chapterHeading, closeMessage } from "./view";
 
 export function SpeechEditor({ chapterId, position, title, hasAudio, onClose }: { chapterId: number; position: number; title: string; hasAudio: boolean; onClose: () => void }) {
   const { notify } = useUi();
@@ -68,7 +68,7 @@ export function SpeechEditor({ chapterId, position, title, hasAudio, onClose }: 
       <div className="compare-top">
         <MenuToggle />
         <button className="ghost icon" aria-label="Quay lại chương" title="Quay lại chương" onClick={close}><ArrowLeft size={18} /></button>
-        <h1>Chương {position}: {title}</h1>
+        <h1>{chapterHeading(position, title)}</h1>
         <span className="grow" />
         {hasAudio && status?.dirty && <span className="muted">Lưu sẽ làm audio hiện có thành “lệch”.</span>}
         <button className="ghost" onClick={close}>Huỷ</button>

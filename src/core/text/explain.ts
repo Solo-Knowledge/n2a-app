@@ -20,9 +20,6 @@ const sorted = (rs: Iterable<Reason>): Reason[] => {
 };
 const COLON_END = /[:：]$/u;
 
-/** One non-empty line of the cleaned text after the rules. */
-type Piece = { text: string; reasons: Set<Reason>; para: number; raw: boolean };
-
 /** The lines as the file has them (only the ends trimmed): a line of the reading found here was not rewritten. */
 const verbatimOf = (raw: string) => new Set(raw.normalize("NFC").split(/\r\n|\r|\n/).map((l) => l.trim()));
 
@@ -74,6 +71,16 @@ export function traceSpeech(raw: string, rules: RuleSet = { builtinCuts: false, 
   }
   if (cursor !== nonEmpty.length) return fallback(raw, rules);
 
+  // A paragraph normalizeForSpeech leaves out by itself (dots only) is one it leaves out anywhere.
+  const silent = split.map((p) => normalizeForSpeech([p]).length === 0);
+  const isSilent = (i: number) => paraOf.has(i) && silent[paraOf.get(i)!]!;
+  /** Why line i is not read, or null when it is read or was blank to begin with. */
+  const unread = (i: number): Iterable<Reason> | null => {
+    if (isSilent(i)) return ["cham"];
+    const l = lines[i]!;
+    return l.text === "" && l.before !== "" ? l.reasons : null;
+  };
+
   // 3. Match the joined paragraphs to the lines; whatever is not matched was dropped.
   const final = normalizeForSpeech(split);
   const out: SpeechTrace = { lines: [], dropped: [] };
@@ -83,27 +90,25 @@ export function traceSpeech(raw: string, rules: RuleSet = { builtinCuts: false, 
     if (pending) out.dropped.push({ before: out.lines.length, count: pending.count, reasons: sorted(pending.reasons) });
     pending = null;
   };
-  const drop = (reasons: Reason) => {
+  const drop = (i: number) => {
+    const why = unread(i);
+    if (!why) return;
     pending ??= { count: 0, reasons: new Set() };
     pending.count++;
-    pending.reasons.add(reasons);
+    for (const r of why) pending.reasons.add(r);
   };
   let k = 0; // index into lines
   for (const para of final) {
-    // Lines in front of the paragraph that it does not start with are dropped.
-    const starts = (t: string) => t !== "" && (para.text === t || para.text.startsWith(`${t} `));
-    while (k < lines.length && !starts(lines[k]!.text)) {
-      const l = lines[k]!;
-      if (l.before !== "") drop(l.text === "" ? "cat" : "cham");
-      k++;
-    }
+    const skipped = () => k < lines.length && (lines[k]!.text === "" || isSilent(k));
+    while (skipped()) drop(k++);
     if (k >= lines.length) return fallback(raw, rules);
     flush();
     const reasons = new Set<Reason>();
     const members: number[] = [];
     let acc = "";
     while (acc !== para.text) {
-      while (k < lines.length && lines[k]!.text === "") k++;
+      // An unread line in the middle of a joined paragraph has no place of its own: its reason goes to the paragraph.
+      while (skipped()) for (const r of unread(k++) ?? []) reasons.add(r);
       if (k >= lines.length) return fallback(raw, rules);
       acc = acc === "" ? lines[k]!.text : `${acc} ${lines[k]!.text}`;
       members.push(k);
@@ -122,10 +127,7 @@ export function traceSpeech(raw: string, rules: RuleSet = { builtinCuts: false, 
     if (reasons.size === 0 && !verbatim.has(text)) reasons.add("khac");
     out.lines.push({ text, reasons: sorted(reasons) });
   }
-  while (k < lines.length) {
-    const l = lines[k++]!;
-    if (l.before !== "") drop(l.text === "" ? "cat" : "cham");
-  }
+  while (k < lines.length) drop(k++);
   flush();
   if (out.lines.length !== expected.length || out.lines.some((l, i) => l.text !== expected[i])) return fallback(raw, rules);
   return out;

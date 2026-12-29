@@ -9,6 +9,7 @@ const rules: RuleSet = { ...NO_RULES, builtinCuts: true, builtinMasks: true };
 const CASES: string[] = [
   "Tiêu đề\n\nĐi thôi", "Tiêu đề.\n\nĐi thôi.", "T.\n\nHắn đi,\nrồi dừng.", "T.\n\nHắn nói:\n\n“Đi thôi.”", "T.\n\n...\n\nXong.",
   "T.\n\nHắn th* d*c.", "T.\n\nXong. Truyện Sắc Hiệp – http://truyenfull.vn", "T.\n\nHắn th* d*c,\nrồi dừng", "T.\n\nĐi   thôi.", "",
+  "T.\n\nHắn nói:\n\n...\n\n“Đi thôi.”", "Hắn nói:\n...\nHắn nói:\n…\n***\n", "...\n\n...",
 ];
 
 test("dấu chấm cuối", () => {
@@ -48,6 +49,19 @@ test("nhiều lý do", () => {
 });
 test("khoảng trắng", () => {
   expect(traceSpeech("T.\n\nĐi   thôi.", rules).lines[1]!.reasons).toEqual(["khac"]);
+});
+test("dòng bị bỏ nằm giữa đoạn được nối: vẫn nêu đủ lý do, dòng khác không mất lý do", () => {
+  const t = traceSpeech("T\n\nHắn nói:\n\n...\n\n“Đi thôi.”\n\nHắn th* d*c.", rules);
+  expect(t).toEqual({
+    lines: [{ text: "T.", reasons: ["ket-cau"] }, { text: "Hắn nói: “Đi thôi.”", reasons: ["cham", "noi-hai-cham"] }, { text: "Hắn thở dốc.", reasons: ["che"] }],
+    dropped: [],
+  });
+  const cut: RuleSet = { ...NO_RULES, story: [{ kind: "cat", pattern: "abc xyz", replacement: "" }] };
+  expect(traceSpeech("T.\n\nHắn nói:\n\nabc xyz\n\n“Đi thôi.”", cut).lines[1]!.reasons).toEqual(["cat", "noi-hai-cham"]);
+});
+test("thay làm rỗng cả dòng: lý do là thay từ", () => {
+  const r: RuleSet = { ...NO_RULES, story: [{ kind: "thay", pattern: "Quảng cáo", replacement: "" }] };
+  expect(traceSpeech("T.\n\nQuảng cáo\n\nXong.", r).dropped).toEqual([{ before: 1, count: 1, reasons: ["thay"] }]);
 });
 test("dòng rỗng", () => {
   expect(traceSpeech("", rules)).toEqual({ lines: [], dropped: [] });
