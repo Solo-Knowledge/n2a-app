@@ -115,6 +115,9 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | — | Làm lại giao diện: trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt | ✅ Xong (PR #19, 2026-12-14) |
 | 6b | Giữ truyện khớp với nguồn: chương mới, đồng bộ | ✅ Xong (PR #20, 2026-12-15) |
 | 7a | Video ghép: kho tài nguyên, hộp "Tạo video", job video, danh sách video đã tạo | ✅ Xong (PR #21, 2026-12-16) |
+| 8.1 | Làm sạch văn bản, đợt 1: quy tắc ba cấp, cắt watermark, sửa chữ che, danh sách duyệt (schema 14) | ✅ Xong (2026-12-29) |
+| 8.2 | Làm sạch văn bản, đợt 2: rút khoảng lặng trong audio, cấu hình theo provider | Chưa làm |
+| 8.3 | Làm sạch văn bản, đợt 3: AI đề xuất cho chữ che khó và lỗi chính tả, danh sách tên riêng | Chưa làm |
 | 7b | Video ghép: nghe thử 30 giây, đo và kiểm trên Windows thật | Làm xong phần code, chờ kiểm trên Windows |
 
 **Thứ tự:**
@@ -261,6 +264,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-16 | Chuyển repo sang public: GitHub Actions trên repo private bị chặn vì thanh toán. Xoá workflow `claude-code.yml` vì plugin chưa ghim nằm cùng job với token ghi (CB-07); `Execute plan` gọi workflow của `plan-runner` (private) nên có thể không chạy được, chưa kiểm |
 | 2026-12-24 | Đối chiếu roadmap với code. Chạy tay `CI` và `Installer` trên `main` (`ce23ef7`): xanh cả Linux, `windows-latest`, `e2e-app` và bộ cài. `test:network` qua, 6b không còn mục mở. Còn 3 mục kiểm bằng tay của 7b |
 | 2026-12-28 | Thêm nguồn thứ hai truyenhh.com (đề xuất, tìm kiếm, mục lục nhiều trang, nội dung chương); tìm kiếm của nó bỏ qua `robots.txt` theo lựa chọn của người dùng ([spec](superpowers/specs/2026-12-28-nguon-truyenhh-design.md)) |
+| 2026-12-29 | Làm sạch văn bản đợt 1 xong (lõi, schema 14, API, hộp "Làm sạch", e2e `clean`). Đo quét truyện lớn: 3.649 chương, mỗi chương khoảng 11.000 ký tự giả; lần quét đầu 27 s, lần hai (không còn gì để quét) 7 ms, khoảng chặn vòng lặp sự kiện dài nhất 17,8 ms (máy Linux 4 nhân, Xeon 6975P, 15 GB RAM; chưa đo trên Windows) |
 
 ## 7. Tài liệu
 
@@ -289,5 +293,6 @@ Spec còn giữ:
 - [Nguồn truyenhh.com](superpowers/specs/2026-12-28-nguon-truyenhh-design.md): nguồn thứ hai, ngoại lệ `robots.txt` cho tìm kiếm.
 - [Bản gửi TTS](superpowers/specs/2026-12-28-ban-doc-tts-design.md): chuẩn hoá trước khi đọc, so sánh và sửa tay, schema 13 (2026-12-28).
 - [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
+- [Làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md): quy tắc ba cấp, watermark, chữ che, danh sách duyệt, schema 14 (đợt 1; đợt 2 và 3 còn mở).
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.

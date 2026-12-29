@@ -1,44 +1,13 @@
 // Discover with truyenhh.com (spec docs/superpowers/specs/2026-12-28-nguon-truyenhh-design.md): its two suggestion rows,
 // search, story detail, save into the library, and the 10 chapters download in the background without any audio job.
-// A small server in this file plays truyenhh.com from src/core/sources/fixtures/truyenhh-com on 127.0.0.1.
+// A small server (scripts/e2e/lib/truyenhh-server.mjs) plays truyenhh.com from src/core/sources/fixtures/truyenhh-com on 127.0.0.1.
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { nav, ok, run } from "../lib/harness.mjs";
+import { startTruyenhhServer, useTruyenhhEnv } from "../lib/truyenhh-server.mjs";
 
-const DIR = fileURLToPath(new URL("../../../src/core/sources/fixtures/truyenhh-com", import.meta.url));
-const SLUG = "/truyen/tien-nhiem-deu-la-alpha/";
-const WEBP = Buffer.from("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "base64");
-
-const requests = [];
-let base = "";
-const server = createServer((req, res) => {
-  const u = new URL(req.url ?? "/", "http://x");
-  requests.push(u.pathname + u.search);
-  const send = (status, type, body) => { res.writeHead(status, { "content-type": type }); res.end(body); };
-  const html = (n) => send(200, "text/html; charset=utf-8", readFileSync(join(DIR, n), "utf8").replaceAll("https://truyenhh.com/", base));
-  const p = u.pathname;
-  if (p === "/robots.txt") return send(200, "text/plain; charset=utf-8", readFileSync(join(DIR, "robots.txt"), "utf8"));
-  if (p.startsWith("/wp-content/")) return send(200, "image/webp", WEBP);
-  if (p === "/" && u.searchParams.has("s")) {
-    const q = (u.searchParams.get("s") ?? "").normalize("NFC").toLowerCase();
-    return html(q.includes("ngôn triều mộ") || q.includes("tiền nhiệm") ? "search.html" : "search-empty.html");
-  }
-  if (p === "/") return html("home.html");
-  if (p === SLUG) return html("story.html");
-  const chap = new RegExp(`^${SLUG}chuong-(\\d+)/$`).exec(p);
-  if (chap && Number(chap[1]) >= 1 && Number(chap[1]) <= 10) return html("chapter-open.html");
-  send(404, "text/plain", "not found");
-});
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-base = `http://127.0.0.1:${server.address().port}/`;
-
-// The harness copies process.env into the app's environment. Without N2A_SOURCE_BASE_WEBNOVEL_VN, webnovel.vn is left out.
-process.env.N2A_E2E = "1";
-process.env.N2A_SOURCE_BASE_TRUYENHH_COM = base;
-process.env.N2A_SOURCE_MIN_GAP_MS = "20";
-delete process.env.N2A_SOURCE_BASE_WEBNOVEL_VN;
+const { base, requests, close } = await startTruyenhhServer();
+useTruyenhhEnv(base);
 
 const flow = async (h) => {
   const { page } = h;
@@ -72,4 +41,4 @@ const flow = async (h) => {
   ok(h.db((d) => d.prepare("SELECT count(*) n FROM jobs").get().n) === 0, "không có job nào");
 };
 flow.opts = { withChapter: false };
-try { await run("discover-truyenhh", flow); } finally { await new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }); }
+try { await run("discover-truyenhh", flow); } finally { await close(); }
