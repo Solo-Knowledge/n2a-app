@@ -1,14 +1,17 @@
-// Full-window compare screen: the chapter's text beside what is sent to the voice service, both editable
+// The compare page: the chapter's text beside what is sent to the voice service, both editable
 // (spec 2026-12-28-ban-doc-tts). The editors live in speech-merge.ts; this holds the buttons, conflicts and saving.
-import { ArrowDown, ArrowUp } from "lucide-react";
+// It is a page next to the menu, not a dialog; `data-holds-text` tells the update banner not to restart the app under it.
+import { ArrowDown, ArrowLeft, ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "./api";
 import { openSpeechMerge, type SpeechMerge, type SpeechStatus } from "./speech-merge";
-import { Modal, useCloseGuard, useUi } from "./ui";
+import { MenuToggle, useNarrowLimit } from "./menu";
+import { useCloseGuard, useLayer, useLeaveGuard, useUi } from "./ui";
 import { closeMessage } from "./view";
 
-export function SpeechEditor({ chapterId, position, hasAudio, onClose }: { chapterId: number; position: number; hasAudio: boolean; onClose: () => void }) {
+export function SpeechEditor({ chapterId, position, title, hasAudio, onClose }: { chapterId: number; position: number; title: string; hasAudio: boolean; onClose: () => void }) {
   const { notify } = useUi();
+  useNarrowLimit(1200);
   const host = useRef<HTMLDivElement>(null);
   const merge = useRef<SpeechMerge | null>(null);
   const token = useRef("");
@@ -17,6 +20,16 @@ export function SpeechEditor({ chapterId, position, hasAudio, onClose }: { chapt
   const [saving, setSaving] = useState(false);
   const guard = useCloseGuard(status?.dirty ?? false, closeMessage("chapter"));
   const close = () => guard(onClose);
+  // Leaving through the menu or the queue asks first too; the only place that holds unsaved text now.
+  useLeaveGuard(guard);
+  const isTop = useLayer();
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && isTop() && closeRef.current();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isTop]);
 
   useEffect(() => {
     let live = true;
@@ -48,11 +61,21 @@ export function SpeechEditor({ chapterId, position, hasAudio, onClose }: { chapt
   };
 
   return (
-    <Modal title={`So sánh và sửa bản đọc, chương ${position}`} onClose={close} full>
+    <main className="compare" aria-label="So sánh và sửa bản đọc" data-holds-text="">
+      <div className="compare-top">
+        <MenuToggle />
+        <button className="ghost icon" aria-label="Quay lại chương" title="Quay lại chương" onClick={close}><ArrowLeft size={18} /></button>
+        <h1>Chương {position}: {title}</h1>
+        <span className="grow" />
+        {hasAudio && status?.dirty && <span className="muted">Lưu sẽ làm audio hiện có thành “lệch”.</span>}
+        <button className="ghost" onClick={close}>Huỷ</button>
+        <button className="primary" disabled={!status?.dirty || saving} onClick={() => void save()}>Lưu</button>
+      </div>
       <div className="speech-bar">
         <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.previous()}><ArrowUp size={14} />Chỗ trước</button>
         <button className="sm" disabled={!status?.differences} onClick={() => merge.current?.next()}><ArrowDown size={14} />Chỗ sau</button>
         {status && <span className="muted" role="status">{status.differences} chỗ khác nhau, {status.edits} chỗ sửa tay</span>}
+        <button className="sm" disabled={!status || (status.edits === 0 && status.conflicts.length === 0)} onClick={() => merge.current?.dropEdits()}>Bỏ hết sửa tay</button>
         <span className="grow" />
         <span className="muted">Số dòng màu vàng là dòng sửa tay. Ở bản gửi TTS, mỗi dòng là một đoạn.</span>
       </div>
@@ -72,13 +95,6 @@ export function SpeechEditor({ chapterId, position, hasAudio, onClose }: { chapt
           ))}
         </ul>
       )}
-      <div className="actions">
-        <button disabled={!status || (status.edits === 0 && status.conflicts.length === 0)} onClick={() => merge.current?.dropEdits()}>Bỏ hết sửa tay</button>
-        <span className="grow" />
-        {hasAudio && status?.dirty && <span className="muted">Lưu sẽ làm audio hiện có thành “lệch”.</span>}
-        <button className="ghost" onClick={close}>Huỷ</button>
-        <button className="primary" disabled={!status?.dirty || saving} onClick={() => void save()}>Lưu</button>
-      </div>
-    </Modal>
+    </main>
   );
 }

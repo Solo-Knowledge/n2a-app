@@ -22,7 +22,7 @@ const body = async (h) => {
   await page.locator(".chapters .title", { hasText: "Lên đường" }).click({ timeout: 10_000 });
   const open = async () => {
     await page.getByRole("button", { name: "So sánh và sửa bản đọc" }).click({ timeout: 8000 });
-    const d = page.getByRole("dialog", { name: /So sánh và sửa bản đọc/ });
+    const d = page.getByRole("main", { name: "So sánh và sửa bản đọc" });
     await d.getByRole("status").waitFor();
     return d;
   };
@@ -96,6 +96,43 @@ const body = async (h) => {
   const ask = page.getByRole("dialog", { name: "Xác nhận" });
   await ask.getByRole("button", { name: "Huỷ" }).click();
   ok(await d.isVisible(), "Esc khi có thay đổi: hỏi trước, Huỷ thì ở lại");
+  ok(!(await page.locator(".drawer").count()), "đang so sánh: không còn ngăn đọc nào trong trang");
+  ok(await page.evaluate(() => [...document.querySelectorAll("main")].every((m) => m.matches(".compare") || m.hidden)), "trang truyện phía sau bị ẩn");
+  ok(await page.evaluate(() => { const f = [...document.querySelectorAll("a[href], button, input, [tabindex]")].filter((e) => e.closest("main.story") && !e.disabled && e.tabIndex >= 0); return f.every((e) => e.getClientRects().length === 0); }), "trang truyện phía sau không nhận Tab");
+  // 1366 wide: the menu stays; 1100: it hides and "Hiện menu" appears, Esc closes only the menu
+  const width = async (w) => {
+    await page.setViewportSize({ width: w, height: 900 });
+    if ((await page.evaluate(() => innerWidth)) !== w) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
+    }
+    await page.waitForTimeout(200);
+  };
+  const menuShown = () => page.evaluate(() => { const e = document.querySelector(".sidebar"); return !!e && getComputedStyle(e).display !== "none"; });
+  await width(1366);
+  // every way out asks first, and staying keeps the typed text
+  const stays = async (how, label) => {
+    await how();
+    await ask.waitFor({ timeout: 5000 });
+    await ask.getByRole("button", { name: "Huỷ" }).click();
+    await ask.waitFor({ state: "detached" });
+    ok((await d.isVisible()) && (await d.getByRole("button", { name: "Lưu", exact: true }).isEnabled()), `${label}: hỏi trước, ở lại thì chữ còn`);
+  };
+  await stays(() => page.getByRole("button", { name: "Thư viện" }).click(), "bấm Thư viện");
+  await stays(() => d.getByRole("button", { name: "Huỷ", exact: true }).click(), "nút Huỷ");
+  await stays(() => d.getByRole("button", { name: "Quay lại chương" }).click(), "nút ←");
+  const queueJob = page.locator(".queue button.queue-text");
+  if (await queueJob.count()) await stays(() => queueJob.click(), "bấm job trong hàng chờ");
+  await width(1366);
+  ok(await menuShown(), "1366px: menu còn hiện khi so sánh");
+  await width(1100);
+  ok(!(await menuShown()), "1100px: menu ẩn khi so sánh");
+  await page.getByRole("button", { name: /^Hiện menu/ }).click();
+  ok(await menuShown(), "bấm Hiện menu: menu nổi lên");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  ok(!(await menuShown()) && (await d.isVisible()) && !(await ask.count()), "Esc khi menu mở chỉ đóng menu");
+  await width(1366);
   await d.getByRole("button", { name: "Lưu", exact: true }).click();
   await d.waitFor({ state: "detached", timeout: 8000 });
   ok(readFileSync(join(h.lib, "truyen-thu", "text", `${id}.txt`), "utf8").includes("Lúc này, Người lữ khách thở dài:"), "văn bản gốc được lưu");
@@ -110,6 +147,46 @@ const body = async (h) => {
   const srt = readFileSync(join(h.lib, "truyen-thu", "out", `${(await status()).audioFile}.srt`), "utf8");
   ok(!srt.includes("Lúc này, Người lữ khách"), "audio dùng bản sửa tay đã giữ, không phải bản tự động");
   ok(srt.includes("Jk mới tới đây."), "audio có đoạn vừa thêm");
+
+  // closing the compare page leaves the list as it was: page, filter, ticks, scroll and the chapter in the drawer
+  await h.tools.setSettings(h.lib, { autoJob: false }, h.env);
+  for (let i = 2; i <= 60; i++) {
+    const f = join(h.dir, `n${i}.txt`);
+    writeFileSync(f, `Chương ${i}: Thử ${i}\n\nNội dung chương ${i}.\n`, "utf8");
+    await h.tools.addChapter(h.lib, "truyen-thu", f, h.env);
+  }
+  await page.setViewportSize({ width: 1366, height: 460 });
+  await nav(page, "Thư viện");
+  await page.locator(".story-card").first().click();
+  await page.locator("main.story").waitFor();
+  await page.locator(".toasts > *").first().waitFor({ state: "detached", timeout: 20_000 }).catch(() => {});
+  await page.getByRole("tab", { name: /^Chưa có audio/ }).click();
+  await page.getByRole("navigation", { name: "Trang" }).getByText(/\/ 59$/).waitFor({ timeout: 20_000 });
+  await page.getByRole("navigation", { name: "Trang" }).getByRole("button", { name: "2", exact: true }).click();
+  const boxes = page.locator('.chapters input[type="checkbox"][aria-label^="Chọn chương"]');
+  await boxes.nth(1).waitFor();
+  await boxes.nth(1).check();
+  await boxes.nth(2).check();
+  const body = page.locator(".chapters-body");
+  const scrolled = await body.evaluate((e) => (e.scrollTop = 60, e.scrollTop));
+  await page.locator(".chapters .title").nth(3).click();
+  const snap = () => page.evaluate(() => ({
+    tab: document.querySelector('.filter-tabs [aria-selected="true"]')?.textContent,
+    page: document.querySelector('.pager [aria-current="page"]')?.textContent,
+    checked: [...document.querySelectorAll('.chapters input[type="checkbox"][aria-label^="Chọn chương"]')].map((e) => e.checked).join(),
+    scroll: document.querySelector(".chapters-body").scrollTop,
+    drawer: document.querySelector(".drawer h2")?.textContent,
+  }));
+  await page.locator(".drawer h2").waitFor();
+  const before = await snap();
+  await page.getByRole("button", { name: "So sánh và sửa bản đọc" }).click();
+  const cmp = page.getByRole("main", { name: "So sánh và sửa bản đọc" });
+  await cmp.getByRole("status").waitFor();
+  await cmp.getByRole("button", { name: "Quay lại chương" }).click();
+  await page.locator(".drawer h2").waitFor();
+  const after = await snap();
+  ok(before.page === "2" && before.checked.includes("true") && (scrolled === 0 || before.scroll > 0), `trạng thái trước khi so sánh có trang 2, hai ô chọn${scrolled ? ", đã cuộn" : ""} (${JSON.stringify(before)})`);
+  ok(JSON.stringify(before) === JSON.stringify(after) && !!after.drawer, `đóng so sánh: trang, bộ lọc, ô chọn, cuộn và ngăn còn nguyên (${JSON.stringify(after)})`);
   ok(errors.length === 0, `không có lỗi trong cửa sổ (${errors.slice(0, 2).join(" | ") || "không"})`);
 };
 await run("speech", body);

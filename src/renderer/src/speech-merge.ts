@@ -181,6 +181,9 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
   });
   host.addEventListener("scroll", settle, { passive: true });
   window.addEventListener("resize", settle);
+  // The page is no longer the whole window: the menu hiding or showing changes the host's width without a window resize.
+  const sized = new ResizeObserver(settle);
+  sized.observe(host);
   report();
   settle();
 
@@ -214,6 +217,7 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
       clearTimeout(timer);
       host.removeEventListener("scroll", settle);
       window.removeEventListener("resize", settle);
+      sized.disconnect();
       view?.destroy();
       view = undefined;
     },

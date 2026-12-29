@@ -32,7 +32,9 @@ const query = (limit: number) => `(max-width: ${limit - 1}px)`;
 /** Renders `.app` and keeps its mode class (`menu-hidden` / `menu-over`) in step. */
 export function MenuProvider({ children }: { children: ReactNode }) {
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
-  const [narrow, setNarrow] = useState(() => window.matchMedia(query(DEFAULT_LIMIT)).matches);
+  // `seen` remembers which limit the last answer was for, so a new limit never shows the old answer for a render.
+  const [seen, setSeen] = useState(() => ({ limit: DEFAULT_LIMIT, matches: window.matchMedia(query(DEFAULT_LIMIT)).matches }));
+  const narrow = seen.limit === limit ? seen.matches : window.matchMedia(query(limit)).matches;
   const [userHidden, setUserHidden] = useState(readHidden);
   const [popped, setPopped] = useState(false);
   const app = useRef<HTMLDivElement>(null);
@@ -40,8 +42,8 @@ export function MenuProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const mq = window.matchMedia(query(limit));
-    setNarrow(mq.matches);
-    const on = (e: MediaQueryListEvent) => setNarrow(e.matches);
+    setSeen({ limit, matches: mq.matches });
+    const on = (e: MediaQueryListEvent) => setSeen({ limit, matches: e.matches });
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, [limit]);

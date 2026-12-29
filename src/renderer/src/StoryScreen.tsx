@@ -1,7 +1,8 @@
 import { ArrowLeft, Eraser, ExternalLink, Film, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
+import { SpeechEditor } from "./SpeechEditor";
 import { CleanDialog } from "./CleanDialog";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { MenuToggle } from "./menu";
@@ -96,7 +97,10 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
   // The chapter open in the drawer; `edit` counts the requests for its "Sửa" tab.
-  const [open, setOpen] = useState<{ position: number; edit: number } | null>(null);
+  const [open, setOpen] = useState<{ position: number; edit: number; id?: number } | null>(null);
+  // The compare page: while it is up the story page stays mounted but hidden (filters, page and ticks stay), the drawer is closed.
+  const [compare, setCompare] = useState<{ id: number; position: number; title: string; hasAudio: boolean } | null>(null);
+  const savedScroll = useRef<number | null>(null);
   // The row of the chapter just closed in the drawer: it stays tinted so the eye finds its place again.
   const [lastId, setLastId] = useState<number | null>(null);
   const [editStory, setEditStory] = useState(false);
@@ -213,6 +217,22 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       for (const x of r.rejected) notify(`Không thêm được ${x.file}: ${x.error}`, "error");
       reload();
     });
+  // A hidden list loses its scroll position: put it back once the story page shows again.
+  useLayoutEffect(() => {
+    if (compare || savedScroll.current === null) return;
+    const el = listRef.current;
+    if (el) el.scrollTop = savedScroll.current;
+    savedScroll.current = null;
+  }, [compare]);
+  const openCompare = (c: { id: number; position: number; title: string; hasAudio: boolean }) => {
+    savedScroll.current = listRef.current?.scrollTop ?? 0;
+    setOpen(null);
+    setCompare(c);
+  };
+  const closeCompare = () => {
+    if (compare) setOpen({ position: compare.position, edit: 0, id: compare.id });
+    setCompare(null);
+  };
   const showJob = (id: number) => leave(() => openJob(id));
   const openRow = (position: number, edit = false) => {
     if (open?.position === position) return void (edit && setOpen({ position, edit: open.edit + 1 }));
@@ -315,7 +335,9 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
     });
 
   return (
+    <>
     <main
+      hidden={!!compare}
       className={`story${dropping ? " dropping" : ""}`}
       onDragOver={(e) => !editStory && !locked && e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))}
       onDragLeave={(e) => e.currentTarget === e.target && setDropping(false)}
@@ -603,6 +625,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       {open && (
         <ChapterDrawer
           slug={slug}
+          chapterId={open.id}
           position={open.position}
           total={counts.total}
           sourceName={sourceName}
@@ -612,6 +635,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
           onNavigate={(position) => (setLastId(null), setOpen({ position, edit: 0 }))}
           onClose={() => (setLastId(s.chapters.find((c) => c.position === open.position)?.id ?? null), setOpen(null))}
           openJob={openJob}
+          onCompare={openCompare}
         />
       )}
       {makeVideo && (
@@ -620,5 +644,7 @@ export function StoryScreen({ slug, view, setView, back, openJob }: {
       {cleaning && <CleanDialog slug={slug} name={s.name} onClose={() => (setCleaning(false), reload())} />}
       {editStory && <StoryDialog story={{ ...s, chapterCount: s.counts.total }} onClose={() => (setEditStory(false), reload())} />}
     </main>
+    {compare && <SpeechEditor chapterId={compare.id} position={compare.position} title={compare.title} hasAudio={compare.hasAudio} onClose={closeCompare} />}
+    </>
   );
 }

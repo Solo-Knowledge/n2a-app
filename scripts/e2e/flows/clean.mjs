@@ -94,7 +94,7 @@ const flow = async (h) => {
 
   await page.locator(".chapters .title").first().click();
   await page.getByRole("button", { name: "So sánh và sửa bản đọc" }).click();
-  const cmp = page.getByRole("dialog", { name: /So sánh và sửa bản đọc/ });
+  const cmp = page.getByRole("main", { name: "So sánh và sửa bản đọc" });
   await cmp.getByRole("status").waitFor();
   const left = page.getByLabel("Văn bản gốc", { exact: true }), right = page.getByLabel("Bản gửi TTS", { exact: true });
   await left.getByText("truyenfull").first().waitFor();
