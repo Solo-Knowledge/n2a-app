@@ -29,7 +29,8 @@ export function speechNotes(trace: SpeechTrace, mine: string[]): SpeechNote[] {
   const where: number[] = [];
   let shift = 0, e = 0;
   for (let i = 0; i < base.length; i++) {
-    while (e < edits.length && edits[e]!.to <= i && !(edits[e]!.from === edits[e]!.to && edits[e]!.from === i)) {
+    // An insertion (from === to === i) sits in front of base[i], so it counts here.
+    while (e < edits.length && edits[e]!.to <= i) {
       shift += edits[e]!.lines.length - (edits[e]!.to - edits[e]!.from);
       e++;
     }

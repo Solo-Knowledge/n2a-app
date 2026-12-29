@@ -64,7 +64,9 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (mode !== "docked" && refocus.current) {
       refocus.current = false;
-      document.querySelector<HTMLElement>("[data-menu-toggle]")?.focus();
+      // Pages kept in the DOM but hidden also hold a toggle: take the visible one.
+      const all = [...document.querySelectorAll<HTMLElement>("[data-menu-toggle]")];
+      (all.find((b) => !b.closest("[hidden]")) ?? all[0])?.focus();
     }
   }, [mode]);
 

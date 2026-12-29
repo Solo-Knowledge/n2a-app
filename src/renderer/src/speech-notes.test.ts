@@ -48,3 +48,11 @@ test("một dòng tách thành hai", () => {
   const notes = speechNotes(t, ["A.", "B", "C."]);
   expect(notes).toEqual([{ kind: "hand", line: 2, edit: { from: 1, to: 2, at: 1, lines: ["B", "C."] } }]);
 });
+
+test("dòng thêm ngay trước một dòng có lý do: chú thích vẫn ở dòng của nó", () => {
+  const t = trace([["A.", "thay"], ["B."]]);
+  const notes = speechNotes(t, ["X.", "A.", "B."]);
+  expect(notes.map((n) => n.kind)).toEqual(["hand", "auto"]);
+  expect(notes[0]).toMatchObject({ kind: "hand", line: 0 });
+  expect(notes[1]).toMatchObject({ kind: "auto", line: 1 });
+});

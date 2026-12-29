@@ -9,12 +9,15 @@ import { cleanText } from "../../core/text/paragraphs";
 import { autoSpeech, countHandEdits, type HandEdit, handEdits, joinSpeech, mergeSpeech, type SpeechConflict, speechLines, undoHandEdit } from "../../core/text/speech";
 import type { RuleSet } from "../../core/text/rules";
 import { type LineBlock, lineDiff, rightNumbers } from "./line-diff";
+import { reportError } from "./report";
 import { speechNotes } from "./speech-notes";
 
 export type SpeechStatus = { differences: number; auto: number; edits: number; conflicts: SpeechConflict[]; dirty: boolean };
 export type SpeechMerge = {
   /** What to save; `raw` only when the left side changed. */
   value(): { raw?: string; speech: string };
+  /** Whether there is anything to save, from the live text. */
+  dirty(): boolean;
   next(): void;
   previous(): void;
   dropEdits(): void;
@@ -285,9 +288,17 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
         } else if (mine.length > 0) {
           conflictAt.push(lineAt(0).from);
           block(lineAt(0).from, -2, spec, { line: lineAt(0), under: false });
+        } else {
+          // The whole reading was deleted: the box goes at the start of the empty document.
+          conflictAt.push(0);
+          block(0, -2, spec);
         }
       }
-    } catch {
+    } catch (e) {
+      // No half-built geometry: columns and the conflict link must not point at notes that are not drawn.
+      conflictAt = [];
+      pads = new Map();
+      reportError("error", e);
       return { deco: Decoration.none, auto: 0 };
     }
     return { deco: Decoration.set(ranges, true), auto };
@@ -442,6 +453,8 @@ export function openSpeechMerge(host: HTMLElement, start: { raw: string; base: s
   settle();
 
   return {
+    /** Live, not the status of the last sync: typing shows here at once. */
+    dirty: () => !!view && (resolved || rawChanged() || !same(mineNow(), first.lines)),
     value() {
       sync();
       return { ...(rawChanged() ? { raw: view!.a.state.doc.toString() } : {}), speech: view!.b.state.doc.toString() };

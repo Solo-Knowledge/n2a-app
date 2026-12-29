@@ -19,7 +19,9 @@ export function SpeechEditor({ chapterId, position, title, hasAudio, onClose }: 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [onlyChanges, setOnlyChanges] = useState(false);
-  const guard = useCloseGuard(status?.dirty ?? false, closeMessage("chapter"));
+  const ask = useCloseGuard(true, closeMessage("chapter"));
+  // The cached status lags typing by the sync delay, so ask the editor itself.
+  const guard = (go: () => void) => ((merge.current?.dirty() ?? status?.dirty ?? false) ? ask(go) : go());
   const close = () => guard(onClose);
   // Leaving through the menu or the queue asks first too; the only place that holds unsaved text now.
   useLeaveGuard(guard);
