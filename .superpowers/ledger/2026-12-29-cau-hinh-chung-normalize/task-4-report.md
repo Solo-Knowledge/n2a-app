@@ -1,2 +1,0 @@
-# Task 4 report
-Status: DONE. Added textConfigView, addSharedRule, textImpact (shared insertRule validation with addTextRule, `chung` accepted), extended cleanView (story.id/switches/inherited+levelName/off list, globalSwitches, builtinMasks top level), IPC textConfig/textImpact (READS), setGlobalSwitch, addSharedRule, setRuleOff; api addTextRule allows `chung`. CleanDialog adjusted minimally (effective switches). Orphan nguon/provider levels with rules are listed after known ones and are deletable. Tests in text-rules.test.ts and controller.test.ts; full vitest passes.
