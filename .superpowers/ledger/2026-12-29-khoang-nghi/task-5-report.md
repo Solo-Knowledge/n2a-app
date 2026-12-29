@@ -1,0 +1,1 @@
+Task 5: pauses.mjs e2e added and in run-all; docs updated (AGENTS, README, ROADMAP, nghiep-vu, thiet-ke-he-thong). npm run check, test:e2e:app, test:e2e:flows all passed (Electron installed via node_modules/electron/install.js). Note: first run of pauses.mjs timed out once waiting for audio; 4 reruns and the full run passed.
