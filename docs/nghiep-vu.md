@@ -69,7 +69,17 @@ Văn bản chương phải đọc được và là tiếng Việt UTF-8. Nếu k
 - Chuẩn hoá dấu tiếng Việt, để cùng một chữ luôn được mã hoá giống nhau.
 - Xoá ký tự ẩn và rác, gộp các khoảng trắng thừa.
 
-Sau đó áp **quy tắc làm sạch** theo thứ tự: cắt câu watermark đã biết (và các câu người dùng thêm), sửa chữ bị che (ví dụ "th* d*c" thành "thở dốc"), rồi thay từ theo quy tắc của nguồn, của truyện, của giọng đọc (cấp truyện thắng cấp nguồn khi cùng một cụm). Quét nền ghi những chỗ còn nghi (chữ che chưa đoán chắc, chữ có thể hỏng, câu giống watermark) để người dùng duyệt trong hộp "Làm sạch". Chỉ bản gửi đi đọc bị đổi, file văn bản gốc không bao giờ bị sửa. Chương nào quy tắc làm đổi chữ thì audio cũ thành "lệch" (đọc từ bản khác); chương quy tắc không đổi chữ nào giữ nguyên audio. Spec: [làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md).
+Sau đó áp **quy tắc làm sạch** theo thứ tự: cắt câu watermark đã biết (và các câu người dùng thêm), sửa chữ bị che (ví dụ "th* d*c" thành "thở dốc"), rồi thay từ. Bước "dọn ký tự" ở trên luôn chạy; cắt watermark và sửa chữ che có công tắc (xem dưới).
+
+**Cấu hình chung và kế thừa.** Quy tắc có bốn cấp: Chung (cả thư viện) → Nguồn → Giọng đọc → Truyện, cấp sau thắng. Quy tắc dùng chung (ba cấp đầu) đặt ở Cài đặt > Chuẩn hoá văn bản; quy tắc riêng đặt ở tab "Quy tắc" của hộp "Làm sạch".
+- Quy tắc cắt cộng dồn từ mọi cấp.
+- Chữ che dò bảng của truyện, rồi của nguồn, rồi của Chung cùng bảng có sẵn; bảng nào cho đúng một kết quả thì dừng ở đó.
+- Thay từ: cùng một cụm ở nhiều cấp thì cấp cụ thể nhất thắng; mọi quy tắc còn lại chạy trong một lượt, hai cụm chồng nhau thì cấp cụ thể hơn thắng, cùng cấp thì cụm dài hơn thắng; chữ vừa thay không bị thay lần nữa.
+- Truyện có thể **ghi đè** một quy tắc thay từ kế thừa (tạo quy tắc riêng cùng cụm) hoặc **tắt** một cụm kế thừa: tắt theo (loại, cụm), nên không cấp dùng chung nào còn tác dụng với cụm đó ở truyện này, kể cả khi quy tắc gốc bị xoá rồi thêm lại.
+- Năm công tắc, mặc định đều bật, đặt ở Chung (Bật/Tắt) và ở truyện (Theo chung/Bật/Tắt): **Cắt watermark** và **Sửa chữ bị che** (khi tắt, bảng có sẵn và mọi quy tắc cắt/chữ che kế thừa không chạy; quy tắc cắt/chữ che riêng của truyện vẫn chạy), cùng ba công tắc cách đọc ở bước 4.
+- Trước khi đổi cấu hình dùng chung, app hỏi lại và ghi số truyện áp dụng (trừ truyện đã ghi đè hoặc đã tắt).
+
+Quét nền ghi những chỗ còn nghi (chữ che chưa đoán chắc, chữ có thể hỏng, câu giống watermark) để người dùng duyệt trong hộp "Làm sạch". Chỉ bản gửi đi đọc bị đổi, file văn bản gốc không bao giờ bị sửa. Chương nào quy tắc làm đổi chữ thì audio cũ thành "lệch" (đọc từ bản khác); chương quy tắc không đổi chữ nào giữ nguyên audio. Đổi công tắc chỉ làm "lệch" chương có bản đọc cuối (đã gộp sửa tay) thật sự đổi; bật lại như cũ thì audio cũ khớp trở lại. Spec: [làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md), [cấu hình chung](superpowers/specs/2026-12-29-cau-hinh-chung-normalize-design.md).
 
 ### Bước 4. Nhận diện cấu trúc truyện
 Văn bản được chia thành các đoạn. Mỗi đoạn được xếp vào một trong ba loại:
@@ -82,11 +92,13 @@ Văn bản được chia thành các đoạn. Mỗi đoạn được xếp vào 
 
 Các khoảng ngừng 0,6 và 1,5 giây chỉ đúng khi provider ở chế độ **giữ nguyên**. Ở chế độ rút ngắn (mặc định của Edge) app còn rút các khoảng im dài trong audio xuống mức hết câu, hết đoạn, ngắt cảnh của provider (Edge: 0,45, 0,65, 1,2 giây); xem bước 10.
 
-Truyện chép từ web hay bị xuống dòng giữa câu. Nếu một dòng chưa kết thúc câu và dòng sau bắt đầu bằng chữ thường, công cụ nối hai dòng lại để đọc không bị ngắt giữa chừng.
+Truyện chép từ web hay bị xuống dòng giữa câu. Nếu một dòng chưa kết thúc câu và dòng sau bắt đầu bằng chữ thường, công cụ nối hai dòng lại để đọc không bị ngắt giữa chừng. Công tắc **Nối dòng bị ngắt giữa câu** tắt bước này: mỗi dòng của file là một đoạn.
 
 Trước khi gửi đọc, các đoạn được chuẩn hoá thêm (file truyện không bị sửa):
 - Dòng chỉ có dấu chấm (`...`, `…`, `“...”`) được bỏ, không tính là ngắt cảnh; chỗ đó chỉ nghỉ như xuống dòng thường.
 - Đoạn văn kết thúc bằng `:` được nối với đoạn văn ngay sau (`Hắn nói:` + `“Đi thôi.”`), không bị thêm dấu chấm. Edge nghỉ khoảng 0,3 giây sau `:`, còn sau `:.` là khoảng 1,1 giây.
+- Hai bước trên có công tắc **Bỏ dòng chỉ có "..."** (tắt: dòng đó thành ngắt cảnh, nghỉ dài) và **Nối dòng sau dấu ":"** (tắt: `Hắn nói:` thành đoạn riêng và bị thêm dấu chấm).
+- Luôn chạy, không có công tắc: thêm dấu chấm cho đoạn thiếu dấu kết câu (bỏ đi thì hai đoạn gộp chung một lượt gửi bị đọc dính vào nhau).
 
 **Sửa bản đọc bằng tay.** Nút "So sánh và sửa bản đọc" trong ngăn chương hiện văn bản gốc và bản gửi TTS cạnh nhau, sửa được cả hai:
 - Ở bản gửi TTS, mỗi dòng là một đoạn, đọc đúng như đang thấy: không bị nối dòng hay bỏ `...` nữa.

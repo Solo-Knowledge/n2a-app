@@ -8,6 +8,7 @@ import { FilterTabs, PageHead, StatusDot } from "./kit";
 import { PauseDialog } from "./PauseDialog";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
+import { TextRulesSettings } from "./TextRulesSettings";
 import { fmtBytes, useUi } from "./ui";
 import { useUpdate } from "./UpdateBanner";
 import { aiGroupNote, updateNote, aiUse, providerStatus, voiceLabel } from "./view";
@@ -18,6 +19,7 @@ const SECTIONS = [
   { id: "set-read", label: "Đọc mặc định" },
   { id: "set-providers", label: "Provider" },
   { id: "set-sources", label: "Nguồn truyện" },
+  { id: "set-text", label: "Chuẩn hoá văn bản" },
   { id: "set-library", label: "Thư viện & bộ nhớ" },
   { id: "set-backup", label: "Sao lưu & chuyển máy" },
   { id: "set-support", label: "Hỗ trợ" },
@@ -81,7 +83,7 @@ function Row({ name, note, children, source }: { name: ReactNode; note?: ReactNo
   );
 }
 
-export function SettingsScreen({ state, onLibraryChange }: { state: AppState; onLibraryChange: () => void }) {
+export function SettingsScreen({ state, onLibraryChange, section }: { state: AppState; onLibraryChange: () => void; section?: string }) {
   const { notify, confirm } = useUi();
   const update = useUpdate();
   const { data: d, reload } = useLive(() => api.settings(), []);
@@ -98,6 +100,24 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
   const [editing, setEditing] = useState<{ kind: Kind; id: string | null } | null>(null);
   const [kind, setKind] = useState<Kind>("tts");
   const [active, goTo] = useActiveSection();
+  // Opened from elsewhere with a section: go to it, and stay on it while the cards above are still loading and growing.
+  // The user's first action, or 3 s, ends that.
+  const cards = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!section || !cards.current) return;
+    goTo(section);
+    const grown = new ResizeObserver(() => goTo(section));
+    grown.observe(cards.current);
+    const inputs = ["wheel", "pointerdown", "keydown"] as const;
+    const stop = () => {
+      grown.disconnect();
+      clearTimeout(timer);
+      for (const e of inputs) window.removeEventListener(e, stop, true);
+    };
+    const timer = setTimeout(stop, 3000);
+    for (const e of inputs) window.addEventListener(e, stop, true);
+    return stop;
+  }, [section]);
   const [pausing, setPausing] = useState<{ id: string; label: string; builtin: boolean } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [importing, setImporting] = useState<Awaited<ReturnType<typeof api.previewImportSettings>>>(null);
@@ -243,7 +263,7 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
             <button key={s.id} aria-current={s.id === active || undefined} onClick={() => goTo(s.id)}>{s.label}</button>
           ))}
         </nav>
-        <div className="settings-cards">
+        <div className="settings-cards" ref={cards}>
           <Card id="set-read" title="Đọc mặc định">
             <Row name="Giọng" note={d ? voiceLabel(d.provider, d.voice, labels) : "…"}>
               <button className="sm" disabled={!d} onClick={() => d && (setKind("tts"), setEditing({ kind: "tts", id: d.provider }))}>Đổi giọng…</button>
@@ -290,6 +310,9 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
                 />
               </Row>
             ))}
+          </Card>
+          <Card id="set-text" title="Chuẩn hoá văn bản">
+            <TextRulesSettings />
           </Card>
           <Card id="set-library" title="Thư viện & bộ nhớ">
             <Row name="Thư mục thư viện" note={path}>

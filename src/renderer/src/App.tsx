@@ -15,7 +15,7 @@ import { reportScreen } from "./report";
 import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
-type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "assets" } | { name: "settings" };
+type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "assets" } | { name: "settings"; section?: string };
 
 export function App() {
   return (
@@ -81,11 +81,12 @@ function Shell() {
               setView={(v) => (views.current.set(screen.slug, v), redraw((n) => n + 1))}
               back={() => setScreen({ name: "library" })}
               openJob={openJob}
+              openTextSettings={() => setScreen({ name: "settings", section: "set-text" })}
             />
           )}
           {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
           {screen.name === "assets" && <AssetsScreen />}
-          {screen.name === "settings" && <SettingsScreen state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
+          {screen.name === "settings" && <SettingsScreen section={screen.section} state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
         </div>
       </div>
     </MenuProvider>

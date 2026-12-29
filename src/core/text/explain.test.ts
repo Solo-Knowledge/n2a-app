@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { traceSpeech } from "./explain";
-import { NO_RULES, type RuleSet } from "./rules";
+import { DEFAULT_READING, NO_RULES, type RuleSet } from "./rules";
 import { autoSpeech } from "./speech";
 
 const rules: RuleSet = { ...NO_RULES, builtinCuts: true, builtinMasks: true };
@@ -67,11 +67,29 @@ test("dòng rỗng", () => {
   expect(traceSpeech("", rules)).toEqual({ lines: [], dropped: [] });
 });
 
+test("quy tắc của cấp Chung cũng có lý do", () => {
+  const r: RuleSet = { ...NO_RULES, global: [{ kind: "cat", pattern: "abc xyz", replacement: "" }, { kind: "che", pattern: "thở dốc", replacement: "" }, { kind: "thay", pattern: "%", replacement: " phần trăm" }] };
+  expect(traceSpeech("T.\n\nXong. abc xyz\n\nHắn th* d*c.\n\nĐạt 50% rồi.", r).lines.map((l) => l.reasons)).toEqual([[], ["cat"], ["che"], ["thay"]]);
+});
+test("công tắc cách đọc tắt: bước đó không chạy, lý do của các dòng khác vẫn đúng", () => {
+  const raw = "T.\n\nHắn nói:\n\n“Đi.”\n\n...\n\nHậu viện\nrất rộng.";
+  const trace = (o: Partial<RuleSet["reading"]>) => traceSpeech(raw, { ...NO_RULES, reading: { ...DEFAULT_READING, ...o } });
+  const T = { text: "T.", reasons: [] }, said = { text: "Hắn nói: “Đi.”", reasons: ["noi-hai-cham"] }, yard = { text: "Hậu viện rất rộng.", reasons: ["noi-dong"] };
+  const dropped = [{ before: 2, count: 1, reasons: ["cham"] }];
+  expect(trace({})).toEqual({ lines: [T, said, yard], dropped });
+  expect(trace({ dots: false })).toEqual({ lines: [T, said, { text: "...", reasons: [] }, yard], dropped: [] });
+  expect(trace({ colon: false })).toEqual({ lines: [T, { text: "Hắn nói:.", reasons: ["ket-cau"] }, { text: "“Đi.”", reasons: [] }, yard], dropped: [{ before: 3, count: 1, reasons: ["cham"] }] });
+  expect(trace({ lines: false })).toEqual({ lines: [T, said, { text: "Hậu viện.", reasons: ["ket-cau"] }, { text: "rất rộng.", reasons: [] }], dropped });
+});
+
 test("luôn khớp autoSpeech", () => {
   const dir = join(__dirname, "fixtures");
   const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith(".txt") ? [join(d, e.name)] : []));
   const raws = [...CASES, ...files(dir).map((f) => readFileSync(f, "utf8"))];
   for (const raw of [...raws, ...raws.map((r) => r.replace(/\n\n/g, "\n"))]) {
-    expect(traceSpeech(raw, rules).lines.map((l) => l.text)).toEqual(autoSpeech(raw, rules));
+    for (const dots of [true, false]) for (const colon of [true, false]) for (const lines of [true, false]) {
+      const r = { ...rules, reading: { dots, colon, lines } };
+      expect(traceSpeech(raw, r).lines.map((l) => l.text)).toEqual(autoSpeech(raw, r));
+    }
   }
 });

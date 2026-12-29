@@ -12,12 +12,12 @@ const ENDS_WITH_COLON = /[:：]$/u;
  *   "————") stay scene breaks.
  * - A text line ending with ":" is joined with the text after it; alone, the chunker would close it with a period.
  */
-export function normalizeForSpeech(paragraphs: Paragraph[]): Paragraph[] {
+export function normalizeForSpeech(paragraphs: Paragraph[], o: { dots: boolean; colon: boolean } = { dots: true, colon: true }): Paragraph[] {
   const out: Paragraph[] = [];
   for (const p of paragraphs) {
-    if (p.kind === "break" && DOTS_ONLY.test(p.text)) continue;
+    if (o.dots && p.kind === "break" && DOTS_ONLY.test(p.text)) continue;
     const last = out.at(-1);
-    if (p.kind === "text" && last?.kind === "text" && ENDS_WITH_COLON.test(last.text)) {
+    if (o.colon && p.kind === "text" && last?.kind === "text" && ENDS_WITH_COLON.test(last.text)) {
       out[out.length - 1] = { ...last, text: `${last.text} ${p.text}` };
     } else {
       out.push(p);

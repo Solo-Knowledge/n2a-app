@@ -6,15 +6,19 @@ export type RuleKind = "cat" | "che" | "thay";
 /** "che": `pattern` is the true phrase ("thở dốc"), `replacement` is "". "cat": `replacement` is "". */
 export type TextRule = { kind: RuleKind; pattern: string; replacement: string };
 /** Plain data: it crosses IPC. The groups a story switched off are already left out. */
+export type ReadingOpts = { dots: boolean; colon: boolean; lines: boolean }; // true = the step runs
+export const DEFAULT_READING: ReadingOpts = { dots: true, colon: true, lines: true };
 export type RuleSet = {
   builtinCuts: boolean;
   builtinMasks: boolean;
+  global: TextRule[];
   source: TextRule[];
   story: TextRule[];
   provider: TextRule[];
   ignored: string[]; // issue keys
+  reading: ReadingOpts; // applyRules ignores it; autoSpeech uses it
 };
-export const NO_RULES: RuleSet = { builtinCuts: false, builtinMasks: false, source: [], story: [], provider: [], ignored: [] };
+export const NO_RULES: RuleSet = { builtinCuts: false, builtinMasks: false, global: [], source: [], story: [], provider: [], ignored: [], reading: DEFAULT_READING };
 
 export type IssueKind = "che" | "hong" | "rac";
 export type TextIssue = { line: number; kind: IssueKind; phrase: string; key: string; snippet: string; suggestions: string[] };
@@ -65,11 +69,12 @@ export function fitsExact(masked: string, phrase: string): boolean {
 const maskTable = (rules: TextRule[]) => rules.filter((r) => r.kind === "che" && r.pattern.trim() !== "").map((r) => nfc(r.pattern.trim()));
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.toLowerCase()))].map((l) => xs.find((x) => x.toLowerCase() === l)!);
 
-/** The tables of true phrases, most specific first: the story, then the source plus the built-in ones. */
+/** The tables of true phrases, most specific first: the story, the source, then the shared ones plus the built-in ones. */
 function levels(rules: RuleSet): string[][] {
   return [
     uniq(maskTable(rules.story)),
-    uniq([...maskTable(rules.source), ...(rules.builtinMasks ? BUILTIN_MASKS.map(nfc) : [])]),
+    uniq(maskTable(rules.source)),
+    uniq([...maskTable(rules.global), ...(rules.builtinMasks ? BUILTIN_MASKS.map(nfc) : [])]),
   ];
 }
 
@@ -133,52 +138,54 @@ function cutRegex(raw: string): RegExp | null {
   }
 }
 
-function replaceRule(text: string, rule: TextRule): string {
-  const p = nfc(rule.pattern).trim();
-  if (p === "") return text;
-  const masked = p.includes("*");
-  const head = isEdgeChar(p[0]) ? `(?<!${WORD_CHAR})` : "";
-  const tail = isEdgeChar(p.at(-1)) ? `(?!${WORD_CHAR})` : "";
-  let re: RegExp;
-  try {
-    re = new RegExp(`${head}${patternSource(p)}${tail}`, masked ? "giu" : "gu");
-  } catch {
-    return text; // a bad rule is skipped, never thrown
-  }
-  return text.replace(re, (m) => {
-    const r = rule.replacement;
-    const f = cps(m)[0]!;
-    // A masked pattern ignores case, so a capital at its start is kept.
-    if (masked && f !== f.toLowerCase() && r !== "") return cps(r)[0]!.toUpperCase() + r.slice(cps(r)[0]!.length);
-    return r;
+/** Every "thay" rule matched on the same text, the most specific level first (story, provider, source, global), then the longer phrase, then the earlier place; a match that overlaps an accepted one is dropped, and the result is built once, so replaced text is never replaced again. */
+function replaceAll(text: string, rules: RuleSet): string {
+  const levelsOrdered = [rules.story, rules.provider, rules.source, rules.global];
+  type Hit = { start: number; end: number; level: number; len: number; text: string };
+  const hits: Hit[] = [];
+  levelsOrdered.forEach((rs, level) => {
+    for (const rule of rs) {
+      if (rule.kind !== "thay") continue;
+      const p = nfc(rule.pattern).trim();
+      if (p === "") continue;
+      const masked = p.includes("*");
+      const head = isEdgeChar(p[0]) ? `(?<!${WORD_CHAR})` : "";
+      const tail = isEdgeChar(p.at(-1)) ? `(?!${WORD_CHAR})` : "";
+      let re: RegExp;
+      try {
+        re = new RegExp(`${head}${patternSource(p)}${tail}`, masked ? "giu" : "gu");
+      } catch {
+        continue; // a bad rule is skipped, never thrown
+      }
+      for (const m of text.matchAll(re)) {
+        const r = rule.replacement;
+        const f = cps(m[0])[0]!;
+        // A masked pattern ignores case, so a capital at its start is kept.
+        const out = masked && f !== f.toLowerCase() && r !== "" ? cps(r)[0]!.toUpperCase() + r.slice(cps(r)[0]!.length) : r;
+        hits.push({ start: m.index!, end: m.index! + m[0].length, level, len: p.length, text: out });
+      }
+    }
   });
+  hits.sort((a, b) => a.level - b.level || b.len - a.len || a.start - b.start);
+  const taken: Hit[] = [];
+  for (const h of hits) if (!taken.some((t) => h.start < t.end && t.start < h.end)) taken.push(h);
+  taken.sort((a, b) => a.start - b.start);
+  let out = "", at = 0;
+  for (const h of taken) (out += text.slice(at, h.start) + h.text, (at = h.end));
+  return out + text.slice(at);
 }
 
-/** Replacement rules per level (provider over story over source for the same pattern), a lower level's rule dropped when a higher one has the same pattern; longest first. */
-function thayLevels(rules: RuleSet): TextRule[][] {
-  const pick = (rs: TextRule[]) => rs.filter((r) => r.kind === "thay");
-  const [s, st, pr] = [pick(rules.source), pick(rules.story), pick(rules.provider)];
-  const has = (rs: TextRule[], p: string) => rs.some((r) => r.pattern === p);
-  const long = (rs: TextRule[]) => [...rs].sort((a, b) => b.pattern.length - a.pattern.length);
-  return [
-    long(s.filter((r) => !has(st, r.pattern) && !has(pr, r.pattern))),
-    long(st.filter((r) => !has(pr, r.pattern))),
-    long(pr),
-  ];
-}
-
-/** input = cleanText(raw). Order: cuts, hidden words, then the "thay" rules of the source, the story, the provider. */
+/** input = cleanText(raw). Order: cuts, hidden words, then the "thay" rules in one pass. */
 export function applyRules(cleaned: string, rules: RuleSet): string {
   let text = nfc(cleaned);
   if (rules.builtinCuts) text = text.replace(BUILTIN_CUTS, "");
-  for (const r of [...rules.source, ...rules.story, ...rules.provider]) {
+  for (const r of [...rules.global, ...rules.source, ...rules.provider, ...rules.story]) {
     if (r.kind !== "cat") continue;
     const re = cutRegex(r.pattern);
     if (re) text = text.replace(re, "");
   }
   for (const table of levels(rules)) text = restoreMasks(text, table);
-  for (const level of thayLevels(rules)) for (const r of level) text = replaceRule(text, r);
-  return text;
+  return replaceAll(text, rules);
 }
 
 const SENTENCE_END = /[.!?…]/;

@@ -98,3 +98,28 @@ test("a cut also matches the closing punctuation the reading adds, and cutSuffix
   expect(cutSuffix("Đoạn giả số 1\nĐọc nhanh tại www.abc.xyz", "Đoạn giả số 1. Đọc nhanh tại www.abc.xyz.")).toBe("Đọc nhanh tại www.abc.xyz.");
   expect(cutSuffix("Đoạn giả số 1. Đọc nhanh tại www.abc.xyz", "Đoạn giả số 1. Đọc nhanh tại www.abc.xyz.")).toBe("Đoạn giả số 1. Đọc nhanh tại www.abc.xyz.");
 });
+
+const che = (pattern: string) => ({ kind: "che" as const, pattern, replacement: "" });
+test("the most specific level wins for the same phrase", () => {
+  const all = { ...NO_RULES, global: [thay("A", "1")], source: [thay("A", "2")], provider: [thay("A", "3")], story: [thay("A", "4")] };
+  expect(applyRules("A", all)).toBe("4");
+  expect(applyRules("A", { ...all, story: [] })).toBe("3");
+  expect(applyRules("A", { ...all, story: [], provider: [] })).toBe("2");
+  expect(applyRules("A", { ...all, story: [], provider: [], source: [] })).toBe("1");
+});
+test("replaced text is never replaced again", () => {
+  expect(applyRules("5%", { ...NO_RULES, story: [thay("%", " phân")], global: [thay("phân", "x"), thay("%", "y")] })).toBe("5 phân");
+  expect(applyRules("a b", { ...NO_RULES, global: [thay("a", "b"), thay("b", "a")] })).toBe("b a");
+});
+test("overlapping phrases: the level first, then the longer phrase", () => {
+  expect(applyRules("A Mạc Lí", { ...NO_RULES, global: [thay("A Mạc Lí", "dài")], story: [thay("Mạc", "ngắn")] })).toBe("A ngắn Lí");
+  expect(applyRules("A Mạc Lí", { ...NO_RULES, global: [thay("Mạc", "ngắn"), thay("A Mạc Lí", "dài")] })).toBe("dài");
+});
+test("masks: story, then source, then the shared ones with the built-in table", () => {
+  expect(applyRules("ch*t", { ...NO_RULES, source: [che("chút")], global: [che("chết")] })).toBe("chút");
+  expect(applyRules("ch*t", { ...NO_RULES, global: [che("chết"), che("chút")] })).toBe("ch*t");
+});
+test("cuts add up from every level", () => {
+  const cut = (pattern: string) => ({ kind: "cat" as const, pattern, replacement: "" });
+  expect(applyRules("Hết. Tin một\nXong. Tin hai", { ...NO_RULES, global: [cut("Tin một")], story: [cut("Tin hai")] })).toBe("Hết.\nXong.");
+});

@@ -647,7 +647,7 @@ const READS = new Set([
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
   "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",
   "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
-  "cleanView", "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
+  "cleanView", "textConfig", "textImpact", "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
 
 /** The reads that a user asks for by hand: logged like the writes. The others are screens loading or polling. */

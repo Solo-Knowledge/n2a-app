@@ -2,7 +2,7 @@
 // It reuses the real rules and joining code, and falls back to autoSpeech's own lines if the two ever disagree.
 import { normalizeForSpeech } from "./normalize";
 import { cleanText, endsSentence, splitParagraphs } from "./paragraphs";
-import { applyRules, type RuleSet } from "./rules";
+import { applyRules, NO_RULES, type RuleSet, type TextRule } from "./rules";
 import { autoSpeech } from "./speech";
 
 export type Reason = "cat" | "che" | "thay" | "cham" | "noi-dong" | "noi-hai-cham" | "ket-cau" | "khac";
@@ -28,22 +28,18 @@ function fallback(raw: string, rules: RuleSet): SpeechTrace {
   return { lines: autoSpeech(raw, rules).map((text) => ({ text, reasons: verbatim.has(text) ? [] : ["khac" as Reason] })), dropped: [] };
 }
 
-export function traceSpeech(raw: string, rules: RuleSet = { builtinCuts: false, builtinMasks: false, source: [], story: [], provider: [], ignored: [] }): SpeechTrace {
+export function traceSpeech(raw: string, rules: RuleSet = NO_RULES): SpeechTrace {
   const expected = autoSpeech(raw, rules);
   const cleanedLines = cleanText(raw).split("\n");
-  const cutsOnly: RuleSet = {
+  const keep = (ok: (r: TextRule) => boolean): RuleSet => ({
     ...rules,
-    builtinMasks: false,
-    source: rules.source.filter((r) => r.kind === "cat"),
-    story: rules.story.filter((r) => r.kind === "cat"),
-    provider: rules.provider.filter((r) => r.kind === "cat"),
-  };
-  const noThay: RuleSet = {
-    ...rules,
-    source: rules.source.filter((r) => r.kind !== "thay"),
-    story: rules.story.filter((r) => r.kind !== "thay"),
-    provider: rules.provider.filter((r) => r.kind !== "thay"),
-  };
+    global: rules.global.filter(ok),
+    source: rules.source.filter(ok),
+    provider: rules.provider.filter(ok),
+    story: rules.story.filter(ok),
+  });
+  const cutsOnly: RuleSet = { ...keep((r) => r.kind === "cat"), builtinMasks: false };
+  const noThay = keep((r) => r.kind !== "thay");
 
   // 1. Which rule group changed each line.
   const lines = cleanedLines.map((c) => {
@@ -57,7 +53,7 @@ export function traceSpeech(raw: string, rules: RuleSet = { builtinCuts: false, 
 
   // 2. Which lines each paragraph of splitParagraphs (before the join) is made of.
   const nonEmpty = lines.map((l, i) => ({ l, i })).filter((x) => x.l.text !== "" );
-  const split = splitParagraphs(lines.map((l) => l.text).join("\n"));
+  const split = splitParagraphs(lines.map((l) => l.text).join("\n"), rules.reading.lines);
   const paraOf = new Map<number, number>();
   let cursor = 0;
   for (let p = 0; p < split.length; p++) {
@@ -72,7 +68,7 @@ export function traceSpeech(raw: string, rules: RuleSet = { builtinCuts: false, 
   if (cursor !== nonEmpty.length) return fallback(raw, rules);
 
   // A paragraph normalizeForSpeech leaves out by itself (dots only) is one it leaves out anywhere.
-  const silent = split.map((p) => normalizeForSpeech([p]).length === 0);
+  const silent = split.map((p) => normalizeForSpeech([p], rules.reading).length === 0);
   const isSilent = (i: number) => paraOf.has(i) && silent[paraOf.get(i)!]!;
   /** Why line i is not read, or null when it is read or was blank to begin with. */
   const unread = (i: number): Iterable<Reason> | null => {
@@ -82,7 +78,7 @@ export function traceSpeech(raw: string, rules: RuleSet = { builtinCuts: false, 
   };
 
   // 3. Match the joined paragraphs to the lines; whatever is not matched was dropped.
-  const final = normalizeForSpeech(split);
+  const final = normalizeForSpeech(split, rules.reading);
   const out: SpeechTrace = { lines: [], dropped: [] };
   const verbatim = verbatimOf(raw);
   let pending: { count: number; reasons: Set<Reason> } | null = null;

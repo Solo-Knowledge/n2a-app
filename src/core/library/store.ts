@@ -219,6 +219,25 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE chapters ADD COLUMN rules_hash TEXT;
   ALTER TABLE chapters ADD COLUMN scan_key TEXT;
   `,
+  // Step 6 (14 -> 15): shared rules (scope 'chung', scope_key ''), the five switches of the library and of each story
+  // (JSON; a missing key = on for the library, = follow the library for a story), and the inherited phrases a story
+  // turned off (spec 2026-12-29-cau-hinh-chung-normalize). The old rules_off becomes the story's "off" switches.
+  `
+  ALTER TABLE settings ADD COLUMN text_switches TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE stories ADD COLUMN text_switches TEXT NOT NULL DEFAULT '{}';
+  UPDATE stories SET text_switches = CASE
+    WHEN instr(rules_off, 'cat') > 0 AND instr(rules_off, 'che') > 0 THEN '{"cat":false,"che":false}'
+    WHEN instr(rules_off, 'cat') > 0 THEN '{"cat":false}'
+    WHEN instr(rules_off, 'che') > 0 THEN '{"che":false}'
+    ELSE '{}' END;
+  ALTER TABLE stories DROP COLUMN rules_off;
+  CREATE TABLE text_rules_off (
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    pattern TEXT NOT NULL,
+    PRIMARY KEY (story_id, kind, pattern)
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;

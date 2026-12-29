@@ -12,4 +12,7 @@ export { applySettingsImport, exportSettings, planSettingsImport, type DefaultsC
 export { type JobFilter, type JobItemFilter } from "./job-page";
 export { addAssets, listAssets, removeAsset, renameAsset, resetInterruptedAssets, retryAsset, runAssetPrep, type Asset, type AssetEvent, type AssetKind, type AssetState } from "./assets";
 export { createVideoJob, DEFAULT_MIX, previewMix, runVideoJob, STORY_DELETED_NOTE, dropVideo, listVideos, videoFileName, videoPreview, type RangeChapter, type VideoItem, type VideoMix, type VideoPreview } from "./video";
-export { addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, isScanned, removeTextRule, type RuleRow, type IssueGroup, type RuleScope, scanChapter, scanStale, setRulesOff } from "./text-rules";
+export {
+  addSharedRule, addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, globalSwitches, inheritedRules, type InheritedRule, isScanned, removeTextRule, type RuleRow, type IssueGroup, type RuleScope,
+  scanChapter, scanStale, setGlobalSwitch, setRuleOff, setStorySwitch, storySwitches, SWITCH_IDS, textConfigView, textImpact, type SharedScope, type SwitchId, type Switches, type TextConfigView,
+} from "./text-rules";

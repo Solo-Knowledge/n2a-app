@@ -41,17 +41,20 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/pipeline.ts` | `convert()`: cache, chạy song song, retry, kiểm tra độ phủ, ghép |
 | `src/core/text/loader.ts` | Đọc file, UTF-8 chặt, bỏ BOM |
 | `src/core/text/paragraphs.ts` | Làm sạch văn bản, tách và phân loại đoạn |
-| `src/core/text/normalize.ts` | Chuẩn hoá đoạn trước khi gửi đọc: bỏ dòng chỉ có dấu chấm, nối dòng kết thúc bằng `:` với đoạn sau |
+| `src/core/text/normalize.ts` | Chuẩn hoá đoạn trước khi gửi đọc: bỏ dòng chỉ có dấu chấm, nối dòng kết thúc bằng `:` với đoạn sau (mỗi bước có công tắc, nhận qua `autoSpeech`) |
 | `src/core/text/speech.ts` | Bản gửi TTS: bản tự động, gộp với phần sửa tay ([spec](superpowers/specs/2026-12-28-ban-doc-tts-design.md)); renderer dùng chung |
 | `src/core/text/explain.ts` | Lý do từng dòng của bản tự động (`traceSpeech`) và các đoạn bị bỏ; dùng lại đúng các hàm thật, rơi về `autoSpeech` nếu hai bên lệch; thuần, renderer dùng chung |
 | `src/core/media/pauses.ts` | Tìm và rút khoảng im trong PCM của một lượt đọc, trả bảng dời mốc cho phụ đề; thuần ([spec](superpowers/specs/2026-12-29-khoang-nghi-design.md)) |
 | `src/core/providers/pauses.ts` | Mức nghỉ theo provider trong khoá `pauses` của `config.json`: mặc định, đọc, ghi |
 | `src/renderer/src/PauseDialog.tsx` | Hộp thoại "Khoảng nghỉ" trong Cài đặt |
+| `src/core/text/rules.ts` | Quy tắc làm sạch (cắt, chữ che, thay) ở bốn cấp Chung → Nguồn → Giọng đọc → Truyện, thay từ trong một lượt, công tắc cách đọc `RuleSet.reading`, `applyRules`, `findIssues`; thuần, renderer dùng chung ([spec](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md), [cấu hình chung](superpowers/specs/2026-12-29-cau-hinh-chung-normalize-design.md)) |
 | `src/renderer/src/speech-notes.ts` | Chú thích của màn hình so sánh bản đọc (`speechNotes`: tự động, sửa tay, không đọc); thuần, có test. Vẽ trong `speech-merge.ts`, giữ hai cột thẳng hàng bằng `PadWidget` ở cột trái |
-| `src/core/text/rules.ts` | Quy tắc làm sạch (cắt, chữ che, thay), `applyRules`, `findIssues`; thuần, renderer dùng chung ([spec](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md)) |
 | `src/core/text/builtin-rules.ts` | Bảng có sẵn (watermark, cụm chữ che) và `BUILTIN_RULES_VERSION` |
-| `src/core/library/text-rules.ts` | Bộ quy tắc hiệu lực của truyện, quét chương (`scan_key`, `rules_hash`, `text_issues`), API danh sách duyệt và quản lý quy tắc |
-| `src/renderer/src/CleanDialog.tsx` | Hộp "Làm sạch": tab "Cần xem" và tab "Quy tắc" |
+| `src/core/library/text-rules.ts` | Bộ quy tắc và công tắc hiệu lực của truyện (`effectiveRules`, `inheritedRules`), công tắc chung và của truyện, tắt quy tắc kế thừa (`setRuleOff`), quét chương (`scan_key`, `rules_hash`, `text_issues`), API danh sách duyệt, `textConfigView` và `textImpact` cho Cài đặt |
+| `src/renderer/src/CleanDialog.tsx` | Hộp "Làm sạch": tab "Cần xem" và tab "Quy tắc" (công tắc của truyện, quy tắc riêng, kế thừa với Ghi đè/Tắt, đã tắt, đã bỏ qua) |
+| `src/renderer/src/TextRulesSettings.tsx` | Cài đặt > "Chuẩn hoá văn bản": năm công tắc chung và quy tắc của cấp Chung, từng nguồn, từng giọng đọc (kể cả provider đã xoá mà còn quy tắc); hỏi lại kèm số truyện áp dụng |
+| `src/renderer/src/RuleBlock.tsx` | Danh sách quy tắc của một cấp và ô "Thêm", dùng chung cho Cài đặt và hộp "Làm sạch" |
+| `scripts/e2e/flows/text-config.mjs` | E2e cấu hình chung: quy tắc Chung tới hai truyện, một truyện ghi đè, kiểm `.srt`, công tắc `dots` chung và của truyện |
 | `scripts/e2e/lib/truyenhh-server.mjs` | Server giả truyenhh.com dùng chung cho các flow e2e (`chapterHtml` sửa trang chương) |
 | `src/core/text/chunker.ts` | Cắt và gộp đoạn thành chunk (đếm theo code point) |
 | `src/core/providers/base.ts` | Hợp đồng `TTSProvider`, kiểu dữ liệu, lỗi, registry |
@@ -363,6 +366,8 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 
 - **Schema 12** (`store.ts`, migration thứ tư, 11 → 12): bảng `assets`, `video_jobs` (phần riêng của một dòng `jobs` có `kind = 'video'`), `videos`; cột `stories.video_mix`. Bỏ một dòng `videos` không xoá file.
 - **Schema 13** (`store.ts`, migration thứ năm, 12 → 13): bảng `chapter_speech` (`base`, `text`) giữ bản đọc sửa tay; cột `chapters.speech_hash` (`NULL` = không sửa). So audio và cache với chương bằng `contentHash(ch)`, không dùng riêng `text_hash`.
+- **Schema 14** (`store.ts`, 13 → 14): bảng `text_rules` (`scope`, `scope_key`, `kind` cat/che/thay/bo-qua), `text_issues`; cột `chapters.rules_hash`, `chapters.scan_key`. Quy tắc chỉ đổi bản gửi đọc, không sửa file trong `text/`.
+- **Schema 15** (`store.ts`, 14 → 15, [spec](superpowers/specs/2026-12-29-cau-hinh-chung-normalize-design.md)): `text_rules.scope` thêm `chung` (`scope_key` rỗng); `settings.text_switches` và `stories.text_switches` (JSON năm công tắc `cat`, `che`, `dots`, `colon`, `lines`; thiếu khoá = bật ở cấp chung, = theo chung ở truyện); bảng `text_rules_off(story_id → stories ON DELETE CASCADE, kind, pattern)`; `stories.rules_off` cũ chuyển thành `cat`/`che` tắt rồi bị bỏ. `rules_hash` so bản đọc cuối (đã gộp sửa tay) tính với công tắc hiệu lực và với công tắc mặc định: giống thì tính như schema 14 (`NULL` khi quy tắc không đổi chữ), khác thì là hash của văn bản sau quy tắc cùng bản đọc cuối. `scan_key` gồm cả công tắc hiệu lực, nên mọi chương được quét lại nền một lần sau nâng cấp mà không đổi trạng thái audio. Không tăng `CHUNKER_VERSION` hay `BUILTIN_RULES_VERSION`. Lệnh chỉ đọc `textConfig`, `textImpact` nằm trong `READS`.
 - **Nghe thử (7b)**: `previewMix` (`core/library/video.ts`) lấy chương đầu có audio trong khoảng, dựng 30 giây bằng `renderMixPreview` (`core/media/video.ts`) trong `.work/preview-<uuid>/`, trả về dữ liệu và xoá thư mục trong mọi trường hợp (nếu app chết giữa chừng thì `sweepWork` xoá nó, vì tên không phải id chương). Lệnh IPC `previewMix` nằm trong `READS`. Không ghi vào `out/` hay `video/`.
 - **Mã hoá tiếng**: `OUT_AAC_ARGS` (`-aac_coder fast`) chỉ `renderVideo` dùng (nghe thử mã hoá mp3), vì AAC chiếm gần hết thời gian dựng (luồng hình được chép thẳng); `fast` gần gấp đôi tốc độ mặc định ở cùng bitrate.
 - **Tên file**: `Chương <from>–<to>` (số đệm 5 chữ số, gạch en dash), trùng thì thêm ` (2)`, ` (3)`…

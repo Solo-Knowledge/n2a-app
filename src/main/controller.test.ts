@@ -1979,6 +1979,30 @@ test("cleanView is a read: no 'changed' event", async () => {
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
 });
 
+test("textConfig and textImpact are reads; setGlobalSwitch changes and rescans; bad parameters get a Vietnamese error", async () => {
+  await unscannedLibrary(2, (i) => `Đoạn ${i} chờ\n...\nxong\n`);
+  await ctl.start();
+  await vi.waitFor(() => expect(scanned()).toBe(2));
+  events.length = 0;
+  const cfg: any = await call("textConfig");
+  expect(cfg.groups[0]).toMatchObject({ scope: "chung", name: "Chung", stories: 1 });
+  expect(cfg.groups.some((g: any) => g.scope === "provider" && g.key === "edge")).toBe(true);
+  expect(await call("textImpact", { switch: "dots" })).toBe(1);
+  expect(await call("textImpact", { scope: "chung", key: "", kind: "thay", pattern: "x" })).toBe(1);
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+  expect(ctl.requireLibrary().db.get("SELECT COUNT(*) AS n FROM chapters WHERE rules_hash IS NOT NULL")!.n).toBe(0);
+  await call("setGlobalSwitch", "dots", false);
+  expect(events.filter((e) => e.type === "changed").length).toBeGreaterThan(0);
+  await vi.waitFor(() => expect(ctl.requireLibrary().db.get("SELECT COUNT(*) AS n FROM chapters WHERE rules_hash IS NOT NULL")!.n).toBe(2));
+  await call("addSharedRule", { scope: "chung", key: "", kind: "thay", pattern: "x", replacement: "y" });
+  expect(await call("setRuleOff", "truyen-a", { kind: "thay", pattern: "x", off: true })).toBeUndefined();
+  for (const [name, args] of ([["setGlobalSwitch", ["dots", "yes"]], ["setGlobalSwitch", ["zzz", true]], ["addSharedRule", [{ scope: "truyen", kind: "thay", pattern: "a" }]], ["setRuleOff", ["truyen-a", { kind: "thay", pattern: "x" }]], ["textImpact", [null]]] as [string, unknown[]][])) {
+    const r = await ctl.invoke(name as any, args);
+    expect(r.ok).toBe(false);
+    expect((r as any).error.message).toMatch(/[ạảãàáâấầẩẫậăắằẳẵặẹẻẽèéêếềểễệỉĩịọỏõòóôốồổỗộơớờởỡợụủũùúưứừửữựỳỵỷỹđ]|không|Thiếu/i);
+  }
+});
+
 test("shutdown waits for a running text scan before it closes the library", async () => {
   await unscannedLibrary(1);
   let release!: () => void;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
-import { fixRequest, menuMode, parseSeconds, placesLabel, secondsText } from "./view";
+import { SWITCH_IDS } from "../../core/library/text-rules";
+import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText } from "./view";
 import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
@@ -617,6 +618,11 @@ describe("cleaning dialog (fixRequest, placesLabel)", () => {
     expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "nguon")).toEqual({ here: false, scope: "nguon", kind: "cat", pattern: "Đọc tại abc.xyz", replacement: "" });
     expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "here")).toEqual({ here: true, replacement: "" });
   });
+  test("switchOptions and the shared scope", () => {
+    expect(switchOptions(true).map((o) => o.label)).toEqual(["Theo chung (Bật)", "Bật", "Tắt"]);
+    expect(switchOptions(false)[0]!.label).toBe("Theo chung (Tắt)");
+    expect(fixRequest(che, "nhức nhối", "chung")).toEqual({ here: false, scope: "chung", kind: "che", pattern: "nhức nhối", replacement: "" });
+  });
   test("fixRequest saves a che rule only when the visible letters match", () => {
     const m = { kind: "che" as const, phrase: "d*c" };
     expect(fixRequest(m, "dốc", "truyen")).toMatchObject({ kind: "che", pattern: "dốc" });
@@ -634,6 +640,18 @@ describe("pause seconds", () => {
     ["", null], ["99", null], ["0,05", null], ["-1", null], ["1,2,3", null], ["abc", null],
   ])("parseSeconds(%j)", (t, ms) => expect(parseSeconds(t)).toBe(ms));
   test.each([[450, "0,45"], [1200, "1,2"], [1000, "1"]])("secondsText(%i)", (ms, t) => expect(secondsText(ms)).toBe(t));
+});
+
+describe("switch labels", () => {
+  test("impactQuestion", () => {
+    expect(impactQuestion(3)).toBe('Áp dụng cho 3 truyện. Chương nào đổi bản đọc sẽ có audio cũ bị "lệch". Tiếp tục?');
+  });
+  test("every switch has a label and an off note", () => {
+    for (const id of SWITCH_IDS) {
+      expect(SWITCH_LABELS[id].label).not.toBe("");
+      expect(SWITCH_LABELS[id].off).toMatch(/^Tắt:/);
+    }
+  });
 });
 
 test("menuMode: all eight combinations", () => {

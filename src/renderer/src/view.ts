@@ -1,6 +1,6 @@
 import type { UpdateStatus } from "../../shared/ipc";
 import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core/text/rules";
-import type { StoryChapter } from "../../core/library/index";
+import type { StoryChapter, SwitchId } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
@@ -627,20 +627,29 @@ export function assetHint(chosen: number[], assets: { id: number; state: string 
 }
 
 // ---- "Làm sạch" dialog ----
-export type FixScope = "here" | "truyen" | "nguon";
+export type FixScope = "here" | "truyen" | "nguon" | "chung";
 
 /** What "Sửa"/"Cắt" sends: a hand edit at one place, or a rule for the story or the whole source. */
 export function fixRequest(
   g: { kind: IssueKind; phrase: string },
   value: string,
   scope: FixScope,
-): { here: true; replacement: string } | { here: false; scope: "truyen" | "nguon"; kind: RuleKind; pattern: string; replacement: string } {
+): { here: true; replacement: string } | { here: false; scope: "truyen" | "nguon" | "chung"; kind: RuleKind; pattern: string; replacement: string } {
   const v = value.trim();
   if (g.kind === "rac") return scope === "here" ? { here: true, replacement: "" } : { here: false, scope, kind: "cat", pattern: cutPattern(v), replacement: "" };
   if (scope === "here") return { here: true, replacement: v };
   // A masked word typed back in full is a "che" rule (the true phrase); anything else replaces the phrase as it stands.
   if (g.kind === "che" && fitsExact(g.phrase, v)) return { here: false, scope, kind: "che", pattern: v, replacement: "" };
   return { here: false, scope, kind: "thay", pattern: g.phrase, replacement: v };
+}
+
+/** The three choices of a story's switch: follow the shared one (shown with its value), or force on/off. */
+export function switchOptions(globalOn: boolean): { value: "" | "on" | "off"; label: string }[] {
+  return [
+    { value: "", label: `Theo chung (${globalOn ? "Bật" : "Tắt"})` },
+    { value: "on", label: "Bật" },
+    { value: "off", label: "Tắt" },
+  ];
 }
 
 /** "3 chỗ · chương 12, 31": how many places, and the first chapters (at most 5, each once). */
@@ -661,6 +670,20 @@ export function parseSeconds(text: string): number | null {
 /** Milliseconds as seconds with a decimal comma: 450 -> "0,45", 1000 -> "1". */
 export function secondsText(ms: number): string {
   return String(ms / 1000).replace(".", ",");
+}
+
+/** Labels of the five reading switches; `off` explains what happens when one is turned off. */
+export const SWITCH_LABELS: Record<SwitchId, { label: string; off: string }> = {
+  cat: { label: "Cắt watermark", off: "Tắt: câu quảng cáo của trang nguồn được đọc thành tiếng." },
+  che: { label: "Sửa chữ bị che", off: "Tắt: chữ có dấu * được gửi đọc nguyên văn." },
+  dots: { label: 'Bỏ dòng chỉ có "..."', off: "Tắt: dòng đó thành chỗ ngắt cảnh, nghỉ dài." },
+  colon: { label: 'Nối dòng sau dấu ":"', off: "Tắt: nghỉ lâu hơn trước lời thoại." },
+  lines: { label: "Nối dòng bị ngắt giữa câu", off: "Tắt: mỗi dòng của file là một đoạn." },
+};
+
+/** The question before a shared change that touches the reading of `stories` stories. */
+export function impactQuestion(stories: number): string {
+  return `Áp dụng cho ${stories} truyện. Chương nào đổi bản đọc sẽ có audio cũ bị "lệch". Tiếp tục?`;
 }
 
 export type MenuMode = "docked" | "hidden" | "over";
