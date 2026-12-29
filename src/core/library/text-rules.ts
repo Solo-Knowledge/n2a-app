@@ -2,10 +2,13 @@
 // This is the only place that reads the rule tables. The text file is never written: rules apply to what is read.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { BUILTIN_RULES_VERSION } from "../text/builtin-rules";
+import { BUILTIN_MASKS, BUILTIN_RULES_VERSION } from "../text/builtin-rules";
 import { cleanText } from "../text/paragraphs";
-import { applyRules, findIssues, type RuleKind, type RuleSet, type TextIssue, type TextRule } from "../text/rules";
+import { applyRules, findIssues, type IssueKind, type RuleKind, type RuleSet, type TextIssue, type TextRule } from "../text/rules";
 import { autoSpeech, mergeSpeech } from "../text/speech";
+import { sourceById } from "../sources/index";
+import { readCustomProvider } from "../providers/config";
+import { InputError } from "./errors";
 import { type Library, normalizeStoredText } from "./library";
 import type { Row } from "./store";
 
@@ -117,4 +120,156 @@ export async function scanStale(lib: Library, o: { signal?: AbortSignal } = {}):
     }
   }
   return changed;
+}
+
+// ---- review: what the screen shows and the changes it can make ----
+
+export type RuleRow = { id: number; kind: RuleKind; pattern: string; replacement: string };
+export type IssueGroup = {
+  kind: IssueKind;
+  key: string;
+  phrase: string;
+  suggestions: string[];
+  count: number;
+  places: { chapterId: number; position: number; line: number; snippet: string }[]; // the first 20
+};
+const MAX_PLACES = 20;
+const MAX_RULE_CHARS = 200;
+const nfc = (s: string) => s.normalize("NFC");
+
+const sourceKeyOf = (story: Row) => (story.source as string | null) ?? FILE_SOURCE;
+const ruleRows = (lib: Library, scope: RuleScope, key: string): RuleRow[] =>
+  lib.db
+    .all("SELECT id, kind, pattern, replacement FROM text_rules WHERE scope = ? AND scope_key = ? AND kind != 'bo-qua' ORDER BY id", scope, key)
+    .map((r) => ({ id: r.id as number, kind: r.kind as RuleKind, pattern: r.pattern as string, replacement: r.replacement as string }));
+
+function sourceName(key: string): string {
+  if (key === FILE_SOURCE) return "Tệp văn bản";
+  try {
+    return sourceById(key).name;
+  } catch {
+    return key;
+  }
+}
+
+function providerName(key: string): string {
+  if (key === "edge") return "Edge";
+  try {
+    return readCustomProvider(key)?.label ?? key;
+  } catch {
+    return key;
+  }
+}
+
+/** Everything the "Làm sạch" screen shows for one story. */
+export function cleanView(lib: Library, slug: string) {
+  const story = lib.storyRow(slug);
+  const sid = story.id as number;
+  const rows = lib.db.all(
+    `SELECT i.chapter_id AS cid, c.position AS pos, i.line, i.kind, i.phrase, i.key, i.snippet, i.suggestions
+     FROM text_issues i JOIN chapters c ON c.id = i.chapter_id WHERE c.story_id = ? ORDER BY c.position, i.line, i.rowid`,
+    sid,
+  );
+  const byKey = new Map<string, IssueGroup>();
+  for (const r of rows) {
+    const k = `${r.kind}\0${r.key}`;
+    let g = byKey.get(k);
+    if (!g) {
+      g = { kind: r.kind as IssueKind, key: r.key as string, phrase: r.phrase as string, suggestions: JSON.parse(r.suggestions as string) as string[], count: 0, places: [] };
+      byKey.set(k, g);
+    }
+    g.count++;
+    if (g.places.length < MAX_PLACES) g.places.push({ chapterId: r.cid as number, position: r.pos as number, line: r.line as number, snippet: r.snippet as string });
+  }
+  const groups = [...byKey.values()].sort((a, b) => b.count - a.count);
+
+  const busy = new Set(
+    lib.db
+      .all(
+        `SELECT ji.chapter_id AS c FROM job_items ji JOIN jobs j ON j.id = ji.job_id
+         WHERE j.status IN ('cho','dang-chay','tam-dung') AND ji.status != 'bo-qua' AND ji.chapter_id IS NOT NULL`,
+      )
+      .map((r) => r.c as number),
+  );
+  const defaults = lib.settingsRow();
+  const staleAudio = lib.db
+    .all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL ORDER BY position", sid)
+    .filter((c) => !busy.has(c.id as number) && lib.reasonsFor(c, story, defaults).includes("noi-dung"))
+    .map((c) => c.id as number);
+
+  const off = new Set(String(story.rules_off ?? "").split(",").filter((x) => x !== ""));
+  const srcKey = sourceKeyOf(story);
+  const provKey = lib.effective(story, defaults).provider;
+  const countStories = (where: string, key: string) => lib.db.get(`SELECT COUNT(*) AS n FROM stories WHERE ${where}`, key)!.n as number;
+  const provStories = lib.db.all("SELECT * FROM stories").filter((s) => lib.effective(s, defaults).provider === provKey).length;
+  return {
+    groups,
+    staleAudio,
+    source: {
+      key: srcKey,
+      name: sourceName(srcKey),
+      stories: srcKey === FILE_SOURCE ? lib.db.get("SELECT COUNT(*) AS n FROM stories WHERE source IS NULL")!.n as number : countStories("source = ?", srcKey),
+      builtinCuts: CUT_SOURCES.has(srcKey) ? 1 : 0,
+      builtinMasks: BUILTIN_MASKS.map((m) => m),
+      rules: ruleRows(lib, "nguon", srcKey),
+    },
+    story: {
+      rules: ruleRows(lib, "truyen", String(sid)),
+      ignored: lib.db
+        .all("SELECT id, pattern FROM text_rules WHERE scope = 'truyen' AND scope_key = ? AND kind = 'bo-qua' ORDER BY id", String(sid))
+        .map((r) => ({ id: r.id as number, key: r.pattern as string })),
+      off: { cat: off.has("cat"), che: off.has("che") },
+    },
+    provider: { key: provKey, name: providerName(provKey), stories: provStories, rules: ruleRows(lib, "provider", provKey) },
+  };
+}
+
+/** Adds a rule at a level; a pattern the engine could not use is refused here, with a message. */
+export function addTextRule(lib: Library, slug: string, p: { scope: RuleScope; kind: RuleKind | "bo-qua"; pattern: string; replacement: string }): { id: number } {
+  const story = lib.storyRow(slug);
+  if (!["nguon", "truyen", "provider"].includes(p.scope)) throw new InputError("Cấp quy tắc không hợp lệ.");
+  if (!["cat", "che", "thay", "bo-qua"].includes(p.kind)) throw new InputError("Loại quy tắc không hợp lệ.");
+  if (p.scope === "provider" && p.kind !== "thay") throw new InputError("Quy tắc theo giọng đọc chỉ có loại thay thế.");
+  if (p.kind === "bo-qua" && p.scope !== "truyen") throw new InputError("Chỉ bỏ qua được trong phạm vi một truyện.");
+  const lineBreak = /[\r\n\u2028\u2029]/;
+  let pattern = nfc(String(p.pattern ?? "")).trim();
+  const replacement = p.kind === "thay" ? nfc(String(p.replacement ?? "")) : "";
+  if (pattern === "") throw new InputError("Cụm từ không được để trống.");
+  if (lineBreak.test(pattern) || lineBreak.test(replacement)) throw new InputError("Cụm từ và chữ thay thế phải nằm trên một dòng.");
+  if (Array.from(pattern).length > MAX_RULE_CHARS || Array.from(replacement).length > MAX_RULE_CHARS) throw new InputError(`Cụm từ và chữ thay thế dài tối đa ${MAX_RULE_CHARS} ký tự.`);
+  if (p.kind === "che") {
+    if (pattern.includes("*")) throw new InputError("Hãy nhập cụm từ đúng, không có dấu *.");
+    if (!/\p{L}/u.test(pattern)) throw new InputError("Cụm từ phải có chữ cái.");
+  }
+  if (p.kind === "bo-qua") pattern = pattern.toLowerCase();
+  const key = p.scope === "nguon" ? sourceKeyOf(story) : p.scope === "truyen" ? String(story.id) : lib.effective(story, lib.settingsRow()).provider;
+  if (lib.db.get("SELECT 1 AS x FROM text_rules WHERE scope = ? AND scope_key = ? AND kind = ? AND pattern = ?", p.scope, key, p.kind, pattern)) {
+    throw new InputError("Quy tắc này đã có.");
+  }
+  lib.db.run("INSERT INTO text_rules (scope, scope_key, kind, pattern, replacement, created_at) VALUES (?, ?, ?, ?, ?, ?)", p.scope, key, p.kind, pattern, replacement, lib.now());
+  const id = lib.db.get("SELECT last_insert_rowid() AS id")!.id as number;
+  return { id };
+}
+
+export function removeTextRule(lib: Library, id: number): void {
+  lib.db.run("DELETE FROM text_rules WHERE id = ?", id);
+}
+
+/** Switches the built-in cuts and the built-in hidden-word table off for one story. */
+export function setRulesOff(lib: Library, slug: string, off: { cat: boolean; che: boolean }): void {
+  const story = lib.storyRow(slug);
+  const value = [off.cat ? "cat" : "", off.che ? "che" : ""].filter((x) => x !== "").join(",");
+  lib.db.run("UPDATE stories SET rules_off = ? WHERE id = ?", value, story.id);
+}
+
+/** Replaces `phrase` by `replacement` in one line of the reading, as a hand edit. Nothing is written when the line moved. */
+export async function fixIssueHere(lib: Library, p: { chapterId: number; line: number; phrase: string; replacement: string }): Promise<void> {
+  const stale = () => new InputError("Chỗ này đã thay đổi, hãy xem lại danh sách.");
+  const r = await lib.chapterReading(p.chapterId);
+  const merged = r.edited ? mergeSpeech(r.base, r.mine, autoSpeech(r.raw, r.rules)).lines : autoSpeech(r.raw, r.rules);
+  const phrase = nfc(p.phrase);
+  const text = merged[p.line];
+  if (phrase === "" || text === undefined || !text.includes(phrase)) throw stale();
+  merged[p.line] = text.split(phrase).join(nfc(p.replacement));
+  await lib.saveReading(p.chapterId, { speech: merged.join("\n"), token: r.token });
 }

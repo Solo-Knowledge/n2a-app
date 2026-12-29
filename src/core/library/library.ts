@@ -656,6 +656,7 @@ export class Library {
       checkError: (s.check_error ?? null) as string | null,
       checkWanted: !!s.check_wanted,
       newChapters: this.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND is_new = 1", s.id)!.n as number,
+      textIssues: this.db.get("SELECT COUNT(*) AS n FROM (SELECT DISTINCT i.kind, i.key FROM text_issues i JOIN chapters c ON c.id = i.chapter_id WHERE c.story_id = ?)", s.id)!.n as number,
       removedCount: this.db.get("SELECT COUNT(*) AS n FROM source_removed WHERE story_id = ?", s.id)!.n as number,
       id: s.id as number,
       slug: s.slug as string,

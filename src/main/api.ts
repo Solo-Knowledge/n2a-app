@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { addAssets, applySettingsImport, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addAssets, addTextRule, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setRulesOff, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -439,6 +439,26 @@ export function makeApi(c: Controller) {
     },
     /** The text next to what is really sent to the voice service (the compare screen). */
     chapterReading: (id: unknown) => lib().chapterReading(int(id, "Chương")),
+    // Cleaning rules (spec 2026-12-29-lam-sach-van-ban); the rules themselves live in core/library/text-rules.ts.
+    cleanView: (slug: unknown) => cleanView(lib(), str(slug, "Truyện")),
+    addTextRule: (slug: unknown, o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Quy tắc không hợp lệ.");
+      return addTextRule(lib(), str(slug, "Truyện"), {
+        scope: oneOf(o.scope, ["nguon", "truyen", "provider"] as const),
+        kind: oneOf(o.kind, ["cat", "che", "thay", "bo-qua"] as const),
+        pattern: str(o.pattern, "Cụm từ"),
+        replacement: str(o.replacement ?? "", "Chữ thay thế"),
+      });
+    },
+    removeTextRule: (id: unknown) => removeTextRule(lib(), int(id, "Quy tắc")),
+    setRulesOff: (slug: unknown, o: any) => {
+      if (typeof o !== "object" || o === null || typeof o.cat !== "boolean" || typeof o.che !== "boolean") throw new InputError("Lựa chọn không hợp lệ.");
+      return setRulesOff(lib(), str(slug, "Truyện"), { cat: o.cat, che: o.che });
+    },
+    fixIssueHere: (o: any) => {
+      if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu không hợp lệ.");
+      return fixIssueHere(lib(), { chapterId: int(o.chapterId, "Chương"), line: int(o.line, "Dòng"), phrase: str(o.phrase, "Cụm từ"), replacement: str(o.replacement, "Chữ thay thế") });
+    },
     saveReading: (id: unknown, o: any) => {
       if (typeof o !== "object" || o === null) throw new InputError("Yêu cầu lưu bản đọc không hợp lệ.");
       return lib().saveReading(int(id, "Chương"), {

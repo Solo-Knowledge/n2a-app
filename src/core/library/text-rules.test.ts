@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeProvider } from "../providers/fake";
 import { openLibrary } from "./library";
 import { type Ctx, makeLibrary, makeV13Library, run, textFile } from "./test-helpers";
-import { effectiveRules, FILE_SOURCE, scanChapter, scanStale } from "./text-rules";
+import { addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, removeTextRule, scanChapter, scanStale, setRulesOff } from "./text-rules";
 
 const WM = "Đoạn giả số 1. Nguồn: http://truyenfull.vn";
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -202,4 +202,103 @@ test("a chapter that is only not in NFC keeps rules_hash NULL", async () => {
   const id = await add("Đoạn giả số 1. Trời đẹp.\n".normalize("NFD"));
   await scanChapter(c.lib, id);
   expect(col(id, "rules_hash")).toBeNull();
+});
+
+// ---- review operations ----
+const addRule = (kind: string, pattern: string, replacement = "", scope = "truyen") => addTextRule(c.lib, slug, { scope, kind, pattern, replacement } as any);
+const refuses = (f: () => unknown, msg?: string) => expect(f).toThrow(msg ? new RegExp(msg) : /./);
+
+test("cleanView joins the same hidden phrase from two chapters into one group", async () => {
+  const a = await add("Hắn nh*c nh*i mọi người.\n");
+  const b = await add("Đoạn giả. Nh*c nh*i hoài.\n");
+  await scanStale(c.lib);
+  const v = cleanView(c.lib, slug);
+  expect(v.groups).toHaveLength(1);
+  expect(v.groups[0]).toMatchObject({ kind: "che", key: "nh*c nh*i", count: 2 });
+  expect(v.groups[0]!.places.map((p) => [p.chapterId, p.position])).toEqual([[a, 1], [b, 2]]);
+  expect(c.lib.storyRow(slug).id).toBeDefined();
+  expect((await c.lib.showStory(slug)).textIssues).toBe(1);
+});
+
+test("staleAudio: content changes count, speed changes and chapters in a job do not", async () => {
+  const a = await add("Đoạn giả số 1. Mời xem quảng cáo giả\n");
+  const b = await add("Đoạn giả số 2. Trời đẹp.\n");
+  await render(a);
+  await render(b);
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([]);
+  await c.lib.setDefaults({ rate: 1.5 });
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([]);
+  addRule("cat", "quảng cáo giả");
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([a]);
+  c.lib.createJob({ story: slug, chapters: [a] });
+  expect(cleanView(c.lib, slug).staleAudio).toEqual([]);
+});
+
+test("a source rule is stored under the source and outdates a chapter of another story of it", async () => {
+  const other = (await c.lib.addStory({ name: "Truyện khác" })).slug;
+  const id = (await c.lib.addChapter(other, { input: await textFile(c.dir, "o.txt", "Đoạn giả số 1. Mời xem quảng cáo giả\n") })).id;
+  for (const sl of [slug, other]) c.lib.db.run("UPDATE stories SET source = 'truyenhh-com', toc_done = 1 WHERE slug = ?", sl);
+  c.lib.createJob({ story: other, chapters: [id] });
+  await run(c.lib, new FakeProvider());
+  const { id: rid } = addRule("cat", "quảng cáo giả", "", "nguon");
+  expect(c.lib.db.get("SELECT scope_key FROM text_rules WHERE id = ?", rid)!.scope_key).toBe("truyenhh-com");
+  await scanStale(c.lib);
+  expect(await c.lib.showChapter(id)).toMatchObject({ state: "lech", reasons: ["noi-dung"] });
+});
+
+test("addTextRule refuses what the engine cannot use", () => {
+  refuses(() => addRule("cat", "   "), "trống");
+  addRule("thay", "foo", "bar");
+  refuses(() => addRule("thay", "  foo ", "baz"), "Quy tắc này đã có.");
+  refuses(() => addRule("cat", "x", "", "provider"));
+  refuses(() => addRule("bo-qua", "x", "", "nguon"));
+  refuses(() => addRule("che", "th* dốc"));
+  refuses(() => addRule("che", "123"));
+  refuses(() => addRule("thay", "a\nb", "c"));
+  refuses(() => addRule("thay", "a", "b\nc"));
+  refuses(() => addRule("thay", "a".repeat(201), "b"));
+  refuses(() => addRule("thay", "a", "b".repeat(201)));
+  expect(() => addRule("thay", "a".repeat(200), "b".repeat(200))).not.toThrow();
+});
+
+test("an empty replacement deletes the phrase and the chapter keeps text to read", async () => {
+  const id = await add("Đoạn giả số 1. Mời xem quảng cáo giả. Trời đẹp.\n");
+  addRule("thay", "quảng cáo giả", "");
+  await scanStale(c.lib);
+  const said = (await render(id)).join(" ");
+  expect(said).not.toContain("quảng cáo giả");
+  expect(said).toContain("Trời đẹp");
+});
+
+test("fixIssueHere changes that line only, makes a hand edit, and refuses a moved line", async () => {
+  const id = await add("Hắn kh* q*a mãi.\n\nHắn kh* q*a nữa.\n");
+  await scanStale(c.lib);
+  const place = cleanView(c.lib, slug).groups[0]!.places[0]!;
+  await fixIssueHere(c.lib, { chapterId: id, line: place.line, phrase: "kh* q*a", replacement: "khá qua" });
+  const r = await c.lib.chapterReading(id);
+  expect(r.edited).toBe(true);
+  expect(r.mine.join("\n")).toContain("Hắn khá qua mãi.");
+  expect(r.mine.join("\n")).toContain("Hắn kh* q*a nữa.");
+  const hash = col(id, "speech_hash");
+  await expect(fixIssueHere(c.lib, { chapterId: id, line: place.line, phrase: "kh* q*a", replacement: "x" })).rejects.toThrow("Chỗ này đã thay đổi, hãy xem lại danh sách.");
+  expect(col(id, "speech_hash")).toBe(hash);
+});
+
+test("bo-qua hides a group, and removing the rule brings it back after a scan", async () => {
+  await add("Hắn kh* q*a mãi.\n");
+  await scanStale(c.lib);
+  const { id } = addRule("bo-qua", "KH* Q*A");
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).groups).toEqual([]);
+  expect(cleanView(c.lib, slug).story.ignored).toEqual([{ id, key: "kh* q*a" }]);
+  removeTextRule(c.lib, id);
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).groups).toHaveLength(1);
+});
+
+test("setRulesOff is read back by cleanView and effectiveRules", () => {
+  setRulesOff(c.lib, slug, { cat: true, che: false });
+  expect(cleanView(c.lib, slug).story.off).toEqual({ cat: true, che: false });
+  expect(effectiveRules(c.lib, c.lib.storyRow(slug)).builtinCuts).toBe(false);
 });

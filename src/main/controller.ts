@@ -16,6 +16,7 @@ import {
   readConfiguredLibrary,
   resetInterruptedAssets,
   runAssetPrep,
+  scanStale,
   runDownloads,
   type DownloadEvent,
   writeConfiguredLibrary,
@@ -91,6 +92,7 @@ export class Controller {
   state: AppState = { kind: "none" };
   library: Library | null = null;
   private assetPrep: { lib: Library; ctl: AbortController; again: boolean; done: Promise<void> } | null = null;
+  private textScan: { lib: Library; ctl: AbortController; again: boolean; done: Promise<void> } | null = null;
   private sweeping: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
   private worker: WorkerHandle | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -139,6 +141,8 @@ export class Controller {
       if (entry) this.log(...entry);
     }
     this.deps.emit(e);
+    // New text, new rules or a changed story: chapters may need a scan. A scan that finds nothing emits nothing.
+    if ((e.type === "changed" || e.type === "downloads") && this.library) this.scheduleTextScan(this.library);
   }
 
   // ---- lifecycle ----
@@ -157,7 +161,8 @@ export class Controller {
     this.uiLog.flush();
     await this.stopWorker();
     await this.stopSweep();
-    await this.stopAssetPrep();
+    await this.stopTextScan();
+      await this.stopAssetPrep();
     await this.stopDownloads();
     this.library?.close();
     this.library = null;
@@ -189,6 +194,7 @@ export class Controller {
     try {
       await this.stopWorker();
       await this.stopSweep();
+      await this.stopTextScan();
       await this.stopAssetPrep();
       await this.stopDownloads();
       this.library?.close();
@@ -207,6 +213,7 @@ export class Controller {
         this.state = { kind: "ready", path };
         this.scheduleSweep(this.library);
         this.scheduleAssetPrep(this.library);
+        this.scheduleTextScan(this.library);
       }
     } catch (e) {
       // A half-opened library (retryPending failed after open) must not keep working under a "failed" screen.
@@ -245,6 +252,7 @@ export class Controller {
     try {
       await this.stopWorker();
       await this.stopSweep();
+      await this.stopTextScan();
       await this.stopAssetPrep();
       await this.stopDownloads();
       this.library?.close();
@@ -262,6 +270,7 @@ export class Controller {
     await library.cleanCoverTmp();
     this.scheduleSweep(library);
     this.scheduleAssetPrep(library);
+    this.scheduleTextScan(library);
     this.emit({ type: "state" });
     this.wakeDownloads();
     void this.tick();
@@ -457,6 +466,47 @@ export class Controller {
     await a.done.catch(() => {});
   }
 
+  /**
+   * Scans the chapters whose rules, text or hand edit moved (`scanStale`). Runs are serialized like the asset prep; one
+   * `changed` per run when something changed, so a scan that finds nothing never starts another.
+   */
+  scheduleTextScan(lib: Library): void {
+    if (this.closing || this.library !== lib) return;
+    const cur = this.textScan;
+    if (cur?.lib === lib) {
+      cur.again = true;
+      return;
+    }
+    const ac = new AbortController();
+    const rec: { lib: Library; ctl: AbortController; again: boolean; done: Promise<void> } = { lib, ctl: ac, again: false, done: Promise.resolve() };
+    rec.done = (async () => {
+      try {
+        await new Promise<void>((r) => setImmediate(r));
+        do {
+          rec.again = false;
+          if (ac.signal.aborted) return;
+          try {
+            const n = await scanStale(lib, { signal: ac.signal });
+            if (n > 0 && !ac.signal.aborted) this.emit({ type: "changed" });
+          } catch (e) {
+            this.warn("Không quét được văn bản", e);
+          }
+        } while (rec.again && !ac.signal.aborted);
+      } finally {
+        if (this.textScan === rec) this.textScan = null;
+      }
+    })();
+    this.textScan = rec;
+  }
+
+  /** Aborts the text scan and waits until it has really stopped (before the library is closed). */
+  async stopTextScan(): Promise<void> {
+    const t = this.textScan;
+    if (!t) return;
+    t.ctl.abort();
+    await t.done.catch(() => {});
+  }
+
   private startWorker(path: string): void {
     const lib = this.library;
     let failed = false;
@@ -597,7 +647,7 @@ const READS = new Set([
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
   "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",
   "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
-  "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
+  "cleanView", "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
 
 /** The reads that a user asks for by hand: logged like the writes. The others are screens loading or polling. */

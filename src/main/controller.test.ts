@@ -23,6 +23,19 @@ import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 import { OpLog } from "./oplog";
 import { Updates, type UpdateBackend } from "./updater";
 
+// scanStale goes through this hook so a test can hold the background text scan open.
+const scanHook = vi.hoisted(() => ({ before: null as null | ((signal?: AbortSignal) => Promise<void>) }));
+vi.mock("../core/library/text-rules", async (orig) => {
+  const m = await orig<typeof import("../core/library/text-rules")>();
+  return {
+    ...m,
+    scanStale: async (lib: any, o?: { signal?: AbortSignal }) => {
+      await scanHook.before?.(o?.signal);
+      return m.scanStale(lib, o);
+    },
+  };
+});
+
 let dir: string;
 let events: AppEvent[];
 let launches: number;
@@ -66,6 +79,7 @@ function inProcessWorker(libPath: string, onEvent?: (e: QueueEvent) => void): Wo
 }
 
 beforeEach(async () => {
+  scanHook.before = null;
   dir = await mkdtemp(join(tmpdir(), "n2a-app-"));
   events = [];
   launches = 0;
@@ -1909,4 +1923,85 @@ test("log: screen and UI errors are recorded without a command line or a refresh
   expect(logText()).toMatch(/ERROR ui-error \{"screen":"setup",.*"stack":"at x\.js:1"/);
   expect(logText()).not.toContain('"logScreen"');
   expect(events).toEqual([]);
+});
+
+// ---- cleaning rules: background scan and commands ----
+/** A library with `n` chapters whose scan state is cleared, closed again: the app finds them unscanned. */
+async function unscannedLibrary(n: number, body = (i: number) => `Đoạn giả số ${i}. Mời xem quảng cáo giả\n`) {
+  const path = join(dir, "lib");
+  await call("chooseLibrary", path);
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Truyện A" });
+  const paths: string[] = [];
+  for (let i = 1; i <= n; i++) {
+    const p = join(dir, `s${i}.txt`);
+    await writeFile(p, body(i), "utf8");
+    paths.push(p);
+  }
+  await call("addChapters", "truyen-a", paths);
+  await vi.waitFor(() => expect(ctl.requireLibrary().db.get("SELECT COUNT(*) AS n FROM chapters WHERE scan_key IS NULL")!.n).toBe(0));
+  ctl.requireLibrary().db.run("UPDATE chapters SET scan_key = NULL");
+  await ctl.shutdown();
+  events.length = 0;
+  return path;
+}
+const scanned = () => ctl.requireLibrary().db.get("SELECT COUNT(*) AS n FROM chapters WHERE scan_key IS NOT NULL")!.n as number;
+
+test("opening a library scans its unscanned chapters, with one 'changed' for the pass", async () => {
+  const path = await unscannedLibrary(3);
+  const lib0 = openLibrary(path);
+  lib0.db.run("UPDATE chapters SET scan_key = NULL");
+  lib0.db.run("INSERT INTO text_rules (scope, scope_key, kind, pattern, replacement, created_at) VALUES ('truyen', (SELECT CAST(id AS TEXT) FROM stories), 'cat', 'quảng cáo giả', '', 1)");
+  lib0.close();
+  await ctl.tryOpen(path);
+  await vi.waitFor(() => expect(scanned()).toBe(3));
+  await new Promise((r) => setTimeout(r, 100));
+  expect(events.filter((e) => e.type === "changed")).toHaveLength(1);
+});
+
+test("addTextRule through invoke rescans the chapters that match", async () => {
+  await unscannedLibrary(2);
+  await ctl.start();
+  await vi.waitFor(() => expect(scanned()).toBe(2));
+  await call("addTextRule", "truyen-a", { scope: "truyen", kind: "cat", pattern: "quảng cáo giả", replacement: "" });
+  await vi.waitFor(() => expect(ctl.requireLibrary().db.get("SELECT COUNT(*) AS n FROM chapters WHERE rules_hash IS NOT NULL")!.n).toBe(2));
+  expect(logText()).toContain("addTextRule");
+  expect(logText()).not.toContain("quảng cáo giả");
+});
+
+test("cleanView is a read: no 'changed' event", async () => {
+  await unscannedLibrary(1);
+  await ctl.start();
+  await vi.waitFor(() => expect(scanned()).toBe(1));
+  events.length = 0;
+  const v = await call("cleanView", "truyen-a");
+  expect(v).toMatchObject({ groups: expect.any(Array), staleAudio: [] });
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+});
+
+test("shutdown waits for a running text scan before it closes the library", async () => {
+  await unscannedLibrary(1);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const signals: (AbortSignal | undefined)[] = [];
+  scanHook.before = async (signal) => {
+    signals.push(signal);
+    await gate;
+  };
+  await ctl.start();
+  await vi.waitFor(() => expect(signals).toHaveLength(1));
+  const lib = ctl.requireLibrary();
+  const order: string[] = [];
+  const realClose = lib.close.bind(lib);
+  lib.close = () => {
+    order.push("close");
+    realClose();
+  };
+  const down = ctl.shutdown();
+  await new Promise((r) => setTimeout(r, 30));
+  expect(signals[0]!.aborted).toBe(true);
+  expect(order).toEqual([]);
+  release();
+  await down;
+  expect(order).toEqual(["close"]);
 });
