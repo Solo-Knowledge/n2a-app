@@ -1,5 +1,5 @@
 import type { UpdateStatus } from "../../shared/ipc";
-import { fitsMask, type IssueKind, type RuleKind } from "../../core/text/rules";
+import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core/text/rules";
 import type { StoryChapter } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
@@ -621,10 +621,10 @@ export function fixRequest(
   scope: FixScope,
 ): { here: true; replacement: string } | { here: false; scope: "truyen" | "nguon"; kind: RuleKind; pattern: string; replacement: string } {
   const v = value.trim();
-  if (g.kind === "rac") return scope === "here" ? { here: true, replacement: "" } : { here: false, scope, kind: "cat", pattern: v, replacement: "" };
+  if (g.kind === "rac") return scope === "here" ? { here: true, replacement: "" } : { here: false, scope, kind: "cat", pattern: cutPattern(v), replacement: "" };
   if (scope === "here") return { here: true, replacement: v };
   // A masked word typed back in full is a "che" rule (the true phrase); anything else replaces the phrase as it stands.
-  if (g.kind === "che" && fitsMask(g.phrase, v)) return { here: false, scope, kind: "che", pattern: v, replacement: "" };
+  if (g.kind === "che" && fitsExact(g.phrase, v)) return { here: false, scope, kind: "che", pattern: v, replacement: "" };
   return { here: false, scope, kind: "thay", pattern: g.phrase, replacement: v };
 }
 

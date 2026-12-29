@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { BUILTIN_MASKS } from "./builtin-rules";
-import { applyRules, findIssues, fitsMask, NO_RULES, type RuleSet } from "./rules";
+import { applyRules, cutSuffix, findIssues, fitsMask, NO_RULES, type RuleSet } from "./rules";
 
 const R: RuleSet = { ...NO_RULES, builtinCuts: true, builtinMasks: true };
 
@@ -89,4 +89,12 @@ test("odd patterns never throw and match literally", () => {
 test("an ambiguous story phrase falls through to the source level", () => {
   const che = (pattern: string) => ({ kind: "che" as const, pattern, replacement: "" });
   expect(applyRules("một ch*t", { ...NO_RULES, story: [che("chết"), che("chút")], source: [che("chặt")] })).toBe("một chặt");
+});
+
+test("a cut also matches the closing punctuation the reading adds, and cutSuffix keeps to one source line", () => {
+  const cut = (pattern: string) => ({ ...NO_RULES, source: [{ kind: "cat" as const, pattern, replacement: "" }] });
+  expect(applyRules("Đoạn giả số 1. Đọc nhanh tại www.abc.xyz", cut("Đọc nhanh tại www.abc.xyz."))).toBe("Đoạn giả số 1.");
+  expect(applyRules("Đoạn giả số 1. Đọc nhanh tại www.abc.xyz.", cut("Đọc nhanh tại www.abc.xyz"))).toBe("Đoạn giả số 1.");
+  expect(cutSuffix("Đoạn giả số 1\nĐọc nhanh tại www.abc.xyz", "Đoạn giả số 1. Đọc nhanh tại www.abc.xyz.")).toBe("Đọc nhanh tại www.abc.xyz.");
+  expect(cutSuffix("Đoạn giả số 1. Đọc nhanh tại www.abc.xyz", "Đoạn giả số 1. Đọc nhanh tại www.abc.xyz.")).toBe("Đoạn giả số 1. Đọc nhanh tại www.abc.xyz.");
 });

@@ -1,15 +1,16 @@
 import { ChevronRight, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { FilterTabs } from "./kit";
 import { Empty, Modal, useCloseGuard, useUi } from "./ui";
+import { cutPattern } from "../../core/text/rules";
 import { type FixScope, fixRequest, placesLabel } from "./view";
 
 type View = Awaited<ReturnType<typeof api.cleanView>>;
 type Group = View["groups"][number];
 type Draft = { value: string; scope: FixScope; place: number };
 
-const groupId = (g: Group) => `${g.kind}\0${g.key}`;
+const groupId = (g: Group) => `${g.kind}:${g.key}`;
 const TITLES = { che: "Chữ bị che", hong: "Chữ có thể bị hỏng", rac: "Có thể là watermark" } as const;
 const SCOPES: { id: FixScope; label: string }[] = [
   { id: "here", label: "Chỉ chỗ này" },
@@ -19,7 +20,7 @@ const SCOPES: { id: FixScope; label: string }[] = [
 
 function firstDraft(g: Group): Draft {
   return {
-    value: g.suggestions[0] ?? (g.kind === "rac" ? g.phrase : ""),
+    value: g.suggestions[0] ?? (g.kind === "rac" ? cutPattern(g.phrase) : ""),
     scope: g.kind === "rac" ? "nguon" : g.kind === "hong" ? "here" : "truyen",
     place: 0,
   };
@@ -33,7 +34,9 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
   // What the user typed per group; it survives a reload, so a refresh never wipes a group being edited.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState(false);
-  const dirty = Object.keys(drafts).length > 0;
+  // A group that is gone after a reload keeps no draft, so "dirty" only counts what is still on screen.
+  const live = new Set(data?.groups.map(groupId));
+  const dirty = data ? Object.keys(drafts).some((k) => live.has(k)) : Object.keys(drafts).length > 0;
   const guard = useCloseGuard(dirty, "Bỏ các chữ đang nhập chưa áp dụng?");
   const close = () => guard(onClose);
 
@@ -52,6 +55,12 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
     }
   };
 
+  useEffect(() => {
+    if (!data) return;
+    const ids = new Set(data.groups.map(groupId));
+    setDrafts((d) => (Object.keys(d).every((k) => ids.has(k)) ? d : Object.fromEntries(Object.entries(d).filter(([k]) => ids.has(k)))));
+  }, [data]);
+
   const draftOf = (g: Group): Draft => drafts[groupId(g)] ?? firstDraft(g);
   const setDraft = (g: Group, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [groupId(g)]: { ...(d[groupId(g)] ?? firstDraft(g)), ...patch } }));
   const dropDraft = (g: Group) =>
@@ -65,7 +74,7 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
     const req = fixRequest(g, d.value, d.scope);
     if (req.here) {
       const place = g.places[Math.min(d.place, g.places.length - 1)]!;
-      if (await run(() => api.fixIssueHere({ chapterId: place.chapterId, line: place.line, phrase: g.phrase, replacement: req.replacement }), "Đã sửa chỗ này.")) dropDraft(g);
+      if (await run(() => api.fixIssueHere({ chapterId: place.chapterId, line: place.line, phrase: place.phrase, replacement: req.replacement }), "Đã sửa chỗ này.")) dropDraft(g);
     } else if (await run(() => api.addTextRule(slug, { scope: req.scope, kind: req.kind, pattern: req.pattern, replacement: req.replacement }), "Đã thêm quy tắc.")) dropDraft(g);
   };
   const ignore = async (g: Group) => {
@@ -97,7 +106,7 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
               <Empty>Không còn chỗ nào cần xem.</Empty>
             ) : (
               <ul className="clean-list">
-                {data.groups.map((g) => {
+                {data.groups.map((g, gi) => {
                   const d = draftOf(g);
                   const place = g.places[Math.min(d.place, g.places.length - 1)];
                   const label = g.kind === "rac" ? "Cắt câu" : "Sửa thành";
@@ -113,9 +122,9 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
                       <div className="clean-row">
                         <label className="field grow">
                           <span>{label}</span>
-                          <input value={d.value} onChange={(e) => setDraft(g, { value: e.target.value })} list={`sug-${groupId(g)}`} />
+                          <input value={d.value} onChange={(e) => setDraft(g, { value: e.target.value })} list={`sug-${gi}`} />
                           {g.suggestions.length > 1 && (
-                            <datalist id={`sug-${groupId(g)}`}>
+                            <datalist id={`sug-${gi}`}>
                               {g.suggestions.map((s) => (
                                 <option key={s} value={s} />
                               ))}

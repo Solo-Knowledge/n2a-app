@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { BUILTIN_MASKS, BUILTIN_RULES_VERSION } from "../text/builtin-rules";
 import { cleanText } from "../text/paragraphs";
-import { applyRules, findIssues, type IssueKind, type RuleKind, type RuleSet, type TextIssue, type TextRule } from "../text/rules";
+import { applyRules, cutSuffix, findIssues, type IssueKind, type RuleKind, type RuleSet, type TextIssue, type TextRule } from "../text/rules";
 import { autoSpeech, mergeSpeech } from "../text/speech";
 import { sourceById } from "../sources/index";
 import { readCustomProvider } from "../providers/config";
@@ -75,7 +75,8 @@ async function scanWith(lib: Library, id: number, story: Row, rules: RuleSet): P
   const fresh = autoSpeech(raw, rules);
   const hand = lib.db.get("SELECT base, text FROM chapter_speech WHERE chapter_id = ?", id);
   const lines = hand ? mergeSpeech((hand.base as string).split("\n"), (hand.text as string).split("\n"), fresh).lines : fresh;
-  const found: TextIssue[] = findIssues(lines, rules);
+  // A watermark phrase is proposed as a cut only as far as one source line, so the cut always matches.
+  const found: TextIssue[] = findIssues(lines, rules).map((i) => (i.kind === "rac" ? { ...i, phrase: cutSuffix(cleaned, i.phrase) } : i));
   const rows = found.map((i) => ({ ...i, suggestions: JSON.stringify(i.suggestions) }));
   return lib.db.tx(() => {
     const now = lib.chapterRow(id);
@@ -131,7 +132,7 @@ export type IssueGroup = {
   phrase: string;
   suggestions: string[];
   count: number;
-  places: { chapterId: number; position: number; line: number; snippet: string }[]; // the first 20
+  places: { chapterId: number; position: number; line: number; snippet: string; phrase: string }[]; // the first 20
 };
 const MAX_PLACES = 20;
 const MAX_RULE_CHARS = 200;
@@ -179,7 +180,7 @@ export function cleanView(lib: Library, slug: string) {
       byKey.set(k, g);
     }
     g.count++;
-    if (g.places.length < MAX_PLACES) g.places.push({ chapterId: r.cid as number, position: r.pos as number, line: r.line as number, snippet: r.snippet as string });
+    if (g.places.length < MAX_PLACES) g.places.push({ chapterId: r.cid as number, position: r.pos as number, line: r.line as number, snippet: r.snippet as string, phrase: r.phrase as string });
   }
   const groups = [...byKey.values()].sort((a, b) => b.count - a.count);
 

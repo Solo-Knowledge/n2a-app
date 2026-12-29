@@ -592,6 +592,11 @@ describe("cleaning dialog (fixRequest, placesLabel)", () => {
     expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "nguon")).toEqual({ here: false, scope: "nguon", kind: "cat", pattern: "Đọc tại abc.xyz", replacement: "" });
     expect(fixRequest({ kind: "rac", phrase: "Đọc tại abc.xyz" }, "Đọc tại abc.xyz", "here")).toEqual({ here: true, replacement: "" });
   });
+  test("fixRequest saves a che rule only when the visible letters match", () => {
+    const m = { kind: "che" as const, phrase: "d*c" };
+    expect(fixRequest(m, "dốc", "truyen")).toMatchObject({ kind: "che", pattern: "dốc" });
+    expect(fixRequest(m, "dốt", "truyen")).toMatchObject({ kind: "thay", pattern: "d*c", replacement: "dốt" });
+  });
   test("placesLabel lists at most five chapters, once each", () => {
     expect(placesLabel(3, [12, 31, 31])).toBe("3 chỗ · chương 12, 31");
     expect(placesLabel(9, [1, 2, 3, 4, 5, 6])).toBe("9 chỗ · chương 1, 2, 3, 4, 5…");

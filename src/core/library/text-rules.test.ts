@@ -285,6 +285,24 @@ test("fixIssueHere changes that line only, makes a hand edit, and refuses a move
   expect(col(id, "speech_hash")).toBe(hash);
 });
 
+test("a proposed watermark cut really removes the issue, even with glued lines", async () => {
+  const id = await add("Đoạn giả số 1\nĐọc nhanh tại www.abc.xyz\n\nĐoạn giả số 2. Đọc nhanh tại www.abc.xyz\n");
+  await scanStale(c.lib);
+  const groups = cleanView(c.lib, slug).groups.filter((g) => g.kind === "rac");
+  expect(groups.length).toBeGreaterThan(0);
+  for (const g of groups) addTextRule(c.lib, slug, { scope: "truyen", kind: "cat", pattern: g.phrase, replacement: "" });
+  await scanStale(c.lib);
+  expect(cleanView(c.lib, slug).groups.filter((g) => g.kind === "rac")).toEqual([]);
+  expect((await c.lib.chapterReading(id)).rules.story.length).toBeGreaterThan(0);
+});
+
+test("each place keeps its own phrase, so a fix on place 2 works with a different case", async () => {
+  await add("Hắn kh* q*a mãi.\n\nKH* Q*A nữa.\n");
+  await scanStale(c.lib);
+  const g = cleanView(c.lib, slug).groups[0]!;
+  expect(g.places.map((p) => p.phrase)).toEqual(["kh* q*a", "KH* Q*A"]);
+});
+
 test("bo-qua hides a group, and removing the rule brings it back after a scan", async () => {
   await add("Hắn kh* q*a mãi.\n");
   await scanStale(c.lib);

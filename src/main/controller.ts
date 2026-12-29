@@ -162,7 +162,7 @@ export class Controller {
     await this.stopWorker();
     await this.stopSweep();
     await this.stopTextScan();
-      await this.stopAssetPrep();
+    await this.stopAssetPrep();
     await this.stopDownloads();
     this.library?.close();
     this.library = null;

@@ -53,7 +53,7 @@ export function fitsMask(masked: string, phrase: string): boolean {
 }
 
 /** Like `fitsMask`, and the letters that are not hidden must be the same. */
-function fitsExact(masked: string, phrase: string): boolean {
+export function fitsExact(masked: string, phrase: string): boolean {
   const a = nfc(masked).trim().split(/\s+/), b = nfc(phrase).trim().split(/\s+/);
   if (a.length !== b.length) return false;
   return a.every((w, i) => {
@@ -119,11 +119,15 @@ function restoreLine(line: string, table: string[]): string {
 
 const restoreMasks = (text: string, table: string[]) => text.split("\n").map((l) => restoreLine(l, table)).join("\n");
 
-function cutRegex(pattern: string): RegExp | null {
-  if (pattern.trim() === "") return null;
-  const first = pattern.trim()[0];
+/** A cut pattern without the closing punctuation the reading adds ("xyz." is "xyz" in the file). */
+export const cutPattern = (pattern: string) => pattern.trim().replace(/[.!?…\s]+$/u, "");
+
+function cutRegex(raw: string): RegExp | null {
+  const pattern = cutPattern(raw);
+  if (pattern === "") return null;
+  const first = pattern[0];
   try {
-    return new RegExp(`[ \\t]*${isWordChar(first) ? `(?<!${WORD_CHAR})` : ""}${patternSource(pattern)}[ \\t]*$`, "gimu");
+    return new RegExp(`[ \\t]*${isWordChar(first) ? `(?<!${WORD_CHAR})` : ""}${patternSource(pattern)}[.!?…]*[ \\t]*$`, "gimu");
   } catch {
     return null; // a bad rule is skipped, never thrown
   }
@@ -193,6 +197,19 @@ function snippetOf(line: string, start: number, end: number): string {
     if (sp > end) b = sp;
   }
   return `${a > 0 ? "…" : ""}${line.slice(a, b)}${b < line.length ? "…" : ""}`;
+}
+
+/** A "rac" phrase comes from the final reading, where lines may have been glued. The longest end of it that a cut can match in `cleaned` (a line end), or the phrase itself. */
+export function cutSuffix(cleaned: string, phrase: string): string {
+  const text = nfc(cleaned);
+  const starts = [0, ...[...phrase.matchAll(/\s+/gu)].map((m) => m.index! + m[0].length)];
+  for (const at of starts) {
+    const cand = phrase.slice(at).trim();
+    if (!RAC.test(cand)) break;
+    const re = cutRegex(cand);
+    if (re && re.test(text)) return cand;
+  }
+  return phrase;
 }
 
 /** input = the final reading. What is left that looks wrong; `ignored` keys are left out. */
