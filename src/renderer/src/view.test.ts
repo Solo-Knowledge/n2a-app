@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
-import { fixRequest, parseSeconds, placesLabel, secondsText } from "./view";
+import { SWITCH_IDS } from "../../core/library/text-rules";
+import { impactQuestion, SWITCH_LABELS, fixRequest, parseSeconds, placesLabel, secondsText } from "./view";
 import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
@@ -609,4 +610,16 @@ describe("pause seconds", () => {
     ["", null], ["99", null], ["0,05", null], ["-1", null], ["1,2,3", null], ["abc", null],
   ])("parseSeconds(%j)", (t, ms) => expect(parseSeconds(t)).toBe(ms));
   test.each([[450, "0,45"], [1200, "1,2"], [1000, "1"]])("secondsText(%i)", (ms, t) => expect(secondsText(ms)).toBe(t));
+});
+
+describe("switch labels", () => {
+  test("impactQuestion", () => {
+    expect(impactQuestion(3)).toBe('Áp dụng cho 3 truyện. Chương nào đổi bản đọc sẽ có audio cũ bị "lệch". Tiếp tục?');
+  });
+  test("every switch has a label and an off note", () => {
+    for (const id of SWITCH_IDS) {
+      expect(SWITCH_LABELS[id].label).not.toBe("");
+      expect(SWITCH_LABELS[id].off).toMatch(/^Tắt:/);
+    }
+  });
 });

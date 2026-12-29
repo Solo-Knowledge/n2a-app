@@ -8,6 +8,7 @@ import { FilterTabs, PageHead, StatusDot } from "./kit";
 import { PauseDialog } from "./PauseDialog";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
+import { TextRulesSettings } from "./TextRulesSettings";
 import { fmtBytes, useUi } from "./ui";
 import { useUpdate } from "./UpdateBanner";
 import { aiGroupNote, updateNote, aiUse, providerStatus, voiceLabel } from "./view";
@@ -18,6 +19,7 @@ const SECTIONS = [
   { id: "set-read", label: "Đọc mặc định" },
   { id: "set-providers", label: "Provider" },
   { id: "set-sources", label: "Nguồn truyện" },
+  { id: "set-text", label: "Chuẩn hoá văn bản" },
   { id: "set-library", label: "Thư viện & bộ nhớ" },
   { id: "set-backup", label: "Sao lưu & chuyển máy" },
   { id: "set-support", label: "Hỗ trợ" },
@@ -290,6 +292,9 @@ export function SettingsScreen({ state, onLibraryChange }: { state: AppState; on
                 />
               </Row>
             ))}
+          </Card>
+          <Card id="set-text" title="Chuẩn hoá văn bản">
+            <TextRulesSettings />
           </Card>
           <Card id="set-library" title="Thư viện & bộ nhớ">
             <Row name="Thư mục thư viện" note={path}>

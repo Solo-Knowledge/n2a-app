@@ -1,6 +1,6 @@
 import type { UpdateStatus } from "../../shared/ipc";
 import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core/text/rules";
-import type { StoryChapter } from "../../core/library/index";
+import type { StoryChapter, SwitchId } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
@@ -646,4 +646,18 @@ export function parseSeconds(text: string): number | null {
 /** Milliseconds as seconds with a decimal comma: 450 -> "0,45", 1000 -> "1". */
 export function secondsText(ms: number): string {
   return String(ms / 1000).replace(".", ",");
+}
+
+/** Labels of the five reading switches; `off` explains what happens when one is turned off. */
+export const SWITCH_LABELS: Record<SwitchId, { label: string; off: string }> = {
+  cat: { label: "Cắt watermark", off: "Tắt: câu quảng cáo của trang nguồn được đọc thành tiếng." },
+  che: { label: "Sửa chữ bị che", off: "Tắt: chữ có dấu * được gửi đọc nguyên văn." },
+  dots: { label: 'Bỏ dòng chỉ có "..."', off: "Tắt: dòng đó thành chỗ ngắt cảnh, nghỉ dài." },
+  colon: { label: 'Nối dòng sau dấu ":"', off: "Tắt: nghỉ lâu hơn trước lời thoại." },
+  lines: { label: "Nối dòng bị ngắt giữa câu", off: "Tắt: mỗi dòng của file là một đoạn." },
+};
+
+/** The question before a shared change that touches the reading of `stories` stories. */
+export function impactQuestion(stories: number): string {
+  return `Áp dụng cho ${stories} truyện. Chương nào đổi bản đọc sẽ có audio cũ bị "lệch". Tiếp tục?`;
 }

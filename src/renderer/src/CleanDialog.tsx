@@ -1,7 +1,8 @@
-import { ChevronRight, Trash2 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { FilterTabs } from "./kit";
+import { RuleBlock } from "./RuleBlock";
 import { Empty, Modal, useCloseGuard, useUi } from "./ui";
 import { cutPattern } from "../../core/text/rules";
 import { type FixScope, fixRequest, placesLabel } from "./view";
@@ -174,8 +175,6 @@ export function CleanDialog({ slug, name, onClose }: { slug: string; name: strin
   );
 }
 
-type RuleList = View["source"]["rules"];
-
 function Rules({ slug, data, busy, run }: { slug: string; data: View; busy: boolean; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
   const { source, story, provider } = data;
   const [seeMasks, setSeeMasks] = useState(false);
@@ -196,15 +195,15 @@ function Rules({ slug, data, busy, run }: { slug: string; data: View; busy: bool
           <button type="button" className="link" onClick={() => setSeeMasks(!seeMasks)}>{seeMasks ? "Ẩn" : "Xem"}</button>
         </label>
         {seeMasks && <p className="muted clean-masks">{data.builtinMasks.join(", ")}</p>}
-        <RuleBlock slug={slug} scope="nguon" rules={source.rules} count={source.stories} busy={busy} run={run} />
+        <Level slug={slug} scope="nguon" rules={source.rules} count={source.stories} busy={busy} run={run} />
       </section>
       <section>
         <h3>Riêng truyện này</h3>
-        <RuleBlock slug={slug} scope="truyen" rules={story.rules} busy={busy} run={run} />
+        <Level slug={slug} scope="truyen" rules={story.rules} busy={busy} run={run} />
       </section>
       <section>
         <h3>Giọng đọc {provider.name} <span className="muted">(áp dụng cho {provider.stories} truyện)</span></h3>
-        <RuleBlock slug={slug} scope="provider" rules={provider.rules} count={provider.stories} busy={busy} run={run} />
+        <Level slug={slug} scope="provider" rules={provider.rules} count={provider.stories} busy={busy} run={run} />
       </section>
       {story.ignored.length > 0 && (
         <section>
@@ -223,65 +222,24 @@ function Rules({ slug, data, busy, run }: { slug: string; data: View; busy: bool
   );
 }
 
-const KIND_LABEL = { cat: "Cắt", che: "Chữ che", thay: "Thay từ" } as const;
-
-function RuleBlock({ slug, scope, rules, count, busy, run }: {
+/** One level of the dialog: saves through `addTextRule`/`removeTextRule` and shows how many stories share it. */
+function Level({ slug, scope, rules, count, busy, run }: {
   slug: string;
   scope: "nguon" | "truyen" | "provider";
-  rules: RuleList;
+  rules: View["source"]["rules"];
   count?: number;
   busy: boolean;
   run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 }) {
-  const kinds = scope === "provider" ? (["thay"] as const) : (["cat", "che", "thay"] as const);
-  const [kind, setKind] = useState<"cat" | "che" | "thay">(kinds[0]);
-  const [pattern, setPattern] = useState("");
-  const [replacement, setReplacement] = useState("");
-  const add = async () => {
-    const ok = await run(() => api.addTextRule(slug, { scope, kind, pattern, replacement: kind === "thay" ? replacement : "" }), "Đã thêm quy tắc.");
-    if (ok) (setPattern(""), setReplacement(""));
-  };
   return (
     <>
-      {rules.length === 0 ? (
-        <p className="muted">Chưa có quy tắc của bạn.</p>
-      ) : (
-        <ul className="clean-rule-list">
-          {rules.map((r) => (
-            <li key={r.id}>
-              <span className="grow">
-                <span className="muted">{KIND_LABEL[r.kind]}</span> “{r.pattern}”{r.kind === "thay" && <> → “{r.replacement}”</>}
-              </span>
-              <button type="button" className="ghost danger" aria-label="Xoá quy tắc" disabled={busy} onClick={() => void run(() => api.removeTextRule(r.id))}>
-                <Trash2 size={14} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="clean-row">
-        {kinds.length > 1 && (
-          <label className="field">
-            <span>Loại</span>
-            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-              {kinds.map((k) => (
-                <option key={k} value={k}>{KIND_LABEL[k]}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="field grow">
-          <span>{kind === "cat" ? "Câu cần cắt" : kind === "che" ? "Chữ đúng" : "Từ cần thay"}</span>
-          <input value={pattern} onChange={(e) => setPattern(e.target.value)} />
-        </label>
-        {kind === "thay" && (
-          <label className="field grow">
-            <span>Thay bằng</span>
-            <input value={replacement} onChange={(e) => setReplacement(e.target.value)} />
-          </label>
-        )}
-        <button type="button" disabled={busy || pattern.trim() === ""} onClick={() => void add()}>Thêm</button>
-      </div>
+      <RuleBlock
+        rules={rules}
+        kinds={scope === "provider" ? (["thay"] as const) : (["cat", "che", "thay"] as const)}
+        busy={busy}
+        onAdd={(r) => run(() => api.addTextRule(slug, { scope, ...r }), "Đã thêm quy tắc.")}
+        onRemove={(r) => run(() => api.removeTextRule(r.id))}
+      />
       {count !== undefined && <p className="muted field-note">Áp dụng cho {count} truyện.</p>}
     </>
   );
