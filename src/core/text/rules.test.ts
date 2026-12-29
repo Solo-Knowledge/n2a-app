@@ -75,3 +75,18 @@ test("finds what is left, skips what was ignored", () => {
   expect(findIssues(lines, { ...R, ignored: ["nh*c nh*i"] })).toHaveLength(2);
   expect(findIssues(lines, R)[0]!.key).toBe("nh*c nh*i");
 });
+
+test("odd patterns never throw and match literally", () => {
+  const cut = (pattern: string) => ({ ...NO_RULES, source: [{ kind: "cat" as const, pattern, replacement: "" }] });
+  for (const p of ["a-b", "a\\b", "a[b", "a|b", "(x", "a]", "{1}"]) {
+    expect(applyRules(`Đoạn giả ${p}`, cut(p))).toBe("Đoạn giả");
+    expect(applyRules(`xx ${p} yy`, { ...NO_RULES, story: [thay(p, "Z")] })).toBe("xx Z yy");
+  }
+  expect(applyRules("a|b", { ...NO_RULES, story: [thay("a", "Z")] })).toBe("Z|b");
+  expect(applyRules("Hắn  đi", { ...NO_RULES, story: [thay("   ", "Z"), thay("", "Z")], source: [{ kind: "cat", pattern: " ", replacement: "" }] })).toBe("Hắn  đi");
+  expect(applyRules("xóa đi", { ...NO_RULES, story: [thay("xóa ", "")] })).toBe(" đi"); // empty replacement; pattern is trimmed
+});
+test("an ambiguous story phrase falls through to the source level", () => {
+  const che = (pattern: string) => ({ kind: "che" as const, pattern, replacement: "" });
+  expect(applyRules("một ch*t", { ...NO_RULES, story: [che("chết"), che("chút")], source: [che("chặt")] })).toBe("một chặt");
+});

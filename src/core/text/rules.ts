@@ -22,7 +22,8 @@ export type TextIssue = { line: number; kind: IssueKind; phrase: string; key: st
 const WORD_CHAR = "[\\p{L}\\p{N}]";
 const TOKEN = /[\p{L}\p{N}*]+/gu;
 const HSPACE = /^[^\S\n]+$/;
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&");
+// Only syntax characters may be escaped under the `u` flag ("\\-" is a SyntaxError outside a class).
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
 const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
 const isEdgeChar = (c: string | undefined) => !!c && /[\p{L}\p{N}*]/u.test(c);
 const cps = (s: string) => Array.from(s);
@@ -31,7 +32,7 @@ const keyOf = (s: string) => nfc(s).toLowerCase();
 
 /** A pattern as a regex source: spaces match any run of spaces, the rest is literal. */
 function patternSource(pattern: string): string {
-  return pattern.trim().split(/\s+/).map(escapeRe).join("[^\\S\\n]+");
+  return nfc(pattern).trim().split(/\s+/).map(escapeRe).join("[^\\S\\n]+");
 }
 
 const VOWELS = /[aeiouy]/;
@@ -121,16 +122,25 @@ const restoreMasks = (text: string, table: string[]) => text.split("\n").map((l)
 function cutRegex(pattern: string): RegExp | null {
   if (pattern.trim() === "") return null;
   const first = pattern.trim()[0];
-  return new RegExp(`[ \\t]*${isWordChar(first) ? `(?<!${WORD_CHAR})` : ""}${patternSource(pattern)}[ \\t]*$`, "gimu");
+  try {
+    return new RegExp(`[ \\t]*${isWordChar(first) ? `(?<!${WORD_CHAR})` : ""}${patternSource(pattern)}[ \\t]*$`, "gimu");
+  } catch {
+    return null; // a bad rule is skipped, never thrown
+  }
 }
 
 function replaceRule(text: string, rule: TextRule): string {
-  const p = rule.pattern.trim();
+  const p = nfc(rule.pattern).trim();
   if (p === "") return text;
   const masked = p.includes("*");
   const head = isEdgeChar(p[0]) ? `(?<!${WORD_CHAR})` : "";
   const tail = isEdgeChar(p.at(-1)) ? `(?!${WORD_CHAR})` : "";
-  const re = new RegExp(`${head}${patternSource(p)}${tail}`, masked ? "giu" : "gu");
+  let re: RegExp;
+  try {
+    re = new RegExp(`${head}${patternSource(p)}${tail}`, masked ? "giu" : "gu");
+  } catch {
+    return text; // a bad rule is skipped, never thrown
+  }
   return text.replace(re, (m) => {
     const r = rule.replacement;
     const f = cps(m)[0]!;
@@ -140,7 +150,7 @@ function replaceRule(text: string, rule: TextRule): string {
   });
 }
 
-/** Replacement rules per level, a lower level's rule dropped when a higher one has the same pattern; longest first. */
+/** Replacement rules per level (provider over story over source for the same pattern), a lower level's rule dropped when a higher one has the same pattern; longest first. */
 function thayLevels(rules: RuleSet): TextRule[][] {
   const pick = (rs: TextRule[]) => rs.filter((r) => r.kind === "thay");
   const [s, st, pr] = [pick(rules.source), pick(rules.story), pick(rules.provider)];
@@ -155,7 +165,7 @@ function thayLevels(rules: RuleSet): TextRule[][] {
 
 /** input = cleanText(raw). Order: cuts, hidden words, then the "thay" rules of the source, the story, the provider. */
 export function applyRules(cleaned: string, rules: RuleSet): string {
-  let text = cleaned;
+  let text = nfc(cleaned);
   if (rules.builtinCuts) text = text.replace(BUILTIN_CUTS, "");
   for (const r of [...rules.source, ...rules.story, ...rules.provider]) {
     if (r.kind !== "cat") continue;
