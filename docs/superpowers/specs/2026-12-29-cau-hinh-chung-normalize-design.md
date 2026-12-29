@@ -94,10 +94,14 @@ Chỉ thư viện đã tự thêm quy tắc rơi vào ba trường hợp này m�
 
 `contentHash` giữ công thức hiện tại. `rules_hash` của một chương:
 
-- Bản tự động với công tắc cách đọc đang dùng **giống** bản tự động với công tắc cách đọc mặc định (cùng quy tắc): tính y như hiện nay, `NULL` khi quy tắc không đổi chữ nào.
-- **Khác:** hash của văn bản sau quy tắc cùng bản đọc tự động.
+So **bản đọc cuối** (đã gộp sửa tay) tính với công tắc cách đọc đang dùng và tính với công tắc mặc định, cùng một bộ quy tắc:
 
-Nhờ vậy tắt "bỏ dòng `...`" chỉ làm lệch chương có dòng đó, và bật lại thì audio cũ khớp trở lại. `rules_hash` là `NULL` vẫn có nghĩa bản đọc đúng bằng bản mặc định, nên đường tắt trong `speechReader` vẫn đúng.
+- **Giống:** tính y như hiện nay, `NULL` khi quy tắc không đổi chữ nào.
+- **Khác:** hash của văn bản sau quy tắc cùng bản đọc cuối.
+
+So bản đã gộp để chương sửa tay không bị lệch khi công tắc chỉ đụng tới đoạn mà bản sửa tay đã thắng. Khi mọi công tắc cách đọc ở mặc định thì không cần tính lần thứ hai.
+
+Nhờ vậy tắt "bỏ dòng `...`" chỉ làm lệch chương có dòng đó, và bật lại thì audio cũ khớp trở lại. Với chương không sửa tay, `rules_hash` là `NULL` vẫn có nghĩa bản đọc đúng bằng bản mặc định, nên đường tắt trong `speechReader` vẫn đúng.
 
 `scan_key` phải gồm cả công tắc hiệu lực. Mọi chương được quét lại nền một lần sau nâng cấp; việc này không làm lệch audio. Không tăng `CHUNKER_VERSION`, vì mặc định cho kết quả như cũ.
 
@@ -148,7 +152,7 @@ Truyện > Làm sạch > Quy tắc
 - "Kế thừa" chỉ hiện quy tắc thật sự có tác dụng với truyện. Quy tắc bị cấp cụ thể hơn thay thế thì không hiện.
 - "Ghi đè" chỉ có ở "thay từ": tạo quy tắc riêng của truyện cho cùng cụm. Xoá quy tắc riêng thì truyện theo lại cấp trên.
 - Tab "Cần xem": ô phạm vi thêm **Mọi truyện**. Phạm vi chọn sẵn giữ như hiện nay.
-- Trước khi đổi công tắc chung, hoặc thêm hay xoá quy tắc ở cấp dùng chung (kể cả từ "Cần xem"), app hỏi xác nhận và ghi số truyện áp dụng. Số này không gồm truyện đã ghi đè hoặc đã tắt.
+- Trước khi đổi công tắc chung, hoặc thêm hay xoá quy tắc ở cấp dùng chung (kể cả từ "Cần xem"), app hỏi xác nhận và ghi số truyện áp dụng. Áp dụng cho cả ba cấp Chung, Nguồn và Giọng đọc. Truyện được tính là truyện thuộc cấp đó (với giọng đọc là truyện đang dùng provider đó, kể cả theo mặc định), trừ truyện đã ghi đè hoặc đã tắt.
 - Danh sách giọng đọc trong Cài đặt gồm cả provider đã xoá mà còn quy tắc, để xoá được.
 - Màn hình so sánh bản đọc phải dùng cùng công tắc và quy tắc với worker, kể cả khi người dùng đang gõ ở cột trái.
 
