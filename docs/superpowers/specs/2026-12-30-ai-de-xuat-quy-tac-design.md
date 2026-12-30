@@ -1,6 +1,6 @@
 # AI đề xuất quy tắc normalize cho từng truyện
 
-> 2026-12-30. Chờ người dùng duyệt.
+> 2026-12-30. Người dùng đã duyệt.
 > Mục 8.3 của [roadmap](../../ROADMAP.md). Nối tiếp [Làm sạch văn bản](2026-12-29-lam-sach-van-ban-design.md) và [Cấu hình chung cho normalize](2026-12-29-cau-hinh-chung-normalize-design.md).
 
 ## Vì sao
