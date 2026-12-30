@@ -135,7 +135,7 @@ export async function reviewCandidates(lib: Library, slug: string, items: Candid
     items: items.map((c, i) => ({ n: i + 1, kind: c.kind, phrase: c.phrase, snippets: c.snippets })),
     known: knownReadings(lib, storyId),
   });
-  const answer = await lib.completeText(prompt, o);
+  const answer = await lib.completeText(prompt, { signal: o.signal, hideDetail: true });
   if (o.signal?.aborted) throw cancelled();
   stillThere(lib, storyId);
   let answers;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeTextProvider } from "../ai/fake";
 import { PermanentProviderError } from "../providers/base";
+import { HttpStatusError } from "../providers/http";
 import { openLibrary } from "./library";
 import { type Ctx, makeLibrary, makeV15Library, textFile } from "./test-helpers";
 import { cleanView, scanChapter, scanStale } from "./text-rules";
@@ -152,7 +153,7 @@ test("two batches, the second call fails: the first batch is saved, only the sec
   const items = await findAll();
   await reviewCandidates(c.lib, slug, items.slice(0, BATCH));
   fail.push(new PermanentProviderError("Lỗi giả."));
-  await expect(reviewCandidates(c.lib, slug, items.slice(BATCH))).rejects.toThrow("Lỗi giả.");
+  await expect(reviewCandidates(c.lib, slug, items.slice(BATCH))).rejects.toThrow("AI báo lỗi khi xử lý lượt này.");
   expect(rows().length).toBe(BATCH);
   expect((await findAll()).map((i) => i.key).sort()).toEqual(items.slice(BATCH).map((i) => i.key).sort());
 });
@@ -295,4 +296,19 @@ test("add: the story already has the same rule: done, not refused", async () => 
   expect(addProposals(c.lib, slug, [{ key, value: "A-thơ" }])).toEqual({ added: 0, failed: null });
   expect(rows()).toEqual([]);
   expect(cleanView(c.lib, slug).story.rules.map((r) => r.replacement)).toEqual(["Át"]);
+});
+
+test("a provider error never carries the phrases into the thrown message", async () => {
+  await add("Arthur đi.");
+  const items = await findAll();
+  fail.push(new PermanentProviderError('HTTP 400: {"error":"bad prompt ... Arthur đi ..."}'));
+  const e = await reviewCandidates(c.lib, slug, items).catch((x: Error) => x);
+  expect(e).toBeInstanceOf(Error);
+  expect((e as Error).message).not.toContain("Arthur");
+  expect((e as Error).message).toContain("AI báo lỗi");
+  fail.push(new HttpStatusError("Arthur", 400));
+  expect(((await reviewCandidates(c.lib, slug, items).catch((x: Error) => x)) as Error).message).toBe("AI báo lỗi khi xử lý lượt này (HTTP 400).");
+  fail.push(new Error("Arthur"));
+  expect(((await reviewCandidates(c.lib, slug, items).catch((x: Error) => x)) as Error).message).not.toContain("Arthur");
+  expect(rows()).toEqual([]);
 });
