@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { isWebp, webpToPng } from "../media/ffmpeg";
 import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
-import type { Source, SourceCtx } from "../sources/types";
+import type { RenderPage, Source, SourceCtx } from "../sources/types";
 import { type Library, normalizeStoredText } from "./library";
 import { checkStory, type CheckSummary, syncStory, type SyncSummary } from "./source-check";
 
@@ -98,6 +98,8 @@ export type RunOptions = {
   enabled: (sourceId: string) => boolean;
   signal: AbortSignal;
   onEvent: (e: DownloadEvent) => void;
+  /** Finishes a page offline for the sources that need it. */
+  render?: RenderPage;
 };
 type Work = ReturnType<Library["sourceWork"]>[number];
 
@@ -120,7 +122,7 @@ function lockedBefore(lib: Library, storyId: number, position: number): number {
  * hand `chua-tai` and writes nothing.
  */
 export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
-  const ctx: SourceCtx = { http: o.http, signal: o.signal, priority: "background" };
+  const ctx: SourceCtx = { http: o.http, signal: o.signal, priority: "background", render: o.render };
   const stopped = new Set<string>(); // sources that refused this run
   const skipped = new Set<string>(); // `${storyId}:${kind}` taken this run
   for (;;) {

@@ -34,3 +34,21 @@ export class SourceNotFound extends Error {
     super(`${sourceName} không có trang này (${detail}).`);
   }
 }
+
+/** The page could not be finished offline (its scripts failed or never produced the content). */
+export class PageRenderFailed extends Error {
+  override name = "PageRenderFailed";
+  readonly code = "PageRenderFailed";
+  constructor(detail: string) {
+    super(`Không giải được nội dung chương (${detail}).`);
+  }
+}
+
+/** One chapter is broken on the site; the other chapters are fine. */
+export class SourceBadChapter extends Error {
+  override name = "SourceBadChapter";
+  readonly code = "SourceBadChapter";
+  constructor(sourceName: string, detail: string) {
+    super(`Chương này trên ${sourceName} bị hỏng (${detail}).`);
+  }
+}

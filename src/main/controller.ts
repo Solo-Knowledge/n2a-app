@@ -31,7 +31,7 @@ import { UiLog } from "./ui-log";
 import { sourceEnabled } from "../core/sources/config";
 import { PoliteClient } from "../core/sources/http";
 import { builtinSources } from "../core/sources/index";
-import type { Source } from "../core/sources/types";
+import type { RenderPage, Source } from "../core/sources/types";
 import type { AppEvent, AppState, DownloadStatus, Envelope } from "../shared/ipc";
 import { makeApi } from "./api";
 import { errorFields, eventLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
@@ -60,6 +60,8 @@ export type ControllerDeps = {
   libraryOptions: () => LibraryOptions;
   launchWorker: (libraryPath: string, onEvent: (e: QueueEvent) => void, onFail: (message: string, stack?: string) => void) => WorkerHandle;
   emit: (e: AppEvent) => void;
+  /** Finishes a page offline for the sources that need it (Discover and the downloads). */
+  render?: RenderPage;
   dialogs: Dialogs;
   /**
    * Builds providers for the Settings screen (test connection, voice list, sample, test image). `draft` = the form as
@@ -359,7 +361,7 @@ export class Controller {
     };
     const done = (async () => {
       try {
-        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent });
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), render: this.deps.render, enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent });
       } catch (e) {
         if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }

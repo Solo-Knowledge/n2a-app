@@ -1,9 +1,9 @@
 // runDownloads (spec phase 6a, 4.4): table of contents, text, locked streak, errors, abort.
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
-import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
+import { SourceBadChapter, SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
-import type { ChapterResult, Source } from "../sources/types";
+import type { ChapterResult, RenderPage, Source } from "../sources/types";
 import { acceptChapterText, type DownloadEvent, LOCKED_STREAK, runDownloads } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { type Ctx, makeLibrary } from "./test-helpers";
@@ -18,9 +18,9 @@ async function save(ctx: Ctx, src: Source, name: string): Promise<number> {
   const added = await ctx.lib.addStory({ name, sourceUrl: `https://example.test/${name}`, source: src.id });
   return ctx.lib.storyRow(added.slug).id as number;
 }
-const run = (ctx: Ctx, srcs: Source[], o: { enabled?: (id: string) => boolean; signal?: AbortSignal } = {}) => {
+const run = (ctx: Ctx, srcs: Source[], o: { enabled?: (id: string) => boolean; signal?: AbortSignal; render?: RenderPage } = {}) => {
   const events: DownloadEvent[] = [];
-  const p = runDownloads(ctx.lib, { sources: srcs, http: {} as PoliteClient, enabled: o.enabled ?? (() => true), signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e) });
+  const p = runDownloads(ctx.lib, { sources: srcs, http: {} as PoliteClient, enabled: o.enabled ?? (() => true), signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), render: o.render });
   return { p, events };
 };
 const states = (ctx: Ctx, id: number) => ctx.lib.db.all("SELECT fetch_state AS f, fetched_at AS t, fetch_error AS e FROM chapters WHERE story_id = ? ORDER BY position", id);
@@ -36,6 +36,31 @@ describe("acceptChapterText", () => {
 });
 
 describe("runDownloads", () => {
+  test("runDownloads hands render to the source", async () => {
+    c = await makeLibrary({ now: () => 1000 });
+    const src = fakeSource();
+    await save(c, src, "a");
+    const render: RenderPage = async () => "";
+    await run(c, [src], { render }).p;
+    expect(src.calls.ctxs.length).toBeGreaterThan(0);
+    expect(src.calls.ctxs.every((x) => x.render === render)).toBe(true);
+  });
+
+  test("a SourceBadChapter marks only that chapter loi-tai and the next one is downloaded", async () => {
+    c = await makeLibrary({ now: () => 1000 });
+    const src = fakeSource();
+    src.entries = [1, 2, 3].map((i) => ({ url: chUrl(i), title: `Hồi ${i}`, index: i }));
+    src.chapterFn = async (n) => {
+      if (n === 2) throw new SourceBadChapter("nguồn", "vỡ chữ");
+      return { kind: "ok", text: LONG };
+    };
+    const id = await save(c, src, "a");
+    await run(c, [src]).p;
+    const st = states(c, id);
+    expect(st.map((r) => r.f)).toEqual([null, "loi-tai", null]);
+    expect(st[1]!.e).toContain("vỡ chữ");
+  });
+
   test("downloads toc then text, marks 5 locked in a row then infers the rest", async () => {
     c = await makeLibrary({ now: () => 1000 });
     c.lib.setSettings({ autoJob: true });

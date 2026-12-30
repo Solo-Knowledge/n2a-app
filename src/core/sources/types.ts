@@ -6,7 +6,18 @@ export type StoryInfo = StoryCard & { description?: string; genres: string[]; ch
 export type TocEntry = { url: string; title: string; index: number };
 export type ChapterResult = { kind: "ok"; text: string; title?: string } | { kind: "locked" };
 export type Priority = "interactive" | "background";
-export type SourceCtx = { http: PoliteClient; signal?: AbortSignal; priority: Priority };
+/** A page to finish offline: `html` and `scripts` are everything it may load. */
+export type RenderRequest = {
+  url: string;
+  html: string;
+  scripts: { url: string; body: string }[];
+  /** The element to return; done when it exists and no longer has `pendingAttr`. */
+  selector: string;
+  pendingAttr: string;
+};
+/** Runs the page's own scripts in an isolated window without network; gives the element's innerHTML. Throws PageRenderFailed. */
+export type RenderPage = (r: RenderRequest, signal?: AbortSignal) => Promise<string>;
+export type SourceCtx = { http: PoliteClient; signal?: AbortSignal; priority: Priority; render?: RenderPage };
 
 export interface Source {
   id: string;

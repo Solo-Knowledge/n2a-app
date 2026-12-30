@@ -231,7 +231,7 @@ export function makeApi(c: Controller) {
     if (u.length > 2048 || !s.owns(u)) throw new InputError(`Địa chỉ không thuộc ${s.name}.`);
     return u;
   };
-  const ctxOf = (): SourceCtx => ({ http: c.http(), signal: c.ioSignal, priority: "interactive" });
+  const ctxOf = (): SourceCtx => ({ http: c.http(), signal: c.ioSignal, priority: "interactive", render: c.deps.render });
   const rememberCovers = (cards: StoryCard[]) => {
     for (const k of cards) {
       if (!k.cover) continue;

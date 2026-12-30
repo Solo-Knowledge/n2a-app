@@ -1377,6 +1377,23 @@ describe("discover", () => {
     expect(fetched.filter((u) => u.endsWith("a.png"))).toEqual(["https://cdn.test/a.png"]); // the second call came from the cache
   });
 
+  test("a source called from Discover and one called by the downloads both get deps.render", async () => {
+    const render = async () => "";
+    ctl.deps.render = render;
+    const seen: unknown[] = [];
+    const sug = src.suggestions;
+    src.suggestions = async (ctx) => (seen.push(ctx.render), sug(ctx));
+    const chapter = src.chapter;
+    src.chapter = async (u, ctx) => (seen.push(ctx.render), chapter(u, ctx));
+    await call("chooseLibrary", join(dir, "lib"));
+    await call("setAutoJob", true);
+    await call("discoverSuggestions", "fake");
+    await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => downloads().some((e) => e.type === "story-done"));
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen.every((r) => r === render)).toBe(true);
+  });
+
   test("discoverSave creates the story, starts downloads and emits downloads events; the story ends with text", async () => {
     await call("chooseLibrary", join(dir, "lib"));
     await call("setAutoJob", true);
