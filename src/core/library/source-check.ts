@@ -1,14 +1,11 @@
 // Checking a story saved from a source against it (spec phase 6b): the table of contents, new chapters, the lock wall.
 import { SourceNotFound, SourceTransient } from "../sources/errors";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
-import { acceptChapterText, drainPending, isStop, LOCKED_STREAK, type RunOptions, storyExists, TRANSIENT_STREAK } from "./downloads";
+import { acceptChapterText, drainPending, type FetchOptions, isStop, LOCKED_STREAK, storyExists, type SyncSummary, TRANSIENT_STREAK } from "./chapter-fetch";
 import { InputError } from "./errors";
 import type { Library } from "./library";
 import { AUTO_AUDIO_CAP, type SyncDecision } from "./source-sync";
 import { normalizeStoredText } from "./stored-text";
-
-export type CheckSummary = { added: number; addedLocked: number; unlocked: number; retitled: number; gone: number; back: number; reordered: boolean; queued: number; skippedAudio: number };
-export type SyncSummary = { total: number; updated: number; outdatedAudio: number; conflicts: number; same: number; locked: number; failed: number };
 
 /**
  * One check: read the toc, apply it, download the new chapters, then open the locked chapters from the first one on to
@@ -21,7 +18,7 @@ export async function checkStory(
   source: Source,
   story: { storyId: number; slug: string; sourceUrl: string },
   ctx: SourceCtx,
-  o: Pick<RunOptions, "signal" | "onEvent">,
+  o: FetchOptions,
 ): Promise<void> {
   const { storyId, slug } = story;
   const gone = () => o.signal.aborted || !storyExists(lib, storyId);
@@ -146,7 +143,7 @@ export async function syncStory(
   source: Source,
   story: { storyId: number; slug: string },
   ctx: SourceCtx,
-  o: Pick<RunOptions, "signal" | "onEvent">,
+  o: FetchOptions,
 ): Promise<void> {
   const { storyId, slug } = story;
   const gone = () => o.signal.aborted || !storyExists(lib, storyId);

@@ -25,7 +25,7 @@ const FILTERS: { id: StoryViewState["filter"]; label: string }[] = [
 const SIZES = [50, 100, 200];
 const vn = (n: number) => n.toLocaleString("vi-VN");
 
-type CheckSummary = Extract<import("../../core/library/downloads").DownloadEvent, { type: "check-done" }>["summary"];
+type CheckSummary = Extract<import("../../core/library/chapter-fetch").DownloadEvent, { type: "check-done" }>["summary"];
 
 /** "Khoảng chương…" in the "Đồng bộ nội dung" menu. */
 function SyncRangeForm({ total, onSync }: { total: number; onSync: (from: number, to: number) => void }) {

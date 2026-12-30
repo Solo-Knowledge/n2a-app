@@ -6,8 +6,9 @@ export { DEFAULT_PAGE_SIZE, PAGE_SIZES, type ChapterFilter, type PageSize } from
 export { chapterFileName, deriveTitle, safeTitle, slugify } from "./naming";
 export { BASE_VERSION, SCHEMA_VERSION } from "./store";
 export { processStartId, runQueue, type QueueEvent, type RunOptions, type RunSummary } from "./worker";
-export { acceptChapterText, LOCKED_STREAK, MIN_CHAPTER_CHARS, runDownloads, saveFromSource, type DownloadEvent } from "./downloads";
-export { checkStory, type CheckSummary, type SyncSummary } from "./source-check";
+export { acceptChapterText, type CheckSummary, type DownloadEvent, LOCKED_STREAK, MIN_CHAPTER_CHARS, type SyncSummary } from "./chapter-fetch";
+export { runDownloads, saveFromSource } from "./downloads";
+export { checkStory } from "./source-check";
 export { applySettingsImport, exportSettings, planSettingsImport, type DefaultsChange, type ImportChoices, type ImportReport, type SettingsPlan } from "./settings-transfer";
 export { type JobFilter, type JobItemFilter } from "./job-page";
 export { addAssets, listAssets, removeAsset, renameAsset, resetInterruptedAssets, retryAsset, runAssetPrep, type Asset, type AssetEvent, type AssetKind, type AssetState } from "./assets";

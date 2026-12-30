@@ -351,6 +351,7 @@ Spec: [giai đoạn 6b](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-
 | Đường dẫn | Vai trò |
 |---|---|
 | `core/library/source-sync.ts` | Quy tắc thuần: `tocTrustProblem` (mục lục có đáng tin không), `planTocApply` (thêm, đổi tiêu đề, "không còn ở nguồn", "có lại", thứ tự), `syncDecision` (bảng đồng bộ nội dung), hằng `CHECK_INTERVAL_MS` (12 giờ), `DUE_SCAN_MS` (10 phút), `AUTO_AUDIO_CAP` (50) |
+| `core/library/chapter-fetch.ts` | Tải từng chương còn `chua-tai` của một truyện (`drainPending`), đếm chuỗi chương khoá và chuỗi mất kết nối, điều kiện nhận văn bản (`acceptChapterText`), kiểu sự kiện tải; `downloads.ts` và `source-check.ts` cùng dùng, không import ngược lại |
 | `core/library/source-check.ts` | `checkStory`: đọc mục lục, áp dụng một giao dịch (`Library.applyToc`), tải chương mới, thử mở lại các chương khoá ("tường khoá"), phát `check-done` kèm tóm tắt |
 | `core/library/downloads.ts` | `runDownloads` có ba loại việc suy ra từ DB (không có bảng hàng chờ): tải (`toc_done = 0` hoặc còn `chua-tai`), kiểm (`check_wanted`), đồng bộ nội dung (`sync_wanted`); mỗi lúc một truyện mỗi nguồn |
 
