@@ -6,8 +6,9 @@ import { isWebp, webpToPng } from "../media/ffmpeg";
 import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx } from "../sources/types";
-import { type Library, normalizeStoredText } from "./library";
+import type { Library } from "./library";
 import { checkStory, type CheckSummary, syncStory, type SyncSummary } from "./source-check";
+import { normalizeStoredText } from "./stored-text";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
 async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[]): Promise<string> {

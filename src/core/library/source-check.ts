@@ -3,8 +3,9 @@ import { SourceNotFound, SourceTransient } from "../sources/errors";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
 import { acceptChapterText, drainPending, isStop, LOCKED_STREAK, type RunOptions, storyExists, TRANSIENT_STREAK } from "./downloads";
 import { InputError } from "./errors";
-import { normalizeStoredText, type Library } from "./library";
+import type { Library } from "./library";
 import { AUTO_AUDIO_CAP, type SyncDecision } from "./source-sync";
+import { normalizeStoredText } from "./stored-text";
 
 export type CheckSummary = { added: number; addedLocked: number; unlocked: number; retitled: number; gone: number; back: number; reordered: boolean; queued: number; skippedAudio: number };
 export type SyncSummary = { total: number; updated: number; outdatedAudio: number; conflicts: number; same: number; locked: number; failed: number };

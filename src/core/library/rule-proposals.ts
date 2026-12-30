@@ -10,8 +10,9 @@ import { type Candidate, CandidateCollector } from "../text/candidates";
 import { cleanText } from "../text/paragraphs";
 import { applyRules, fitsExact, type RuleSet, type TextRule } from "../text/rules";
 import { InputError, ProcessingError } from "./errors";
-import { type Library, normalizeStoredText } from "./library";
+import type { Library } from "./library";
 import type { Row } from "./store";
+import { normalizeStoredText } from "./stored-text";
 import { checkRule, effectiveRules, insertRule, MAX_RULE_CHARS } from "./text-rules";
 
 export const RUN_MAX = 300, BATCH = 60;

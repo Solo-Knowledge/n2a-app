@@ -34,6 +34,7 @@ import { type AssetKind, assetDir, resetInterruptedAssets, sweepAssetParts } fro
 import type { VideoMix } from "./video";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
 import { Db, openDb, type Row } from "./store";
+import { normalizeStoredText } from "./stored-text";
 import { renderThumbnail } from "./thumbnail";
 
 export const DEFAULT_VOICE = "vi-VN-HoaiMyNeural";
@@ -111,11 +112,6 @@ export const contentHash = (ch: Row): string =>
     : ch.speech_hash == null
       ? (ch.text_hash as string)
       : sha256(`${ch.text_hash}\0${ch.speech_hash}`);
-
-/** Drops a BOM and turns `\r\n` into `\n`; nothing else is touched (spec 3.5). */
-export function normalizeStoredText(text: string): string {
-  return (text.startsWith("﻿") ? text.slice(1) : text).replace(/\r\n/g, "\n");
-}
 
 /** NFC, trimmed; blank = null (no description). */
 export function normalizeDescription(d: string): string | null {
