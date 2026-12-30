@@ -1,5 +1,6 @@
 // Fake text and image providers: tests, and the app/e2e under N2A_PROVIDER=fake. No network, no key.
 import { crc32, deflateSync } from "node:zlib";
+import { PROPOSAL_MARK } from "./proposals";
 import type { ImageProvider, TextProvider } from "./types";
 
 export const FAKE_DESCRIPTION = "Mô tả giả của truyện.";
@@ -20,8 +21,28 @@ export class FakeTextProvider implements TextProvider {
     this.prompts.push(prompt);
     const err = this.o.fail?.shift();
     if (err) throw err;
-    return this.o.reply ? this.o.reply(prompt) : FAKE_DESCRIPTION;
+    if (this.o.reply) return this.o.reply(prompt);
+    return prompt.startsWith(PROPOSAL_MARK) ? fakeProposals(prompt) : FAKE_DESCRIPTION;
   }
+}
+
+/** Deterministic answer to a proposal prompt, by the kind of each phrase (item lines are JSON starting with `{"n":`). */
+function fakeProposals(prompt: string): string {
+  const items: unknown[] = [];
+  for (const line of prompt.split("\n")) {
+    if (!line.startsWith('{"n":')) continue;
+    let it: { n: number; loai: string };
+    try {
+      it = JSON.parse(line) as { n: number; loai: string };
+    } catch {
+      continue;
+    }
+    if (it.loai === "la") items.push({ n: it.n, y: "doc", v: "đọc giả", chac: true });
+    else if (it.loai === "viet-tat") items.push({ n: it.n, y: "doc", v: "tắt giả", chac: false });
+    else if (it.loai === "lap") items.push({ n: it.n, y: "cat", v: "", chac: true });
+    else items.push({ n: it.n, y: "giu", v: "", chac: false });
+  }
+  return JSON.stringify({ items });
 }
 
 export type FakeImageOptions = {

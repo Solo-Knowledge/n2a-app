@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { BUILTIN_MASKS } from "./builtin-rules";
-import { applyRules, cutSuffix, findIssues, fitsMask, NO_RULES, type RuleSet } from "./rules";
+import { applyRules, cutSuffix, findIssues, fitsMask, NO_RULES, openText, type RuleSet } from "./rules";
 
 const R: RuleSet = { ...NO_RULES, builtinCuts: true, builtinMasks: true };
 
@@ -122,4 +122,12 @@ test("masks: story, then source, then the shared ones with the built-in table", 
 test("cuts add up from every level", () => {
   const cut = (pattern: string) => ({ kind: "cat" as const, pattern, replacement: "" });
   expect(applyRules("Hết. Tin một\nXong. Tin hai", { ...NO_RULES, global: [cut("Tin một")], story: [cut("Tin hai")] })).toBe("Hết.\nXong.");
+});
+test("openText: after cuts and masks, before the thay rules; free marks what a thay rule takes", () => {
+  const r: RuleSet = { ...R, story: [thay("Mạc", "ngắn"), thay("x", "Mạc")] };
+  const cleaned = "Tiếng th* d*c, Mạc nghe x.\nTruyện Tiên Hiệp – Truyện FULL";
+  const { text, free } = openText(cleaned, r);
+  expect(text).toBe("Tiếng thở dốc, Mạc nghe x.\n");
+  expect(free).toBe("Tiếng thở dốc,  nghe .\n");
+  expect(applyRules(cleaned, r)).toBe("Tiếng thở dốc, ngắn nghe Mạc.\n");
 });

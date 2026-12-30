@@ -16,7 +16,8 @@ import {
   withSafeRetry,
 } from "../ai/index";
 import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "../media/ffmpeg";
-import { ProviderError, ProviderNotConfigured, UnknownProviderError, type TTSProvider } from "../providers/base";
+import { ProviderError, ProviderNotConfigured, TransientProviderError, UnknownProviderError, type TTSProvider } from "../providers/base";
+import { HttpStatusError } from "../providers/http";
 import type { TocEntry } from "../sources/types";
 import { AUTO_AUDIO_CAP, CHECK_INTERVAL_MS, type KnownChapter, planTocApply, type SyncDecision, syncDecision, tocTrustProblem } from "./source-sync";
 import { cacheIdentity } from "../pipeline";
@@ -852,7 +853,7 @@ export class Library {
    * Runs one AI call: a cancelled call is "Đã huỷ.", a provider failure a ProcessingError with its message.
    * AiNotConfigured (an InputError) passes through.
    */
-  private async aiCall<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private async aiCall<T>(fn: () => Promise<T>, signal?: AbortSignal, o: { keepCause?: boolean } = {}): Promise<T> {
     const cancelled = () => new ProcessingError("Đã huỷ.");
     if (signal?.aborted) throw cancelled();
     try {
@@ -862,8 +863,27 @@ export class Library {
     } catch (e) {
       if (signal?.aborted) throw cancelled();
       if (e instanceof AiNotConfigured) throw e;
-      if (e instanceof ProviderError) throw new ProcessingError(e.message);
+      if (e instanceof ProviderError) throw new ProcessingError(e.message, o.keepCause ? { cause: e } : undefined);
       throw e;
+    }
+  }
+
+  /**
+   * One call to the text provider in use, retried only when that is safe (`withSafeRetry`); errors as in `aiCall`.
+   * `hideDetail`: any failure other than a cancel or an InputError (AiNotConfigured) becomes a fixed message (with the
+   * HTTP status when there is one), because a provider's message may echo the prompt back.
+   */
+  async completeText(prompt: string, o: { signal?: AbortSignal; hideDetail?: boolean } = {}): Promise<string> {
+    try {
+      return await this.aiCall(async () => {
+        const provider = (this.opts.textProvider ?? (() => getTextProvider()))();
+        return withSafeRetry(() => provider.complete(prompt, { signal: o.signal }), { signal: o.signal, backoffMs: this.opts.aiBackoffMs });
+      }, o.signal, { keepCause: o.hideDetail });
+    } catch (e) {
+      if (!o.hideDetail || o.signal?.aborted || e instanceof InputError) throw e;
+      const cause = e instanceof ProcessingError && e.cause !== undefined ? e.cause : e;
+      const status = cause instanceof HttpStatusError ? ` (HTTP ${cause.status})` : "";
+      throw new ProcessingError(cause instanceof TransientProviderError ? `AI tạm thời không trả lời được lượt này${status}. Hãy thử lại sau.` : `AI báo lỗi khi xử lý lượt này${status}.`);
     }
   }
 
@@ -883,10 +903,7 @@ export class Library {
     }
     const { source, chaptersUsed, truncated } = summarySource(chapters);
     const prompt = summaryPrompt(s.name as string, source);
-    const description = await this.aiCall(async () => {
-      const provider = (this.opts.textProvider ?? (() => getTextProvider()))();
-      return withSafeRetry(() => provider.complete(prompt, { signal: o.signal }), { signal: o.signal, backoffMs: this.opts.aiBackoffMs });
-    }, o.signal);
+    const description = await this.completeText(prompt, o);
     const text = description.normalize("NFC").trim();
     if (text === "") throw new ProcessingError("AI không trả về mô tả.");
     return { description: text, chaptersUsed, truncated };

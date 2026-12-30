@@ -238,12 +238,37 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (story_id, kind, pattern)
   );
   `,
+  // Step 7 (15 -> 16): the phrases an AI looked at for a story, with its answer (spec 2026-12-30-ai-de-xuat-quy-tac).
+  // action giu/doc/sua/cat; status cho (waiting for the user) / giu (nothing to do) / bo (dismissed). No rule, reading
+  // or audio state changes.
+  `
+  CREATE TABLE text_proposals (
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    phrase TEXT NOT NULL,
+    action TEXT NOT NULL,
+    value TEXT NOT NULL,
+    sure INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    chapters INTEGER NOT NULL,
+    snippets TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (story_id, key)
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;
 
 export class Db {
+  private open = true;
   constructor(private readonly db: DatabaseSync) {}
+
+  /** False once `close` ran. */
+  get isOpen(): boolean {
+    return this.open;
+  }
 
   get(sql: string, ...params: Param[]): Row | undefined {
     return this.db.prepare(sql).get(...params) as Row | undefined;
@@ -281,7 +306,10 @@ export class Db {
     }
   }
 
+  /** Closing twice is a no-op. */
   close(): void {
+    if (!this.open) return;
+    this.open = false;
     this.db.close();
   }
 }

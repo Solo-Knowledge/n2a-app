@@ -647,12 +647,12 @@ const READS = new Set([
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
   "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",
   "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
-  "cleanView", "textConfig", "textImpact", "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
+  "cleanView", "textConfig", "textImpact", "textProposals", "prepareProposals", "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
 
 /** The reads that a user asks for by hand: logged like the writes. The others are screens loading or polling. */
 const LOGGED_READS = new Set([
   "openStoryFolder", "openVideoFolder", "openLogFolder", "testProvider", "previewVoice", "generateTestImage", "askTestText",
-  "summarizeStory", "generateCovers", "cancelAi", "exportSettings", "previewImportSettings", "previewMix", "discoverSearch",
+  "summarizeStory", "generateCovers", "cancelAi", "prepareProposals", "exportSettings", "previewImportSettings", "previewMix", "discoverSearch",
   "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
 ]);

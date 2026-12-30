@@ -550,7 +550,7 @@ try {
     await buttonsInside("Hộp provider văn bản");
     await dlg.getByRole("button", { name: "Lưu", exact: true }).click();
     await dlg.waitFor({ state: "detached" });
-    await page.locator(".provider-row", { hasText: "Gateway chat" }).locator(".ai-use", { hasText: "Dùng để tóm tắt" }).waitFor();
+    await page.locator(".provider-row", { hasText: "Gateway chat" }).locator(".ai-use", { hasText: "Dùng cho văn bản" }).waitFor();
 
     // ảnh bìa và tóm tắt vẫn chạy sau khi đã có provider custom
     await openStory();

@@ -120,3 +120,15 @@ export async function makeV14Library(root: string, seed?: (db: Db) => void, o: {
     db.close();
   }
 }
+
+/** A library folder as the shared-rules release left it: schema 15 (steps 1 to 7 of the migrations), closed. */
+export async function makeV15Library(root: string, seed?: (db: Db) => void, o: { wal?: boolean } = {}): Promise<void> {
+  await mkdir(root, { recursive: true });
+  const db = createDbAtStep(join(root, "library.db"), 7, o.wal ?? false);
+  try {
+    seed?.(db);
+    if (o.wal) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+}

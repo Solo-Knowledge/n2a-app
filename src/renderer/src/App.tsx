@@ -81,7 +81,7 @@ function Shell() {
               setView={(v) => (views.current.set(screen.slug, v), redraw((n) => n + 1))}
               back={() => setScreen({ name: "library" })}
               openJob={openJob}
-              openTextSettings={() => setScreen({ name: "settings", section: "set-text" })}
+              openTextSettings={(section = "set-text") => setScreen({ name: "settings", section })}
             />
           )}
           {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}

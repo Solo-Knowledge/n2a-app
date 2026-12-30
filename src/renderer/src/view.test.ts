@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
 import { SWITCH_IDS } from "../../core/library/text-rules";
-import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText } from "./view";
+import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText, sendQuestion, proposalPlaces, providerIssueNote, mergeDrafts, addedNote } from "./view";
+import type { Proposal } from "../../core/library/index";
 import { updateBanner, updateNote, assetHint,
   skippedText,
   chapterRuns,
@@ -182,7 +183,7 @@ test("defaultVoiceBlock: a key typed or edited since the last good test is never
 
 test("aiUse: the star label and button of each AI provider group", () => {
   expect(aiUse("image")).toEqual({ slot: "coverImage", label: "Dùng cho ảnh bìa" });
-  expect(aiUse("text")).toEqual({ slot: "summaryText", label: "Dùng để tóm tắt" });
+  expect(aiUse("text")).toEqual({ slot: "summaryText", label: "Dùng cho văn bản" });
   expect(aiUse("tts")).toBeNull();
 });
 
@@ -192,7 +193,7 @@ test("aiGroupNote: only when two or more providers of the group and none is used
   expect(aiGroupNote([p("coverImage")], "image")).toBeNull();
   expect(aiGroupNote([p(null), p(null)], "image")).toBe("Chưa chọn provider dùng cho ảnh bìa: tạo ảnh bìa sẽ báo lỗi cho tới khi chọn.");
   expect(aiGroupNote([p(null), p("coverImage")], "image")).toBeNull();
-  expect(aiGroupNote([{ kind: "text", usedFor: null }, { kind: "text", usedFor: null }], "text")).toBe("Chưa chọn provider dùng để tóm tắt: nút Tóm tắt sẽ báo lỗi cho tới khi chọn.");
+  expect(aiGroupNote([{ kind: "text", usedFor: null }, { kind: "text", usedFor: null }], "text")).toBe("Chưa chọn provider dùng cho văn bản: tóm tắt truyện và AI đề xuất quy tắc sẽ báo lỗi cho tới khi chọn.");
 });
 
 test("importActionLabel and importDefaultChecked: add and update are on by default, same is off", () => {
@@ -660,4 +661,40 @@ test("menuMode: all eight combinations", () => {
       expect(menuMode({ narrow: false, userHidden, popped })).toBe(userHidden ? "hidden" : "docked");
       expect(menuMode({ narrow: true, userHidden, popped })).toBe(popped ? "over" : "hidden");
     }
+});
+
+describe("AI rule proposals", () => {
+  const item = (key: string, over: Partial<Proposal> = {}): Proposal => ({
+    key, phrase: key, action: "doc", value: `${key}-v`, preselect: true, sure: true, count: 1, chapters: 1, snippets: [], ...over,
+  });
+  test("sendQuestion", () => {
+    expect(sendQuestion({ phrases: 214, calls: 4, provider: "Gateway chat" })).toBe("Gửi 214 cụm kèm câu trích tới Gateway chat trong 4 lượt gọi?");
+    expect(sendQuestion({ phrases: 1, calls: 1, provider: "Giả" })).toBe("Gửi 1 cụm kèm câu trích tới Giả trong 1 lượt gọi?");
+  });
+  test("proposalPlaces", () => {
+    expect(proposalPlaces({ count: 214, chapters: 87 })).toBe("214 chỗ, 87 chương");
+    expect(proposalPlaces({ count: 1, chapters: 1 })).toBe("1 chỗ, 1 chương");
+  });
+  test("mergeDrafts: new items take their default", () => {
+    expect(mergeDrafts({}, [item("a"), item("b", { preselect: false })])).toEqual({ a: { value: "a-v", on: true }, b: { value: "b-v", on: false } });
+  });
+  test("mergeDrafts: typed text and an unticked box survive a reload, gone items leave", () => {
+    const old = { a: { value: "typed", on: true }, b: { value: "b-v", on: false }, gone: { value: "x", on: true } };
+    const merged = mergeDrafts(old, [item("a"), item("b"), item("c", { preselect: false })]);
+    expect(merged).toEqual({ a: { value: "typed", on: true }, b: { value: "b-v", on: false }, c: { value: "c-v", on: false } });
+  });
+  test("addedNote: items whose rule the story already had are not called new rules", () => {
+    expect(addedNote(3, 3)).toBe("Đã thêm 3 quy tắc.");
+    expect(addedNote(3, 1)).toBe("Đã thêm 1 quy tắc. 2 mục đã có sẵn quy tắc.");
+    expect(addedNote(2, 0)).toBe("Truyện đã có sẵn quy tắc cho 2 mục này.");
+  });
+  test("mergeDrafts: unchanged input gives the same object", () => {
+    const old = mergeDrafts({}, [item("a")]);
+    expect(mergeDrafts(old, [item("a")])).toBe(old);
+  });
+});
+
+test("providerIssueNote: no text provider and several with none chosen are told apart", () => {
+  expect(providerIssueNote("none")).toBe("Chưa có provider văn bản.");
+  expect(providerIssueNote("many")).toBe('Có nhiều provider văn bản. Vào Cài đặt và bấm "Dùng cho văn bản" ở một provider.');
 });

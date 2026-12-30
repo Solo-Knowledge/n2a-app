@@ -16,3 +16,4 @@ export {
   addSharedRule, addTextRule, cleanView, effectiveRules, FILE_SOURCE, fixIssueHere, globalSwitches, inheritedRules, type InheritedRule, isScanned, removeTextRule, type RuleRow, type IssueGroup, type RuleScope,
   scanChapter, scanStale, setGlobalSwitch, setRuleOff, setStorySwitch, storySwitches, SWITCH_IDS, textConfigView, textImpact, type SharedScope, type SwitchId, type Switches, type TextConfigView,
 } from "./text-rules";
+export { addProposals, BATCH, dismissProposals, findCandidates, type Proposal, proposalsView, resetProposals, reviewCandidates, RUN_MAX } from "./rule-proposals";

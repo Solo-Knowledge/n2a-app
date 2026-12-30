@@ -83,7 +83,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
   setView: (v: StoryViewState) => void;
   back: () => void;
   openJob: (id: number) => void;
-  openTextSettings: () => void;
+  openTextSettings: (section?: string) => void;
 }) {
   const { notify, confirm } = useUi();
   const { filter, page, size } = view;

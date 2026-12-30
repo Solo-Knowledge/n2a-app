@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { addAssets, addSharedRule, addTextRule, setGlobalSwitch, setRuleOff, textConfigView, textImpact, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addProposals, BATCH, dismissProposals, findCandidates, proposalsView, resetProposals, reviewCandidates, addAssets, addSharedRule, addTextRule, setGlobalSwitch, setRuleOff, textConfigView, textImpact, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -33,6 +33,7 @@ import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } 
 import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
 import { takeFromSource } from "../core/library/source-check";
 import type { Source, SourceCtx, StoryCard } from "../core/sources/types";
+import type { Candidate } from "../core/text/candidates";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
@@ -182,6 +183,31 @@ export function makeApi(c: Controller) {
     } finally {
       if (aborts.get(id) === ac) aborts.delete(id);
     }
+  };
+
+  // ---- AI rule proposals (spec 2026-12-30-ai-de-xuat-quy-tac) ----
+  // The phrases found by prepareProposals wait here, per library object and story, for the calls of proposeNext.
+  // Another library (even at the same path, or with the same slug) has nothing prepared.
+  const prepared = new WeakMap<Library, Map<string, Candidate[]>>();
+  /** The label of the text provider the proposals would use; when null, `providerIssue` says why: none configured, or several and none chosen. */
+  const textProviderInUse = (): { provider: string; providerIssue: null } | { provider: null; providerIssue: "none" | "many" } => {
+    if (c.env.N2A_PROVIDER === "fake") return { provider: "Giả", providerIssue: null };
+    const { id, reason } = pickAiProvider("summaryText", c.env);
+    if (id === null) return { provider: null, providerIssue: reason };
+    const label = readCustomProvider(id, c.env)?.label;
+    return label === undefined ? { provider: null, providerIssue: "none" } : { provider: label, providerIssue: null };
+  };
+  const proposalItems = (v: unknown): { key: string; value: string }[] => {
+    if (!Array.isArray(v)) throw new InputError("Danh sách đề xuất không hợp lệ.");
+    return v.map((x) => {
+      if (typeof x !== "object" || x === null || Array.isArray(x)) throw new InputError("Đề xuất không hợp lệ.");
+      const o = x as Record<string, unknown>;
+      return { key: str(o.key, "Đề xuất"), value: str(o.value ?? "", "Chữ thay thế") };
+    });
+  };
+  const strs = (v: unknown, what: string): string[] => {
+    if (!Array.isArray(v)) throw new InputError(`${what} không hợp lệ.`);
+    return v.map((x) => str(x, what));
   };
 
   // ---- Discover (phase 6a) ----
@@ -409,7 +435,7 @@ export function makeApi(c: Controller) {
         }
         return { images, warning: warnings[0] ?? null };
       }),
-    /** Aborts a running summarizeStory / generateCovers / previewMix. An unknown id (already finished) is ignored. */
+    /** Aborts a running summarizeStory / generateCovers / previewMix / prepareProposals / proposeNext. An unknown id (already finished) is ignored. */
     cancelAi: (requestId: unknown) => {
       aborts.get(str(requestId, "Yêu cầu"))?.abort();
       return null;
@@ -461,6 +487,43 @@ export function makeApi(c: Controller) {
       });
     },
     removeTextRule: (id: unknown) => removeTextRule(lib(), int(id, "Quy tắc")),
+    /** The proposals waiting for the user, and the text provider a new run would use. Read only. */
+    textProposals: (slug: unknown) => ({ ...proposalsView(lib(), str(slug, "Truyện")), ...textProviderInUse() }),
+    /** Scans the story for phrases (no AI call, no write); they wait in this process for proposeNext. */
+    prepareProposals: (slug: unknown, requestId: unknown) =>
+      withAbort(requestId, async (signal) => {
+        const l = lib();
+        const s = str(slug, "Truyện");
+        const { items, remaining } = await findCandidates(l, s, { signal });
+        let byStory = prepared.get(l);
+        if (!byStory) prepared.set(l, (byStory = new Map()));
+        if (items.length > 0) byStory.set(s, items);
+        else byStory.delete(s);
+        return { phrases: items.length, calls: Math.ceil(items.length / BATCH), remaining };
+      }),
+    /** One AI call for the next batch. The batch leaves the list first, so a failed or cancelled call is never sent twice. */
+    proposeNext: (slug: unknown, requestId: unknown) =>
+      withAbort(requestId, async (signal) => {
+        const l = lib();
+        const s = str(slug, "Truyện");
+        const byStory = prepared.get(l);
+        const list = byStory?.get(s);
+        if (!byStory || !list || list.length === 0) throw new InputError("Hãy tìm đề xuất lại.");
+        const batch = list.splice(0, BATCH);
+        if (list.length === 0) byStory.delete(s);
+        const { proposed, kept } = await reviewCandidates(l, s, batch, { signal });
+        return { proposed, kept, callsLeft: Math.ceil(list.length / BATCH) };
+      }),
+    /** All or nothing; a refused item comes back in `failed` (its message never reaches the log). */
+    addProposals: (slug: unknown, items: unknown) => addProposals(lib(), str(slug, "Truyện"), proposalItems(items)),
+    dismissProposals: (slug: unknown, keys: unknown) => {
+      dismissProposals(lib(), str(slug, "Truyện"), strs(keys, "Đề xuất"));
+      return null;
+    },
+    resetProposals: (slug: unknown) => {
+      resetProposals(lib(), str(slug, "Truyện"));
+      return null;
+    },
     /** `on` null = the story follows the library's switch. */
     setStorySwitch: (slug: unknown, id: unknown, on: unknown) => {
       if (on !== null && typeof on !== "boolean") throw new InputError("Lựa chọn không hợp lệ.");

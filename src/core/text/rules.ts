@@ -138,10 +138,11 @@ function cutRegex(raw: string): RegExp | null {
   }
 }
 
-/** Every "thay" rule matched on the same text, the most specific level first (story, provider, source, global), then the longer phrase, then the earlier place; a match that overlaps an accepted one is dropped, and the result is built once, so replaced text is never replaced again. */
-function replaceAll(text: string, rules: RuleSet): string {
+type Hit = { start: number; end: number; level: number; len: number; text: string };
+
+/** Every "thay" rule matched on the same text, the most specific level first (story, provider, source, global), then the longer phrase, then the earlier place; a match that overlaps an accepted one is dropped. The accepted ones, in text order. */
+function thayHits(text: string, rules: RuleSet): Hit[] {
   const levelsOrdered = [rules.story, rules.provider, rules.source, rules.global];
-  type Hit = { start: number; end: number; level: number; len: number; text: string };
   const hits: Hit[] = [];
   levelsOrdered.forEach((rs, level) => {
     for (const rule of rs) {
@@ -169,14 +170,11 @@ function replaceAll(text: string, rules: RuleSet): string {
   hits.sort((a, b) => a.level - b.level || b.len - a.len || a.start - b.start);
   const taken: Hit[] = [];
   for (const h of hits) if (!taken.some((t) => h.start < t.end && t.start < h.end)) taken.push(h);
-  taken.sort((a, b) => a.start - b.start);
-  let out = "", at = 0;
-  for (const h of taken) (out += text.slice(at, h.start) + h.text, (at = h.end));
-  return out + text.slice(at);
+  return taken.sort((a, b) => a.start - b.start);
 }
 
-/** input = cleanText(raw). Order: cuts, hidden words, then the "thay" rules in one pass. */
-export function applyRules(cleaned: string, rules: RuleSet): string {
+/** Cuts, then hidden words: the text the "thay" rules see. */
+function beforeThay(cleaned: string, rules: RuleSet): string {
   let text = nfc(cleaned);
   if (rules.builtinCuts) text = text.replace(BUILTIN_CUTS, "");
   for (const r of [...rules.global, ...rules.source, ...rules.provider, ...rules.story]) {
@@ -185,14 +183,30 @@ export function applyRules(cleaned: string, rules: RuleSet): string {
     if (re) text = text.replace(re, "");
   }
   for (const table of levels(rules)) text = restoreMasks(text, table);
-  return replaceAll(text, rules);
+  return text;
+}
+
+/** input = cleanText(raw). Order: cuts, hidden words, then the "thay" rules in one pass, so replaced text is never replaced again. */
+export function applyRules(cleaned: string, rules: RuleSet): string {
+  const text = beforeThay(cleaned, rules);
+  let out = "", at = 0;
+  for (const h of thayHits(text, rules)) (out += text.slice(at, h.start) + h.text, (at = h.end));
+  return out + text.slice(at);
+}
+
+/** The text a new "thay" or "cat" rule would see: after cuts and masks. `free` has the same length; every character an existing "thay" rule takes is "\uE000" there (line breaks are kept). */
+export function openText(cleaned: string, rules: RuleSet): { text: string; free: string } {
+  const text = beforeThay(cleaned, rules);
+  let free = "", at = 0;
+  for (const h of thayHits(text, rules)) (free += text.slice(at, h.start) + text.slice(h.start, h.end).replace(/[^\n]/g, "\uE000"), (at = h.end));
+  return { text, free: free + text.slice(at) };
 }
 
 const SENTENCE_END = /[.!?…]/;
 const RAC = /https?:\/\/|www\.|Truyện FULL|Truyenyy|đang đọc truyện/iu;
 
 /** The part of `line` around `start..end`: up to 40 characters each side, cut between words. */
-function snippetOf(line: string, start: number, end: number): string {
+export function snippetOf(line: string, start: number, end: number): string {
   const side = 40;
   let a = Math.max(0, start - side), b = Math.min(line.length, end + side);
   if (a > 0) {
