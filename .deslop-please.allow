@@ -1,0 +1,29 @@
+# Existing architectural debt suppressed by `deslop-please --allow`.
+# Fixing an entry here never fails CI; new issues not listed here fail.
+module-cycle n2a/src/core/library/assets,n2a/src/core/library/library,n2a/src/core/library/text-rules,n2a/src/core/library/video,n2a/src/core/library/worker
+module-cycle n2a/src/core/sources/http,n2a/src/core/sources/types
+module-cycle n2a/src/main/api,n2a/src/main/controller
+tangle n2a/src/core/library/assets/assetDir,n2a/src/core/library/assets/sweepAssetParts,n2a/src/core/library/library/Library,n2a/src/core/library/text-rules/effectiveRules,n2a/src/core/library/text-rules/globalSwitches,n2a/src/core/library/text-rules/isScanned,n2a/src/core/library/text-rules/issuesOf,n2a/src/core/library/text-rules/scanChapter,n2a/src/core/library/text-rules/scanWith,n2a/src/core/library/text-rules/storyLevels,n2a/src/core/library/text-rules/switchesOf
+tangle n2a/src/main/api/makeApi,n2a/src/main/controller/Controller
+field-leak n2a/src/core/library/library/Library::coverTmpDir
+field-leak n2a/src/core/library/library/Library::db
+field-leak n2a/src/core/library/library/Library::now
+field-leak n2a/src/core/library/library/Library::opts
+field-leak n2a/src/core/library/library/Library::outDir
+field-leak n2a/src/core/library/library/Library::textPath
+field-leak n2a/src/core/library/library/Library::videoDir
+field-leak n2a/src/core/library/library/Library::workDir
+long-file src/core/library/library.ts
+long-file src/main/controller.test.ts
+time-in-test src/core/ai/ai.test.ts
+time-in-test src/core/library/ai.test.ts
+time-in-test src/core/library/gateway.test.ts
+time-in-test src/core/library/jobs.test.ts
+time-in-test src/core/library/library.test.ts
+time-in-test src/core/media/render.test.ts
+time-in-test src/core/providers/edge.test.ts
+time-in-test src/core/providers/fake.test.ts
+time-in-test src/core/providers/http.test.ts
+time-in-test src/core/providers/registry.test.ts
+time-in-test src/main/controller.test.ts
+time-in-test src/main/update-serial.test.ts

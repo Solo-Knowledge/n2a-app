@@ -93,3 +93,9 @@ N2A_OUT_DIR=<tmpdir> npm run check   # typecheck → vitest → build app → bu
 ```
 
 `vitest.setup.ts` points `HOME`, `USERPROFILE`, `APPDATA`, `XDG_CONFIG_HOME` and `N2A_CONFIG_DIR` at a temp folder and clears `N2A_LIBRARY` / `N2A_PROVIDER` for every test file, so tests never see the developer's real `config.json`; a test that needs one of those sets it itself. `N2A_OUT_DIR` must stay inside the repo tree when you run the app e2e (the built app resolves `node_modules` from there).
+
+Optional structure check, not in CI: `deslop-please --lang ts --ignore wide-directory --allow .deslop-please.allow`
+([deslop-please](https://github.com/deterministic-machines/deslop-please) 0.3.0). `.deslop-please.allow` holds the
+findings accepted on 2026-12-30 (spec `docs/superpowers/specs/2026-12-30-deslop-chon-loc-design.md`). For a new finding,
+look for the cause first; add it to the file only when the user agrees. `time-in-test` is recorded per file, so a new
+sleep in a test file already listed is not reported.
