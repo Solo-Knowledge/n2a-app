@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { FilterTabs } from "./kit";
+import { ProposalsTab, useProposals } from "./ProposalsTab";
 import { RuleBlock } from "./RuleBlock";
 import { Empty, Modal, useCloseGuard, useUi } from "./ui";
 import { cutPattern } from "../../core/text/rules";
@@ -30,20 +31,22 @@ function firstDraft(g: Group): Draft {
   };
 }
 
-/** The "Làm sạch" dialog: places to look at (tab 1) and the cleaning rules of the three levels (tab 2). */
-export function CleanDialog({ slug, name, onClose, openTextSettings }: { slug: string; name: string; onClose: () => void; openTextSettings: () => void }) {
+/** The "Làm sạch" dialog: places to look at (tab 1), the cleaning rules of the three levels (tab 2) and the AI proposals (tab 3). */
+export function CleanDialog({ slug, name, onClose, openTextSettings }: { slug: string; name: string; onClose: () => void; openTextSettings: (section?: string) => void }) {
   const { notify, confirm } = useUi();
   const { data, error, reload } = useLive(() => api.cleanView(slug), [slug], { keep: true });
-  const [tab, setTab] = useState<"xem" | "quy-tac">("xem");
+  const [tab, setTab] = useState<"xem" | "quy-tac" | "ai">("xem");
+  // Held here, not in the tab: changing tab neither stops a run nor drops what was typed. Closing the dialog cancels it.
+  const proposals = useProposals(slug);
   // What the user typed per group; it survives a reload, so a refresh never wipes a group being edited.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState(false);
   // A group that is gone after a reload keeps no draft, so "dirty" only counts what is still on screen.
   const live = new Set(data?.groups.map(groupId));
   const dirty = data ? Object.keys(drafts).some((k) => live.has(k)) : Object.keys(drafts).length > 0;
-  const guard = useCloseGuard(dirty, "Bỏ các chữ đang nhập chưa áp dụng?");
+  const guard = useCloseGuard(dirty || proposals.dirty, "Bỏ các chữ đang nhập chưa áp dụng?");
   const close = () => guard(onClose);
-  const openSettings = () => guard(() => (onClose(), openTextSettings()));
+  const openSettings = (section?: string) => guard(() => (onClose(), openTextSettings(section)));
 
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -127,9 +130,12 @@ export function CleanDialog({ slug, name, onClose, openTextSettings }: { slug: s
             options={[
               { id: "xem", label: "Cần xem", count: data.groups.length },
               { id: "quy-tac", label: "Quy tắc" },
+              { id: "ai", label: "AI đề xuất", count: proposals.data?.pending.length },
             ]}
           />
-          {tab === "xem" ? (
+          {tab === "ai" ? (
+            <ProposalsTab p={proposals} openProviders={() => openSettings("set-providers")} />
+          ) : tab === "xem" ? (
             data.groups.length === 0 ? (
               <Empty>Không còn chỗ nào cần xem.</Empty>
             ) : (
@@ -185,7 +191,7 @@ export function CleanDialog({ slug, name, onClose, openTextSettings }: { slug: s
               </ul>
             )
           ) : (
-            <Rules slug={slug} data={data} busy={busy} run={run} openSettings={openSettings} />
+            <Rules slug={slug} data={data} busy={busy} run={run} openSettings={() => openSettings()} />
           )}
           {data.staleAudio.length > 0 && (
             <div className="clean-foot">

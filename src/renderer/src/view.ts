@@ -1,6 +1,6 @@
 import type { UpdateStatus } from "../../shared/ipc";
 import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core/text/rules";
-import type { StoryChapter, SwitchId } from "../../core/library/index";
+import type { Proposal, StoryChapter, SwitchId } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
@@ -692,4 +692,41 @@ export type MenuMode = "docked" | "hidden" | "over";
 export function menuMode(p: { narrow: boolean; userHidden: boolean; popped: boolean }): MenuMode {
   if (p.narrow) return p.popped ? "over" : "hidden";
   return p.userHidden ? "hidden" : "docked";
+}
+
+// ---- AI rule proposals (spec 2026-12-30-ai-de-xuat-quy-tac) ----
+
+/** The question before the AI calls of a run. */
+export function sendQuestion(p: { phrases: number; calls: number; provider: string }): string {
+  return `Gửi ${p.phrases} cụm kèm câu trích tới ${p.provider} trong ${p.calls} lượt gọi?`;
+}
+
+/** "214 chỗ, 87 chương": where a proposed phrase is found. */
+export function proposalPlaces(p: { count: number; chapters: number }): string {
+  return `${p.count} chỗ, ${p.chapters} chương`;
+}
+
+/** What the user did to one proposal: the replacement text and whether it is picked. */
+export type ProposalDraft = { value: string; on: boolean };
+
+/** Drafts after a reload: what the user changed stays, new items get their default, gone items leave. */
+export function mergeDrafts(old: Record<string, ProposalDraft>, pending: Proposal[]): Record<string, ProposalDraft> {
+  const next: Record<string, ProposalDraft> = {};
+  let same = Object.keys(old).length === pending.length;
+  for (const p of pending) {
+    const d = old[p.key];
+    if (d) next[p.key] = d;
+    else {
+      next[p.key] = { value: p.value, on: p.preselect };
+      same = false;
+    }
+  }
+  return same ? old : next;
+}
+
+/** After "Thêm": `picked` items left the list, `added` of them became new rules (the others the story already had). */
+export function addedNote(picked: number, added: number): string {
+  if (added === 0) return `Truyện đã có sẵn quy tắc cho ${picked} mục này.`;
+  if (added === picked) return `Đã thêm ${added} quy tắc.`;
+  return `Đã thêm ${added} quy tắc. ${picked - added} mục đã có sẵn quy tắc.`;
 }
