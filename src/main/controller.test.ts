@@ -2044,3 +2044,142 @@ test("pauses and savePauses: three fields, no changed event, TTS providers only,
   const { id } = await call("createProvider", "tts", ttsForm());
   expect((await call("pauses", id)).default).toBeNull();
 });
+
+// ---- spec 2026-12-30-ai-de-xuat-quy-tac: AI proposes story rules ----
+
+/** "Arthur" three times (first in the list) and `n - 1` other unknown words: `n` phrases in all. */
+function proposalText(n: number): string {
+  const L = "abcdefghijklmnopqrstuvwxyz";
+  const words = Array.from({ length: n - 1 }, (_, i) => `zq${L[Math.floor(i / 26)]}${L[i % 26]}`);
+  return ["Arthur đi.", "Arthur về.", "Arthur ngủ.", ...words.map((w) => `Hắn thấy ${w}.`)].join("\n") + "\n";
+}
+
+async function proposalStory(n = 61) {
+  await call("setAutoJob", false);
+  await call("addStory", { name: "Truyện" });
+  const p = join(dir, `p${Math.random()}.txt`);
+  await writeFile(p, proposalText(n), "utf8");
+  await call("addChapters", "truyen", [p]);
+}
+
+/** The library's text provider from now on (the next calls of the current library). */
+const setText = (complete: (prompt: string, o: { signal?: AbortSignal }) => Promise<string>) => {
+  (ctl.library as any).opts.textProvider = () => ({ complete });
+};
+
+test("proposals: prepare and the view emit no 'changed', each call does; 61 phrases are 2 calls", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await proposalStory();
+  events.length = 0;
+  expect(await call("textProposals", "truyen")).toEqual({ pending: [], kept: 0, dismissed: 0, provider: null });
+  expect(await call("prepareProposals", "truyen", "p1")).toEqual({ phrases: 61, calls: 2, remaining: 0 });
+  expect(events.filter((e) => e.type === "changed")).toEqual([]);
+  const one = await call("proposeNext", "truyen", "p1");
+  expect(one).toMatchObject({ callsLeft: 1 });
+  expect(one.proposed + one.kept).toBe(60);
+  expect(events.filter((e) => e.type === "changed").length).toBe(1);
+  const two = await call("proposeNext", "truyen", "p1");
+  expect(two).toMatchObject({ callsLeft: 0 });
+  expect(two.proposed + two.kept).toBe(1);
+  await expect(call("proposeNext", "truyen", "p1")).rejects.toThrow("Hãy tìm đề xuất lại.");
+  const view = await call("textProposals", "truyen");
+  const arthur = view.pending.find((p: any) => p.phrase === "Arthur");
+  expect(arthur).toMatchObject({ action: "doc", value: "đọc giả" });
+  // nothing left to look at
+  expect(await call("prepareProposals", "truyen", "p2")).toEqual({ phrases: 0, calls: 0, remaining: 0 });
+});
+
+test("proposals: add, dismiss and reset; arguments are checked", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await proposalStory(3);
+  await call("prepareProposals", "truyen", "p1");
+  await call("proposeNext", "truyen", "p1");
+  const pending = (await call("textProposals", "truyen")).pending;
+  expect(pending.length).toBe(3);
+  const [a, b] = pending;
+  expect(await call("addProposals", "truyen", [{ key: a.key, value: "A-thơ" }])).toEqual({ added: 1, failed: null });
+  expect(await call("addProposals", "truyen", [{ key: "khong-co", value: "x" }])).toEqual({ added: 0, failed: { key: "khong-co", message: "Đề xuất này không còn." } });
+  expect(await call("dismissProposals", "truyen", [b.key])).toBeNull();
+  const view = await call("textProposals", "truyen");
+  expect(view.pending.length).toBe(1);
+  expect(view.dismissed).toBe(1);
+  expect(await call("resetProposals", "truyen")).toBeNull();
+  expect((await call("textProposals", "truyen")).dismissed).toBe(0);
+  await expect(call("addProposals", "truyen", "x")).rejects.toThrow("không hợp lệ");
+  await expect(call("addProposals", "truyen", [{ key: 1, value: "x" }])).rejects.toThrow("không hợp lệ");
+  await expect(call("addProposals", "truyen", [null])).rejects.toThrow("không hợp lệ");
+  await expect(call("dismissProposals", "truyen", [1])).rejects.toThrow("không hợp lệ");
+  await expect(call("textProposals", 1)).rejects.toThrow("không hợp lệ");
+  await expect(call("prepareProposals", "truyen", 1)).rejects.toThrow("không hợp lệ");
+});
+
+test("proposals: cancelAi during a call is 'Đã huỷ.' and nothing of that call is saved", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await proposalStory(3);
+  await call("prepareProposals", "truyen", "p1");
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  setText(async () => (await gate, JSON.stringify({ items: [{ n: 1, y: "doc", v: "A-thơ", chac: true }] })));
+  const p = ctl.invoke("proposeNext", ["truyen", "p1"]);
+  await new Promise((r) => setTimeout(r, 20));
+  await call("cancelAi", "p1");
+  open();
+  expect(await p).toEqual({ ok: false, error: { code: "ProcessingError", message: "Đã huỷ." } });
+  expect(await call("textProposals", "truyen")).toMatchObject({ pending: [], kept: 0, dismissed: 0 });
+});
+
+test("proposals: prepared in library A, then B with the same slug is opened: proposeNext refuses, B gets no rows", async () => {
+  await call("chooseLibrary", join(dir, "a"));
+  await proposalStory(3);
+  expect((await call("prepareProposals", "truyen", "p1")).phrases).toBe(3);
+  await call("chooseLibrary", join(dir, "b"));
+  await proposalStory(3);
+  await expect(call("proposeNext", "truyen", "p1")).rejects.toThrow("Hãy tìm đề xuất lại.");
+  expect(ctl.requireLibrary().db.all("SELECT * FROM text_proposals")).toEqual([]);
+  // back to A (a new library object): it must be prepared again too
+  await call("chooseLibrary", join(dir, "a"));
+  await expect(call("proposeNext", "truyen", "p1")).rejects.toThrow("Hãy tìm đề xuất lại.");
+});
+
+test("proposals: the provider label is the chosen text provider, 'Giả' under N2A_PROVIDER=fake, null when none", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await call("addStory", { name: "Truyện" });
+  expect((await call("textProposals", "truyen")).provider).toBeNull();
+  const t = (await call("createProvider", "text", textForm())).id;
+  expect((await call("textProposals", "truyen")).provider).toBe("Gateway chat");
+  // two text providers and none chosen: no provider in use
+  await call("createProvider", "text", textForm({ label: "Khác" }));
+  expect((await call("textProposals", "truyen")).provider).toBeNull();
+  await call("setAiChoice", "summaryText", t);
+  expect((await call("textProposals", "truyen")).provider).toBe("Gateway chat");
+  ctl.env.N2A_PROVIDER = "fake";
+  expect((await call("textProposals", "truyen")).provider).toBe("Giả");
+});
+
+test("proposals: the operation log after a full round, a bad answer included, holds no phrase", async () => {
+  await call("chooseLibrary", join(dir, "lib"));
+  await proposalStory();
+  let n = 0;
+  setText(async (prompt) => {
+    n++;
+    if (n === 1) return "Arthur: không phải JSON. Arthur Arthur";
+    return new FakeTextProvider().complete(prompt);
+  });
+  expect((await call("prepareProposals", "truyen", "p1")).calls).toBe(2);
+  await expect(call("proposeNext", "truyen", "p1")).rejects.toThrow();
+  expect(await call("proposeNext", "truyen", "p1")).toMatchObject({ callsLeft: 0 });
+  // the failed batch is looked at again next time
+  expect((await call("prepareProposals", "truyen", "p2")).phrases).toBe(60);
+  await call("proposeNext", "truyen", "p2");
+  const pending = (await call("textProposals", "truyen")).pending;
+  const arthur = pending.find((p: any) => p.phrase === "Arthur");
+  expect(arthur).toBeTruthy();
+  await call("addProposals", "truyen", [{ key: arthur.key, value: "A-thơ" }]);
+  await call("dismissProposals", "truyen", pending.filter((p: any) => p !== arthur).map((p: any) => p.key));
+  await call("resetProposals", "truyen");
+  const log = logText();
+  expect(log).toContain("proposeNext");
+  expect(log).toContain("prepareProposals");
+  expect(log).not.toContain("Arthur");
+  expect(log).not.toContain("A-thơ");
+});
