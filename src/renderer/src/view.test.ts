@@ -182,7 +182,7 @@ test("defaultVoiceBlock: a key typed or edited since the last good test is never
 
 test("aiUse: the star label and button of each AI provider group", () => {
   expect(aiUse("image")).toEqual({ slot: "coverImage", label: "Dùng cho ảnh bìa" });
-  expect(aiUse("text")).toEqual({ slot: "summaryText", label: "Dùng để tóm tắt" });
+  expect(aiUse("text")).toEqual({ slot: "summaryText", label: "Dùng cho văn bản" });
   expect(aiUse("tts")).toBeNull();
 });
 
@@ -192,7 +192,7 @@ test("aiGroupNote: only when two or more providers of the group and none is used
   expect(aiGroupNote([p("coverImage")], "image")).toBeNull();
   expect(aiGroupNote([p(null), p(null)], "image")).toBe("Chưa chọn provider dùng cho ảnh bìa: tạo ảnh bìa sẽ báo lỗi cho tới khi chọn.");
   expect(aiGroupNote([p(null), p("coverImage")], "image")).toBeNull();
-  expect(aiGroupNote([{ kind: "text", usedFor: null }, { kind: "text", usedFor: null }], "text")).toBe("Chưa chọn provider dùng để tóm tắt: nút Tóm tắt sẽ báo lỗi cho tới khi chọn.");
+  expect(aiGroupNote([{ kind: "text", usedFor: null }, { kind: "text", usedFor: null }], "text")).toBe("Chưa chọn provider dùng cho văn bản: tóm tắt truyện và AI đề xuất quy tắc sẽ báo lỗi cho tới khi chọn.");
 });
 
 test("importActionLabel and importDefaultChecked: add and update are on by default, same is off", () => {

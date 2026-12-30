@@ -85,7 +85,7 @@ describe("summarizeStory", () => {
   test("no provider configured: AiNotConfigured passes through", async () => {
     const ctx = await setup({
       textProvider: () => {
-        throw new AiNotConfigured("Chưa cấu hình provider văn bản (tóm tắt) trong Cài đặt.");
+        throw new AiNotConfigured("Chưa cấu hình provider văn bản trong Cài đặt.");
       },
     });
     const s = await storyWithChapters(ctx, 1);

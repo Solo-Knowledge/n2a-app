@@ -179,7 +179,7 @@ export function providerStatus(p: { builtin: boolean }, lastTest: "ok" | "fail" 
 /** The AI feature a group of providers serves in Settings, and the text of its star button; null for TTS. */
 export function aiUse(kind: string): { slot: "coverImage" | "summaryText"; label: string } | null {
   if (kind === "image") return { slot: "coverImage", label: "Dùng cho ảnh bìa" };
-  if (kind === "text") return { slot: "summaryText", label: "Dùng để tóm tắt" };
+  if (kind === "text") return { slot: "summaryText", label: "Dùng cho văn bản" };
   return null;
 }
 
@@ -189,7 +189,7 @@ export function aiGroupNote(providers: { kind: string; usedFor: string | null }[
   if (group.length < 2 || group.some((p) => p.usedFor !== null)) return null;
   return kind === "image"
     ? "Chưa chọn provider dùng cho ảnh bìa: tạo ảnh bìa sẽ báo lỗi cho tới khi chọn."
-    : "Chưa chọn provider dùng để tóm tắt: nút Tóm tắt sẽ báo lỗi cho tới khi chọn.";
+    : "Chưa chọn provider dùng cho văn bản: tóm tắt truyện và AI đề xuất quy tắc sẽ báo lỗi cho tới khi chọn.";
 }
 
 /** The bytes of a `data:<type>;base64,<payload>` URL (the voice samples come this way). */

@@ -203,7 +203,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
   const removeAi = (p: ProviderInfo) =>
     guard(async () => {
       const what = p.kind === "image" ? "provider tạo ảnh" : "provider văn bản";
-      const using = p.usedFor === "coverImage" ? " Provider này đang dùng để tạo ảnh bìa." : p.usedFor === "summaryText" ? " Provider này đang dùng để tóm tắt truyện." : "";
+      const using = p.usedFor === "coverImage" ? " Provider này đang dùng để tạo ảnh bìa." : p.usedFor === "summaryText" ? " Provider này đang dùng để tóm tắt truyện và đề xuất quy tắc." : "";
       if (!(await confirm(`Xóa ${what} ${p.label}?${using} Key đã lưu sẽ bị xóa khỏi máy này.`, "Xóa"))) return;
       await api.removeProvider(p.id);
       setTests(({ [p.id]: _gone, ...rest }) => rest);

@@ -10,18 +10,19 @@ import { AiNotConfigured, type ImageProvider, type TextProvider } from "./types"
 export * from "./types";
 export * from "./fake";
 export * from "./prompts";
+export * from "./proposals";
 export * from "./retry";
 export * from "./gateway";
 
 type Env = Record<string, string | undefined>;
 
-export const TEXT_NOT_CONFIGURED = "Chưa cấu hình provider văn bản (tóm tắt) trong Cài đặt.";
+export const TEXT_NOT_CONFIGURED = "Chưa cấu hình provider văn bản trong Cài đặt.";
 export const IMAGE_NOT_CONFIGURED = "Chưa cấu hình provider tạo ảnh trong Cài đặt.";
 
 export const IMAGE_CHOOSE_ONE =
   'Có nhiều provider tạo ảnh. Vào Cài đặt › Provider tạo ảnh và bấm "Dùng cho ảnh bìa" ở một provider.';
 export const TEXT_CHOOSE_ONE =
-  'Có nhiều provider văn bản. Vào Cài đặt › Provider văn bản và bấm "Dùng để tóm tắt" ở một provider.';
+  'Có nhiều provider văn bản. Vào Cài đặt › Provider văn bản và bấm "Dùng cho văn bản" ở một provider.';
 
 // ---- THE seam to the user's configured providers (spec 2026-12-03-noi-anh-bia-provider-custom) ----
 // The only place that reads config.json for AI providers: the `ai` choice, else the only provider of the kind

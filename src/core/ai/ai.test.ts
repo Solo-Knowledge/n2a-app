@@ -175,7 +175,7 @@ describe("fake providers and getters", () => {
     expect(getTextProvider({ N2A_PROVIDER: "fake" })).toBeInstanceOf(FakeTextProvider);
     expect(() => getTextProvider({})).toThrow(AiNotConfigured);
     expect(() => getImageProvider({})).toThrow("Chưa cấu hình provider tạo ảnh trong Cài đặt.");
-    expect(() => getTextProvider({})).toThrow("Chưa cấu hình provider văn bản (tóm tắt) trong Cài đặt.");
+    expect(() => getTextProvider({})).toThrow("Chưa cấu hình provider văn bản trong Cài đặt.");
   });
 
   test("AiNotConfigured is an InputError", () => {
