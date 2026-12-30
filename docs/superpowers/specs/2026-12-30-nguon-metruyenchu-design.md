@@ -63,7 +63,7 @@ Quy tắc của dự án cấm biến *phần tử bị thiếu* thành chương
 
 ### Mục lục
 
-- `bid` lấy từ `input[name=bid]`. Số trang là số lớn nhất trong các lệnh `page(<bid>,<k>)` của `.paging`. Không có `.paging` là một trang.
+- `bid` lấy từ `input[name=bid]`. Số trang là số lớn nhất trong các lệnh `page(<bid>,<k>)` của `.paging`, và được đọc lại ở mỗi trang: trang sau nêu số lớn hơn thì đọc tiếp, nên mục lục không bị cắt khi web bỏ liên kết "Cuối" hay truyện vừa thêm trang. Không có `.paging` là một trang.
 - **Xin trang vượt quá trang cuối, web trả lại trang 1.** Mỗi trang sau phải có số ở `.paging a.active` đúng bằng trang đã xin và không trùng địa chỉ nào đã có. Mọi trang trừ trang cuối phải dài bằng trang 1. Sai thì báo `SourceLayoutChanged`.
 - Trang đầu có đúng 100 chương mà không có `.paging`: chỉ nhận khi "Số chương" không quá 100, nếu không thì báo `SourceLayoutChanged`.
 - `index` là thứ tự trong danh sách, tính từ 1, không phải số chương: *Hoa Sơn Tái Khởi* bắt đầu từ chương 80, và *Phàm Võ Thành Nói* có một mục không đánh số.

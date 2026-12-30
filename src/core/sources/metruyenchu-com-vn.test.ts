@@ -238,6 +238,28 @@ describe("metruyenchu-com-vn", () => {
     expect(calls.flatMap((c) => c[0])).toHaveLength(101);
   });
 
+  describe("a pager that names only the next page (no 'Cuối' link)", () => {
+    /** listPage whose pager also links to page `next`. */
+    const naming = (from: number, n: number, active: number, next: number) =>
+      json((JSON.parse(listPage(from, n, active)) as { data: string }).data.replace("</a></div>", `</a><a href='javascript:void(0)' onclick='page(118615,${next});'>${next}</a></div>`));
+    const site = (page2: string) => (p: string) =>
+      p === "/hoa-son-tai-khoi" ? twoPages(fx("story-long.html")) : p === `${LIST}2` ? page2 : p === `${LIST}3` ? naming(280, 100, 3, 4) : p === `${LIST}4` ? listPage(380, 7, 4) : undefined;
+
+    test("every page is read, the toc is not cut at page 2", async () => {
+      const { run, calls, requested } = await collect(L, site(naming(180, 100, 2, 3)));
+      await run;
+      expect(requested).toEqual(["/hoa-son-tai-khoi", `${LIST}2`, `${LIST}3`, `${LIST}4`]);
+      expect(calls.map(([e, p, n]) => [e.length, p, n])).toEqual([[100, 1, 2], [100, 2, 3], [100, 3, 4], [7, 4, 4]]);
+      expect(calls.flatMap(([e]) => e.map((x) => x.index))).toEqual(Array.from({ length: 307 }, (_, i) => i + 1));
+    });
+
+    test("a short page that names a later one is refused", async () => {
+      const { run, calls } = await collect(L, site(naming(180, 99, 2, 3)));
+      await expect(run).rejects.toBeInstanceOf(SourceLayoutChanged);
+      expect(calls).toHaveLength(1);
+    });
+  });
+
   test("no input[name=bid] while there are more pages, JSON that does not parse, or data that is not a string throws SourceLayoutChanged", async () => {
     const noBid = fx("story-long.html").replace(/<input type="hidden" name="bid"[^>]*>/, "");
     const a = await collect(L, (p) => (p === "/hoa-son-tai-khoi" ? noBid : longToc(p)));

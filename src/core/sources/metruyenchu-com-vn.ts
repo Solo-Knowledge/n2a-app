@@ -73,19 +73,22 @@ export function makeMetruyenchuComVn(base: string = DEFAULT_BASE): Source {
     });
   }
 
+  /** The largest k of `page(<bid>,<k>)` in the `.paging` of one toc page, 1 when it names none. */
+  function lastNamedPage(doc: HTMLElement, bid: string | null): number {
+    let last = 1;
+    for (const m of (doc.querySelector(".paging")?.innerHTML ?? "").matchAll(/page\(\s*(\d+)\s*,\s*(\d+)\s*\)/g)) {
+      if (bid !== null && m[1] !== bid) throw layout("phân trang mục lục không khớp mã truyện");
+      last = Math.max(last, Number(m[2]));
+    }
+    return last;
+  }
+
   /**
-   * Number of toc pages: the largest k of `page(<bid>,<k>)` in `.paging`. Without one, a full first page (100 or more
+   * Number of toc pages as the first page tells it (`lastNamedPage`). Without a pager, a full first page (100 or more
    * entries) is only accepted when "Số chương" says it holds every chapter, so a truncated toc is never saved.
    */
   function pageCount(doc: HTMLElement, rows: number, bid: string | null): number {
-    const paging = doc.querySelector(".paging");
-    let pages = 1;
-    if (paging) {
-      for (const m of paging.innerHTML.matchAll(/page\(\s*(\d+)\s*,\s*(\d+)\s*\)/g)) {
-        if (bid !== null && m[1] !== bid) throw layout("phân trang mục lục không khớp mã truyện");
-        pages = Math.max(pages, Number(m[2]));
-      }
-    }
+    const pages = lastNamedPage(doc, bid);
     if (pages > 1) {
       if (bid === null) throw layout("trang truyện không có mã truyện");
       return pages;
@@ -183,7 +186,7 @@ export function makeMetruyenchuComVn(base: string = DEFAULT_BASE): Source {
       const firstLinks = tocLinks(list);
       const rows = firstLinks.length;
       const bid = first.querySelector("input[name=bid]")?.getAttribute("value")?.trim() || null;
-      const pages = pageCount(first, rows, bid); // before onPage: a truncated toc is never handed on
+      let pages = pageCount(first, rows, bid); // before onPage: a truncated toc is never handed on
       const seen = new Set<string>();
       let index = 0;
       const number = (links: Omit<TocEntry, "index">[]): TocEntry[] => {
@@ -200,6 +203,8 @@ export function makeMetruyenchuComVn(base: string = DEFAULT_BASE): Source {
         // Asked past its last page, the site serves page 1 again: the page must say it is page k, every page but the
         // last must be as long as page 1, and no url may repeat. Everything is checked before the page is handed on.
         if (activePage(doc) !== k) throw layout(`trang mục lục ${k} không đúng trang`);
+        // A pager without the "Cuối" link names only nearby pages, and a story may grow meanwhile: read on, never cut.
+        pages = Math.max(pages, lastNamedPage(doc, bid));
         const links = tocLinks(doc);
         if (k < pages ? links.length !== rows : links.length > rows) throw layout(`trang mục lục ${k} không đủ chương`);
         await onPage(number(links), k, pages);
