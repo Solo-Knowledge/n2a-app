@@ -19,6 +19,8 @@ import { Activity, type TrayAction, trayMenu } from "./tray-model";
 import { appMenu, type MenuSpec } from "./app-menu";
 import { type Notice, queueNotification, sourceCheckNotification, workerNotification } from "./queue-notify";
 import { guardNavigation } from "./window-policy";
+import { makePageRenderer } from "./page-renderer";
+import { openPageWindow } from "./page-window";
 
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
 const gotLock = app.requestSingleInstanceLock();
@@ -202,7 +204,10 @@ const updates = new Updates({
   openUrl: (url) => shell.openExternal(url),
   log,
 });
+// The hidden window opens only on the first render request.
+const pages = makePageRenderer({ open: openPageWindow });
 const controller = new Controller({
+  render: pages.render,
   updates,
   libraryOptions: () => ({
     tools: resolveFfmpeg,
@@ -325,6 +330,7 @@ if (gotLock) {
 let stopping: Promise<void> | null = null;
 function stopOnce(): Promise<void> {
   quitting = true;
+  pages.close();
   // A worker that does not stop must not keep the app from leaving.
   stopping ??= withTimeout(controller.shutdown(), SHUTDOWN_TIMEOUT_MS).then(() => {}, () => {});
   return stopping;
