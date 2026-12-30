@@ -1,6 +1,6 @@
 # Sửa chọn lọc các lỗi kiến trúc do deslop-please báo
 
-> 2026-12-30. Chờ người dùng duyệt. Người dùng đã chọn hướng A. Mục ghi *(quyết định của Claude)* là chỗ người dùng chưa chọn, đổi được.
+> 2026-12-30. Người dùng đã duyệt. Mục ghi *(quyết định của Claude)* là chỗ người dùng chưa chọn, đổi được.
 
 ## Vì sao
 
