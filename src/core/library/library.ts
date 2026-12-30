@@ -867,6 +867,14 @@ export class Library {
     }
   }
 
+  /** One call to the text provider in use, retried only when that is safe (`withSafeRetry`); errors as in `aiCall`. */
+  completeText(prompt: string, o: { signal?: AbortSignal } = {}): Promise<string> {
+    return this.aiCall(async () => {
+      const provider = (this.opts.textProvider ?? (() => getTextProvider()))();
+      return withSafeRetry(() => provider.complete(prompt, { signal: o.signal }), { signal: o.signal, backoffMs: this.opts.aiBackoffMs });
+    }, o.signal);
+  }
+
   /** A description written by AI from the story's opening chapters. Returned only: saving is `setStory`'s job. */
   async summarizeStory(slug: string, o: { signal?: AbortSignal } = {}): Promise<{ description: string; chaptersUsed: number; truncated: boolean }> {
     const s = this.storyRow(slug);
@@ -883,10 +891,7 @@ export class Library {
     }
     const { source, chaptersUsed, truncated } = summarySource(chapters);
     const prompt = summaryPrompt(s.name as string, source);
-    const description = await this.aiCall(async () => {
-      const provider = (this.opts.textProvider ?? (() => getTextProvider()))();
-      return withSafeRetry(() => provider.complete(prompt, { signal: o.signal }), { signal: o.signal, backoffMs: this.opts.aiBackoffMs });
-    }, o.signal);
+    const description = await this.completeText(prompt, o);
     const text = description.normalize("NFC").trim();
     if (text === "") throw new ProcessingError("AI không trả về mô tả.");
     return { description: text, chaptersUsed, truncated };

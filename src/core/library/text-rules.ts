@@ -253,7 +253,7 @@ export type IssueGroup = {
   places: { chapterId: number; position: number; line: number; snippet: string; phrase: string }[]; // the first 20
 };
 const MAX_PLACES = 20;
-const MAX_RULE_CHARS = 200;
+export const MAX_RULE_CHARS = 200;
 
 const sourceKeyOf = (story: Row) => (story.source as string | null) ?? FILE_SOURCE;
 const ruleRows = (lib: Library, scope: RuleScope, key: string): RuleRow[] =>
@@ -347,10 +347,10 @@ export function cleanView(lib: Library, slug: string) {
   };
 }
 
-type NewRule = { scope: RuleScope; kind: RuleKind | "bo-qua"; pattern: string; replacement: string };
+export type NewRule = { scope: RuleScope; kind: RuleKind | "bo-qua"; pattern: string; replacement: string };
 
 /** The one set of checks for every way to add a rule; a pattern the engine could not use is refused here, with a message. */
-function insertRule(lib: Library, key: string, p: NewRule): { id: number } {
+export function checkRule(p: NewRule): { pattern: string; replacement: string } {
   if (!["chung", "nguon", "truyen", "provider"].includes(p.scope)) throw new InputError("Cấp quy tắc không hợp lệ.");
   if (!["cat", "che", "thay", "bo-qua"].includes(p.kind)) throw new InputError("Loại quy tắc không hợp lệ.");
   if (p.scope === "provider" && p.kind !== "thay") throw new InputError("Quy tắc theo giọng đọc chỉ có loại thay thế.");
@@ -366,6 +366,12 @@ function insertRule(lib: Library, key: string, p: NewRule): { id: number } {
     if (!/\p{L}/u.test(pattern)) throw new InputError("Cụm từ phải có chữ cái.");
   }
   if (p.kind === "bo-qua") pattern = pattern.toLowerCase();
+  return { pattern, replacement };
+}
+
+/** Adds a rule after `checkRule`; an existing (scope, key, kind, phrase) is refused. */
+export function insertRule(lib: Library, key: string, p: NewRule): { id: number } {
+  const { pattern, replacement } = checkRule(p);
   if (lib.db.get("SELECT 1 AS x FROM text_rules WHERE scope = ? AND scope_key = ? AND kind = ? AND pattern = ?", p.scope, key, p.kind, pattern)) {
     throw new InputError("Quy tắc này đã có.");
   }
