@@ -6,11 +6,11 @@ const T = "http://127.0.0.1:5000/";
 
 describe("builtinSources", () => {
   test("a user's build has every source at its real address", () => {
-    expect(ids({})).toEqual(["webnovel-vn", "truyenhh-com"]);
+    expect(ids({})).toEqual(["webnovel-vn", "truyenhh-com", "metruyenchu-com-vn"]);
   });
 
   test("a base address without N2A_E2E=1 is ignored", () => {
-    expect(ids({ N2A_SOURCE_BASE_TRUYENHH_COM: T })).toEqual(["webnovel-vn", "truyenhh-com"]);
+    expect(ids({ N2A_SOURCE_BASE_TRUYENHH_COM: T })).toEqual(["webnovel-vn", "truyenhh-com", "metruyenchu-com-vn"]);
     expect(builtinSources({ N2A_SOURCE_BASE_TRUYENHH_COM: T })[1]!.owns(`${T}a/`)).toBe(false);
   });
 
@@ -18,6 +18,8 @@ describe("builtinSources", () => {
     expect(ids({ N2A_E2E: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: T })).toEqual(["webnovel-vn"]);
     expect(ids({ N2A_E2E: "1", N2A_SOURCE_BASE_TRUYENHH_COM: T })).toEqual(["truyenhh-com"]);
     expect(builtinSources({ N2A_E2E: "1", N2A_SOURCE_BASE_TRUYENHH_COM: T })[0]!.owns(`${T}a/`)).toBe(true);
+    expect(ids({ N2A_E2E: "1", N2A_SOURCE_BASE_METRUYENCHU_COM_VN: T })).toEqual(["metruyenchu-com-vn"]);
+    expect(builtinSources({ N2A_E2E: "1", N2A_SOURCE_BASE_METRUYENCHU_COM_VN: T })[0]!.owns(`${T}a`)).toBe(true);
     expect(ids({ N2A_E2E: "1" })).toEqual([]);
   });
 });

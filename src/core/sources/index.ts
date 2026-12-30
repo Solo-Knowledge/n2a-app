@@ -1,5 +1,7 @@
-// The sources n2a ships with. Spec phase 6a; truyenhh.com: docs/superpowers/specs/2026-12-28-nguon-truyenhh-design.md.
+// The sources n2a ships with. Spec phase 6a; truyenhh.com: docs/superpowers/specs/2026-12-28-nguon-truyenhh-design.md;
+// metruyenchu.com.vn: docs/superpowers/specs/2026-12-30-nguon-metruyenchu-design.md.
 import { InputError } from "../text/loader";
+import { makeMetruyenchuComVn } from "./metruyenchu-com-vn";
 import { makeTruyenhhCom } from "./truyenhh-com";
 import type { Source } from "./types";
 import { makeWebnovelVn } from "./webnovel-vn";
@@ -10,6 +12,7 @@ type Env = Record<string, string | undefined>;
 const SOURCES: { baseVar: string; make: (base?: string) => Source }[] = [
   { baseVar: "N2A_SOURCE_BASE_WEBNOVEL_VN", make: makeWebnovelVn },
   { baseVar: "N2A_SOURCE_BASE_TRUYENHH_COM", make: makeTruyenhhCom },
+  { baseVar: "N2A_SOURCE_BASE_METRUYENCHU_COM_VN", make: makeMetruyenchuComVn },
 ];
 
 /**

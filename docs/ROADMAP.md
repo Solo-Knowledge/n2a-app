@@ -13,7 +13,7 @@
 | | |
 |---|---|
 | **Giai đoạn đang làm** | 7b (nghe thử 30 giây, đo và kiểm trên Windows thật): làm xong phần code, chờ kiểm trên Windows |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16), nguồn truyenhh.com (2026-12-28) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16), nguồn truyenhh.com (2026-12-28), nguồn metruyenchu.com.vn (2026-12-30) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Không có |
@@ -40,7 +40,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 **Không làm**
 - Upload YouTube, chia sẻ. Bản web, đăng nhập, giao diện điện thoại. Bản macOS/Linux (lõi trung lập nền tảng, chỉ chạy test trên CI Linux).
 - CLI. Crawler quét cả website hay tự nạp truyện người dùng chưa chọn.
-- Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, vượt chặn bot, giả mạo user-agent.
+- Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, giả mạo user-agent.
 - Trình phát trong app.
 - Ký số bộ cài.
 - Mỗi nhân vật một giọng, nhạc nền trong audio chương, chuẩn hoá tiếng Việt chuyên sâu.
@@ -71,7 +71,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 - **Thư viện = thư mục + SQLite.** Thư mục gốc do người dùng chọn. Nội dung nằm trên đĩa, đọc được bằng mắt. Trạng thái nằm trong `library.db` (`node:sqlite`, WAL, giao dịch ngắn). Mọi tiến trình mở DB chạy phía Windows.
 - **Một worker chuyển thể tại một thời điểm** trên toàn thư viện (khoá trong DB), vì edge-tts dễ bị chặn.
 - **Provider TTS:** Edge (mặc định `vi-VN-HoaiMyNeural`) cùng các provider custom tương thích OpenAI do người dùng khai báo (đọc, tạo ảnh, văn bản). Gọi REST bằng `fetch`, không dùng SDK. Key nằm trong `config.json` của người dùng, không nằm trong thư viện.
-- **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ, không lách. Ngoại lệ: tìm kiếm truyenhh.com (`/?s=`) bỏ qua `robots.txt`, chỉ khi người dùng bấm Tìm; người dùng chấp nhận rủi ro vì dùng cá nhân (2026-12-28). Bật/tắt nguồn lưu trong `config.json`.
+- **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ. Được vượt rào kỹ thuật (chữ mã hoá, trang cần JavaScript, chặn DevTools) với nội dung trang vốn hiện cho mọi khách không cần tài khoản (người dùng quyết định 2026-12-30). Ngoại lệ: tìm kiếm truyenhh.com (`/?s=`) bỏ qua `robots.txt`, chỉ khi người dùng bấm Tìm; người dùng chấp nhận rủi ro vì dùng cá nhân (2026-12-28). Ngoại lệ thứ hai: mục lục xtruyen.vn (`/api/web/chapters`), chạy cả ở nền; người dùng đồng ý 2026-12-30. Bật/tắt nguồn lưu trong `config.json`.
 - **Video ghép:** video nguồn được chuẩn hoá một lần khi thêm vào kho, rồi lặp bằng chép thẳng luồng. Chỉ phần âm thanh được trộn và mã hoá lại.
 - `ffmpeg.exe` và `ffprobe.exe` đóng gói kèm app.
 
@@ -224,7 +224,7 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 
 ### Sau này
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).
-- Thêm nguồn truyện khác (đã có truyenhh.com, 2026-12-28).
+- Thêm nguồn truyện khác (đã có truyenhh.com, 2026-12-28; metruyenchu.com.vn, 2026-12-30).
 - Thêm provider TTS (FPT.AI, Vbee, ElevenLabs…).
 
 ## 5. Việc tồn đọng và chưa kiểm
@@ -245,6 +245,13 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 - [ ] Test thư viện cũ chỉ phủ DB chế độ DELETE; thêm một case WAL.
 - [ ] Race hai tiến trình ở bước khôi phục `.tmp-<id>.mp3`: tệ nhất là một cảnh báo, lần sync sau tự sửa.
 - [ ] Dọn tên cũ: `videoOf`/`mp4` trong `data-safety.test.ts`, vài tên test trong `library.test.ts`, comment ở `settings-transfer.ts:34`, `Promise.all` thừa ở `jobs.test.ts:128`; `ffmpeg.test.ts` còn đòi encoder `aac`; `thiet-ke-he-thong.md` mục 7 còn dòng thừa từ CLI.
+
+Để lại sau nguồn metruyenchu.com.vn ([spec](superpowers/specs/2026-12-30-nguon-metruyenchu-design.md), 2026-12-30):
+- [ ] Watermark trong nội dung chương (`/tuyet-dau-mua`, chương 1, 6, 9). Trước mắt người dùng thêm được quy tắc cắt cho nguồn này trong app.
+- [ ] Chữ bị chèn dấu chấm (`/tuyet-dau-mua`) hoặc `·` và ký tự ẩn U+200C (`/ta-lay-dao-qua-chung-truong-sinh`, chương 1, 47, 92).
+- [ ] Chuỗi dài chương rỗng (`/hoa-son-tai-khoi`, từ chương 345): cân nhắc dừng sớm thay vì mở từng trang (khoảng 1.600 trang, 35–40 phút).
+- [ ] Tìm nhiều trang kết quả (hiện chỉ đọc trang đầu).
+- [ ] Chưa thử tải hàng trăm chương liên tục, nên chưa biết giới hạn của trang.
 
 ## 6. Nhật ký định hướng
 
@@ -268,6 +275,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-29 | Làm sạch văn bản đợt 1 xong (lõi, schema 14, API, hộp "Làm sạch", e2e `clean`). Đo quét truyện lớn: 3.649 chương, mỗi chương khoảng 11.000 ký tự giả; lần quét đầu 27 s, lần hai (không còn gì để quét) 7 ms, khoảng chặn vòng lặp sự kiện dài nhất 17,8 ms (máy Linux 4 nhân, Xeon 6975P, 15 GB RAM; chưa đo trên Windows) |
 | 2026-12-29 | Bố cục rộng ([spec](superpowers/specs/2026-12-29-bo-cuc-rong-design.md)): menu 15% ẩn được, trang trải hết chiều ngang, màn hình so sánh bản đọc thành một trang; chú thích lý do từng dòng, khung xung đột tại chỗ, gập đoạn, hoàn tác từng chỗ sửa tay (e2e `speech`, `layout`) |
 | 2026-12-29 | 8.4 Cấu hình chung cho normalize xong phần code (schema 15, Cài đặt > Chuẩn hoá văn bản, tab Quy tắc của truyện, e2e `text-config`). Đo lại quét truyện 3.649 chương, mỗi chương khoảng 11.000 ký tự giả (có dòng `...`, dòng `Hắn nói:`, số `%`), cùng máy Linux 4 nhân Xeon 6975P, 15 GB RAM: `main` (`2360080`) quét đầu 10,5 s, chặn dài nhất 7,3 ms; nhánh này mặc định 10,6 s / 7,4 ms, thêm 20 quy tắc "thay" ở Chung 11,6 s / 14,1 ms, tắt `dots` 13,2 s / 5,3 ms; lần quét thứ hai 7–30 ms. Mốc cũ 27 s / 17,8 ms đo với văn bản giả khác nên không so trực tiếp được; so với `main` đo lại thì mặc định không chậm hơn |
+| 2026-12-30 | Thêm nguồn metruyenchu.com.vn (đề xuất, tìm kiếm, mục lục nhiều trang, nội dung chương). Chương mới nhất của mỗi truyện đòi mã nên luôn bị khoá, n2a không lấy mã; chương trang để trống thành lỗi tải và tải tiếp ([spec](superpowers/specs/2026-12-30-nguon-metruyenchu-design.md)) |
 | 2026-12-30 | 8.3 AI đề xuất quy tắc xong phần code ([spec](superpowers/specs/2026-12-30-ai-de-xuat-quy-tac-design.md); schema 16, tab "AI đề xuất" trong hộp Làm sạch, e2e `proposals`). Đo `findCandidates` trên truyện 3.649 chương, mỗi chương khoảng 11.000 ký tự giả (tên nước ngoài, `HP`, `%`, dòng `...`, `Hắn nói:`, một dòng lặp ở mọi chương), máy Linux 4 nhân Xeon 8370C, 15 GB RAM: bản đầu 34,4 s (quá mốc 30 s), sau khi nhớ kết quả kiểm âm tiết và kiểm nhanh chữ ASCII còn 18,1 s; chặn vòng lặp sự kiện dài nhất 22,2 ms (lần đầu, các lần sau 5,6–7,5 ms); bộ nhớ heap tăng tối đa 54 MB. Cùng máy, quét quy tắc (`scanStale`) lần đầu 16,0 s, nên máy này chậm hơn máy đo 8.4 (10,6 s) khoảng 1,5 lần. Chưa đo trên Windows |
 
 ## 7. Tài liệu
@@ -295,6 +303,7 @@ Spec còn giữ:
 - [Làm lại giao diện](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md): trang truyện phân trang, ngăn chương, Discover, Job, Cài đặt (kèm hai bản xem trước `.html`).
 - [Giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.md): video ghép, kho `_assets/`, job video, schema 12.
 - [Nguồn truyenhh.com](superpowers/specs/2026-12-28-nguon-truyenhh-design.md): nguồn thứ hai, ngoại lệ `robots.txt` cho tìm kiếm.
+- [Nguồn metruyenchu.com.vn](superpowers/specs/2026-12-30-nguon-metruyenchu-design.md): nguồn thứ ba, chương cuối bị khoá, chương rỗng thành lỗi tải.
 - [Bản gửi TTS](superpowers/specs/2026-12-28-ban-doc-tts-design.md): chuẩn hoá trước khi đọc, so sánh và sửa tay, schema 13 (2026-12-28).
 - [Log vận hành](superpowers/specs/2026-12-28-log-van-hanh-design.md): file log cục bộ để tra crash và lỗi.
 - [Làm sạch văn bản](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md): quy tắc ba cấp, watermark, chữ che, danh sách duyệt, schema 14 (đợt 1; đợt 2 là Khoảng nghỉ, đợt 3 là AI đề xuất quy tắc).
