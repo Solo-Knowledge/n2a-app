@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { Empty, useUi } from "./ui";
-import { type ProposalDraft, addedNote, mergeDrafts, proposalPlaces, sendQuestion } from "./view";
+import { type ProposalDraft, addedNote, mergeDrafts, proposalPlaces, providerIssueNote, sendQuestion } from "./view";
 
 // The "AI đề xuất" tab of the "Làm sạch" dialog (spec 2026-12-30-ai-de-xuat-quy-tac). The run and the drafts live in
 // `useProposals`, called by CleanDialog, so changing tab never stops a run nor drops what the user typed.
@@ -176,9 +176,9 @@ export function ProposalsTab({ p, openProviders }: { p: Proposals; openProviders
           <button type="button" className="primary" disabled={busy} onClick={() => void p.find()}>Tìm đề xuất</button>
         )}
       </div>
-      {data.provider === null && (
+      {data.providerIssue !== null && (
         <div className="ai-bar">
-          <span className="grow">Chưa có provider văn bản.</span>
+          <span className="grow">{providerIssueNote(data.providerIssue)}</span>
           <button type="button" onClick={openProviders}>Mở Cài đặt</button>
         </div>
       )}

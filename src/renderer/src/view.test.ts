@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { UpdateState, UpdateStatus } from "../../shared/ipc";
 import { SWITCH_IDS } from "../../core/library/text-rules";
-import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText, sendQuestion, proposalPlaces, mergeDrafts, addedNote } from "./view";
+import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText, sendQuestion, proposalPlaces, providerIssueNote, mergeDrafts, addedNote } from "./view";
 import type { Proposal } from "../../core/library/index";
 import { updateBanner, updateNote, assetHint,
   skippedText,
@@ -692,4 +692,9 @@ describe("AI rule proposals", () => {
     const old = mergeDrafts({}, [item("a")]);
     expect(mergeDrafts(old, [item("a")])).toBe(old);
   });
+});
+
+test("providerIssueNote: no text provider and several with none chosen are told apart", () => {
+  expect(providerIssueNote("none")).toBe("Chưa có provider văn bản.");
+  expect(providerIssueNote("many")).toBe('Có nhiều provider văn bản. Vào Cài đặt và bấm "Dùng cho văn bản" ở một provider.');
 });

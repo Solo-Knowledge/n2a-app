@@ -189,11 +189,13 @@ export function makeApi(c: Controller) {
   // The phrases found by prepareProposals wait here, per library object and story, for the calls of proposeNext.
   // Another library (even at the same path, or with the same slug) has nothing prepared.
   const prepared = new WeakMap<Library, Map<string, Candidate[]>>();
-  /** The label of the text provider the proposals would use; null when none is configured or several and none chosen. */
-  const textProviderLabel = (): string | null => {
-    if (c.env.N2A_PROVIDER === "fake") return "Giả";
-    const { id } = pickAiProvider("summaryText", c.env);
-    return id === null ? null : (readCustomProvider(id, c.env)?.label ?? null);
+  /** The label of the text provider the proposals would use; when null, `providerIssue` says why: none configured, or several and none chosen. */
+  const textProviderInUse = (): { provider: string; providerIssue: null } | { provider: null; providerIssue: "none" | "many" } => {
+    if (c.env.N2A_PROVIDER === "fake") return { provider: "Giả", providerIssue: null };
+    const { id, reason } = pickAiProvider("summaryText", c.env);
+    if (id === null) return { provider: null, providerIssue: reason };
+    const label = readCustomProvider(id, c.env)?.label;
+    return label === undefined ? { provider: null, providerIssue: "none" } : { provider: label, providerIssue: null };
   };
   const proposalItems = (v: unknown): { key: string; value: string }[] => {
     if (!Array.isArray(v)) throw new InputError("Danh sách đề xuất không hợp lệ.");
@@ -486,7 +488,7 @@ export function makeApi(c: Controller) {
     },
     removeTextRule: (id: unknown) => removeTextRule(lib(), int(id, "Quy tắc")),
     /** The proposals waiting for the user, and the text provider a new run would use. Read only. */
-    textProposals: (slug: unknown) => ({ ...proposalsView(lib(), str(slug, "Truyện")), provider: textProviderLabel() }),
+    textProposals: (slug: unknown) => ({ ...proposalsView(lib(), str(slug, "Truyện")), ...textProviderInUse() }),
     /** Scans the story for phrases (no AI call, no write); they wait in this process for proposeNext. */
     prepareProposals: (slug: unknown, requestId: unknown) =>
       withAbort(requestId, async (signal) => {

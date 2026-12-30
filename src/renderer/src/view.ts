@@ -730,3 +730,7 @@ export function addedNote(picked: number, added: number): string {
   if (added === picked) return `Đã thêm ${added} quy tắc.`;
   return `Đã thêm ${added} quy tắc. ${picked - added} mục đã có sẵn quy tắc.`;
 }
+
+/** Why the "AI đề xuất" tab has no text provider to ask. */
+export const providerIssueNote = (issue: "none" | "many"): string =>
+  issue === "many" ? 'Có nhiều provider văn bản. Vào Cài đặt và bấm "Dùng cho văn bản" ở một provider.' : "Chưa có provider văn bản.";

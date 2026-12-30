@@ -2071,7 +2071,7 @@ test("proposals: prepare and the view emit no 'changed', each call does; 61 phra
   await call("chooseLibrary", join(dir, "lib"));
   await proposalStory();
   events.length = 0;
-  expect(await call("textProposals", "truyen")).toEqual({ pending: [], kept: 0, dismissed: 0, provider: null });
+  expect(await call("textProposals", "truyen")).toEqual({ pending: [], kept: 0, dismissed: 0, provider: null, providerIssue: "none" });
   expect(await call("prepareProposals", "truyen", "p1")).toEqual({ phrases: 61, calls: 2, remaining: 0 });
   expect(events.filter((e) => e.type === "changed")).toEqual([]);
   const one = await call("proposeNext", "truyen", "p1");
@@ -2144,16 +2144,16 @@ test("proposals: prepared in library A, then B with the same slug is opened: pro
 test("proposals: the provider label is the chosen text provider, 'Giả' under N2A_PROVIDER=fake, null when none", async () => {
   await call("chooseLibrary", join(dir, "lib"));
   await call("addStory", { name: "Truyện" });
-  expect((await call("textProposals", "truyen")).provider).toBeNull();
+  expect(await call("textProposals", "truyen")).toMatchObject({ provider: null, providerIssue: "none" });
   const t = (await call("createProvider", "text", textForm())).id;
   expect((await call("textProposals", "truyen")).provider).toBe("Gateway chat");
   // two text providers and none chosen: no provider in use
   await call("createProvider", "text", textForm({ label: "Khác" }));
-  expect((await call("textProposals", "truyen")).provider).toBeNull();
+  expect(await call("textProposals", "truyen")).toMatchObject({ provider: null, providerIssue: "many" });
   await call("setAiChoice", "summaryText", t);
-  expect((await call("textProposals", "truyen")).provider).toBe("Gateway chat");
+  expect(await call("textProposals", "truyen")).toMatchObject({ provider: "Gateway chat", providerIssue: null });
   ctl.env.N2A_PROVIDER = "fake";
-  expect((await call("textProposals", "truyen")).provider).toBe("Giả");
+  expect(await call("textProposals", "truyen")).toMatchObject({ provider: "Giả", providerIssue: null });
 });
 
 test("proposals: the operation log after a full round, a bad answer included, holds no phrase", async () => {
