@@ -22,6 +22,7 @@ class Fake implements PageWindow {
     await this.loadGate;
   }
   async read() {
+    if (this.destroyed) throw new Error("destroyed");
     return this.reads.length ? this.reads.shift()! : null;
   }
   destroy() {
@@ -114,7 +115,7 @@ test("abort while loading rejects with AbortError at once and destroys the windo
 
 test("a queued render that is aborted never loads", async () => {
   const w = new Fake();
-  w.reads = ["<p>1</p>"];
+  w.reads = [null, "<p>1</p>"];
   const r = setup([w]);
   const a = r.render(job(1));
   const ac = new AbortController();
@@ -122,8 +123,9 @@ test("a queued render that is aborted never loads", async () => {
   const bc = b.catch((e) => e);
   ac.abort();
   expect((await bc).name).toBe("AbortError");
+  expect(w.destroyed).toBe(false);
   await vi.advanceTimersByTimeAsync(200);
-  await a;
+  await expect(a).resolves.toBe("<p>1</p>");
   expect(w.loads).toHaveLength(1);
 });
 

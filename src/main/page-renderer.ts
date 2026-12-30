@@ -68,10 +68,12 @@ export function makePageRenderer(o: { open: () => PageWindow; timeoutMs?: number
     it.done = true;
     it.timers.forEach(clearTimeout);
     if (it.onAbort) it.signal?.removeEventListener("abort", it.onAbort);
-    if (current === it) current = null;
+    const wasCurrent = current === it;
+    if (wasCurrent) current = null;
     if ("ok" in how) it.resolve(how.ok);
     else {
-      drop();
+      // A queued item never owned the window: only the running one may destroy it.
+      if (wasCurrent) drop();
       it.reject(how.err);
     }
     pump();
@@ -99,7 +101,7 @@ export function makePageRenderer(o: { open: () => PageWindow; timeoutMs?: number
         });
       }
       const w = win;
-      it.timers.push(setTimeout(() => settle(it, { err: new PageRenderFailed("quá 10 giây") }), timeoutMs));
+      it.timers.push(setTimeout(() => settle(it, { err: new PageRenderFailed(`quá ${Math.round(timeoutMs / 1000)} giây`) }), timeoutMs));
       await w.load(it.r);
       while (!it.done) {
         const html = await w.read(it.r.selector, it.r.pendingAttr);
