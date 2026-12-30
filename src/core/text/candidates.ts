@@ -15,14 +15,27 @@ const TAKEN = "";
 
 const SYMBOLS = new Set([..."%‰°℃$€£¥+×÷=/&@#~^<>|_"]);
 const isSym = (c: string | undefined) => !!c && SYMBOLS.has(c);
-const isDigit = (c: string | undefined) => !!c && /\p{N}/u.test(c);
-const isLetter = (c: string | undefined) => !!c && /[\p{L}\p{M}]/u.test(c);
+// ASCII first: these run on every character of a story, and the Unicode classes cost more than the rest of the scan.
+const isDigit = (c: string | undefined) => !!c && ((c >= "0" && c <= "9") || (c > "\x7f" && /\p{N}/u.test(c)));
+const isLetter = (c: string | undefined) => !!c && ((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c > "\x7f" && /[\p{L}\p{M}]/u.test(c)));
 const isAlnum = (c: string | undefined) => isDigit(c) || isLetter(c);
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const HEADING = /^chương\s+\p{Nd}+/iu;
 const WEB = /:\/\/|^www\.|\.(com|net|org|vn|io|info|xyz|me|cc|tv|top|site)(\/|$)|@[^@\s]*\./iu;
 const ABBR = /^([A-Z]{2,})[0-9]*$/;
 const NEIGHBOURS_OUT = new Set(["*", TAKEN, "�"]); // a word touching these is a masked, taken or broken one
+
+// A story repeats the same few thousand words: each is checked once. Bounded, so a huge story cannot grow it forever.
+const SYLLABLE_CACHE_MAX = 100_000;
+const syllableCache = new Map<string, boolean>();
+function vietnameseSyllable(w: string): boolean {
+  let r = syllableCache.get(w);
+  if (r === undefined) {
+    if (syllableCache.size >= SYLLABLE_CACHE_MAX) syllableCache.clear();
+    syllableCache.set(w, (r = isVietnameseSyllable(w)));
+  }
+  return r;
+}
 
 type Acc = { kind: CandidateKind; key: string; phrase: string; count: number; chapters: number; last: number; snips: { ch: number; s: string }[] };
 type Span = { kind: CandidateKind; start: number; end: number };
@@ -99,12 +112,12 @@ function wordSpans(free: string, skip: [number, number][]): Span[] {
       continue;
     }
     const abbr = ABBR.exec(w);
-    if (abbr && !(abbr[1]!.length >= 3 && isVietnameseSyllable(abbr[1]!))) {
+    if (abbr && !(abbr[1]!.length >= 3 && vietnameseSyllable(abbr[1]!))) {
       flush();
       out.push({ kind: "viet-tat", start, end });
       continue;
     }
-    const foreign = /^[\p{L}\p{M}]+$/u.test(w) && [...w].length >= 2 && !isVietnameseSyllable(w);
+    const foreign = /^[\p{L}\p{M}]+$/u.test(w) && [...w].length >= 2 && !vietnameseSyllable(w);
     if (!foreign) {
       flush();
       continue;
