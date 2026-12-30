@@ -53,6 +53,8 @@ let imageNote: string | null;
 let fakeText: FakeTextGenerator;
 const cfgEnv = () => ({ N2A_CONFIG_DIR: join(dir, "cfg") });
 let imageGate: Promise<void> = Promise.resolve();
+/** How many times the image provider was called. */
+let imageCalls = 0;
 /** What the settings-file dialogs answer (null = the user cancelled) and the name the save dialog was offered. */
 let settingsOpen: string | null;
 let settingsSave: string | null;
@@ -91,6 +93,7 @@ beforeEach(async () => {
   fake = new FakeProvider();
   makeProvider = () => fake;
   imageGate = Promise.resolve();
+  imageCalls = 0;
   settingsOpen = null;
   settingsSave = null;
   savedName = null;
@@ -120,7 +123,7 @@ beforeEach(async () => {
       voiceProvider: () => new FakeProvider(),
       textProvider: () => new FakeTextProvider(),
       // a test may hold the image call open with `imageGate`
-      imageProvider: () => new FakeImageProvider({ images: async (n) => (await imageGate, Array.from({ length: n }, () => solidPng(16, 9))) }),
+      imageProvider: () => new FakeImageProvider({ images: async (n) => (imageCalls++, await imageGate, Array.from({ length: n }, () => solidPng(16, 9))) }),
     }),
     launchWorker: (p, onEvent) => inProcessWorker(p, onEvent),
     emit: (e) => events.push(e),
@@ -276,9 +279,12 @@ test("cancelAi stops a cover call that is still running", async () => {
   let open!: () => void;
   imageGate = new Promise((r) => (open = r));
   const p = ctl.invoke("generateCovers", [{ prompt: "p", count: 1 }, "r2"]);
-  await new Promise((r) => setTimeout(r, 20));
-  await call("cancelAi", "r2");
-  open();
+  try {
+    await vi.waitFor(() => expect(imageCalls).toBe(1), { timeout: 5000 });
+    await call("cancelAi", "r2");
+  } finally {
+    open();
+  }
   expect(await p).toEqual({ ok: false, error: { code: "ProcessingError", message: "Đã huỷ." } });
   const tmp = join(dir, "lib", ".cover-tmp");
   expect(existsSync(tmp) ? await readdir(tmp) : []).toEqual([]);
@@ -2119,11 +2125,15 @@ test("proposals: cancelAi during a call is 'Đã huỷ.' and nothing of that cal
   await call("prepareProposals", "truyen", "p1");
   let open!: () => void;
   const gate = new Promise<void>((r) => (open = r));
-  setText(async () => (await gate, JSON.stringify({ items: [{ n: 1, y: "doc", v: "A-thơ", chac: true }] })));
+  let calls = 0;
+  setText(async () => (calls++, await gate, JSON.stringify({ items: [{ n: 1, y: "doc", v: "A-thơ", chac: true }] })));
   const p = ctl.invoke("proposeNext", ["truyen", "p1"]);
-  await new Promise((r) => setTimeout(r, 20));
-  await call("cancelAi", "p1");
-  open();
+  try {
+    await vi.waitFor(() => expect(calls).toBe(1), { timeout: 5000 });
+    await call("cancelAi", "p1");
+  } finally {
+    open();
+  }
   expect(await p).toEqual({ ok: false, error: { code: "ProcessingError", message: "Đã huỷ." } });
   expect(await call("textProposals", "truyen")).toMatchObject({ pending: [], kept: 0, dismissed: 0 });
 });
