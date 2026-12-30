@@ -40,7 +40,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 **Không làm**
 - Upload YouTube, chia sẻ. Bản web, đăng nhập, giao diện điện thoại. Bản macOS/Linux (lõi trung lập nền tảng, chỉ chạy test trên CI Linux).
 - CLI. Crawler quét cả website hay tự nạp truyện người dùng chưa chọn.
-- Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, vượt chặn bot, giả mạo user-agent.
+- Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu. Vượt khoá, giả mạo user-agent.
 - Trình phát trong app.
 - Ký số bộ cài.
 - Mỗi nhân vật một giọng, nhạc nền trong audio chương, chuẩn hoá tiếng Việt chuyên sâu.
@@ -71,7 +71,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 - **Thư viện = thư mục + SQLite.** Thư mục gốc do người dùng chọn. Nội dung nằm trên đĩa, đọc được bằng mắt. Trạng thái nằm trong `library.db` (`node:sqlite`, WAL, giao dịch ngắn). Mọi tiến trình mở DB chạy phía Windows.
 - **Một worker chuyển thể tại một thời điểm** trên toàn thư viện (khoá trong DB), vì edge-tts dễ bị chặn.
 - **Provider TTS:** Edge (mặc định `vi-VN-HoaiMyNeural`) cùng các provider custom tương thích OpenAI do người dùng khai báo (đọc, tạo ảnh, văn bản). Gọi REST bằng `fetch`, không dùng SDK. Key nằm trong `config.json` của người dùng, không nằm trong thư viện.
-- **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ, không lách. Ngoại lệ: tìm kiếm truyenhh.com (`/?s=`) bỏ qua `robots.txt`, chỉ khi người dùng bấm Tìm; người dùng chấp nhận rủi ro vì dùng cá nhân (2026-12-28). Bật/tắt nguồn lưu trong `config.json`.
+- **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ. Được vượt rào kỹ thuật (chữ mã hoá, trang cần JavaScript, chặn DevTools) với nội dung trang vốn hiện cho mọi khách không cần tài khoản (người dùng quyết định 2026-12-30). Ngoại lệ: tìm kiếm truyenhh.com (`/?s=`) bỏ qua `robots.txt`, chỉ khi người dùng bấm Tìm; người dùng chấp nhận rủi ro vì dùng cá nhân (2026-12-28). Ngoại lệ thứ hai: mục lục xtruyen.vn (`/api/web/chapters`), chạy cả ở nền; người dùng đồng ý 2026-12-30. Bật/tắt nguồn lưu trong `config.json`.
 - **Video ghép:** video nguồn được chuẩn hoá một lần khi thêm vào kho, rồi lặp bằng chép thẳng luồng. Chỉ phần âm thanh được trộn và mã hoá lại.
 - `ffmpeg.exe` và `ffprobe.exe` đóng gói kèm app.
 

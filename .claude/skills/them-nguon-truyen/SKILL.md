@@ -50,6 +50,6 @@ No address given? Ask for one, then start.
 ## Limits that always hold
 
 - No real story text in the repo: fixtures, tests, docs, commits, PR.
-- An honest user-agent. No way around a block, a login or a locked chapter.
+- An honest user-agent. No way around a login or a locked chapter. A technical barrier on text the site shows every visitor without an account (encoded text, a page that needs JavaScript, a DevTools check) may be worked around; the design names the barrier and the way.
 - A missing required element throws `SourceLayoutChanged`; it never becomes an empty list or an empty chapter.
 - E2e runs against the local server, never the real site.
