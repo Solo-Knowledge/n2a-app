@@ -603,12 +603,26 @@ describe("worker lock", () => {
 
   test("two runs at once: the second gets Busy", async () => {
     await story(1);
-    const fake = new FakeProvider({ delayMs: 300 });
+    let started!: () => void, open!: () => void;
+    const called = new Promise<void>((r) => (started = r));
+    const gate = new Promise<void>((r) => (open = r));
+    const fake = new FakeProvider();
+    const synthesize = fake.synthesize.bind(fake);
+    fake.synthesize = async (...a) => (started(), await gate, synthesize(...a));
     const first = run(c.lib, fake);
-    await new Promise((r) => setTimeout(r, 100));
-    const other = (await import("./library")).openLibrary(c.lib.root, c.lib.opts);
-    await expect(runQueue(other, { provider: new FakeProvider(), tools: { ffmpeg: "x", ffprobe: "x" } })).rejects.toBeInstanceOf(Busy);
-    other.close();
+    try {
+      // the first run holds the lock and is in the middle of a chapter; if it ends before that, fail now and say so
+      await Promise.race([called, first.then(({ summary }) => { throw new Error(`the first run ended before calling the provider: ${JSON.stringify(summary)}`); })]);
+      const other = (await import("./library")).openLibrary(c.lib.root, c.lib.opts);
+      try {
+        await expect(runQueue(other, { provider: new FakeProvider(), tools: { ffmpeg: "x", ffprobe: "x" } })).rejects.toBeInstanceOf(Busy);
+      } finally {
+        other.close();
+      }
+    } finally {
+      open();
+      await first.catch(() => {});
+    }
     expect((await first).summary.done).toBe(1);
   });
 });

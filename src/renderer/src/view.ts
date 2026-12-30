@@ -528,8 +528,8 @@ export function selectionPages(ids: Set<number>, positions: Map<number, number>,
 
 // ---- sync with the source (phase 6b) ----
 
-type CheckSummary = import("../../core/library/source-check").CheckSummary;
-type SyncSummary = import("../../core/library/source-check").SyncSummary;
+type CheckSummary = import("../../core/library/chapter-fetch").CheckSummary;
+type SyncSummary = import("../../core/library/chapter-fetch").SyncSummary;
 
 /** The line under a source story's buttons: the last check (this session's summary when there is one). */
 export function checkLine(s: { checkedAt: number | null; checkError: string | null; newChapters: number }, last: CheckSummary | null, clock: (ms: number) => string): string | null {

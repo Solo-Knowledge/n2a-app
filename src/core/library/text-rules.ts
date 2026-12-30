@@ -9,8 +9,9 @@ import { autoSpeech, mergeSpeech } from "../text/speech";
 import { sourceById } from "../sources/index";
 import { readCustomProvider } from "../providers/config";
 import { InputError } from "./errors";
-import { type Library, normalizeStoredText } from "./library";
+import type { Library } from "./library";
 import type { Row } from "./store";
+import { normalizeStoredText } from "./stored-text";
 
 export type RuleScope = "chung" | "nguon" | "provider" | "truyen";
 /** `scope_key` of the stories that have no source (added from a file). */

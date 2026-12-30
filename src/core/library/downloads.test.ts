@@ -4,7 +4,8 @@ import { afterEach, describe, expect, test } from "vitest";
 import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { ChapterResult, Source } from "../sources/types";
-import { acceptChapterText, type DownloadEvent, LOCKED_STREAK, runDownloads } from "./downloads";
+import { acceptChapterText, type DownloadEvent, LOCKED_STREAK } from "./chapter-fetch";
+import { runDownloads } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { type Ctx, makeLibrary } from "./test-helpers";
 

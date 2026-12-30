@@ -6,10 +6,11 @@ import { afterEach, describe, expect, test } from "vitest";
 import { SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
-import { type DownloadEvent, runDownloads, TRANSIENT_STREAK } from "./downloads";
+import { type CheckSummary, type DownloadEvent, type SyncSummary, TRANSIENT_STREAK } from "./chapter-fetch";
+import { runDownloads } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { AUTO_AUDIO_CAP } from "./source-sync";
-import { checkStory, syncStory, takeFromSource, type CheckSummary, type SyncSummary } from "./source-check";
+import { checkStory, syncStory, takeFromSource } from "./source-check";
 import { type Ctx, makeLibrary } from "./test-helpers";
 
 let c: Ctx | undefined;
