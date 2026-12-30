@@ -296,7 +296,7 @@ Mũi tên chỉ đi một chiều. `core/pipeline` và các tầng dưới khôn
 | `core/library/worker.ts` | `runQueue`: khoá worker, hàng chờ, tạm dừng, đếm lỗi liên tiếp của dịch vụ đọc (theo provider của chương), ghi `.mp3` + `.srt` vào `out/`, sự kiện tiến độ |
 | `core/library/store.ts` | Mở `library.db`, nâng schema theo `PRAGMA user_version`, từ chối DB mới hơn (`LibraryTooNew`) và DB trước giai đoạn 5 (`LibraryTooOld`) |
 | `core/library/naming.ts` | Slug, tên file hợp lệ trên Windows, tiêu đề chương |
-| `core/library/stored-text.ts` | `normalizeStoredText`: bỏ BOM, đổi `\r\n` thành `\n`; dùng ở mọi nơi đọc hoặc nhận văn bản chương |
+| `core/library/stored-text.ts` | `normalizeStoredText`: bỏ BOM, đổi `\r\n` thành `\n`; dùng khi nhận văn bản chương và khi đọc lại để so sánh, quét, tìm đề xuất. Tóm tắt truyện và chi tiết chương đọc thẳng file, không qua hàm này |
 | `core/library/thumbnail.ts` | Vẽ thumbnail tự tạo thành PNG |
 | `core/library/config.ts` | Thư viện hiện tại: `N2A_LIBRARY` → file cấu hình (đọc/ghi qua `core/user-config.ts`) |
 | `core/library/errors.ts` | `InputError`, `NotFound`, `Busy`, `ProcessingError`, `LibraryTooNew`, `LibraryTooOld` (kèm mã lỗi `code` để app đổi thành thông điệp) |
