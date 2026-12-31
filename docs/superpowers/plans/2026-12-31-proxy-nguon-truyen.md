@@ -17,7 +17,8 @@
 - **Không gọi trang truyện hay proxy thật, bằng bất cứ cách nào**: app, script, `curl`, `fetch`, `WebFetch`, trình duyệt. Không chạy `npm run test:network`. Không tìm hay tải danh sách proxy trên mạng, không gọi trang kiểm IP thật. Cần biết một trang thật trả lời thế nào thì dùng fixture đã có; thiếu thì ghi vào mục "Cần người kiểm tra", không tự đi lấy.
 - Mọi máy chủ giả nghe trên loopback. Kết nối thật của nguồn và proxy phải đi qua `net-guard.ts` (Task 1). Không gỡ hay nới khoá này để test qua được.
 
-- Chỉ bắt đầu khi `dieu-khien-tai-truyen` đã vào `main` và nhánh `proxy-nguon-truyen` đã có code đó. Chưa có (`git grep -n SourceLimited -- src` không ra dòng nào) thì dừng với trạng thái bị chặn. Tên hàm của nhánh đó trong kế hoạch này lấy từ [kế hoạch của nó](2026-12-31-dieu-khien-tai-truyen.md); code thật khác thì theo code thật.
+- Nhánh này đã gộp sẵn code của `dieu-khien-tai-truyen` (PR #39, có thể chưa vào `main`), tới commit `796401b821`. Chỉ soát thay đổi **sau** commit đó: final review dùng `796401b821..HEAD`, không soát lại code của PR #39. Không tự merge hay rebase thêm nhánh nào.
+- Tên hàm của phần đó lấy từ [kế hoạch của nó](2026-12-31-dieu-khien-tai-truyen.md); code thật khác thì theo code thật. Kế hoạch này **thay** `networkBackoffMs`, `limitBackoffMs`, `restUntil` và `SourceWait.attempt` của nó; test cũ về chờ 5/15/30/60 giây và chờ `Retry-After` sửa theo luật mới.
 - Mặc định 5 lượt/giây, phút và giờ để trống, là **một** hằng số trong `limits.ts`. `config.json` chỉ chứa số người dùng đã đặt.
 - Chỉ lệnh của người dùng được ghi giới hạn. `src/core/proxy`, `http.ts`, `gate.ts`, `suggest.ts`, `history.ts` không import `setSourceLimit`.
 - 3 lần gọi lỗi liền trên một (IP, trang) thì IP lỗi. Không chờ `Retry-After`, không lùi. 429: lỗi đến hết `Retry-After`, không có thì 10 phút. Kết nối, quá giờ, chứng chỉ: 30 phút, mọi trang. 401/403: 24 giờ, trang đó. 407: đến khi sửa dòng.
