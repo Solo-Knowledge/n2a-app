@@ -371,7 +371,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 - E2e: máy chủ giả trả 429 sau 20 lượt theo từng IP ra. Chế độ Cố định với giới hạn mặc định thì bị dừng, thông báo và Cài đặt cùng hiện đề xuất 16 lượt/phút; bấm áp dụng thì tải tiếp được. Năm IP ở chế độ Mỗi lượt gọi thì 60 chương xong, không bị dừng. Chế độ Lần lượt: gán nguồn sang IP khác và nhãn chuyển đúng.
 - Không test nào gọi proxy hay trang thật.
 - **Tách phần giả và phần thật** (người dùng quyết định 2026-12-31): toàn bộ tính năng, kể cả màn hình proxy, làm và thử bằng trang giả, proxy giả và mô phỏng, chạy trên GitHub runner. Việc cần proxy thật hay trang thật chạy sau, trên máy người dùng, theo [kế hoạch chạy thật](../plans/2026-12-31-proxy-nguon-truyen-chay-that.md): tối đa 60 chương truyenhh.com qua proxy, chế độ Mỗi lượt gọi, 15 lượt/phút, không lưu nội dung, dừng ngay khi gặp 429 hoặc 403, và chỉ khi người dùng đồng ý. Không merge trước khi có kết quả đó.
-- Test và GitHub Actions bị khoá, không nối được ra ngoài máy.
+- `npm test` không nối được ra ngoài máy; trên GitHub Actions, code nguồn truyện và proxy chỉ nối được loopback.
 
 ## Thành phần
 
