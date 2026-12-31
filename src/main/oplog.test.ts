@@ -204,3 +204,12 @@ test("proxy passwords from proxies.txt are hidden, a {session} password by its f
   log.write("warn", "x", { message: "lỗi s3cret-pw và fixd-ab12cd34-tail", ip: "http://u@1.2.3.4:8000" });
   expect(text()).not.toMatch(/s3cret-pw|fixd-|-tail|u@/);
 });
+
+test("a proxy password under 4 characters is hidden too, but only as a word of its own", () => {
+  writeFileSync(join(dir, "proxies.txt"), "http://u:ab@1.2.3.4:8000\nhttp://u:x+@1.2.3.5:8000\nhttp://u:-/@1.2.3.6:8000\n");
+  const log = new OpLog(join(dir, "logs"), { secrets: () => proxySecrets(dir) });
+  log.write("warn", "x", { message: "đăng nhập u:ab lỗi, mật khẩu 'ab', x+ và u:ab", dash: "u:-/ lỗi", other: "tab abc cab về" });
+  expect(text()).toContain("đăng nhập u:*** lỗi, mật khẩu '***', *** và u:***");
+  expect(text()).toContain("u:*** lỗi\"");
+  expect(text()).toContain("tab abc cab về");
+});

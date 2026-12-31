@@ -111,7 +111,7 @@ Mỗi lượt gọi mang theo mã nguồn để biết giới hạn và có dùn
 | Kết quả | Tên lỗi hiện cho người dùng | Thử lại | Hết thử lại thì IP |
 |---|---|---|---|
 | 2xx, 3xx, 404 | | Không cần | Giữ, ghi lịch sử |
-| **429** | Gọi quá nhanh (429) | 2 lần, ngay | **Lỗi** ở trang này đến hết `Retry-After` (không có thì 10 phút) |
+| **429** | Gọi quá nhanh (429) | 2 lần, ngay | **Lỗi** ở trang này đến hết `Retry-After`, tối đa 24 giờ (không có hoặc đã qua thì 10 phút) |
 | Không nối được | Không kết nối được | 2 lần, ngay | **Lỗi** ở mọi trang trong 30 phút |
 | Quá giờ | Quá giờ | 2 lần, ngay | như trên |
 | Sai chứng chỉ | Sai chứng chỉ | Không | như trên |
@@ -121,6 +121,7 @@ Mỗi lượt gọi mang theo mã nguồn để biết giới hạn và có dùn
 | `robots.txt` cấm, đòi đăng nhập | Trang không cho đọc | Không | Không tính là IP lỗi. **Dừng nguồn ngay**, ở mọi chế độ |
 
 - **"Ngay"** nghĩa là theo đúng nhịp của giới hạn giây: 5 lượt/giây thì cách nhau 0,2 giây. **Không chờ `Retry-After`, không có thời gian lùi.** `Retry-After` chỉ dùng để biết khi nào IP lỗi được dùng lại.
+- **IP lỗi vì 429 tối đa 24 giờ**, kể cả khi trang đòi chờ lâu hơn: hết 24 giờ IP được dùng lại, còn bị chặn thì lỗi tiếp. Nhờ vậy, một giờ hết lỗi còn cách hơn 24 giờ chỉ có thể do đồng hồ máy bị chỉnh lùi, và được coi như đã qua.
 - "Thử lại 2 lần" là tổng 3 lần gọi. **Đếm theo IP và trang, không theo yêu cầu:** 3 lần gọi lỗi liên tiếp trên một IP thì IP đó lỗi, kể cả khi 3 lần đó thuộc các yêu cầu khác nhau. Một lần thành công trên IP đó thì đếm lại từ đầu. Nếu không, ở Mỗi lượt gọi một IP bị chặn sẽ bị gọi mãi vì yêu cầu nào cũng xong nhờ IP khác. Lần thử lại không bị giới hạn phút và giờ giữ lại, nhưng vẫn được đếm.
 - Yêu cầu sau chỉ gửi khi yêu cầu trước đã có trả lời, nên thời gian phát hiện là 3 × thời gian trả lời: khoảng 1 giây với truyenhh.com (0,3 giây mỗi lần).
 - **Mất mạng ở máy người dùng:** khi 2 proxy liên tiếp không kết nối được, n2a thử trang kiểm tra IP bằng đường thẳng. Cũng không được thì là mất mạng: dừng nguồn, báo "Mất kết nối mạng", và không đánh dấu proxy nào lỗi *(quyết định của Claude)*. Nếu không, một lần rớt Wi-Fi sẽ làm cả danh sách bị loại 30 phút.
@@ -286,7 +287,7 @@ Một lựa chọn chung cho cả pool. Chỉ áp dụng cho các nguồn đang 
 | Tốc độ tối đa của nguồn | Giới hạn của 1 IP | Giới hạn của 1 IP | Giới hạn của 1 IP × số IP |
 | Hợp với | Một proxy tốt, ổn định | Muốn biết rõ và tự xếp nguồn nào dùng IP nào | Tải truyện dài |
 
-**"Kế tiếp"** là dòng sau trong `proxies.txt`, hết danh sách thì quay lại đầu; bỏ qua dòng hỏng, dòng đang bị nguồn đó chặn, và dòng có cùng IP ra với IP vừa bị chặn.
+**"Kế tiếp"** là dòng sau trong `proxies.txt`, hết danh sách thì quay lại đầu; bỏ qua dòng hỏng, dòng đang bị nguồn đó chặn, và dòng có cùng IP ra với IP vừa bị chặn. Dòng bị loại vì riêng nó (sai tài khoản 407, kiểm không đạt) thì không kéo theo các dòng cùng IP ra.
 
 **Chế độ Lần lượt**
 

@@ -116,11 +116,25 @@ export class OpLog {
     return JSON.stringify(fields, (_k, v: unknown) => {
       if (typeof v !== "string") return v;
       // Redact first, cut after: a key split by the cut would otherwise survive as its first half.
-      let s = redactSecrets(v, secrets);
+      let s = hideShort(redactSecrets(v, secrets), secrets);
       if (home.length > 1) s = s.split(home).join("~");
       return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s;
     });
   }
+}
+
+/**
+ * `redactSecrets` leaves secrets under 4 characters alone, as they are found inside ordinary words. The log may lose a
+ * word but never keep a password: here they are hidden wherever they stand as a word of their own.
+ */
+function hideShort(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const s of secrets) {
+    if (s === "" || s.length >= 4) continue;
+    const word = s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "gu"), "***");
+  }
+  return out;
 }
 
 /** The passwords of `proxies.txt` in `dir` (for `secrets`); none when it cannot be read. */

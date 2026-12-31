@@ -8,6 +8,7 @@ import { acceptChapterText, type DownloadEvent, LOCKED_STREAK } from "./chapter-
 import { runDownloads } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { type Ctx, makeLibrary } from "./test-helpers";
+import { WakeSignal } from "./wake";
 
 let c: Ctx | undefined;
 afterEach(async () => {
@@ -516,22 +517,82 @@ describe("runDownloads", () => {
       return { kind: "ok", text: LONG };
     };
     await save(c, slow, "a");
-    let wake!: () => void;
+    const wake = new WakeSignal();
     const ac = new AbortController();
     const events: DownloadEvent[] = [];
     const p = runDownloads(c.lib, {
       sources: [slow, fast], http: unusedClient, enabled: () => true, signal: ac.signal, onEvent: (e) => events.push(e), tocCache: new Map(),
-      woken: () => new Promise<void>((r) => (wake = r)),
+      wake,
     });
     await vi.waitFor(() => expect(slow.order).toContain("ch:2"));
     await save(c, fast, "b");
-    wake();
+    wake.fire();
     await vi.waitFor(() => expect(fast.calls.chapter).toHaveLength(11));
     expect(events.some((e) => e.type === "idle")).toBe(false);
     ac.abort();
     await p;
     expect(c.lib.sourceStops()).toEqual([]);
     expect(events.some((e) => e.type === "source-stop" || e.type === "idle")).toBe(false);
+  });
+
+  test("a wake while another source is busy (not parked) is not lost: a story resumed after an error runs before that source ends", async () => {
+    c = await makeLibrary();
+    const long = fakeSource("long");
+    const other = fakeSource("other");
+    other.entries = entries(2, 100);
+    const realToc = other.openToc;
+    other.openToc = async () => {
+      throw new TypeError("boom");
+    };
+    await save(c, other, "b");
+    await save(c, long, "a");
+    const wake = new WakeSignal();
+    long.chapterFn = async (n) => {
+      if (n === 3) {
+        expect(c!.lib.storyById(c!.lib.storyRow("b").id as number).fetch_error).toMatch(/boom/);
+        other.openToc = realToc;
+        c!.lib.resumeFetch("b"); // "Tiếp tục"
+        wake.fire();
+      }
+      return { kind: "ok", text: LONG };
+    };
+    other.chapterFn = async () => ({ kind: "ok", text: LONG });
+    const events: DownloadEvent[] = [];
+    await runDownloads(c.lib, {
+      sources: [long, other], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: (e) => events.push(e), tocCache: new Map(), wake,
+    });
+    expect(events.filter((e) => e.type === "story-done").map((e) => (e as { slug: string }).slug)).toContain("b");
+    expect(events.at(-1)).toEqual({ type: "idle" });
+  });
+
+  test("an unexpected failure of the run itself ends the parked request before the run returns", async () => {
+    c = await makeLibrary();
+    const slow = fakeSource("slow");
+    let ended = false;
+    slow.chapterFn = async (n, ctx) => {
+      if (n < 2) return { kind: "ok", text: LONG };
+      ctx.onWait?.({ why: "limit", until: Date.now() + 3_600_000 });
+      const real = c!.lib.sourceWork;
+      c!.lib.sourceWork = () => {
+        c!.lib.sourceWork = real;
+        throw new Error("database is locked");
+      };
+      return new Promise<never>((_, rej) =>
+        ctx.signal!.addEventListener("abort", () =>
+          setTimeout(() => {
+            ended = true;
+            rej(Object.assign(new Error("x"), { name: "AbortError" }));
+          }, 5),
+        ),
+      );
+    };
+    const id = await save(c, slow, "a");
+    const { p } = run(c, [slow]);
+    await expect(p).rejects.toThrow("database is locked");
+    expect(ended).toBe(true);
+    expect(states(c, id)[1]).toMatchObject({ f: "chua-tai", e: null });
+    expect(c.lib.sourceStops()).toEqual([]);
+    expect(c.lib.storyById(id).fetch_error).toBeNull();
   });
 
   test("onWait of a request becomes a wait event with the slug", async () => {

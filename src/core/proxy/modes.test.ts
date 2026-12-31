@@ -34,6 +34,15 @@ test("sequential", () => {
   expect(pickLine(base({ ...m, lines: [L("A", { state: "fault" })], bound: "A" }))).toEqual({ kind: "none", reason: "all-fault" });
 });
 
+test("sequential leaves a line that is out by itself (wrong login, failed check) for the next one, even with the same exit IP", () => {
+  const lines = [L("A", { state: "fault" }), L("B", { ip: "ip-A" }), L("C")];
+  expect(pickLine(base({ mode: "sequential", bound: "A", lines }))).toEqual({ kind: "use", id: "B" });
+  expect(nextLine(lines, "A")).toBe("B");
+  // An IP that is itself at fault takes every line that goes out through it.
+  const blocked = [L("A", { state: "fault" }), L("B", { ip: "ip-A", state: "fault" }), L("C")];
+  expect(pickLine(base({ mode: "sequential", bound: "A", lines: blocked }))).toEqual({ kind: "use", id: "C" });
+});
+
 test("perRequest cycles, skipping fault and rate-limited lines", () => {
   expect(pickLine(base({ last: null }))).toEqual({ kind: "use", id: "A" });
   expect(pickLine(base({ last: "A" }))).toEqual({ kind: "use", id: "B" });

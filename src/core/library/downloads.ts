@@ -10,6 +10,7 @@ import { type DownloadEvent, type DrainMemo, drainPending, type FetchOptions, st
 import type { Library, WorkKind } from "./library";
 import { checkStory, checkTail, syncStory, type TocCache } from "./source-check";
 import { sourceStopOf } from "./source-stop";
+import { WakeSignal } from "./wake";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
 async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[], have?: Uint8Array): Promise<string> {
@@ -78,10 +79,10 @@ export type RunOptions = Omit<FetchOptions, "onEvent"> & {
   /** Toc pages of the manual checks stopped part way; kept by the caller across runs. */
   tocCache: TocCache;
   /**
-   * Resolves at the caller's next wake (new work was asked for). Only asked while every runnable piece waits out its
-   * source's limit: the run then reads the work list again instead of waiting for them.
+   * Fired by the caller when new work was asked for. The run then also takes up again the pieces it had left for a later
+   * run, after the step in hand, or at once when every runnable piece waits out its source's limit.
    */
-  woken?: () => Promise<void>;
+  wake?: WakeSignal;
 };
 type Work = ReturnType<Library["sourceWork"]>[number];
 type Step = AsyncGenerator<void, void>;
@@ -100,8 +101,8 @@ function mayGoOn(lib: Library, w: Work): boolean {
   return !(r.paused && (w.kind === "download" || w.kind === "tail"));
 }
 
-function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, run: RunOptions): Step {
-  const o = { signal: run.signal, tocCache: run.tocCache, onEvent: (e: DownloadEvent) => run.onEvent(e, w.kind) };
+function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, run: RunOptions, signal: AbortSignal): Step {
+  const o = { signal, tocCache: run.tocCache, onEvent: (e: DownloadEvent) => run.onEvent(e, w.kind) };
   if (w.kind === "download" || w.kind === "selected") return downloadStory(lib, source, w, ctx, o);
   if (w.kind === "check") return checkStory(lib, source, w, ctx, o);
   if (w.kind === "tail") return checkTail(lib, source, w, ctx, o);
@@ -115,8 +116,8 @@ function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, run: R
  * that a step whose request waits out its source's limit (`onWait`: the wait is over a second) is parked: it keeps
  * waiting (a raised limit or the user's resume wakes it, an abort ends it) while the work of the other sources goes on;
  * no other piece of that source starts meanwhile. Ends with `idle` when nothing is left. An error that stops a source
- * writes its stop and ends every piece of work of that source; the others go on. Never creates a job. An abort returns
- * once the steps in flight have ended, and writes nothing.
+ * writes its stop and ends every piece of work of that source; the others go on. Never creates a job. An abort, or a
+ * failure of the run itself (the database), ends the steps in flight and returns once they have ended; they write nothing.
  */
 export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
   const active = new Map<string, Active>();
@@ -124,7 +125,15 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
   const inflight = new Map<string, Promise<void>>(); // source -> the step it runs now
   const settled: Outcome[] = [];
   let poke: (() => void) | null = null;
-  const aborted = new Promise<void>((r) => o.signal.addEventListener("abort", () => r(), { once: true }));
+  // The steps run under a signal of their own: also cut when the run ends by an exception, or a parked step would live on
+  // beside the next run and do the same work twice.
+  const steps = new AbortController();
+  const cut = () => steps.abort();
+  if (o.signal.aborted) cut();
+  else o.signal.addEventListener("abort", cut, { once: true });
+  const aborted = new Promise<void>((r) => steps.signal.addEventListener("abort", () => r(), { once: true }));
+  const wake = o.wake ?? new WakeSignal();
+  let seen = wake.count;
   const keyOf = (w: Work) => `${w.storyId}:${w.kind}`;
   const sourceOf = (w: Work) => (o.enabled(w.source) ? o.sources.find((s) => s.id === w.source) : undefined);
   const drop = async (which: (w: Work) => boolean) => {
@@ -196,6 +205,10 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
       if (o.signal.aborted) return;
       for (let out = settled.shift(); out; out = settled.shift()) if (!(await finish(out))) return;
       await drop((w) => !sourceOf(w) || !mayGoOn(lib, w));
+      if (wake.count !== seen) {
+        seen = wake.count;
+        idle.clear(); // new work was asked for: what found nothing or failed before may go now
+      }
       const work = lib.sourceWork();
       const order = new Map(work.map((w, i) => [keyOf(w), i]));
       let best: { key: string; w: Work; rank: number; at: number } | null = null;
@@ -218,11 +231,8 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
         }
         // Every runnable piece is parked: wait for one of them, a wake, or an abort.
         if (settled.length > 0) continue;
-        let woke = false;
-        const wake = o.woken?.().then(() => void (woke = true));
-        await Promise.race([new Promise<void>((r) => (poke = r)), aborted, ...(wake ? [wake] : [])]);
+        await Promise.race([new Promise<void>((r) => (poke = r)), aborted, wake.after(seen)]);
         poke = null;
-        if (woke) idle.clear(); // new work was asked for: what found nothing before may find something now
         continue;
       }
       let a = active.get(pick.key);
@@ -233,8 +243,8 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
           o.onEvent({ type: "wait", slug: w.slug, wait }, w.kind);
           fresh.park?.();
         };
-        const ctx: SourceCtx = { http: o.http.forSource(w.source), signal: o.signal, priority: "background", onWait };
-        fresh.gen = startWork(lib, sourceOf(w)!, w, ctx, o);
+        const ctx: SourceCtx = { http: o.http.forSource(w.source), signal: steps.signal, priority: "background", onWait };
+        fresh.gen = startWork(lib, sourceOf(w)!, w, ctx, o, steps.signal);
         a = fresh;
         active.set(pick.key, a);
       }
@@ -242,12 +252,14 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
       await Promise.race([begin(pick.key, a), parked]);
     }
   } finally {
-    // An abort ends the steps in flight at once: wait for them so nothing writes after the run has returned.
-    if (o.signal.aborted) await Promise.allSettled([...inflight.values()]);
+    // Ends the steps in flight at once and waits for them, so nothing writes after the run has returned.
+    o.signal.removeEventListener("abort", cut);
+    cut();
+    await Promise.allSettled([...inflight.values()]);
     for (const [k, a] of [...active]) {
       active.delete(k);
-      if (inflight.has(a.w.source)) void a.gen.return(undefined).catch(() => {});
-      else await a.gen.return(undefined).catch(() => {});
+      await a.gen.return(undefined).catch(() => {});
+      o.onWorkEnd?.(a.w.slug, a.w.kind);
     }
   }
 }

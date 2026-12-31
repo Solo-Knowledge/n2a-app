@@ -16,9 +16,14 @@ function circle(lines: ModeLine[], from: string | null): ModeLine[] {
   return [...lines.slice(at + 1), ...lines.slice(0, at + 1)];
 }
 
-/** The next line after `from` in a circle that is ok and has another exit IP; null when there is none. */
+/**
+ * The next ok line after `from` in a circle; null when there is none. Leaving a line that still works (the user asked for
+ * another one) needs another exit IP. Leaving one that is out does not: a blocked IP already takes every line behind it
+ * out, and a wrong login or a failed check says nothing about the other lines of that IP.
+ */
 export function nextLine(lines: ModeLine[], from: string | null): string | null {
-  const ip = from === null ? null : (lines.find((l) => l.id === from)?.ip ?? null);
+  const left = lines.find((l) => l.id === from);
+  const ip = left?.state === "ok" ? left.ip : null;
   return circle(lines, from).find((l) => l.state === "ok" && l.id !== from && (ip === null || l.ip !== ip))?.id ?? null;
 }
 

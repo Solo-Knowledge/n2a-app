@@ -29,7 +29,7 @@
 
 - [x] Sửa `.github/actions/plan-runner-setup/action.yml`: thêm bước ghi vào `/etc/hosts` của runner, trỏ về `0.0.0.0` các tên `truyenhh.com`, `webnovel.vn`, `metruyenchu.com.vn`, `xtruyen.vn`, bản `www.` của chúng, và `www.cloudflare.com`. Khoá này chặn cả `curl` và trình duyệt, thứ mà khoá trong code không chặn được.
 - [x] Bước đó tự kiểm từng tên bằng `getent ahosts`; còn ra địa chỉ thật thì báo lỗi và dừng.
-- [ ] Đưa thay đổi này vào `main` (runner lấy action từ `main`). Chờ `dieu-khien-tai-truyen` vào `main`, cập nhật nhánh `proxy-nguon-truyen` theo `main`, push nhánh, rồi mới giao kế hoạch code. **[HỎI]** trước khi push và trước khi chạy runner.
+- [x] Đưa thay đổi này vào `main` (runner lấy action từ `main`). Chờ `dieu-khien-tai-truyen` vào `main`, cập nhật nhánh `proxy-nguon-truyen` theo `main`, push nhánh, rồi mới giao kế hoạch code. **[HỎI]** trước khi push và trước khi chạy runner.
 
 ### L2: Kiểm nhánh trên máy, chưa ra mạng
 

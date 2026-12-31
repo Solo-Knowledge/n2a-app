@@ -8,6 +8,7 @@ export { BASE_VERSION, SCHEMA_VERSION } from "./store";
 export { processStartId, runQueue, type QueueEvent, type RunOptions, type RunSummary } from "./worker";
 export { acceptChapterText, type CheckSummary, type DownloadEvent, LOCKED_STREAK, MIN_CHAPTER_CHARS, type SyncSummary } from "./chapter-fetch";
 export { runDownloads, saveFromSource } from "./downloads";
+export { WakeSignal } from "./wake";
 export { checkStory, type TocCache } from "./source-check";
 export { applySettingsImport, exportSettings, planSettingsImport, type DefaultsChange, type ImportChoices, type ImportReport, type SettingsPlan } from "./settings-transfer";
 export { type JobFilter, type JobItemFilter } from "./job-page";

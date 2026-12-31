@@ -20,6 +20,7 @@ import {
   runDownloads,
   type DownloadEvent,
   type WorkKind,
+  WakeSignal,
   writeConfiguredLibrary,
   type TocCache,
 } from "../core/library/index";
@@ -143,8 +144,8 @@ export class Controller {
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
   /** A wake came while a run was going: run again once it ends (it may have missed the new work). */
   private wakeAgain = false;
-  /** Resolved at the next `wakeDownloads` while a run is going: a run whose sources all wait out a limit reads the work list again. */
-  private downloadWake: { promise: Promise<void>; resolve: () => void } | null = null;
+  /** Fired by `wakeDownloads` while a run is going: the run reads its work list again and takes up what it had left. */
+  private readonly downloadWake = new WakeSignal();
   /** Toc pages of the manual checks stopped part way, per library, kept across the download runs (in memory only). */
   private tocCaches = new WeakMap<Library, TocCache>();
   /** Per story, the pieces of work under way; the last one is the one that moved last. */
@@ -718,9 +719,7 @@ export class Controller {
       // The run may have read its work list already: start another one when it ends, so this wake is not lost.
       if (this.downloading.lib === lib) {
         this.wakeAgain = true;
-        const w = this.downloadWake;
-        this.downloadWake = null;
-        w?.resolve();
+        this.downloadWake.fire();
       }
       return;
     }
@@ -748,15 +747,7 @@ export class Controller {
     if (!tocCache) this.tocCaches.set(lib, (tocCache = new Map()));
     const done = (async () => {
       try {
-        const woken = () => {
-          if (!this.downloadWake) {
-            let resolve!: () => void;
-            const promise = new Promise<void>((r) => (resolve = r));
-            this.downloadWake = { promise, resolve };
-          }
-          return this.downloadWake.promise;
-        };
-        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, onWorkEnd, tocCache, woken });
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, onWorkEnd, tocCache, wake: this.downloadWake });
       } catch (e) {
         if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }

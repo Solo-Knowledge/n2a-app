@@ -398,6 +398,20 @@ describe("407 keyed by line", () => {
     expect((await r.get("https://a.test/2")).status).toBe(200);
     expect(r.who()).toBe("A B B");
   });
+
+  test("sequential: after a wrong login the source goes on with the next line, also when it shares the exit IP", async () => {
+    const auth = () => new TypeError("fetch failed", { cause: new TunnelError("auth", "Proxy đòi đăng nhập") });
+    const r = track(rig({ mode: "sequential", lines: ["A", "B"], ip: () => "7.7.7.7", site: (w) => (w === "A" ? auth() : status(200)()) }));
+    expect((await r.get("https://a.test/1")).status).toBe(200);
+    expect(r.who()).toBe("A B");
+    expect(r.pool.rows().find((x) => x.id === idOf("B"))!.sources).toEqual(["a"]);
+  });
+
+  test("sequential: an IP blocked by the site is not called again through another line", async () => {
+    const r = track(rig({ mode: "sequential", ip: (w) => (w === "C" ? "7.7.7.8" : "7.7.7.7"), site: (w) => (w === "C" ? status(200)() : status(403)()) }));
+    expect((await r.get("https://a.test/1")).status).toBe(200);
+    expect(r.who()).toBe("A C");
+  });
 });
 
 describe("clock set back", () => {
