@@ -45,6 +45,12 @@ describe("FaultRules", () => {
     expect(rules.apply(q(), proxy, T0, { status: 429, retryAt: null }, 1)).toMatchObject({ until: T0 + 10 * MIN });
   });
 
+  test("a retryAt already past counts as absent: 10 minutes", () => {
+    const { rules } = mk();
+    for (let i = 0; i < 2; i++) rules.apply(q(), proxy, T0, { status: 429, retryAt: T0 }, 1);
+    expect(rules.apply(q(), proxy, T0, { status: 429, retryAt: T0 - 1 }, 1)).toMatchObject({ until: T0 + 10 * MIN });
+  });
+
   test("401 and 403 mark the IP for 24 h on that host at once", () => {
     for (const status of [401, 403]) {
       const { rules } = mk();

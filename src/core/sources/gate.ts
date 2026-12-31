@@ -70,9 +70,10 @@ export class FaultRules {
       return this.fault(k, { ip: exit.faultKey, host: q.host, source: q.source, kind: "refused", at: now, until: now + REFUSED_MS });
     }
     if (s === 429) {
+      // A retryAt already past (Retry-After: 0, an old date) would make a fault that ends at once: the default applies.
       const n = this.bump(k);
       if (n === 1) this.block(q, exit, startedAt, s, usableIps);
-      if (n >= FAILS_IN_A_ROW) return this.fault(k, { ip: exit.faultKey, host: q.host, source: q.source, kind: "limited", at: now, until: r.retryAt ?? now + LIMITED_MS });
+      if (n >= FAILS_IN_A_ROW) return this.fault(k, { ip: exit.faultKey, host: q.host, source: q.source, kind: "limited", at: now, until: r.retryAt !== null && r.retryAt > now ? r.retryAt : now + LIMITED_MS });
       return null;
     }
     this.counts.delete(k);

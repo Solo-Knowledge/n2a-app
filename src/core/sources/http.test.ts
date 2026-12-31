@@ -113,6 +113,20 @@ describe("PoliteClient", () => {
       }
     });
 
+    test("Retry-After 0 or a past HTTP date: stopped after 3 calls, the fault lasts 10 minutes", async () => {
+      for (const after of ["0", new Date(T0 - 3_600_000).toUTCString()]) {
+        const r = rig(robotsOk(() => limited(after)));
+        const e = await r.http.getText(A, bg).catch((x) => x);
+        expect(e).toBeInstanceOf(SourceLimited);
+        expect(r.pages(A)).toHaveLength(3);
+        const end = r.pages(A)[2]!.at + 10 + 600_000;
+        expect(e.retryAt).toBe(end);
+        expect(r.history.faultOf(HOME_IP, "a.test")).toMatchObject({ kind: "limited", until: end });
+        await expect(r.http.getText(`${A}2`, bg)).rejects.toBeInstanceOf(SourceLimited);
+        expect(r.pages(`${A}2`)).toHaveLength(0);
+      }
+    });
+
     test("429, 429, 200, 429, 429, 200: no IP fault", async () => {
       const seq = [429, 429, 200, 429, 429, 200];
       let i = 0;

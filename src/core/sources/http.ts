@@ -266,6 +266,8 @@ export class PoliteClient {
       checkingSince = null;
       const exit = step.exit;
       tried.add(exit.ip);
+      // Aborted before the call went out: nothing reached the site, so nothing goes to the history.
+      if (req.o.signal?.aborted) throw abortError();
       const startedAt = this.now();
       let out: Exchange<T>;
       try {
@@ -367,11 +369,12 @@ export class PoliteClient {
     }
   }
 
-  /** When a 429's IP may be used again: Retry-After (seconds or an HTTP date), else 10 minutes. */
+  /** When a 429's IP may be used again: Retry-After (seconds or an HTTP date) when still ahead, else 10 minutes. */
   private retryAt(h: string | null): number {
     const now = this.now();
     const ms = retryAfterMs(h, now);
-    return now + (ms ?? LIMITED_DEFAULT_MS);
+    // 0 or a date already past would free the IP at once and loop on 429: treat it as absent.
+    return now + (ms !== undefined && ms > 0 ? ms : LIMITED_DEFAULT_MS);
   }
 }
 
