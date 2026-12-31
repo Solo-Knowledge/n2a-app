@@ -370,7 +370,8 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 - Mật khẩu không có trong API trả về giao diện, log, file xuất.
 - E2e: máy chủ giả trả 429 sau 20 lượt theo từng IP ra. Chế độ Cố định với giới hạn mặc định thì bị dừng, thông báo và Cài đặt cùng hiện đề xuất 16 lượt/phút; bấm áp dụng thì tải tiếp được. Năm IP ở chế độ Mỗi lượt gọi thì 60 chương xong, không bị dừng. Chế độ Lần lượt: gán nguồn sang IP khác và nhãn chuyển đúng.
 - Không test nào gọi proxy hay trang thật.
-- **Mốc phải qua trước khi làm màn hình proxy:** xong phần lõi (`src/core/proxy` và client) thì dừng, chạy tay một script dùng chính phần lõi đó, tải tối đa 60 chương truyenhh.com qua danh sách proxy người dùng nạp, chế độ Mỗi lượt gọi, đặt 15 lượt/phút, không lưu nội dung, dừng ngay khi gặp 429 hoặc 403. Chỉ chạy khi người dùng đồng ý. Không qua được thì báo lại và xét đổi loại proxy; màn hình proxy chờ quyết định đó.
+- **Tách phần giả và phần thật** (người dùng quyết định 2026-12-31): toàn bộ tính năng, kể cả màn hình proxy, làm và thử bằng trang giả, proxy giả và mô phỏng, chạy trên GitHub runner. Việc cần proxy thật hay trang thật chạy sau, trên máy người dùng, theo [kế hoạch chạy thật](../plans/2026-12-31-proxy-nguon-truyen-chay-that.md): tối đa 60 chương truyenhh.com qua proxy, chế độ Mỗi lượt gọi, 15 lượt/phút, không lưu nội dung, dừng ngay khi gặp 429 hoặc 403, và chỉ khi người dùng đồng ý. Không merge trước khi có kết quả đó.
+- Test và GitHub Actions bị khoá, không nối được ra ngoài máy.
 
 ## Thành phần
 
@@ -405,7 +406,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 **Không đụng tới:** TTS, AI, cập nhật app, hàng chờ audio, cách phân tích trang của từng nguồn, định dạng file xuất cài đặt.
 
-**Thứ tự làm:** (1) giới hạn, lịch sử, đề xuất và thông báo, chạy với IP nhà; (2) proxy và pool; (3) chạy thử tay; (4) màn hình proxy. Phần 1 dùng được ngay cả khi chưa có proxy.
+**Thứ tự làm:** (1) giới hạn, lịch sử, đề xuất và thông báo, chạy với IP nhà; (2) proxy và pool; (3) mô phỏng; (4) màn hình proxy, e2e; (5) chạy thật trên máy người dùng, rồi mới merge.
 
 ## Tài liệu cần sửa kèm
 

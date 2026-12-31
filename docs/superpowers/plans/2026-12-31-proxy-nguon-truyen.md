@@ -10,9 +10,14 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-31-proxy-nguon-truyen-design.md](../specs/2026-12-31-proxy-nguon-truyen-design.md)
 
+**Chạy ở đâu:** kế hoạch này chạy trọn trên GitHub runner, chỉ với trang giả, proxy giả và mô phỏng. Mọi việc cần proxy thật hay trang thật nằm ở [kế hoạch chạy thật](2026-12-31-proxy-nguon-truyen-chay-that.md), người dùng chạy trên máy mình.
+
 ## Global Constraints
 
-- Chỉ bắt đầu khi `dieu-khien-tai-truyen` đã vào `main`; rebase nhánh `proxy-nguon-truyen` lên đó trước Task 1. Tên hàm của nhánh đó trong kế hoạch này lấy từ [kế hoạch của nó](2026-12-31-dieu-khien-tai-truyen.md); code thật khác thì theo code thật.
+- **Không gọi trang truyện hay proxy thật, bằng bất cứ cách nào**: app, script, `curl`, `fetch`, `WebFetch`, trình duyệt. Không chạy `npm run test:network`. Không tìm hay tải danh sách proxy trên mạng, không gọi trang kiểm IP thật. Cần biết một trang thật trả lời thế nào thì dùng fixture đã có; thiếu thì ghi vào mục "Cần người kiểm tra", không tự đi lấy.
+- Mọi máy chủ giả nghe trên loopback. Kết nối thật của nguồn và proxy phải đi qua `net-guard.ts` (Task 1). Không gỡ hay nới khoá này để test qua được.
+
+- Chỉ bắt đầu khi `dieu-khien-tai-truyen` đã vào `main` và nhánh `proxy-nguon-truyen` đã có code đó. Chưa có (`git grep -n SourceLimited -- src` không ra dòng nào) thì dừng với trạng thái bị chặn. Tên hàm của nhánh đó trong kế hoạch này lấy từ [kế hoạch của nó](2026-12-31-dieu-khien-tai-truyen.md); code thật khác thì theo code thật.
 - Mặc định 5 lượt/giây, phút và giờ để trống, là **một** hằng số trong `limits.ts`. `config.json` chỉ chứa số người dùng đã đặt.
 - Chỉ lệnh của người dùng được ghi giới hạn. `src/core/proxy`, `http.ts`, `gate.ts`, `suggest.ts`, `history.ts` không import `setSourceLimit`.
 - 3 lần gọi lỗi liền trên một (IP, trang) thì IP lỗi. Không chờ `Retry-After`, không lùi. 429: lỗi đến hết `Retry-After`, không có thì 10 phút. Kết nối, quá giờ, chứng chỉ: 30 phút, mọi trang. 401/403: 24 giờ, trang đó. 407: đến khi sửa dòng.
@@ -25,16 +30,17 @@
 
 ## Review Focus
 
-1. Bấm Dừng (hoặc tắt app) khi một lượt gọi đang chạy: lượt bị cắt không tính là IP lỗi (Task 4).
-2. Đang chờ giới hạn giờ, người dùng nâng giới hạn: tải tiếp ngay, không đợi hết giờ cũ (Task 4, Task 6).
-3. Đồng hồ máy bị chỉnh lùi: lượt gọi ghi ở tương lai không làm nguồn đứng hàng giờ (Task 1).
-4. Đề xuất đổi đúng lúc người dùng bấm Áp dụng: không lưu một số họ chưa thấy (Task 5).
-5. Rớt mạng khi đang kiểm cả danh sách, hoặc khi chỉ có một proxy: không proxy nào bị loại 30 phút (Task 8, Task 10).
+1. Bấm Dừng (hoặc tắt app) khi một lượt gọi đang chạy: lượt bị cắt không tính là IP lỗi (Task 5).
+2. Đang chờ giới hạn giờ, người dùng nâng giới hạn: tải tiếp ngay, không đợi hết giờ cũ (Task 5, Task 7).
+3. Đồng hồ máy bị chỉnh lùi: lượt gọi ghi ở tương lai không làm nguồn đứng hàng giờ (Task 2).
+4. Đề xuất đổi đúng lúc người dùng bấm Áp dụng: không lưu một số họ chưa thấy (Task 6).
+5. Rớt mạng khi đang kiểm cả danh sách, hoặc khi chỉ có một proxy: không proxy nào bị loại 30 phút (Task 9, Task 11).
 
 ## File Structure
 
 | File | Việc |
 |---|---|
+| `src/core/sources/net-guard.ts`, `vitest.offline.ts` (mới) | Khoá mạng ngoài |
 | `src/core/sources/limits.ts` (mới) | Kiểu giới hạn, mặc định, bao giờ được gọi tiếp |
 | `src/core/sources/history.ts` (mới) | Lượt gọi, IP lỗi, bản ghi bị chặn, IP mỗi nguồn bám; `source-history.json` |
 | `src/core/sources/suggest.ts` (mới) | Tính đề xuất, hàm thuần |
@@ -44,6 +50,7 @@
 | `src/core/proxy/transport.ts`, `check.ts` (mới) | Đường hầm, phân loại lỗi; kiểm proxy |
 | `src/core/proxy/modes.ts`, `pool.ts` (mới) | Chọn IP (thuần); trạng thái, thử mạng, `SourceGate` |
 | `src/core/library/{source-stop,library}.ts` | Loại dừng mới, luật sang ngày mới |
+| `src/core/proxy/sim/` (mới) | Mô phỏng trang và proxy, chỉ dùng trong test |
 | `src/main/{controller,api,index,oplog,queue-notify}.ts`, `src/shared/ipc.ts` | Nối gate, lệnh, thông báo, log |
 | `src/shared/source-text.ts` (mới) | Câu chữ dùng ở cả main và renderer |
 | `src/renderer/src/{SourceBlockedNotice,ProxySettings}.tsx` (mới), các màn hình, `view.ts` | Giao diện |
@@ -58,7 +65,34 @@ Hai chỗ khác bản spec đầu, cùng hành vi:
 
 ## Phần 1: Giới hạn, đề xuất, thông báo (IP nhà)
 
-### Task 1: Giới hạn và cấu hình
+### Task 1: Khoá mạng ngoài
+
+**Files:**
+- Create: `src/core/sources/net-guard.ts`, `src/core/sources/net-guard.test.ts`, `vitest.offline.ts`
+- Modify: `vitest.config.ts` (thêm `vitest.offline.ts` vào `setupFiles`; **không** thêm vào `vitest.network.config.ts`), `src/main/controller.ts`, ba file `*.network.test.ts`, `scripts/e2e/lib/harness.mjs`, `scripts/e2e/packaged.mjs`
+
+**Interfaces:**
+- Produces:
+
+```ts
+/** False on GitHub Actions or with N2A_LOOPBACK_ONLY=1: story sites and proxies may then only be on this machine. */
+export function outsideAllowed(env?: Env): boolean;
+/** Throws `OutsideBlocked` for a host that is not loopback while outside calls are not allowed. */
+export function assertHostAllowed(host: string, env?: Env): void;
+/** The global fetch behind that check: the only real fetch of the source and proxy code. */
+export function guardedFetch(env?: Env): typeof fetch;
+```
+
+- [ ] **Step 1: Viết test hỏng.**
+  - `outsideAllowed`: `{}` → `true`; `{ GITHUB_ACTIONS: "true" }`, `{ N2A_LOOPBACK_ONLY: "1" }` → `false`.
+  - Khi bị khoá: `127.0.0.1`, `127.0.0.12`, `localhost`, `::1` qua được; `truyenhh.com`, `1.2.3.4`, `127.0.0.1.evil.test` ném `OutsideBlocked`, không mở socket.
+  - `a unit test cannot open an outside connection`: `fetch("https://example.invalid/")` và `net.connect(80, "1.2.3.4")` đều bị `vitest.offline.ts` chặn trước khi tra DNS.
+- [ ] **Step 2:** `npx vitest run src/core/sources/net-guard.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Cài đặt.** `vitest.offline.ts` thay `net.Socket.prototype.connect`: chỉ cho loopback và đường dẫn socket cục bộ (đã thử ngày 2026-12-31: 1.460 test hiện có vẫn PASS). `controller.http()` dùng `guardedFetch`. `harness.mjs` và `packaged.mjs` luôn đặt `N2A_LOOPBACK_ONLY=1`. Test mạng của ba nguồn dùng `describe.skipIf(!outsideAllowed())`.
+- [ ] **Step 4:** `npm test && npm run typecheck`. Expected: PASS.
+- [ ] **Step 5: Commit** `test: khoá mạng ngoài khi chạy test và trên GitHub Actions`.
+
+### Task 2: Giới hạn và cấu hình
 
 **Files:**
 - Create: `src/core/sources/limits.ts`, `src/core/sources/limits.test.ts`
@@ -97,13 +131,13 @@ export function setSourceUsesProxy(id: string, on: boolean, env?: Env): Promise<
 - [ ] **Step 4:** Chạy lại lệnh Step 2 và `npm run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(sources): giới hạn tải theo giây, phút, giờ cho từng nguồn`.
 
-### Task 2: Lịch sử gọi
+### Task 3: Lịch sử gọi
 
 **Files:**
 - Create: `src/core/sources/history.ts`, `src/core/sources/history.test.ts`
 
 **Interfaces:**
-- Consumes: `Suggestion` (kiểu, khai báo trong `suggest.ts` ở task này, hàm ở Task 3).
+- Consumes: `Suggestion` (kiểu, khai báo trong `suggest.ts` ở task này, hàm ở Task 4).
 - Produces:
 
 ```ts
@@ -150,14 +184,14 @@ export class SourceHistory {
 - [ ] **Step 4:** Chạy lại và `npm run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(sources): lịch sử lượt gọi theo trang và IP`.
 
-### Task 3: Tính đề xuất
+### Task 4: Tính đề xuất
 
 **Files:**
 - Modify: `src/core/sources/suggest.ts`
 - Create: `src/core/sources/suggest.test.ts`
 
 **Interfaces:**
-- Consumes: `SourceLimit` (Task 1), `Suggestion`, `BlockRecord` (Task 2).
+- Consumes: `SourceLimit` (Task 2), `Suggestion`, `BlockRecord` (Task 3).
 - Produces:
 
 ```ts
@@ -194,7 +228,7 @@ export function openSuggestion(b: BlockRecord | null, limit: SourceLimit): Sugge
 - [ ] **Step 4:** Chạy lại. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(sources): đề xuất giới hạn khi IP bị chặn`.
 
-### Task 4: Client hỏi gate trước mỗi lượt gọi
+### Task 5: Client hỏi gate trước mỗi lượt gọi
 
 **Files:**
 - Create: `src/core/sources/gate.ts`, `src/core/sources/gate.test.ts`
@@ -202,7 +236,7 @@ export function openSuggestion(b: BlockRecord | null, limit: SourceLimit): Sugge
 - Test: `src/core/sources/http.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1, 2, 3.
+- Consumes: Task 2, 3, 4.
 - Produces:
 
 ```ts
@@ -278,11 +312,11 @@ loop:
   - `robots.txt, redirect hops and covers on another host are counted, under the same source limit`.
 - [ ] **Step 2:** `npx vitest run src/core/sources`. Expected: FAIL.
 - [ ] **Step 3: Cài đặt.** Lỗi 401 xử lý như 403. Chỉ `faultKey` khác `HOME_IP` mới nhận lỗi `connect`/`timeout`/`cert`. Bản ghi bị chặn tạo khi bộ đếm đi từ 0 lên 1 với 429, và ở mọi 401/403.
-- [ ] **Step 4: Nối.** `ctx.http = client.forSource(source.id)` trong `runDownloads` và `api.ts`; `knownCovers` thành `Map<url, sourceId>` để `discoverCover` biết nguồn mà không đổi tham số. `controller.http()` dựng `SourceHistory` (`source-history.json` trong `configDir`), `HomeGate`, client; bỏ `N2A_SOURCE_MIN_GAP_MS`; `flush()` khi thoát. Test nguồn cũ dùng một hàm chung `testHttp(fetch)` với cả ba ô `null`.
+- [ ] **Step 4: Nối.** `ctx.http = client.forSource(source.id)` trong `runDownloads` và `api.ts`; `knownCovers` thành `Map<url, sourceId>` để `discoverCover` biết nguồn mà không đổi tham số. `controller.http()` dựng `SourceHistory` (`source-history.json` trong `configDir`), `HomeGate`, client; bỏ `N2A_SOURCE_MIN_GAP_MS`; `flush()` khi thoát. `HomeGate` không được truyền `fetch` thì dùng `guardedFetch()`. Test nguồn cũ dùng một hàm chung `testHttp(fetch)` với cả ba ô `null`.
 - [ ] **Step 5:** `npx vitest run src && npm run typecheck && git grep -n "minGapMs\|N2A_SOURCE_MIN_GAP_MS" -- src`. Expected: PASS, và `git grep` không ra dòng nào.
 - [ ] **Step 6: Commit** `feat(sources): tải theo giới hạn của nguồn, thử lại ngay 2 lần rồi dừng`.
 
-### Task 5: Dừng nguồn, lệnh, thông báo hệ thống, log
+### Task 6: Dừng nguồn, lệnh, thông báo hệ thống, log
 
 **Files:**
 - Create: `src/shared/source-text.ts`, `src/shared/source-text.test.ts`
@@ -290,7 +324,7 @@ loop:
 - Test: `source-stop.test.ts`, `sourced.test.ts`, `controller.test.ts`, `oplog.test.ts`, `queue-notify.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1–4; `sourceStops`, `resumeSource`, `DownloadStatus.wait` của nhánh trước.
+- Consumes: Task 2–5; `sourceStops`, `resumeSource`, `DownloadStatus.wait` của nhánh trước.
 - Produces:
 
 ```ts
@@ -342,7 +376,7 @@ export function suggestionText(b: BlockView, limit: SourceLimit, ipCount: number
 - [ ] **Step 4:** `npx vitest run src && npm run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(app): lệnh giới hạn và đề xuất, dừng nguồn chờ người dùng`.
 
-### Task 6: Giao diện phần 1 và e2e với IP nhà
+### Task 7: Giao diện phần 1 và e2e với IP nhà
 
 **Files:**
 - Create: `src/renderer/src/SourceBlockedNotice.tsx`, `scripts/e2e/flows/source-limit.mjs`
@@ -350,7 +384,7 @@ export function suggestionText(b: BlockView, limit: SourceLimit, ipCount: number
 - Test: `src/renderer/src/view.test.ts`
 
 **Interfaces:**
-- Consumes: Task 5.
+- Consumes: Task 6.
 - Produces, trong `view.ts`:
 
 ```ts
@@ -358,7 +392,7 @@ export function blockedNotice(stop: SourceStopView, o: { limit: SourceLimit; ipC
 export function switchedText(e: { name: string; from: string; to: string; kind: FaultKind }): string;
 ```
 
-  `SourceStopView` là một phần tử của `sourceStops()`. `canPickProxy` đúng khi nguồn dùng proxy ở chế độ Cố định; tới Task 13 luôn là `false`.
+  `SourceStopView` là một phần tử của `sourceStops()`. `canPickProxy` đúng khi nguồn dùng proxy ở chế độ Cố định; tới Task 14 luôn là `false`.
 
 - Produces: `harness.mjs` có `fastSources(cfgDir)`, ghi `perSecond: 100` cho mọi nguồn vào `config.json`, thay `N2A_SOURCE_MIN_GAP_MS`.
 
@@ -384,13 +418,11 @@ export function switchedText(e: { name: string; from: string; to: string; kind: 
 - [ ] **Step 6:** `npm run build:app && npm run build:e2e-tools && node scripts/e2e/flows/source-limit.mjs && npm run test:e2e:flows` (không có màn hình thì `xvfb-run -a`). Expected: mọi dòng `ok`. `git grep N2A_SOURCE_MIN_GAP_MS -- scripts` không ra dòng nào.
 - [ ] **Step 7: Commit** `feat(ui): giới hạn, đề xuất và thông báo nguồn bị chặn`.
 
-**Tới đây phần 1 dùng được một mình và có thể vào `main`.**
-
 ---
 
 ## Phần 2: Proxy
 
-### Task 7: Đọc và ghi danh sách proxy
+### Task 8: Đọc và ghi danh sách proxy
 
 **Files:**
 - Create: `src/core/proxy/{parse,store}.ts`, `src/core/proxy/{parse,store}.test.ts`
@@ -430,14 +462,14 @@ export class ProxyStore {
 - [ ] **Step 4:** Chạy lại và `npm run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(proxy): danh sách proxies.txt`.
 
-### Task 8: Đường hầm và kiểm proxy
+### Task 9: Đường hầm và kiểm proxy
 
 **Files:**
 - Create: `src/core/proxy/{transport,check}.ts`, test của chúng, `src/core/proxy/fake-proxy.ts` (dùng trong test), `src/core/proxy/fixtures/self-signed.{key,crt}`
 - Modify: `package.json`, `package-lock.json`
 
 **Interfaces:**
-- Consumes: `ProxyLine` (Task 7), `FaultKind` (Task 2).
+- Consumes: `ProxyLine` (Task 8), `FaultKind` (Task 3).
 - Produces:
 
 ```ts
@@ -462,14 +494,15 @@ export function checkProxies(lines: ProxyLine[], o: { url?: string; signal?: Abo
   - Đứt giữa thân trả lời → `connect`. Chứng chỉ tự ký → `cert`, trang đích không nhận yêu cầu nào.
   - 429 và 403 của trang đích đi qua nguyên vẹn, không thành lỗi. `redirect: "manual"` trả 302 kèm `location`.
   - `no error text contains the password`.
+  - `an outside proxy or target is refused under N2A_LOOPBACK_ONLY=1`, không mở socket nào.
   - `checkProxies`: đọc `ip=`, `loc=`; trùng IP nhà → `same-ip`; trang lạ 200 → `bad-answer`; không quá 20 cái một lúc (25 proxy giả chậm); quá 8 giây → `timeout`.
   - `offline: no line is tested and onResult is never called` (Review Focus 5).
 - [ ] **Step 3:** `npx vitest run src/core/proxy`. Expected: FAIL.
-- [ ] **Step 4: Cài đường hầm.** `new Agent({ connect })` của undici, dùng `fetch` của undici. `connect(opts, cb)` mở socket tới proxy: HTTP bằng `node:http` `request({ method: "CONNECT", agent: false })`, SOCKS5 bằng bắt tay RFC 1928/1929 với tên miền (ATYP 3, để proxy tự phân giải tên). Có socket rồi: trang `https` thì đưa vào `buildConnector()({ ...opts, httpSocket })`, trang `http` thì trả thẳng. Lỗi là một lớp riêng mang `kind`; `faultKindOf` đi theo chuỗi `cause`, mã chứng chỉ (`CERT_*`, `*_SELF_SIGNED_*`, `SELF_SIGNED_*`, `UNABLE_TO_*`, `ERR_TLS_CERT_ALTNAME_INVALID`) là `cert`, `TimeoutError` là `timeout`, còn lại là `connect`.
+- [ ] **Step 4: Cài đường hầm.** `new Agent({ connect })` của undici, dùng `fetch` của undici. `connect(opts, cb)` mở socket tới proxy: HTTP bằng `node:http` `request({ method: "CONNECT", agent: false })`, SOCKS5 bằng bắt tay RFC 1928/1929 với tên miền (ATYP 3, để proxy tự phân giải tên). Có socket rồi: trang `https` thì đưa vào `buildConnector()({ ...opts, httpSocket })`, trang `http` thì trả thẳng. Lỗi là một lớp riêng mang `kind`; `faultKindOf` đi theo chuỗi `cause`, mã chứng chỉ (`CERT_*`, `*_SELF_SIGNED_*`, `SELF_SIGNED_*`, `UNABLE_TO_*`, `ERR_TLS_CERT_ALTNAME_INVALID`) là `cert`, `TimeoutError` là `timeout`, còn lại là `connect`. Trước khi mở socket gọi `assertHostAllowed` cho cả proxy và trang đích; `homeIp` mặc định dùng `guardedFetch()`.
 - [ ] **Step 5:** Chạy lại và `npm run typecheck`. Expected: PASS.
 - [ ] **Step 6: Commit** `feat(proxy): đường hầm HTTP, SOCKS5 và kiểm proxy`.
 
-### Task 9: Ba chế độ, hàm thuần
+### Task 10: Ba chế độ, hàm thuần
 
 **Files:**
 - Create: `src/core/proxy/modes.ts`, `src/core/proxy/modes.test.ts`
@@ -509,13 +542,13 @@ export function nextLine(lines: ModeLine[], from: string | null): string | null;
 - [ ] **Step 3: Cài đặt.** Chạy lại. Expected: PASS.
 - [ ] **Step 4: Commit** `feat(proxy): ba chế độ chọn IP`.
 
-### Task 10: Pool
+### Task 11: Pool
 
 **Files:**
 - Create: `src/core/proxy/pool.ts`, `src/core/proxy/pool.test.ts`
 
 **Interfaces:**
-- Consumes: Task 4 (`SourceGate`, `FaultRules`, `GateEvent`), 7, 8, 9.
+- Consumes: Task 5 (`SourceGate`, `FaultRules`, `GateEvent`), Task 8, 9, 10.
 - Produces:
 
 ```ts
@@ -561,14 +594,14 @@ export class ProxyPool implements SourceGate {
 - [ ] **Step 4:** `npx vitest run src/core && npm run typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(proxy): pool đổi IP, đếm lỗi theo IP`.
 
-### Task 11: Nối pool vào app
+### Task 12: Nối pool vào app
 
 **Files:**
 - Modify: `src/core/sources/gate.ts` (`RoutingGate`), `src/main/{controller,api,index,oplog}.ts`, `src/shared/ipc.ts`, `src/renderer/src/api.ts`
 - Test: `gate.test.ts`, `controller.test.ts`, `oplog.test.ts`
 
 **Interfaces:**
-- Consumes: Task 5, 7, 10.
+- Consumes: Task 6, 8, 11.
 - Produces:
 
 ```ts
@@ -601,21 +634,50 @@ checkProxies(ids?: string[]): { offline: boolean }
 - [ ] **Step 4:** `npx vitest run src && npm run typecheck && npm run build:app`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(app): nguồn bật proxy tải qua pool`.
 
-### Task 12: Chạy thử tay, rồi DỪNG
+### Task 13: Mô phỏng tải hàng nghìn chương
+
+Thay cho việc dò trên trang thật: chạy `PoliteClient`, `ProxyPool`, `SourceHistory` thật với trang giả, proxy giả và đồng hồ giả, không mở socket nào.
 
 **Files:**
-- Create: `scripts/try-proxy-source.mjs`
+- Create: `src/core/proxy/sim/{world,sim-client}.ts`, `src/core/proxy/sim/sim.test.ts`
 
 **Interfaces:**
-- Consumes: `PoliteClient`, `ProxyPool`, `ProxyStore`, nguồn truyenhh.com.
-- Produces: `node scripts/try-proxy-source.mjs --story <url> --proxies <thư mục chứa proxies.txt> [--max 60] --yes`.
+- Consumes: Task 5, 11.
+- Produces:
 
-- [ ] **Step 1: Viết script.** Đóng gói phần `core` bằng esbuild vào thư mục tạm, như `build-e2e-tools.mjs`. Chế độ `perRequest`, giới hạn `(5,15,–)`, lịch sử chỉ trong bộ nhớ. Bọc pool bằng một `SourceGate` trả `stop` ngay sau 429 hoặc 403 đầu tiên. Mỗi chương in: số thứ tự, IP ra, mã HTTP, ms, số ký tự; không in hay lưu nội dung, tiêu đề, mật khẩu. Cuối cùng in tổng số chương, số lượt theo IP, tổng thời gian. `--max` quá 60 thì báo lỗi.
-- [ ] **Step 2: Kiểm không gọi mạng.** `node scripts/try-proxy-source.mjs --story https://truyenhh.com/x --proxies /khong-co`. Expected: thoát mã 1 vì thiếu `--yes`, nói rõ sẽ gọi trang thật bao nhiêu lượt.
-- [ ] **Step 3: Commit** `chore(proxy): script chạy thử tải qua proxy`.
-- [ ] **Step 4: DỪNG KẾ HOẠCH TẠI ĐÂY.** Không chạy với `--yes`. Báo người dùng, xin phép, xin link truyện và chỗ để `proxies.txt`. Chỉ họ quyết định chạy, và kết quả quyết định có làm Task 13, 14 không. Không ai trả lời (kể cả khi chạy trên GitHub runner) thì kết thúc ở trạng thái bị chặn.
+```ts
+export type SiteModel =
+  | { kind: "window"; calls: number; windowMs: number; penaltiesMs: number[]; perSource?: boolean } // penalty grows with each block of an IP
+  | { kind: "refuse"; status: 403 };
+export type SimProxy = { ip: string; ms: number; state: "ok" | "dead" | "slow" | "bad-cert" | "auth"; diesAt?: number };
+export type SimResult = { done: number; stopped: Error | null; minutes: number; calls: { at: number; ip: string; status: number | null; retry: boolean }[]; suggestion: Suggestion | null };
+export function simulate(o: { site: SiteModel; proxies: SimProxy[]; mode: ProxyMode; limit: SourceLimit; chapters: number; offline?: [from: number, to: number]; seed?: number }): Promise<SimResult>;
+```
 
-### Task 13: Màn hình proxy
+  Trang giả chuẩn `TRUYENHH`: 20 lượt trong 60 giây, trả lời 300 ms, phạt 60, 120, 240, 480 giây kèm `Retry-After`. Đây là số suy ra từ log của người dùng, chưa phải luật thật của trang. Danh sách giả chuẩn `FREE_LIST`: 40 dòng, 10 sống ra 7 IP khác nhau, 2 sai chứng chỉ, còn lại chết hoặc quá giờ.
+
+- [ ] **Step 1: Viết test hỏng.**
+
+| Kịch bản | Phải thấy |
+|---|---|
+| 1.000 chương, 15 IP, Mỗi lượt gọi, 15 lượt/phút | Xong, không có 429, không IP nào quá 15 lượt trong 60 giây bất kỳ |
+| 300 chương, 1 IP, Cố định, mặc định | Dừng ở lần chặn đầu, đề xuất `perMinute` 16. Áp dụng, hết giờ phạt rồi tiếp tục: xong, không bị chặn thêm |
+| 300 chương, 3 IP, Lần lượt, mặc định | Nhảy A, B, C; dùng lại A nếu đã hết phạt, nếu không thì dừng. Không IP nào bị gọi khi còn lỗi |
+| Trang chặn theo cả nguồn (`perSource`), 15 IP | Đề xuất có `wholeSource`, dừng, mỗi IP nhận tối đa 3 lượt lỗi |
+| `FREE_LIST`, Mỗi lượt gọi, 10 lượt/phút, 300 chương | Xong; mỗi proxy hỏng nhận tối đa 3 lượt gọi trang trong 30 phút |
+| Trang trả 403 cho mọi IP, 15 IP | Đúng 15 lượt gọi rồi dừng |
+| Mất mạng 30 giây giữa chừng | Dừng "Mất kết nối mạng", không dòng nào bị loại; tiếp tục thì xong |
+
+- [ ] **Step 2: Viết test bất biến**: 200 cấu hình ngẫu nhiên từ `seed` (PRNG nhỏ tự viết, không thêm dependency; lỗi thì in `seed`). Mọi lần chạy đều phải:
+  - Không lượt nào qua IP nhà; mỗi trang tối đa một lượt đang chạy.
+  - Không gọi IP đang lỗi; không vượt giới hạn, trừ lần thử lại ở phút và giờ.
+  - Không có lượt gọi nào sau khi dừng; luôn kết thúc (xong hoặc dừng), không đứng im.
+- [ ] **Step 3:** `npx vitest run src/core/proxy/sim`. Expected: FAIL vì chưa có `simulate`.
+- [ ] **Step 4: Cài `simulate`.** Hàng sự kiện theo giờ giả, không `setTimeout` thật. Test lộ lỗi của pool hay client thì sửa ở đó, kèm một test nhỏ cạnh file gốc.
+- [ ] **Step 5:** Chạy lại và `npm run typecheck`. Expected: PASS, cả file dưới 30 giây.
+- [ ] **Step 6: Commit** `test(proxy): mô phỏng tải qua pool với trang và proxy giả`.
+
+### Task 14: Màn hình proxy
 
 **Files:**
 - Create: `src/renderer/src/ProxySettings.tsx`
@@ -623,7 +685,7 @@ checkProxies(ids?: string[]): { offline: boolean }
 - Test: `view.test.ts`
 
 **Interfaces:**
-- Consumes: các lệnh của Task 11, `FAULT_NAME` (Task 5).
+- Consumes: các lệnh của Task 12, `FAULT_NAME` (Task 6).
 - Produces, trong `view.ts`: `proxyRowText(r: ProxyRow, clock): { tone: "ok" | "off" | "busy"; text: string; faults: string[] }`.
 
 - [ ] **Step 1: Viết test hỏng** cho `proxyRowText`: `khả dụng · VN · 0,4 giây`; `không khả dụng · Quá giờ · 10:21`; `đang kiểm…`; `chưa kiểm`; `same-ip` → `không khả dụng · Không đổi được IP`; `bad-answer` → `không khả dụng · Trả lời lạ`; dòng lỗi `truyenhh.com: Gọi quá nhanh (429), dùng lại lúc 10:38`; 407 → `Sai tài khoản proxy (407), sửa dòng này để dùng lại`.
@@ -634,26 +696,54 @@ checkProxies(ids?: string[]): { offline: boolean }
   - Ô dán, **Thêm**, **Nạp từ file .txt**, **Mở thư mục**, **Kiểm tra tất cả**, **Xoá proxy hỏng** (hỏi lại, nêu số dòng). Dòng sai được liệt kê kèm số dòng.
   - Danh sách trống: hướng dẫn dạng dòng. Mất mạng khi kiểm: `Mất kết nối mạng, chưa kiểm được proxy nào.`
   - Câu cuối: `Proxy thấy IP của bạn và tên trang bạn mở, không đọc được nội dung.`
-- [ ] **Step 4:** `npm run typecheck && npx vitest run src/renderer && npm run build:app`. Expected: PASS. Mở app với 500 dòng giả: cuộn không giật, ô dán không mất chữ khi danh sách cập nhật.
+- [ ] **Step 4:** `npm run typecheck && npx vitest run src/renderer && npm run build:app`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(ui): quản lý proxy trong Cài đặt`.
 
-### Task 14: E2e proxy và tài liệu
+### Task 15: E2e proxy và tài liệu
 
 **Files:**
 - Create: `scripts/e2e/lib/proxy-server.mjs`
 - Modify: `scripts/e2e/flows/source-limit.mjs`, `scripts/e2e/packaged.mjs`; `docs/ROADMAP.md`, `docs/nghiep-vu.md`, `docs/thiet-ke-he-thong.md`, `AGENTS.md`, `docs/superpowers/specs/2026-12-13-dinh-huong-moi-design.md`, `.claude/skills/them-nguon-truyen/SKILL.md` (nếu nhắc nhịp 1 giây)
 
 **Interfaces:**
-- Consumes: `setLimitPerIp` (Task 6), màn hình (Task 13).
+- Consumes: `setLimitPerIp` (Task 7), màn hình (Task 14).
 - Produces: `startProxies(n): Promise<{ lines: string[]; checkUrl: string; kill(i): void; close(): void }>`. Proxy thứ `i` nối tới trang đích từ địa chỉ `127.0.0.(10+i)` (`localAddress`), nên máy chủ giả thấy mỗi proxy là một IP; trang kiểm trả `ip=<remoteAddress>` và `loc=VN`.
 
 - [ ] **Step 1: Viết các bước e2e:**
-  1. Năm proxy, Mỗi lượt gọi, trang chặn sau 20 lượt mỗi IP: 60 chương xong, không có thông báo dừng, không lượt nào tới từ `127.0.0.1`.
+  1. Năm proxy, Mỗi lượt gọi, trang chặn sau 20 lượt mỗi IP: 60 chương xong trong dưới một phút, không có thông báo dừng, không lượt nào tới từ `127.0.0.1`.
   2. Lần lượt: gán nguồn sang dòng 2, nhãn chuyển và lượt kế đến từ IP đó; `kill` proxy đó: nhãn sang dòng 3, có dòng báo nhỏ, tải tiếp.
   3. Cố định, mặc định 5 lượt/giây: dừng, thông báo và Cài đặt cùng ghi `16 lượt/phút`, có **Chọn proxy khác**.
   4. Sửa `proxies.txt` bằng tay khi app đang mở: dòng mới hiện ra.
-  5. Mật khẩu của proxy giả không có trong DOM và trong thư mục log.
-- [ ] **Step 2:** `npm run build:app && npm run build:e2e-tools && npm run test:e2e:flows && npm run test:e2e:packaged`. Expected: PASS; bản đóng gói tải được một chương qua proxy giả (chứng tỏ `undici` có trong gói).
+  5. Danh sách 500 dòng giả: gõ dở trong ô dán, danh sách cập nhật, chữ đang gõ còn nguyên.
+  6. Mật khẩu của proxy giả không có trong DOM và trong thư mục log.
+- [ ] **Step 2:** `npm run build:app && npm run build:e2e-tools`, rồi `xvfb-run -a npm run test:e2e:flows` và `xvfb-run -a npm run test:e2e:packaged`. Expected: PASS; bản đóng gói tải được một chương qua proxy giả (chứng tỏ `undici` có trong gói).
 - [ ] **Step 3: Tài liệu.** `nghiep-vu.md`: BR-11 viết lại (giới hạn, bảng lỗi, dừng, không tự chạy lại), BR mới cho đề xuất và cho proxy. `thiet-ke-he-thong.md`: gate, pool, history, đường hầm và lý do không dùng `ProxyAgent`. `ROADMAP.md`: §3 và dòng "Tải dồn dập". Spec định hướng dòng 37 thành: "Vượt khoá, giả mạo user-agent hay trình duyệt. Được đổi IP qua proxy khi người dùng bật cho nguồn đó." `AGENTS.md`: các dòng nguồn truyện, `proxies.txt`, `source-history.json`, biến e2e mới. `git grep -n "minGapMs\|MIN_GAP\|tối thiểu 1 giây"` chỉ còn ra trong `docs/superpowers/`.
 - [ ] **Step 4:** `npm run check`. Expected: PASS.
 - [ ] **Step 5: Commit** `test(e2e): tải qua proxy; docs: giới hạn tải và proxy`.
+
+### Task 16: Script chạy thử, chỉ thử với đồ giả
+
+**Files:**
+- Create: `scripts/try-proxy-source.mjs`, `scripts/e2e/flows/try-proxy.mjs`
+- Modify: `scripts/e2e/flows/run-all.mjs`
+
+**Interfaces:**
+- Consumes: `PoliteClient`, `ProxyPool`, `ProxyStore`, nguồn truyenhh.com, `startProxies` (Task 15).
+- Produces, dùng ở kế hoạch chạy thật:
+
+```text
+node scripts/try-proxy-source.mjs check --proxies <proxies.txt>
+node scripts/try-proxy-source.mjs load  --proxies <proxies.txt> --story <url> [--max 60] [--per-minute 15] [--mode perRequest] --yes
+```
+
+- [ ] **Step 1: Viết flow hỏng** `try-proxy.mjs`, với proxy và trang giả:
+  - `check`: mỗi dòng một kết quả (id không mật khẩu, IP ra, nước, ms hoặc tên lỗi), cuối cùng là số dòng đạt và **số IP ra khác nhau**. Trang truyện giả nhận 0 lượt.
+  - `load` xong 20 chương: mỗi chương in số thứ tự, IP ra, mã HTTP, ms, số ký tự; cuối cùng in số chương, số lượt theo IP, tổng thời gian. Không có mật khẩu, tiêu đề hay nội dung trong đầu ra; không file nào được tạo ngoài thư mục tạm.
+  - Trang giả trả 429, rồi lần khác 403: đúng một lượt bị chặn, script dừng, mã thoát 2, in IP và số lượt đã gọi.
+  - Thiếu `--yes`: mã thoát 1, in số lượt tối đa sẽ gọi, trang giả nhận 0 lượt. `--max 61` → mã thoát 1.
+  - `GITHUB_ACTIONS=true` với địa chỉ truyenhh.com thật → `OutsideBlocked`, mã thoát 1.
+- [ ] **Step 2:** `npm run build:e2e-tools && node scripts/e2e/flows/try-proxy.mjs`. Expected: FAIL.
+- [ ] **Step 3: Viết script.** Đóng gói phần `core` bằng esbuild vào thư mục tạm, như `build-e2e-tools.mjs`; lịch sử chỉ trong bộ nhớ. Bọc pool bằng một `SourceGate` trả `stop` ngay sau 429 hoặc 403 đầu tiên, nên không có lần thử lại nào.
+- [ ] **Step 4:** Chạy lại, rồi `npm run check`. Expected: PASS.
+- [ ] **Step 5: Commit** `chore(proxy): script chạy thử tải qua proxy`.
+- [ ] **Step 6: Ghi vào mục "Cần người kiểm tra" của PR**: các task của [kế hoạch chạy thật](2026-12-31-proxy-nguon-truyen-chay-that.md) chưa làm; chưa có gì được thử với proxy hay trang thật.

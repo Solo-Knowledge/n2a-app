@@ -1,0 +1,79 @@
+# Chạy thật với proxy và nguồn truyện (trên máy người dùng)
+
+> **Không đưa file này cho GitHub runner.** Làm trong một phiên tại máy, có người dùng theo dõi. Mỗi bước có dấu **[HỎI]** phải được người dùng đồng ý ngay trước khi chạy.
+
+**Mục tiêu:** biết proxy của người dùng có dùng được với trang thật không, và app chạy đúng trên Windows, với ít lượt gọi nhất có thể.
+
+**Spec:** [2026-12-31-proxy-nguon-truyen-design.md](../specs/2026-12-31-proxy-nguon-truyen-design.md) · **Phần code:** [2026-12-31-proxy-nguon-truyen.md](2026-12-31-proxy-nguon-truyen.md)
+
+## Luật chung
+
+- **Trần lượt gọi trang thật cho cả kế hoạch: 200**, ghi số đã dùng vào bảng Kết quả sau mỗi bước. Chạm trần thì dừng, hỏi người dùng.
+- Gặp 429 hoặc 403 đầu tiên thì dừng bước đó, không chạy lại trong ngày với trang đó.
+- Không gọi xtruyen.vn. Muốn thử thì hỏi riêng.
+- Lỗi tìm thấy thì dựng lại bằng trang giả hoặc mô phỏng rồi sửa ở đó, không dò trên trang thật.
+- Người dùng tự đặt `proxies.txt` vào máy. Không dán mật khẩu proxy vào khung chat, không commit file đó.
+- Không lưu nội dung truyện vào repo hay log.
+
+| Bước | Chạy khi | Lượt gọi trang thật | Lượt qua proxy |
+|---|---|---|---|
+| L1. Khoá runner | Trước khi giao kế hoạch code | 0 | 0 |
+| L2. Kiểm nhánh trên máy | Runner xong, PR mở | 0 | 0 |
+| L3. Kiểm proxy | Sau L2 | 0 | 1 mỗi dòng, tới trang kiểm IP |
+| L4. IP nhà | Sau L2 | tối đa 30 | 0 |
+| L5. Tải thử qua proxy | Sau L3 | tối đa 70 | như trên |
+| L6. App thật trên Windows | Sau L5 đạt | tối đa 90 | như trên |
+| L7. Quyết định | Cuối | 0 | 0 |
+
+### L1: Khoá các trang thật trên runner
+
+- [ ] Sửa `.github/actions/plan-runner-setup/action.yml`: thêm bước ghi vào `/etc/hosts` của runner, trỏ về `0.0.0.0` các tên `truyenhh.com`, `webnovel.vn`, `metruyenchu.com.vn`, `xtruyen.vn`, bản `www.` của chúng, và `www.cloudflare.com`. Khoá này chặn cả `curl` và trình duyệt, thứ mà khoá trong code không chặn được.
+- [ ] Bước đó tự kiểm bằng `getent ahostsv4 truyenhh.com`; không ra `0.0.0.0` thì báo lỗi và dừng.
+- [ ] Đưa thay đổi này vào `main` (runner lấy action từ `main`). Chờ `dieu-khien-tai-truyen` vào `main`, cập nhật nhánh `proxy-nguon-truyen` theo `main`, push nhánh, rồi mới giao kế hoạch code. **[HỎI]** trước khi push và trước khi chạy runner.
+
+### L2: Kiểm nhánh trên máy, chưa ra mạng
+
+- [ ] Lấy nhánh về, `npm ci`. Chạy song song `npm run typecheck` và `npm test`, rồi `npm run build:app`, `npm run build:e2e-tools`, `npm run test:e2e:flows`. Tất cả phải PASS.
+- [ ] Đọc mục "Quyết định đã tự đưa ra" và "Cần người kiểm tra" của PR.
+- [ ] Người dùng xem màn hình Cài đặt với `N2A_LOOPBACK_ONLY=1`: ba ô giới hạn, ba chế độ, danh sách proxy. Sửa chữ và bố cục ở đây, trước khi tốn lượt gọi thật.
+
+### L3: Kiểm danh sách proxy, không gọi trang truyện
+
+- [ ] Người dùng đặt `proxies.txt`. **[HỎI]**
+- [ ] `node scripts/try-proxy-source.mjs check --proxies <đường dẫn>`, một lần.
+- [ ] Đạt khi có **ít nhất 5 IP ra khác nhau**. Ít hơn thì nạp thêm, chưa sang L5.
+
+### L4: IP nhà với giới hạn mới
+
+- [ ] **[HỎI]** Đặt 10 lượt/phút cho webnovel.vn và truyenhh.com. Với mỗi trang: tìm một truyện, mở chi tiết, tải 3 chương, bấm Dừng. Tối đa 15 lượt mỗi trang. metruyenchu.com.vn đã có test giả, không gọi.
+- [ ] Đạt khi chương có nội dung đúng và log không có 429 hay 403. Không cố tình làm trang chặn IP nhà để xem thông báo; phần đó đã có e2e.
+
+### L5: Tải thử truyenhh.com qua proxy
+
+- [ ] Người dùng chọn truyện. **[HỎI]**, nêu rõ: tối đa 60 chương, khoảng 65 lượt gọi, 15 lượt/phút mỗi IP, dừng ở lần chặn đầu.
+- [ ] Chạy 5 chương trước: `node scripts/try-proxy-source.mjs load --proxies <đường dẫn> --story <url> --max 5 --yes`. Bị chặn hay lỗi thì dừng, không chạy phần còn lại.
+- [ ] Chạy tiếp với `--max 55`.
+
+| Kết quả | Nghĩa là | Làm gì |
+|---|---|---|
+| Đủ số chương | Proxy và giới hạn hợp với trang | Sang L6 |
+| 403 ngay từ đầu | Trang chặn loại proxy này | Đổi loại proxy, hỏi người dùng. Không sang L6 |
+| 429 sau ít lượt | Trang tính theo cách khác mô hình giả | Đưa số đo vào mô phỏng (Task 13), xem đề xuất có đúng không |
+| Phần lớn proxy không nối được | Danh sách kém | Nạp danh sách khác |
+
+### L6: App thật trên Windows
+
+- [ ] Dựng bản cài Windows từ nhánh. **[HỎI]**
+- [ ] Kiểm phần Windows, không ra mạng: `%APPDATA%\n2a\proxies.txt` sửa bằng Notepad thì danh sách tự cập nhật; nạp file `.txt`; nút Mở thư mục; thông báo hệ thống khi cửa sổ ẩn; đóng mở lại app thì lịch sử còn.
+- [ ] Với truyenhh.com bật proxy, 15 lượt/phút, mỗi chế độ 20 chương rồi bấm Dừng: Mỗi lượt gọi, Lần lượt, Cố định. Ở Lần lượt, gán nguồn sang IP khác giữa chừng.
+- [ ] Đạt khi chương có nội dung đúng, dòng proxy và nhãn nguồn cập nhật ngay, log không có mật khẩu.
+
+### L7: Quyết định
+
+- [ ] Điền bảng Kết quả, commit cùng nhánh.
+- [ ] Người dùng quyết định: merge PR; có đổi mặc định 5 lượt/giây không; số đo thật có khác mô phỏng đến mức phải sửa cách tính đề xuất không.
+
+## Kết quả
+
+| Bước | Ngày | Lượt gọi trang thật | Kết quả | Ghi chú |
+|---|---|---|---|---|
