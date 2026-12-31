@@ -8,7 +8,7 @@ import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx } from "../sources/types";
 import { type DrainMemo, drainPending, type FetchOptions, storyExists } from "./chapter-fetch";
 import type { Library, WorkKind } from "./library";
-import { checkStory, syncStory, type TocCache } from "./source-check";
+import { checkStory, checkTail, syncStory, type TocCache } from "./source-check";
 import { sourceStopOf } from "./source-stop";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
@@ -86,7 +86,8 @@ function mayGoOn(lib: Library, w: Work): boolean {
 
 function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: RunOptions): Step {
   if (w.kind === "download" || w.kind === "selected") return downloadStory(lib, source, w, ctx, o);
-  if (w.kind === "check" || w.kind === "tail") return checkStory(lib, source, w, ctx, o);
+  if (w.kind === "check") return checkStory(lib, source, w, ctx, o);
+  if (w.kind === "tail") return checkTail(lib, source, w, ctx, o);
   return syncStory(lib, source, w, ctx, o);
 }
 

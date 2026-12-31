@@ -87,6 +87,48 @@ export function planTocApply(known: KnownChapter[], entries: TocEntry[], removed
   return { add, retitle, gone, back, order, reordered };
 }
 
+/** A tail check reads at most this many toc pages back from the last one before it turns into a full check. */
+export const TAIL_MAX_PAGES = 5;
+
+/**
+ * The tail of a toc: only adds. Each new chapter goes right after the nearest known entry before it in `entries`, or
+ * right before the first known entry when none comes before it. Old chapters keep their order, never renamed or
+ * marked gone. Chapters the user deleted (`removed`) are not added back.
+ */
+export function planTailApply(known: KnownChapter[], entries: TocEntry[], removed: Set<string>): { add: { url: string; title: string }[]; order: (number | { url: string })[] } {
+  const sorted = [...known].sort((a, b) => a.position - b.position);
+  const byUrl = new Map<string, KnownChapter>();
+  for (const c of known) if (c.sourceUrl) byUrl.set(c.sourceUrl, c);
+  const add: { url: string; title: string }[] = [];
+  const after = new Map<number, { url: string }[]>();
+  const before = new Map<number, { url: string }[]>();
+  const tail: { url: string }[] = [];
+  let lastKnown: number | null = null;
+  let pending: { url: string }[] = []; // new entries before the first known one
+  for (const en of entries) {
+    const c = byUrl.get(en.url);
+    if (c) {
+      if (lastKnown === null && pending.length) before.set(c.id, pending);
+      if (lastKnown === null) pending = [];
+      lastKnown = c.id;
+    } else if (!removed.has(en.url)) {
+      add.push({ url: en.url, title: norm(en.title) });
+      const item = { url: en.url };
+      if (lastKnown === null) pending.push(item);
+      else {
+        const list = after.get(lastKnown) ?? [];
+        list.push(item);
+        after.set(lastKnown, list);
+      }
+    }
+  }
+  tail.push(...pending); // no known entry at all: at the end
+  const order: (number | { url: string })[] = [];
+  for (const c of sorted) order.push(...(before.get(c.id) ?? []), c.id, ...(after.get(c.id) ?? []));
+  order.push(...tail);
+  return { add, order };
+}
+
 export type SyncDecision = "same" | "kept-edit" | "update" | "conflict";
 
 /** h = hash of the text when last in step, textHash = the chapter now, sourceHash = the source now (null = unknown). */

@@ -10,7 +10,7 @@ import { type CheckSummary, type DownloadEvent, type SyncSummary } from "./chapt
 import { runDownloads } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { AUTO_AUDIO_CAP } from "./source-sync";
-import { checkStory, syncStory, takeFromSource, TOC_CACHE_MS, type TocCache } from "./source-check";
+import { checkStory, checkTail, syncStory, takeFromSource, TOC_CACHE_MS, type TocCache } from "./source-check";
 import { type Ctx, makeLibrary } from "./test-helpers";
 
 let c: Ctx | undefined;
@@ -505,5 +505,100 @@ describe("syncStory", () => {
     const ev = await sync(src, id, slug);
     expect(c!.lib.db.get("SELECT COUNT(*) AS n FROM chapters")!.n).toBe(0);
     expect(summary(ev)).toBeUndefined();
+  });
+});
+
+describe("checkTail", () => {
+  async function tail(src: Source, id: number, slug: string, signal = new AbortController().signal, tocCache: TocCache = new Map()) {
+    const events: DownloadEvent[] = [];
+    const ctx: SourceCtx = { http, signal, priority: "background" };
+    c!.lib.db.run("UPDATE stories SET check_wanted = 2 WHERE id = ?", id);
+    await drive(checkTail(c!.lib, src, { storyId: id, slug, sourceUrl: "https://example.test/a" }, ctx, { signal, onEvent: (e) => events.push(e), tocCache }));
+    return events;
+  }
+
+  test("nothing new: page 1 and the last page only, plus one locked chapter", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    clock = 9000;
+    const events = await tail(src, id, slug);
+    expect(src.order).toEqual(["toc:1", "toc:5", "ch:7"]);
+    expect(story(id).check_wanted).toBe(0);
+    expect(story(id).checked_at).toBe(9000);
+    expect(done(events)).toMatchObject({ added: 0, retitled: 0, gone: 0, back: 0 });
+  });
+
+  test("new chapters over three pages: walks back to the first page with a known chapter", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    src.chapterFn = async () => ({ kind: "ok", text: LONG });
+    src.entries = entriesTo(28);
+    const events = await tail(src, id, slug);
+    expect(src.order.filter((x) => x.startsWith("toc"))).toEqual(["toc:1", "toc:7", "toc:6", "toc:5"]);
+    expect(done(events)).toMatchObject({ added: 8 });
+    const r = rows(id);
+    expect(r).toHaveLength(28);
+    expect(r.slice(20).every((x) => x.f === null && x.n === 1)).toBe(true);
+    expect(c!.lib.db.all("SELECT source_url AS u FROM chapters WHERE story_id = ? ORDER BY position", id).map((x) => x.u)).toEqual(entriesTo(28).map((x) => x.url));
+  });
+
+  test("no known chapter in 5 pages: turns into a full check without reading those pages again", async () => {
+    const { src, id, slug } = await setup();
+    src.entries = Array.from({ length: 40 }, (_, i) => ({ url: chUrl(100 + i), title: `X${i}`, index: i + 1 }));
+    await tail(src, id, slug);
+    const toc = src.order.filter((x) => x.startsWith("toc"));
+    expect(toc.slice().sort()).toEqual(Array.from({ length: 10 }, (_, i) => `toc:${i + 1}`).sort());
+    expect(story(id).fetch_error).toMatch(/Mục lục/);
+  });
+
+  test("a one-page toc is applied as a full check", async () => {
+    const { src, id, slug } = await setup({ pages: 1 });
+    src.entries = entriesTo(3);
+    await tail(src, id, slug);
+    const g = c!.lib.db.all("SELECT gone_at AS g FROM chapters WHERE story_id = ? ORDER BY position", id).map((x) => x.g != null);
+    expect(g).toEqual([false, false, false, true]);
+    expect(story(id).check_wanted).toBe(0);
+  });
+
+  test("never marks gone, renames or reorders", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    const before = c!.lib.db.all("SELECT id, position, title FROM chapters WHERE story_id = ? ORDER BY position", id);
+    src.entries = entriesTo(22).slice(4).map((x) => ({ ...x, title: "Đổi" }));
+    const events = await tail(src, id, slug);
+    expect(done(events)).toMatchObject({ added: 2, retitled: 0, gone: 0, back: 0 });
+    expect(c!.lib.db.all("SELECT id, position, title FROM chapters WHERE story_id = ? AND position <= 20 ORDER BY position", id)).toEqual(before);
+    expect(c!.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND gone_at IS NOT NULL", id)!.n).toBe(0);
+  });
+
+  test("a duplicate url in the tail falls back to a full check", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    src.entries = [...entriesTo(23), { url: chUrl(21), title: "dup", index: 24 }];
+    await tail(src, id, slug);
+    expect(story(id).fetch_error).toMatch(/Mục lục/);
+    expect(rows(id)).toHaveLength(20);
+  });
+
+  test("the first locked chapter opened: goes on with the wall until 5 locked in a row", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    src.chapterFn = async (n) => (n <= 9 ? { kind: "ok", text: LONG } : { kind: "locked" });
+    const events = await tail(src, id, slug);
+    expect(src.calls.chapter).toEqual([7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(done(events)).toMatchObject({ unlocked: 3 });
+  });
+
+  test("auto_audio queues at most 50 chapters", async () => {
+    const { id } = await setup({ pages: 3, autoAudio: true });
+    const r = await c!.lib.applyTail(id, entriesTo(72).slice(8));
+    expect(r).toEqual({ added: 60, skippedAudio: 10 });
+    expect(c!.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND auto_audio = 1", id)!.n).toBe(50);
+  });
+
+  test("a limit on the last page keeps check_wanted = 2 and stops the source", async () => {
+    const { src, id } = await setup({ pages: 5 });
+    src.tocFn = (p) => {
+      if (p === 5) throw new SourceLimited("Fake", null);
+    };
+    c!.lib.db.run("UPDATE stories SET check_wanted = 2 WHERE id = ?", id);
+    await runAll(src);
+    expect(story(id).check_wanted).toBe(2);
+    expect(c!.lib.sourceStops()).toMatchObject([{ kind: "limited" }]);
   });
 });

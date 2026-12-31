@@ -1,10 +1,10 @@
 // Checking a story saved from a source against it (spec phase 6b): the table of contents, new chapters, the lock wall.
 import { SourceLayoutChanged, SourceNotFound } from "../sources/errors";
-import type { Source, SourceCtx, TocEntry } from "../sources/types";
+import type { Source, SourceCtx, TocEntry, TocReader } from "../sources/types";
 import { acceptChapterText, drainPending, type FetchOptions, LOCKED_STREAK, storyExists, type SyncSummary } from "./chapter-fetch";
 import { InputError } from "./errors";
 import type { Library } from "./library";
-import { AUTO_AUDIO_CAP, type SyncDecision } from "./source-sync";
+import { AUTO_AUDIO_CAP, type SyncDecision, TAIL_MAX_PAGES } from "./source-sync";
 import { sourceStopOf } from "./source-stop";
 import { normalizeStoredText } from "./stored-text";
 
@@ -45,13 +45,82 @@ export async function* checkStory(
   ctx: SourceCtx,
   o: CheckOptions,
 ): AsyncGenerator<void, void> {
+  const queuedBefore = lib.autoItemCount();
+  o.onEvent({ type: "check-start", slug: story.slug });
+  const reader = await source.openToc(story.sourceUrl, ctx);
+  yield* fullCheck(lib, source, story, ctx, o, reader, queuedBefore);
+}
+
+/**
+ * The daily check: reads page 1 (for the page count), the last page and then back, until a page with a chapter we know
+ * that is still at the source (at most `TAIL_MAX_PAGES` pages; one page = the whole toc). It only adds chapters: never
+ * marks one gone, renames or reorders. Without a known chapter, or with a repeated address, it turns into a full check
+ * (`check_wanted = 1`) that goes on with the pages already read. Only the first locked chapter is opened to see
+ * whether the wall moved; one that opens goes on by the 6b rule. Errors as in `checkStory`; `check_wanted` stays 2.
+ */
+export async function* checkTail(
+  lib: Library,
+  source: Source,
+  story: { storyId: number; slug: string; sourceUrl: string },
+  ctx: SourceCtx,
+  o: CheckOptions,
+): AsyncGenerator<void, void> {
   const { storyId, slug } = story;
   const gone = () => o.signal.aborted || !storyExists(lib, storyId);
   const queuedBefore = lib.autoItemCount();
   o.onEvent({ type: "check-start", slug });
+  const reader = await source.openToc(story.sourceUrl, ctx);
+  if (gone()) return;
+  if (reader.pages <= 1) return yield* fullCheck(lib, source, story, ctx, o, reader, queuedBefore);
+
+  const known = new Set(
+    lib.db.all("SELECT source_url FROM chapters WHERE story_id = ? AND source_url IS NOT NULL AND gone_at IS NULL", storyId).map((r) => r.source_url as string),
+  );
+  const pages = new Map<number, TocEntry[]>();
+  let first = -1; // the first page of the tail
+  for (let k = reader.pages; k >= 1 && first < 0; k--) {
+    if (reader.pages - k >= TAIL_MAX_PAGES && k > 1) break;
+    const page = await reader.read(k, ctx); // page 1 costs no request
+    if (gone()) return;
+    pages.set(k, page.entries);
+    o.onEvent({ type: "check-page", slug, page: k, pages: reader.pages });
+    if (page.entries.some((e) => known.has(e.url))) first = k;
+    yield;
+    if (gone()) return;
+  }
+  const entries: TocEntry[] = [];
+  for (let k = Math.max(first, 1); first >= 0 && k <= reader.pages; k++) entries.push(...pages.get(k)!);
+  if (first < 0 || new Set(entries.map((e) => e.url)).size !== entries.length) {
+    // Not a tail we can trust: the full check goes on with the pages already read.
+    lib.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", storyId);
+    const cache = cacheFor(lib, o.tocCache, storyId, reader.pages);
+    for (const [k, es] of pages) if (k > 1) cache.read.set(k, es);
+    return yield* fullCheck(lib, source, story, ctx, o, reader, queuedBefore);
+  }
+
+  const maxBefore = lib.db.get("SELECT COALESCE(MAX(id), 0) AS n FROM chapters")!.n as number;
+  const autoStory = lib.storyById(storyId).auto_audio === 1;
+  const applied = await lib.applyTail(storyId, entries);
+  o.tocCache.delete(storyId);
+  yield* afterApply(lib, source, story, ctx, o, {
+    maxBefore, autoStory, queuedBefore, wallProbe: 1,
+    applied: { added: applied.added, skippedAudio: applied.skippedAudio, retitled: 0, gone: 0, back: 0, reordered: false },
+  });
+}
+
+async function* fullCheck(
+  lib: Library,
+  source: Source,
+  story: { storyId: number; slug: string; sourceUrl: string },
+  ctx: SourceCtx,
+  o: CheckOptions,
+  reader: TocReader,
+  queuedBefore: number,
+): AsyncGenerator<void, void> {
+  const { storyId, slug } = story;
+  const gone = () => o.signal.aborted || !storyExists(lib, storyId);
   // 1. the table of contents
   const entries: TocEntry[] = [];
-  const reader = await source.openToc(story.sourceUrl, ctx);
   if (gone()) return;
   const cache = cacheFor(lib, o.tocCache, storyId, reader.pages);
   for (let k = 1; k <= reader.pages; k++) {
@@ -80,6 +149,23 @@ export async function* checkStory(
     o.onEvent({ type: "story-error", slug, message: applied.untrusted });
     return;
   }
+  yield* afterApply(lib, source, story, ctx, o, { maxBefore, autoStory, queuedBefore, wallProbe: LOCKED_STREAK, applied });
+}
+
+type Applied = { added: number; skippedAudio: number; retitled: number; gone: number; back: number; reordered: boolean };
+
+/** Steps 3 to 5 of a check, once the toc is applied: the new chapters, the lock wall, the summary. */
+async function* afterApply(
+  lib: Library,
+  source: Source,
+  story: { storyId: number; slug: string },
+  ctx: SourceCtx,
+  o: CheckOptions,
+  p: { maxBefore: number; autoStory: boolean; queuedBefore: number; wallProbe: 1 | 5; applied: Applied },
+): AsyncGenerator<void, void> {
+  const { storyId, slug } = story;
+  const { maxBefore, autoStory, queuedBefore, applied } = p;
+  const gone = () => o.signal.aborted || !storyExists(lib, storyId);
   let budget = autoStory ? AUTO_AUDIO_CAP - (applied.added - applied.skippedAudio) : 0;
   let skippedAudio = applied.skippedAudio;
   let addedLocked = 0;
@@ -92,8 +178,9 @@ export async function* checkStory(
 
     // 4. the lock wall
     let streak = 0;
+    let limit: number = p.wallProbe; // the first chapter that opens lets the walk go on by the usual rule
     for (const w of lib.lockWall(storyId)) {
-      if (streak >= LOCKED_STREAK) break;
+      if (streak >= limit) break;
       if (gone()) return;
       let r;
       try {
@@ -119,6 +206,7 @@ export async function* checkStory(
         continue;
       }
       streak = 0;
+      limit = LOCKED_STREAK;
       const text = normalizeStoredText(r.text);
       const why = acceptChapterText(text);
       if (why) {

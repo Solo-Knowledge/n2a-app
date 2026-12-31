@@ -19,7 +19,7 @@ import { FfmpegError, type FfmpegTools, isWebp, probeImage, webpToPng } from "..
 import { ProviderError, ProviderNotConfigured, TransientProviderError, UnknownProviderError, type TTSProvider } from "../providers/base";
 import { HttpStatusError } from "../providers/http";
 import type { TocEntry } from "../sources/types";
-import { AUTO_AUDIO_CAP, type KnownChapter, planTocApply, type SyncDecision, syncDecision, tocTrustProblem } from "./source-sync";
+import { AUTO_AUDIO_CAP, type KnownChapter, planTailApply, planTocApply, type SyncDecision, syncDecision, tocTrustProblem } from "./source-sync";
 import { cacheIdentity } from "../pipeline";
 import { getProvider } from "../providers/index";
 import { decodeText } from "../text/loader";
@@ -1187,6 +1187,44 @@ export class Library {
     if ("untrusted" in outcome) return outcome;
     const { rename, ...result } = outcome;
     return { ...result, renameWarnings: rename ? await this.syncNames(storyId) : [] };
+  }
+
+  /**
+   * Applies the tail of a toc (see `planTailApply`): only adds chapters, as `applyToc` does (`is_new`, `auto_audio` up to
+   * the cap), never renames, reorders or marks one gone. Sets `checked_at`, clears `check_error` and `check_wanted`.
+   * Chapters added before old ones move those later, so file names are brought up to date.
+   */
+  async applyTail(storyId: number, entries: TocEntry[]): Promise<{ added: number; skippedAudio: number }> {
+    const out = this.db.tx(() => {
+      const story = this.storyById(storyId);
+      const known: KnownChapter[] = this.db
+        .all("SELECT id, position, source_url, title, source_title, gone_at FROM chapters WHERE story_id = ?", storyId)
+        .map((r) => ({ id: r.id as number, position: r.position as number, sourceUrl: (r.source_url as string | null) ?? null, title: r.title as string, sourceTitle: (r.source_title as string | null) ?? null, gone: r.gone_at != null }));
+      const removed = new Set(this.db.all("SELECT source_url FROM source_removed WHERE story_id = ?", storyId).map((r) => r.source_url as string));
+      const plan = planTailApply(known, entries, removed);
+      const now = this.now();
+      const indexOf = new Map(entries.map((e) => [e.url, e.index]));
+      const newIds = new Map<string, number>();
+      let tmpPos = known.reduce((m, c) => Math.max(m, c.position), 0);
+      let skippedAudio = 0;
+      plan.add.forEach((a, i) => {
+        const title = a.title || `Chương ${indexOf.get(a.url)}`;
+        const auto = story.auto_audio === 1 && i < AUTO_AUDIO_CAP ? 1 : 0;
+        if (story.auto_audio === 1 && !auto) skippedAudio++;
+        const r = this.db.run(
+          "INSERT INTO chapters (story_id, position, title, source_url, source_title, text_hash, fetch_state, is_new, auto_audio, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '', 'chua-tai', 1, ?, ?, ?)",
+          storyId, ++tmpPos, title, a.url, title, auto, now, now,
+        );
+        newIds.set(a.url, r.id);
+      });
+      plan.order.forEach((x, i) => this.db.run("UPDATE chapters SET position = ? WHERE id = ?", i + 1, typeof x === "number" ? x : newIds.get(x.url)!));
+      this.db.run("UPDATE stories SET checked_at = ?, check_error = NULL, check_wanted = 0 WHERE id = ?", now, storyId);
+      const lastOld = plan.order.map((x) => typeof x === "number").lastIndexOf(true);
+      const moved = plan.order.slice(0, lastOld + 1).some((x) => typeof x !== "number");
+      return { added: plan.add.length, skippedAudio, moved };
+    });
+    if (out.moved) await this.syncNames(storyId);
+    return { added: out.added, skippedAudio: out.skippedAudio };
   }
 
   markTocDone(storyId: number): void {
