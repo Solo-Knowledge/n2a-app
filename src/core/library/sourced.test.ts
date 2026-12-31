@@ -37,6 +37,38 @@ async function sourcedStory(ctx: Ctx) {
 }
 
 describe("saveFromSource", () => {
+  test("saving a story just viewed makes no request, cover included", async () => {
+    c = await makeLibrary();
+    let storyCalls = 0;
+    let coverCalls = 0;
+    const src = { ...source(), story: async () => { storyCalls++; return info; } } as unknown as Source;
+    const bytes = await webp();
+    const ctx = ctxWith(async () => { coverCalls++; throw new Error("no request"); });
+    const r = await saveFromSource(c.lib, src, URL1, ctx, { info: { ...info, name: "Tên đã xem" }, cover: bytes });
+    expect(r).toMatchObject({ created: true, warnings: [] });
+    expect(storyCalls + coverCalls).toBe(0);
+    const row = c.lib.storyRow(r.slug);
+    expect(row.name).toBe("Tên đã xem");
+    expect(row.thumbnail_file).toMatch(/\.png$/);
+  });
+
+  test("saving works while the source is stopped: the story waits with its toc not read and the stop stays", async () => {
+    c = await makeLibrary();
+    c.lib.setSourceStop("fake-src", { kind: "network", message: "Mạng lỗi.", retryAt: null });
+    const r = await saveFromSource(c.lib, source(), URL1, ctxWith(async () => { throw new Error("x"); }));
+    expect(r.created).toBe(true);
+    expect(c.lib.storyRow(r.slug)).toMatchObject({ toc_done: 0 });
+    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM source_stops WHERE source = 'fake-src'")!.n).toBe(1);
+  });
+
+  test("without a viewed story it reads the page with background priority", async () => {
+    c = await makeLibrary();
+    let seen: string | undefined;
+    const src = { ...source(), story: async (_u: string, x: SourceCtx) => { seen = x.priority; return info; } } as unknown as Source;
+    await saveFromSource(c.lib, src, URL1, ctxWith(async () => { throw new Error("x"); }));
+    expect(seen).toBe("background");
+  });
+
   test("creates the story with source, description and a png thumbnail, and no job even with autoJob on", async () => {
     c = await makeLibrary();
     c.lib.setSettings({ autoJob: true });

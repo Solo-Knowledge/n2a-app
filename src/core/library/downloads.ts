@@ -5,15 +5,15 @@ import { join } from "node:path";
 import { isWebp, webpToPng } from "../media/ffmpeg";
 import { SourceNotFound } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
-import type { Source, SourceCtx } from "../sources/types";
+import type { Source, SourceCtx, StoryInfo } from "../sources/types";
 import { type DrainMemo, drainPending, type FetchOptions, storyExists } from "./chapter-fetch";
 import type { Library, WorkKind } from "./library";
 import { checkStory, checkTail, syncStory, type TocCache } from "./source-check";
 import { sourceStopOf } from "./source-stop";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
-async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[]): Promise<string> {
-  const { bytes } = await ctx.http.getBytes(url, { signal: ctx.signal, priority: ctx.priority });
+async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[], have?: Uint8Array): Promise<string> {
+  const bytes = have ?? (await ctx.http.getBytes(url, { signal: ctx.signal, priority: ctx.priority })).bytes;
   const dir = lib.coverTmpDir();
   await mkdir(dir, { recursive: true });
   const base = join(dir, randomUUID());
@@ -33,16 +33,18 @@ export async function saveFromSource(
   source: Source,
   url: string,
   ctx: SourceCtx,
+  seen?: { info: StoryInfo; cover?: Uint8Array },
 ): Promise<{ slug: string; created: boolean; warnings: string[] }> {
   const existing = lib.findSourced(source.id, url);
   if (existing) return { slug: existing.slug, created: false, warnings: [] };
-  const info = await source.story(url, ctx);
+  // Without the page the user just viewed, read it in the background lane (more retries than an interactive request).
+  const info = seen?.info ?? (await source.story(url, { ...ctx, priority: "background" }));
   const warnings: string[] = [];
   const written: string[] = [];
   let thumbnail: string | undefined;
   if (info.cover) {
     try {
-      thumbnail = await fetchCover(lib, info.cover, ctx, written);
+      thumbnail = await fetchCover(lib, info.cover, ctx, written, seen?.cover);
     } catch (e) {
       if (ctx.signal?.aborted) throw e;
       warnings.push(`Không tải được ảnh bìa, dùng ảnh tự vẽ: ${(e as Error).message}`);

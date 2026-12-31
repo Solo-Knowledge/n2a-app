@@ -32,7 +32,7 @@ import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
 import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
 import { takeFromSource } from "../core/library/source-check";
-import type { Source, SourceCtx, StoryCard } from "../core/sources/types";
+import type { Source, SourceCtx, StoryCard, StoryInfo } from "../core/sources/types";
 import type { Candidate } from "../core/text/candidates";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
@@ -45,6 +45,7 @@ const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg"
 
 const SUGGESTIONS_TTL_MS = 60 * 60 * 1000;
 const COVER_CACHE_MAX = 200;
+const VIEWED_MAX = 50;
 const COVER_MAX_BYTES = 2 * 1024 * 1024;
 /** Cover addresses a source returned this session are remembered (bounded) so `discoverCover` may fetch them from any https host. */
 const COVER_URLS_MAX = 5000;
@@ -214,6 +215,7 @@ export function makeApi(c: Controller) {
   const suggestionsCache = new Map<string, { at: number; value: unknown }>();
   const coverCache = new Map<string, string>(); // LRU: oldest first
   const knownCovers = new Set<string>();
+  const viewed = new Map<string, StoryInfo>(); // the last stories the detail pane read, oldest first
   const sourceOf = (id: unknown): Source => {
     const sid = str(id, "Nguồn");
     const s = c.sources().find((x) => x.id === sid);
@@ -899,6 +901,10 @@ export function makeApi(c: Controller) {
         const u = ownedUrl(s, url);
         const info = await s.story(u, ctxOf());
         rememberCovers([info]);
+        const key = `${s.id} ${u}`;
+        viewed.delete(key);
+        viewed.set(key, info);
+        if (viewed.size > VIEWED_MAX) viewed.delete(viewed.keys().next().value!);
         return { ...info, notice: s.notice ?? null, savedSlug: c.library?.findSourced(s.id, u)?.slug ?? null };
       }),
     /** A cover as a data URL: from an address a source returned, or one the source owns; images up to 2 MB only. */
@@ -937,7 +943,10 @@ export function makeApi(c: Controller) {
         const s = enabledSource(sourceId);
         const u = ownedUrl(s, url);
         const l = lib();
-        const r = await saveFromSource(l, s, u, ctxOf());
+        const info = viewed.get(`${s.id} ${u}`);
+        const dataUrl = info?.cover ? coverCache.get(info.cover) : undefined;
+        const cover = dataUrl ? new Uint8Array(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64")) : undefined;
+        const r = await saveFromSource(l, s, u, ctxOf(), info ? { info, cover } : undefined);
         c.wakeDownloads();
         return r;
       }),

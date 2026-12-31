@@ -1399,6 +1399,29 @@ describe("discover", () => {
     expect(again).toMatchObject({ slug: r.slug, created: false });
   });
 
+  test("saving a story just viewed reads neither the page nor the cover again", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    let storyCalls = 0;
+    const story = src.story;
+    src.story = async (u, x) => { storyCalls++; return { ...(await story(u, x)), cover: "https://cdn.test/a.png" }; };
+    await call("discoverStory", "fake", `${ROOT}a/`);
+    await call("discoverCover", "https://cdn.test/a.png");
+    fetched.length = 0;
+    const r = await call("discoverSave", "fake", `${ROOT}a/`);
+    expect(r.created).toBe(true);
+    expect(storyCalls).toBe(1);
+    expect(fetched).toEqual([]);
+  });
+
+  test("the renderer cannot choose the name", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const r = await ctl.invoke("discoverSave", ["fake", `${ROOT}a/`, { name: "Tên tự đặt" }, "Tên khác"]);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(ctl.library!.storyRow((r.value as { slug: string }).slug).name).toBe("Truyện giả");
+  });
+
   test("discoverStory marks savedSlug for a saved story", async () => {
     expect((await call("discoverStory", "fake", `${ROOT}a/`)).savedSlug).toBeNull();
     await call("chooseLibrary", join(dir, "lib"));
