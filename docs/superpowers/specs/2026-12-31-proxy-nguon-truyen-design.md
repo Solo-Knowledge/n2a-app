@@ -143,7 +143,7 @@ Ba giới hạn có hiệu lực cùng lúc, lưu trong cấu hình của nguồ
 - Muốn chậm hơn 1 lượt/giây thì dùng giới hạn phút, ví dụ 20 lượt/phút.
 - Chỉ người dùng sửa giới hạn, trong Cài đặt hoặc qua thông báo IP bị chặn. Pool và `PoliteClient` chỉ đọc.
 - Đổi giới hạn có hiệu lực từ lượt gọi kế tiếp, không cần mở lại app; lịch sử đã có được tính lại theo giới hạn mới.
-- Chạm giới hạn **không phải lỗi**: đổi IP nếu chế độ cho phép, nếu không thì chờ và hiện giờ tải tiếp. Chờ bao lâu cũng không dừng nguồn, vì đó là mức người dùng đặt.
+- Chạm giới hạn **không phải lỗi**: đổi IP nếu chế độ cho phép, nếu không thì chờ và hiện giờ tải tiếp. Chờ bao lâu cũng không dừng nguồn, vì đó là mức người dùng đặt; trong lúc một nguồn chờ, các nguồn khác vẫn tải.
 
 ## Khi nào dừng
 

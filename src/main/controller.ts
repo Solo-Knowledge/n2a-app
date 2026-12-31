@@ -142,6 +142,8 @@ export class Controller {
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
   /** A wake came while a run was going: run again once it ends (it may have missed the new work). */
   private wakeAgain = false;
+  /** Resolved at the next `wakeDownloads` while a run is going: a run whose sources all wait out a limit reads the work list again. */
+  private downloadWake: { promise: Promise<void>; resolve: () => void } | null = null;
   /** Toc pages of the manual checks stopped part way, per library, kept across the download runs (in memory only). */
   private tocCaches = new WeakMap<Library, TocCache>();
   private progress = new Map<string, Progress>();
@@ -710,7 +712,12 @@ export class Controller {
     this.refreshStops(lib, true);
     if (this.downloading) {
       // The run may have read its work list already: start another one when it ends, so this wake is not lost.
-      if (this.downloading.lib === lib) this.wakeAgain = true;
+      if (this.downloading.lib === lib) {
+        this.wakeAgain = true;
+        const w = this.downloadWake;
+        this.downloadWake = null;
+        w?.resolve();
+      }
       return;
     }
     this.wakeAgain = false;
@@ -744,7 +751,15 @@ export class Controller {
     if (!tocCache) this.tocCaches.set(lib, (tocCache = new Map()));
     const done = (async () => {
       try {
-        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, tocCache });
+        const woken = () => {
+          if (!this.downloadWake) {
+            let resolve!: () => void;
+            const promise = new Promise<void>((r) => (resolve = r));
+            this.downloadWake = { promise, resolve };
+          }
+          return this.downloadWake.promise;
+        };
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, tocCache, woken });
       } catch (e) {
         if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }
