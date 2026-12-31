@@ -629,7 +629,8 @@ export function switchedText(e: { name: string; from: string; to: string; kind: 
  */
 export function blockedNotice(
   stop: SourceStopView,
-  o: { limit: SourceLimit; ipCount: number; canPickProxy: boolean },
+  /** `inSettings`: the source's own row there already shows its suggestion and limits, so the notice leaves them out. */
+  o: { limit: SourceLimit; ipCount: number; canPickProxy: boolean; inSettings?: boolean },
   clock: (ms: number) => string,
 ): { title: string; lines: string[]; actions: NoticeAction[] } {
   const again = stop.retryAt !== null ? [`IP sớm nhất dùng lại được lúc ${clock(stop.retryAt)}.`] : [];
@@ -642,12 +643,15 @@ export function blockedNotice(
     const hour = b.suggestion?.kind === "set" && b.suggestion.field === "perHour";
     lines.push(`Gần nhất: ${ipText(b.ip)} (HTTP ${b.status}), sau ${hour ? b.h : b.m} lượt trong 1 ${hour ? "giờ" : "phút"}.`);
     const text = suggestionText(b, o.limit, o.ipCount, clock);
-    if (text) lines.push(text);
+    if (text && !o.inSettings) lines.push(text);
   }
   lines.push(...again);
   const actions: NoticeAction[] = [];
-  if (b?.suggestion?.kind === "set") actions.push("apply");
-  actions.push("edit", "keep");
+  if (!o.inSettings) {
+    if (b?.suggestion?.kind === "set") actions.push("apply");
+    actions.push("edit");
+  }
+  actions.push("keep");
   if (o.canPickProxy) actions.push("pick-proxy");
   return { title: `Đã dừng tải từ ${stop.name}: ${who}`, lines, actions };
 }

@@ -184,8 +184,8 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
   // Limits per source; config.json that cannot be read shows its error here and nothing else breaks.
   // A proxy check sends one event per line: reload at most twice a second.
   const { data: limits, error: limitsError } = useLive(() => api.sourceLimits(), [], { every: 500 });
-  // The source whose boxes get the focus: opened from a notice's "Tự chỉnh…", or pressed here.
-  const [focusSource, setFocusSource] = useState(source ?? null);
+  // The source whose boxes get the focus: opened from a notice's "Tự chỉnh…" on another screen.
+  const [focusSource] = useState(source ?? null);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), [], { queue: false });
   // Both number boxes stay disabled until `d` is here: the effects below would overwrite what was typed earlier.
   const [rate, setRate] = useState("");
@@ -387,7 +387,7 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
           <Card id="set-sources" chosen={chosen} title="Nguồn truyện">
             <p className="muted">Các nguồn trong tab Discover. Tắt một nguồn thì không tìm, không đề xuất và không tải chương từ nguồn đó nữa.</p>
             <p className="muted">Giới hạn tải cho mỗi IP: để trống là không giới hạn. Mặc định 5 lượt/giây.</p>
-            <SourceBlockedNotice onEdit={(id, to) => (to === "set-proxy" ? choose(to) : (setFocusSource(null), setTimeout(() => setFocusSource(id))))} />
+            <SourceBlockedNotice inSettings onEdit={(_id, to) => to && choose(to)} />
             {limitsError && <p className="error">{limitsError}</p>}
             {sources?.map((s) => {
               const view = limits?.find((l) => l.source === s.id);

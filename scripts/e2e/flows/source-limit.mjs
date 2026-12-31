@@ -57,6 +57,8 @@ const flow = async (h) => {
   await nav(page, "Cài đặt");
   await row().filter({ hasText: "Đề xuất: 16 lượt/phút" }).waitFor({ timeout: 15_000 });
   ok(true, "Cài đặt ghi cùng đề xuất 16 lượt/phút");
+  const inSettings = page.locator("#set-sources .blocked-notice");
+  ok(!(await inSettings.innerText()).includes("Đề xuất") && (await inSettings.getByRole("button").allInnerTexts()).join().trim() === "Tiếp tục", "khung dừng trong Cài đặt không lặp lại đề xuất, chỉ có nút Tiếp tục");
   const seen1 = server.requests.length;
   await sleep(3000);
   ok(server.requests.length === seen1, `3 giây sau: không có yêu cầu nào tới trang (${seen1})`);
@@ -205,14 +207,14 @@ const proxyFlow = async (h) => {
   const n3 = server.requests.length;
   await page.evaluate((s) => window.n2a.invoke("checkSource", [s]), slug);
   await notice().waitFor({ timeout: 60_000 });
-  const said = (await notice().innerText()).match(/Đề xuất: ([\d.]+ lượt\/phút)/)?.[1];
-  ok(said === "16 lượt/phút", `Cố định: thông báo dừng ghi đề xuất '${said}'`);
   await limitRow.filter({ hasText: "Đề xuất: 16 lượt/phút" }).waitFor({ timeout: 15_000 });
   ok(true, "Cài đặt ghi cùng đề xuất 16 lượt/phút");
   const ips3 = new Set(since(n3));
   ok(ips3.size === 1 && ips3.has(exits[5]), `Cố định: mọi lượt đi qua IP của dòng 6 (${[...ips3].join(", ")})`);
   ok(texts() < 110, `đã dừng ở ${texts()}/110 chương`);
   await nav(page, "Thư viện");
+  await notice().filter({ hasText: "Đề xuất: 16 lượt/phút" }).waitFor({ timeout: 15_000 });
+  ok(true, "Cố định: thông báo dừng ở Thư viện ghi đề xuất 16 lượt/phút");
   const pick = notice().getByRole("button", { name: "Chọn proxy khác" });
   await pick.waitFor({ timeout: 15_000 });
   await pick.click();

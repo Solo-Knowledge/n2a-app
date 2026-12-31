@@ -874,6 +874,13 @@ describe("source limits and blocks (spec 2026-12-31-proxy-nguon-truyen)", () => 
     expect(blockedNotice(stop(), { ...one, canPickProxy: true }, clock).actions).toEqual(["apply", "edit", "keep", "pick-proxy"]);
   });
 
+  test("blockedNotice in Settings: no suggestion and no limit buttons, the row below has them", () => {
+    const n = blockedNotice(stop(), { ...one, inSettings: true }, clock);
+    expect(n.lines).toEqual(["Gần nhất: IP 1.2.3.4 (HTTP 429), sau 20 lượt trong 1 phút.", "IP sớm nhất dùng lại được lúc 10:38."]);
+    expect(n.actions).toEqual(["keep"]);
+    expect(blockedNotice(stop(), { ...one, canPickProxy: true, inSettings: true }, clock).actions).toEqual(["keep", "pick-proxy"]);
+  });
+
   test("blockedNotice: a broken site, a proxy stop, the network and the layout", () => {
     expect(blockedNotice(stop({ kind: "broken", message: "truyenhh.com tạm thời không phản hồi (HTTP 503).", retryAt: null, block: null }), one, clock)).toEqual({ title: "truyenhh.com đang hỏng (HTTP 503)", lines: [], actions: ["keep"] });
     expect(blockedNotice(stop({ kind: "proxy", message: "Không còn proxy nào dùng được cho truyenhh.com.", retryAt: null }), one, clock)).toEqual({ title: "Không còn proxy nào dùng được cho truyenhh.com.", lines: [], actions: ["keep"] });

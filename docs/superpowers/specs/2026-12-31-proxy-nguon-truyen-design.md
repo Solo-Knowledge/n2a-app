@@ -223,7 +223,7 @@ Xét lần lượt, dừng ở dòng đầu tiên đúng:
 - Đề xuất làm tròn xuống, ít nhất 1, và luôn thấp hơn giới hạn đang đặt (ô trống coi như không giới hạn). Không thấp hơn được nữa thì đề xuất giữ nguyên và nạp thêm proxy. Mỗi lần chỉ đề xuất một ô, hai ô kia giữ nguyên.
 - Đề xuất được tính ngay ở lần 429 đầu tiên, kể cả khi thử lại sau đó thành công.
 - **Đề xuất nằm ở một chỗ duy nhất** (bản ghi IP bị chặn gần nhất của nguồn). Thông báo và Cài đặt cùng đọc chỗ đó, nên luôn giống nhau.
-- **Trong Cài đặt**, đề xuất hiện ngay dưới ô giới hạn của nguồn và tự cập nhật khi có IP bị chặn, kể cả khi màn hình đang mở. **Áp dụng** lưu ngay số đề xuất. Nguồn đang dừng thì có thêm **Áp dụng và tiếp tục**.
+- **Trong Cài đặt**, khung dừng nguồn chỉ báo nguồn đang dừng và có nút Tiếp tục (thêm Chọn proxy khác ở chế độ Cố định), không lặp lại đề xuất. Đề xuất hiện ngay dưới ô giới hạn của nguồn và tự cập nhật khi có IP bị chặn, kể cả khi màn hình đang mở. **Áp dụng** lưu ngay số đề xuất. Nguồn đang dừng thì có thêm **Áp dụng và tiếp tục**.
 - Đề xuất ở Cài đặt còn lại sau khi người dùng chọn "Giữ nguyên, tiếp tục". Nó mất khi được áp dụng, khi bấm Bỏ qua, khi giới hạn đang đặt đã bằng hoặc thấp hơn, hoặc khi có đề xuất mới thay thế.
 - Thông báo không tự mất khi sang ngày mới, khác với dấu dừng 429 của tài liệu kia. Nút **Tiếp tục** ở màn hình truyện và các nút tải khác tương đương "Giữ nguyên, tiếp tục".
 - Nhiều truyện cùng nguồn chỉ có một thông báo. Nguồn khác vẫn tải bình thường.
