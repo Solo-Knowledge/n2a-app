@@ -33,21 +33,22 @@ export function Progress({ ratio, ok }: { ratio: number; ok?: boolean }) {
 type Toast = { id: number; text: string; kind: "ok" | "error" | "warn" };
 type Ctx = {
   notify(text: string, kind?: Toast["kind"]): void;
-  confirm(text: string, okLabel?: string): Promise<boolean>;
+  /** `details` goes under the text (a list of what is affected, for example). */
+  confirm(text: string, okLabel?: string, details?: ReactNode): Promise<boolean>;
 };
 const UiContext = createContext<Ctx>({ notify: () => {}, confirm: async () => false });
 export const useUi = () => useContext(UiContext);
 
 export function UiProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [ask, setAsk] = useState<{ text: string; ok: string; done: (v: boolean) => void } | null>(null);
+  const [ask, setAsk] = useState<{ text: string; ok: string; details?: ReactNode; done: (v: boolean) => void } | null>(null);
   const next = useRef(1);
   const notify = useCallback((text: string, kind: Toast["kind"] = "ok") => {
     const id = next.current++;
     setToasts((t) => [...t, { id, text, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "ok" ? 4000 : 9000);
   }, []);
-  const confirm = useCallback((text: string, ok = "Đồng ý") => new Promise<boolean>((done) => setAsk({ text, ok, done })), []);
+  const confirm = useCallback((text: string, ok = "Đồng ý", details?: ReactNode) => new Promise<boolean>((done) => setAsk({ text, ok, details, done })), []);
   return (
     <UiContext.Provider value={{ notify, confirm }}>
       {children}
@@ -62,6 +63,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       {ask && (
         <Modal title="Xác nhận" onClose={() => (ask.done(false), setAsk(null))}>
           <p className="pre">{ask.text}</p>
+          {ask.details}
           <div className="actions">
             <button className="ghost" onClick={() => (ask.done(false), setAsk(null))}>Huỷ</button>
             <button className="primary danger" autoFocus onClick={() => (ask.done(true), setAsk(null))}>

@@ -11,7 +11,7 @@ import { RemoveProviderDialog } from "./RemoveProviderDialog";
 import { TextRulesSettings } from "./TextRulesSettings";
 import { fmtBytes, useUi } from "./ui";
 import { useUpdate } from "./UpdateBanner";
-import { aiGroupNote, updateNote, aiUse, providerStatus, voiceLabel } from "./view";
+import { aiGroupNote, updateNote, aiUse, chapterRuns, providerStatus, voiceLabel } from "./view";
 
 type Kind = "tts" | "image" | "text";
 const vn = (n: number) => n.toLocaleString("vi-VN");
@@ -83,6 +83,21 @@ function Row({ name, note, children, source }: { name: ReactNode; note?: ReactNo
   );
 }
 
+/** The stories a change of speed touches, each with its chapters as ranges. Focusable, so the keyboard can scroll it. */
+function AffectedStories({ stories }: { stories: { slug: string; name: string; positions: number[] }[] }) {
+  return (
+    <ul className="pick-list affected" tabIndex={0} aria-label="Truyện bị ảnh hưởng">
+      {stories.map((s) => (
+        <li key={s.slug}>
+          <span className="pick-name">{s.name}</span>
+          <span className="muted">{vn(s.positions.length)} chương</span>
+          <small className="muted">Chương {chapterRuns(s.positions)}</small>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function SettingsScreen({ state, onLibraryChange, section }: { state: AppState; onLibraryChange: () => void; section?: string }) {
   const { notify, confirm } = useUi();
   const update = useUpdate();
@@ -136,7 +151,10 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
       if (!Number.isFinite(r)) throw new Error("Tốc độ phải là số.");
       const p = { rate: r };
       const pre = await api.previewDefaults(p);
-      if (pre.affectedChapters > 0 && !(await confirm(`${pre.affectedChapters} chương ở ${pre.affectedStories} truyện sẽ bị đánh dấu cũ (lệch). Tiếp tục?`, "Lưu"))) return;
+      if (pre.affectedChapters > 0) {
+        const text = `Đổi tốc độ mặc định${d ? ` từ ${d.rate}` : ""} thành ${r}: ${vn(pre.affectedChapters)} chương ở ${vn(pre.affectedStories)} truyện sẽ bị đánh dấu cũ (lệch). Tiếp tục?`;
+        if (!(await confirm(text, "Lưu", <AffectedStories stories={pre.stories} />))) return;
+      }
       const res = await api.setDefaults(p);
       res.warnings.forEach((w) => notify(w, "warn"));
       notify("Đã lưu thiết lập mặc định.");
