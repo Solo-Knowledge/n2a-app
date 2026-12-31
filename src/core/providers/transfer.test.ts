@@ -544,3 +544,12 @@ test("parse drops a malformed sources part with a warning and never carries a ke
   expect(JSON.stringify(r.file)).not.toContain("apiKey");
   expect(parseSettingsFile(JSON.stringify({ ...fileWith({}), sources: 5 })).warnings.length).toBe(1);
 });
+
+test("export leaves out source limit, proxy flag and the proxy group", async () => {
+  const a = cfgEnv();
+  await updateUserConfig((cur) => ({ ...cur, proxy: { list: [{ host: "h", password: "pw" }] }, sources: { x: { enabled: false, limit: { perMinute: 3 }, proxy: true } } }), a);
+  const f = buildProviderExport(a);
+  expect(f.sources).toEqual({ x: { enabled: false } });
+  const text = JSON.stringify(f);
+  expect(text).not.toMatch(/limit|perMinute|proxy|pw/);
+});

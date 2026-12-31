@@ -1,6 +1,8 @@
 // Which sources are switched on: `sources.<id>.enabled` in the user's config.json (spec phase 6a, 4.7). A missing key
 // means enabled. Writes merge (read, change, rename) through `updateUserConfig`, so every other key stays.
+import { InputError } from "../text/loader";
 import { readUserConfig, updateUserConfig } from "../user-config";
+import { DEFAULT_LIMIT, LIMIT_MAX, type LimitField, type SourceLimit } from "./limits";
 
 type Env = Record<string, string | undefined>;
 
@@ -25,6 +27,67 @@ export async function setSourceEnabled(id: string, on: boolean, env: Env = proce
     const sources = isObject(cur.sources) ? { ...cur.sources } : {};
     const entry = isObject(sources[id]) ? (sources[id] as Record<string, unknown>) : {};
     sources[id] = { ...entry, enabled: on };
+    return { ...cur, sources };
+  }, env);
+}
+
+const FIELDS: LimitField[] = ["perSecond", "perMinute", "perHour"];
+const validLimit = (f: LimitField, v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= LIMIT_MAX[f];
+
+/** The user's `limit` fields as stored; a bad value is dropped (that field then uses the default). */
+function storedLimit(id: string, env: Env): Partial<SourceLimit> {
+  const raw = readUserConfig(env).sources;
+  const entry = isObject(raw) && isObject(raw[id]) ? raw[id] : undefined;
+  const lim = entry && isObject(entry.limit) ? entry.limit : undefined;
+  const out: Partial<SourceLimit> = {};
+  if (!lim) return out;
+  for (const f of FIELDS) {
+    if (lim[f] === null) out[f] = null;
+    else if (validLimit(f, lim[f])) out[f] = lim[f] as number;
+  }
+  return out;
+}
+
+export function sourceLimit(id: string, env: Env = process.env): SourceLimit {
+  return { ...DEFAULT_LIMIT, ...storedLimit(id, env) };
+}
+
+export function sourceLimitIsDefault(id: string, env: Env = process.env): boolean {
+  const s = sourceLimit(id, env);
+  return FIELDS.every((f) => s[f] === DEFAULT_LIMIT[f]);
+}
+
+/** `null` removes `limit`; a patch sets only the fields it names (a field set to `null` means no limit). */
+export async function setSourceLimit(id: string, patch: Partial<SourceLimit> | null, env: Env = process.env): Promise<void> {
+  if (patch) {
+    for (const f of FIELDS) {
+      const v = patch[f];
+      if (v !== undefined && v !== null && !validLimit(f, v)) throw new InputError(`Giới hạn '${f}' phải là số nguyên từ 1 đến ${LIMIT_MAX[f]}.`);
+    }
+  }
+  await updateUserConfig((cur) => {
+    const sources = isObject(cur.sources) ? { ...cur.sources } : {};
+    const { limit: _old, ...entry } = isObject(sources[id]) ? (sources[id] as Record<string, unknown>) : ({} as Record<string, unknown>);
+    if (patch === null) sources[id] = entry;
+    else {
+      const merged: Record<string, unknown> = { ...storedLimit(id, env) };
+      for (const f of FIELDS) if (patch[f] !== undefined) merged[f] = patch[f];
+      sources[id] = { ...entry, limit: merged };
+    }
+    return { ...cur, sources };
+  }, env);
+}
+
+export function sourceUsesProxy(id: string, env: Env = process.env): boolean {
+  const raw = readUserConfig(env).sources;
+  return isObject(raw) && isObject(raw[id]) && raw[id].proxy === true;
+}
+
+export async function setSourceUsesProxy(id: string, on: boolean, env: Env = process.env): Promise<void> {
+  await updateUserConfig((cur) => {
+    const sources = isObject(cur.sources) ? { ...cur.sources } : {};
+    const entry = isObject(sources[id]) ? (sources[id] as Record<string, unknown>) : {};
+    sources[id] = { ...entry, proxy: on };
     return { ...cur, sources };
   }, env);
 }

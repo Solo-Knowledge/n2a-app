@@ -29,3 +29,42 @@ test("a malformed sources value is read as nothing set", async () => {
   expect(readSourceSettings(env)).toEqual({ c: { enabled: false } });
   expect(sourceEnabled("a", env)).toBe(true);
 });
+
+test("limit: default, partial writes, null field, removal keeps other keys", async () => {
+  const { DEFAULT_LIMIT } = await import("./limits");
+  const { sourceLimit, sourceLimitIsDefault, setSourceLimit, sourceUsesProxy, setSourceUsesProxy } = await import("./config");
+  const env = cfgEnv();
+  expect(sourceLimit("a", env)).toEqual(DEFAULT_LIMIT);
+  expect(sourceLimitIsDefault("a", env)).toBe(true);
+  expect(sourceUsesProxy("a", env)).toBe(false);
+  expect(readUserConfig(env).sources).toBeUndefined();
+  await setSourceEnabled("a", false, env);
+  await setSourceUsesProxy("a", true, env);
+  expect(sourceUsesProxy("a", env)).toBe(true);
+  await setSourceLimit("a", { perMinute: 16 }, env);
+  expect((readUserConfig(env).sources as any).a.limit).toEqual({ perMinute: 16 });
+  expect(sourceLimit("a", env)).toEqual({ perSecond: 5, perMinute: 16, perHour: null });
+  expect(sourceLimitIsDefault("a", env)).toBe(false);
+  await setSourceLimit("a", { perSecond: null }, env);
+  expect(sourceLimit("a", env)).toEqual({ perSecond: null, perMinute: 16, perHour: null });
+  await setSourceLimit("a", null, env);
+  const a = (readUserConfig(env).sources as any).a;
+  expect(a.limit).toBeUndefined();
+  expect(a.enabled).toBe(false);
+  expect(a.proxy).toBe(true);
+  expect(sourceLimit("a", env)).toEqual(DEFAULT_LIMIT);
+});
+
+test("limit: bad values in the file fall back per field; bad writes are refused", async () => {
+  const { sourceLimit, setSourceLimit } = await import("./config");
+  const { InputError } = await import("../text/loader");
+  const env = cfgEnv();
+  await updateUserConfig((cur) => ({ ...cur, sources: { a: { limit: { perSecond: 0, perMinute: "16", perHour: 1.5 } }, b: { limit: { perSecond: 101, perMinute: 6001, perHour: 360001 } } } }), env);
+  expect(sourceLimit("a", env)).toEqual({ perSecond: 5, perMinute: null, perHour: null });
+  expect(sourceLimit("b", env)).toEqual({ perSecond: 5, perMinute: null, perHour: null });
+  const before = JSON.stringify(readUserConfig(env));
+  for (const bad of [0, 1.5, "16", 101, Number.NaN] as unknown[]) {
+    await expect(setSourceLimit("a", { perSecond: bad as number }, env)).rejects.toBeInstanceOf(InputError);
+  }
+  expect(JSON.stringify(readUserConfig(env))).toBe(before);
+});
