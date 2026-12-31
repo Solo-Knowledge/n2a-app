@@ -201,6 +201,47 @@ export class HomeGate implements SourceGate {
   }
 }
 
+/**
+ * Asks `usesProxy` before every call: the pool for a proxied source, home for the rest. A proxied source never goes out
+ * from home, whatever the pool says (empty, all faulty): the pool stops it. The report of a call goes to the gate that
+ * gave its exit, so switching the proxy of a source while a call runs only takes effect from the next call.
+ */
+export class RoutingGate implements SourceGate {
+  private readonly owner = new WeakMap<Exit, SourceGate>();
+
+  constructor(private readonly o: { home: SourceGate; pool: SourceGate; usesProxy: (source: string) => boolean }) {}
+
+  private gateOf(source: string): SourceGate {
+    return this.o.usesProxy(source) ? this.o.pool : this.o.home;
+  }
+
+  next(q: GateQuery): GateStep {
+    const g = this.gateOf(q.source);
+    const step = g.next(q);
+    if (step.kind === "go") this.owner.set(step.exit, g);
+    return step;
+  }
+
+  report(q: GateQuery, exit: Exit, startedAt: number, r: CallResult): Promise<void> {
+    // Not deleted: the home exit is one object shared by every call (a pool's exits are new each call; a WeakMap forgets them).
+    const g = this.owner.get(exit) ?? this.gateOf(q.source);
+    return g.report(q, exit, startedAt, r);
+  }
+
+  resumeEarly(source: string): void {
+    this.gateOf(source).resumeEarly(source);
+  }
+
+  changed(): Promise<void> {
+    return Promise.race([this.o.home.changed(), this.o.pool.changed()]);
+  }
+
+  touch(): void {
+    this.o.home.touch();
+    this.o.pool.touch();
+  }
+}
+
 const NETWORK_TEXT: Record<FaultKind, string> = {
   connect: "không kết nối được",
   timeout: "quá giờ, không trả lời",

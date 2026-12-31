@@ -10,7 +10,7 @@ import { configDir } from "../core/user-config";
 import type { AppEvent } from "../shared/ipc";
 import { AUDIO_SCHEME, audioResponse, parseAudioUrl } from "./audio-protocol";
 import { Controller, type WorkerHandle } from "./controller";
-import { errorFields, OpLog } from "./oplog";
+import { errorFields, OpLog, proxySecrets } from "./oplog";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { electronBackend } from "./update-backend";
 import { Updates } from "./updater";
@@ -25,7 +25,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 
 // Only the first copy writes: a second launch leaves at once and would only add noise.
-const log = new OpLog(join(configDir(), "logs"), { secrets: () => readCustomProviders().flatMap((p) => (p.apiKey ? [p.apiKey] : [])) });
+const log = new OpLog(join(configDir(), "logs"), { secrets: () => [...readCustomProviders().flatMap((p) => (p.apiKey ? [p.apiKey] : [])), ...proxySecrets(configDir())] });
 if (gotLock) {
   log.start({ version: VERSION, commit: COMMIT, packaged: app.isPackaged, platform: process.platform, arch: process.arch, os: process.getSystemVersion(), electron: process.versions.electron });
   // The monitor only watches: what Electron does with the error stays the same.
@@ -252,6 +252,10 @@ const controller = new Controller({
     saveSettingsFile: async (defaultName) => {
       const r = await dialog.showSaveDialog({ title: "Xuất cài đặt", defaultPath: defaultName, filters: [{ name: "Cài đặt n2a", extensions: ["json"] }] });
       return r.canceled ? null : (r.filePath ?? null);
+    },
+    pickProxyFile: async () => {
+      const r = await dialog.showOpenDialog({ title: "Chọn file danh sách proxy", properties: ["openFile"], filters: [{ name: "Văn bản", extensions: ["txt"] }] });
+      return r.canceled ? null : (r.filePaths[0] ?? null);
     },
     openFolder: (path) => shell.openPath(path),
     openUrl: (url) => shell.openExternal(url),

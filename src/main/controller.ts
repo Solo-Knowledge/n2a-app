@@ -28,8 +28,13 @@ import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import { UiLog } from "./ui-log";
-import { setSourceLimit, sourceEnabled, sourceLimit, sourceLimitIsDefault, sourceUsesProxy } from "../core/sources/config";
-import { FaultRules, type GateEvent, HomeGate, type SourceGate } from "../core/sources/gate";
+import { type ProxyMode, proxySettings, setProxySettings, setSourceLimit, setSourceUsesProxy, sourceEnabled, sourceLimit, sourceLimitIsDefault, sourceUsesProxy } from "../core/sources/config";
+import { FaultRules, type GateEvent, HomeGate, RoutingGate, type SourceGate } from "../core/sources/gate";
+import { checkProxies, homeIp } from "../core/proxy/check";
+import type { BadLine } from "../core/proxy/parse";
+import { ProxyPool, type ProxyRow } from "../core/proxy/pool";
+import { ProxyStore } from "../core/proxy/store";
+import type { openTunnel } from "../core/proxy/transport";
 import { SourceHistory } from "../core/sources/history";
 import { DEFAULT_LIMIT, type LimitField, type SourceLimit } from "../core/sources/limits";
 import { openSuggestion } from "../core/sources/suggest";
@@ -39,7 +44,7 @@ import { guardedFetch } from "../core/sources/net-guard";
 import { builtinSources } from "../core/sources/index";
 import type { Source } from "../core/sources/types";
 import type { StopKind } from "../core/library/source-stop";
-import type { AppEvent, AppState, BlockView, DownloadStatus, Envelope, SourceLimitView } from "../shared/ipc";
+import type { AppEvent, AppState, BlockView, DownloadStatus, Envelope, ProxyStateView, SourceLimitView } from "../shared/ipc";
 import { suggestionText } from "../shared/source-text";
 import { makeApi } from "./api";
 import { errorFields, eventLogEntry, gateLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
@@ -62,6 +67,8 @@ export type Dialogs = {
   openFolder(path: string): Promise<string>;
   /** Opens a web page in the system browser. */
   openUrl(url: string): Promise<void>;
+  /** A .txt list of proxies to add (null = cancelled). The renderer never passes a path. */
+  pickProxyFile(): Promise<string | null>;
 };
 export type ControllerDeps = {
   env?: Record<string, string | undefined>;
@@ -88,6 +95,8 @@ export type ControllerDeps = {
    * Default: `n2a/<version>` over a HomeGate, history in `source-history.json`. Tests pass one with a fake `fetch`.
    */
   net?: (onEvent: (e: GateEvent) => void) => SourceNet;
+  /** What the default net (above) reaches the outside with: tests pass fakes. Default: the guarded fetch, real tunnels and checks. */
+  netIo?: NetIo;
   /** A source has just stopped (once per stop, however many stories it has): `index.ts` turns it into a system notice. */
   sourceStopped?: (s: StopNotice) => void;
   /** The local operation log (oplog.ts). Without it nothing is recorded. */
@@ -96,8 +105,12 @@ export type ControllerDeps = {
   updates?: Updates;
 };
 
-/** What the sources go through: the client, the gate that picks the IP of each call, and the call history. */
-export type SourceNet = { http: PoliteClient; gate: SourceGate; history: SourceHistory };
+/** What the sources go through: the client, the gate that picks the IP of each call, the call history and the proxy list. */
+export type SourceNet = { http: PoliteClient; gate: SourceGate; history: SourceHistory; proxy?: ProxyNet };
+/** The home fetch of the sources, and how proxies are reached and checked. */
+export type NetIo = { fetch?: typeof fetch; openTunnel?: typeof openTunnel; checkProxies?: typeof checkProxies; homeIp?: typeof homeIp };
+/** The proxy pool with `proxies.txt`: `bad` = the refused lines of the last read; `reload` reads the file again. */
+export type ProxyNet = { pool: ProxyPool; store: ProxyStore; bad: BadLine[]; reload(): void; close(): Promise<void> };
 /** `suggestion`: the open suggestion as text, "" when there is none. */
 export type StopNotice = { source: string; name: string; kind: StopKind; message: string; suggestion: string };
 
@@ -139,6 +152,9 @@ export class Controller {
   private sourceNet: { make: NonNullable<ControllerDeps["net"]>; net: SourceNet } | null = null;
   /** The stopped sources of the open library, as last seen: one that is gone after a button press resumes early. */
   private stops: { lib: Library; set: Set<string> } | null = null;
+  /** The last proxy switch read for each source, and the last proxy mode (used while config.json cannot be read). */
+  private readonly proxyKnown = new Map<string, boolean>();
+  private proxyMode: { mode: ProxyMode; fixed: string | null } = { mode: "perRequest", fixed: null };
   readonly env: Record<string, string | undefined>;
   readonly updates: Updates;
   readonly api = makeApi(this);
@@ -194,6 +210,8 @@ export class Controller {
     await this.stopTextScan();
     await this.stopAssetPrep();
     await this.stopDownloads();
+    // No call may still run through a tunnel when the library goes.
+    await this.sourceNet?.net.proxy?.close();
     this.library?.close();
     this.library = null;
     await this.sourceNet?.net.history.flush();
@@ -328,7 +346,10 @@ export class Controller {
 
   net(): SourceNet {
     const make = this.deps.net ?? this.defaultNet;
-    if (this.sourceNet?.make !== make) this.sourceNet = { make, net: make((e) => this.gateEvent(e)) };
+    if (this.sourceNet?.make !== make) {
+      void this.sourceNet?.net.proxy?.close();
+      this.sourceNet = { make, net: make((e) => this.gateEvent(e)) };
+    }
     return this.sourceNet.net;
   }
 
@@ -341,15 +362,95 @@ export class Controller {
     }
   }
 
+  /** Whether a source goes through the proxies; a config.json that cannot be read keeps the last answer (proxied if none). */
+  private usesProxy(id: string): boolean {
+    try {
+      const on = sourceUsesProxy(id, this.env);
+      this.proxyKnown.set(id, on);
+      return on;
+    } catch {
+      // Never fall back to home for a source that may have its proxies on.
+      return this.proxyKnown.get(id) ?? true;
+    }
+  }
+
+  /** The proxy mode; a config.json that cannot be read keeps the last one read. */
+  proxySettings(): { mode: ProxyMode; fixed: string | null } {
+    try {
+      this.proxyMode = proxySettings(this.env);
+    } catch {
+      // keep the last one
+    }
+    return this.proxyMode;
+  }
+
   private readonly defaultNet = (onEvent: (e: GateEvent) => void): SourceNet => {
     // Every call of a source asks the gate first: the source's limit (config.json, read at each call) and its faults.
+    // One history and one set of fault rules for both ways out, so an IP is counted the same whichever gate it is on.
+    const io = this.deps.netIo ?? {};
     const history = SourceHistory.load(join(configDir(this.env), "source-history.json"));
     const limitOf = (id: string) => this.limitOf(id);
     const nameOf = (id: string) => this.sourceName(id);
     const rules = new FaultRules({ history, limitOf, now: Date.now, onEvent });
-    const gate: SourceGate = new HomeGate({ history, rules, limitOf, nameOf, fetch: guardedFetch(this.env) });
-    return { http: new PoliteClient({ userAgent: `n2a/${VERSION}`, gate, nameOf }), gate, history };
+    const home = new HomeGate({ history, rules, limitOf, nameOf, fetch: io.fetch ?? guardedFetch(this.env) });
+    // The page that tells a proxy's exit IP: a test server only in an e2e run.
+    const checkUrl = this.env.N2A_E2E === "1" && this.env.N2A_PROXY_CHECK_URL ? { url: this.env.N2A_PROXY_CHECK_URL } : {};
+    const check = io.checkProxies ?? checkProxies;
+    const homeFn = io.homeIp ?? homeIp;
+    const pool = new ProxyPool({
+      history,
+      rules,
+      limitOf,
+      nameOf,
+      settings: () => this.proxySettings(),
+      onEvent,
+      openTunnel: io.openTunnel,
+      // One log line per check run, automatic or asked for: counts only, never a line.
+      checkProxies: async (lines, o) => {
+        let ok = 0;
+        const r = await check(lines, { ...o, ...checkUrl, onResult: (id, res) => (res.ok && ok++, o.onResult(id, res)) });
+        this.log("info", "proxy.check", { total: lines.length, ok, offline: r.offline });
+        return r;
+      },
+      homeIp: (o) => homeFn({ fetch: guardedFetch(this.env), ...o, ...checkUrl }),
+    });
+    const gate: SourceGate = new RoutingGate({ home, pool, usesProxy: (id) => this.usesProxy(id) });
+    const proxy = this.proxyNet(pool, new ProxyStore(configDir(this.env)));
+    return { http: new PoliteClient({ userAgent: `n2a/${VERSION}`, gate, nameOf }), gate, history, proxy };
   };
+
+  /** `proxies.txt` into the pool, now and whenever the file changes; a line that is new (or has a new password) is checked. */
+  private proxyNet(pool: ProxyPool, store: ProxyStore): ProxyNet {
+    // The password of each line as last read, to see which lines changed: never leaves this closure.
+    let seen: Map<string, string> | null = null;
+    const net: ProxyNet = {
+      pool,
+      store,
+      bad: [],
+      reload: () => {
+        let read: ReturnType<ProxyStore["read"]>;
+        try {
+          read = store.read();
+        } catch (e) {
+          this.warn("Không đọc được proxies.txt", e);
+          return;
+        }
+        // At start nothing is checked: the first source that needs a proxy starts the check (the pool does).
+        const fresh = seen === null ? [] : read.lines.filter((l) => seen!.get(l.id) !== l.pass).map((l) => l.id);
+        seen = new Map(read.lines.map((l) => [l.id, l.pass]));
+        net.bad = read.bad;
+        pool.setLines(read.lines);
+        if (fresh.length > 0) void pool.check(fresh).catch((e) => this.warn("Không kiểm được proxy", e));
+      },
+      close: async () => {
+        stopWatch();
+        await pool.close();
+      },
+    };
+    net.reload();
+    const stopWatch = store.watch(() => net.reload());
+    return net;
+  }
 
   sourceName(id: string): string {
     return this.sources().find((s) => s.id === id)?.name ?? id;
@@ -371,9 +472,110 @@ export class Controller {
     return { ip: b.ip, status: b.status, at: b.at, m: b.m, h: b.h, suggestion: openSuggestion(b, this.limitOf(source)) };
   }
 
-  /** How many IPs a source may use: only this machine's until the proxy pool comes. */
-  ipCount(_source: string): number {
-    return 1;
+  /** How many exit IPs a source may use now: this machine's, or the proxies that passed their check and are not out for it. */
+  ipCount(source: string): number {
+    const p = this.net().proxy;
+    if (!p || !this.usesProxy(source)) return 1;
+    const { mode, fixed } = this.proxySettings();
+    const ips = new Set<string>();
+    for (const r of p.pool.rows()) {
+      if (mode === "fixed" && r.id !== fixed) continue;
+      if (rowState(r) !== "ready" || r.faults.some((f) => f.source === source)) continue;
+      ips.add(r.session || typeof r.check !== "object" || !r.check.ok ? r.id : r.check.ip);
+    }
+    return ips.size;
+  }
+
+  // ---- proxies (spec 2026-12-31-proxy-nguon-truyen, "Quản lý pool"); no password ever leaves through these ----
+  private requireProxy(): ProxyNet {
+    const p = this.net().proxy;
+    if (!p) throw new InputError("Không dùng được proxy ở đây.");
+    return p;
+  }
+
+  proxyState(): ProxyStateView {
+    const p = this.requireProxy();
+    const { mode, fixed } = this.proxySettings();
+    const rows = p.pool.rows();
+    const counts = { ready: 0, blocked: 0, dead: 0 };
+    for (const r of rows) {
+      const k = rowState(r);
+      if (k !== "other") counts[k]++;
+    }
+    return { mode, fixed, rows, bad: p.bad.map((b) => ({ ...b })), counts };
+  }
+
+  /** A proxy setting changed: a waiting request asks again at once; the screens reload. A stopped source stays stopped. */
+  private proxyChanged(): void {
+    this.net().gate.touch();
+    this.emit({ type: "sources-changed" });
+  }
+
+  async setSourceProxy(source: string, on: boolean): Promise<void> {
+    await setSourceUsesProxy(source, on, this.env);
+    this.proxyKnown.set(source, on);
+    this.proxyChanged();
+  }
+
+  async setProxyMode(mode: ProxyMode): Promise<void> {
+    await setProxySettings({ mode }, this.env);
+    this.proxySettings();
+    this.proxyChanged();
+  }
+
+  async setFixedProxy(id: string): Promise<void> {
+    this.proxyRow(id);
+    await setProxySettings({ fixed: id }, this.env);
+    this.proxySettings();
+    this.proxyChanged();
+  }
+
+  private proxyRow(id: string): ProxyRow {
+    const r = this.requireProxy().pool.rows().find((x) => x.id === id);
+    if (!r) throw new InputError("Không có proxy này trong danh sách.");
+    return r;
+  }
+
+  assignSource(source: string, id: string): void {
+    this.requireProxy().pool.assign(source, id);
+    this.proxyChanged();
+  }
+
+  moveSource(source: string): void {
+    this.requireProxy().pool.moveOn(source);
+    this.proxyChanged();
+  }
+
+  async addProxies(text: string): Promise<{ added: number; duplicate: number; bad: BadLine[] }> {
+    const p = this.requireProxy();
+    const r = await p.store.add(text);
+    p.reload();
+    return r;
+  }
+
+  async removeProxies(ids: string[]): Promise<void> {
+    const p = this.requireProxy();
+    for (const id of ids) this.proxyRow(id);
+    await p.store.remove(ids);
+    p.reload();
+  }
+
+  /** "Xoá proxy hỏng": the lines whose check failed or that are out for every site. */
+  async removeDeadProxies(): Promise<number> {
+    const p = this.requireProxy();
+    const dead = p.pool.rows().filter((r) => rowState(r) === "dead").map((r) => r.id);
+    if (dead.length > 0) {
+      await p.store.remove(dead);
+      p.reload();
+    }
+    return dead.length;
+  }
+
+  /** "Kiểm tra" of some lines, or of all. `offline`: this machine's network was down, nothing was marked. */
+  async checkProxies(ids?: string[]): Promise<{ offline: boolean }> {
+    const p = this.requireProxy();
+    if (ids) for (const id of ids) this.proxyRow(id);
+    return p.pool.check(ids);
   }
 
   sourceLimits(): SourceLimitView[] {
@@ -848,6 +1050,14 @@ export class Controller {
   }
 }
 
+const NETWORK_FAULTS = new Set(["connect", "timeout", "cert", "auth"]);
+/** How Settings counts a proxy line: dead (failed check, or out for every site), blocked (by some site), ready (passed). */
+function rowState(r: ProxyRow): "ready" | "blocked" | "dead" | "other" {
+  if ((typeof r.check === "object" && !r.check.ok) || r.faults.some((f) => NETWORK_FAULTS.has(f.kind))) return "dead";
+  if (r.faults.length > 0) return "blocked";
+  return typeof r.check === "object" && r.check.ok ? "ready" : "other";
+}
+
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
@@ -855,14 +1065,14 @@ const READS = new Set([
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
-  "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",
+  "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError", "proxyState", "checkProxies", "openProxyFolder",
   "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
   "cleanView", "textConfig", "textImpact", "textProposals", "prepareProposals", "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
 
 /** The reads that a user asks for by hand: logged like the writes. The others are screens loading or polling. */
 const LOGGED_READS = new Set([
-  "openStoryFolder", "openVideoFolder", "openLogFolder", "testProvider", "previewVoice", "generateTestImage", "askTestText",
+  "openStoryFolder", "openVideoFolder", "openLogFolder", "openProxyFolder", "checkProxies", "testProvider", "previewVoice", "generateTestImage", "askTestText",
   "summarizeStory", "generateCovers", "cancelAi", "prepareProposals", "exportSettings", "previewImportSettings", "previewMix", "discoverSearch",
   "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
 ]);

@@ -95,8 +95,9 @@ export async function setSourceUsesProxy(id: string, on: boolean, env: Env = pro
 export type ProxyMode = "fixed" | "sequential" | "perRequest";
 const MODES: ProxyMode[] = ["fixed", "sequential", "perRequest"];
 const isMode = (v: unknown): v is ProxyMode => typeof v === "string" && (MODES as string[]).includes(v);
-// `fixed` is a line id (host:port); anything that looks like it carries a login is never stored or returned.
-const safeId = (v: unknown): v is string => typeof v === "string" && v !== "" && !v.includes("@");
+// `fixed` is a line id (`scheme://user@host:port`, no password); anything that looks like it carries a password
+// (a ":" in the part before "@") is never stored or returned.
+const safeId = (v: unknown): v is string => typeof v === "string" && v !== "" && !/:[^@]*@/.test(v.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ""));
 
 /** The proxy group of config.json: `proxy.mode` (default `perRequest`) and `proxy.fixed` (the line chosen for `fixed`). */
 export function proxySettings(env: Env = process.env): { mode: ProxyMode; fixed: string | null } {

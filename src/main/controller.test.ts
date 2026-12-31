@@ -17,7 +17,9 @@ import { testNet } from "../core/sources/test-http";
 import type { GateEvent } from "../core/sources/gate";
 import { HOME_IP } from "../core/sources/history";
 import { sourceLimit } from "../core/sources/config";
-import type { Source } from "../core/sources/types";
+import type { Source, SourceCtx } from "../core/sources/types";
+import type { CheckResult } from "../core/proxy/check";
+import type { ProxyLine } from "../core/proxy/parse";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
@@ -63,6 +65,7 @@ let settingsOpen: string | null;
 let settingsSave: string | null;
 let savedName: string | null;
 let videoPick: string[] | null;
+let proxyPick: string | null;
 
 const logDir = () => join(dir, "cfg", "logs");
 const logText = () => (existsSync(join(logDir(), "n2a.log")) ? readFileSync(join(logDir(), "n2a.log"), "utf8") : "");
@@ -101,6 +104,7 @@ beforeEach(async () => {
   settingsSave = null;
   savedName = null;
   videoPick = null;
+  proxyPick = null;
   fakeImage = new FakeImageGenerator();
   imageNote = null;
   fakeText = new FakeTextGenerator();
@@ -137,6 +141,7 @@ beforeEach(async () => {
       pickVideoFiles: async () => videoPick,
       pickSoundFiles: async () => null,
       pickSettingsFile: async () => settingsOpen,
+      pickProxyFile: async () => proxyPick,
       saveSettingsFile: async (name) => {
         savedName = name;
         return settingsSave;
@@ -2199,6 +2204,250 @@ describe("discover", () => {
       const r = await ctl.invoke(name, [...args]);
       expect(r.ok, `${name} ${JSON.stringify(args)}`).toBe(false);
     }
+  });
+
+  // ---- proxies (spec 2026-12-31-proxy-nguon-truyen): the app's default net with fake tunnels and checks ----
+  describe("proxies", () => {
+    const PW = "s3cret-pw";
+    const line = (n: number) => `http://u${n}:${PW}@10.0.0.${n}:8000`;
+    const idOf = (n: number) => `http://u${n}@10.0.0.${n}:8000`;
+    const proxiesFile = () => join(dir, "cfg", "proxies.txt");
+    const writeProxies = async (text: string) => {
+      await mkdir(join(dir, "cfg"), { recursive: true });
+      await writeFile(proxiesFile(), text);
+    };
+    type Rig = {
+      home: string[];
+      tunneled: { via: string; url: string }[];
+      checks: string[][];
+      checkUrls: (string | undefined)[];
+      verdict: (l: ProxyLine) => CheckResult;
+      blocked: boolean;
+    };
+    let rig: Rig;
+    const site = (u: string): Response => {
+      const url = new URL(u);
+      if (url.pathname === "/robots.txt") return new Response("", { status: 404 });
+      if (url.pathname.endsWith(".png")) return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+      if (rig.blocked) return new Response("", { status: 429 });
+      return new Response("<html>trang</html>", { headers: { "content-type": "text/html" } });
+    };
+    /** Every call of this source goes through `ctx.http`, its covers on another host (cdn-<id>.test). */
+    const proxySource = (id: string): Source => {
+      const root = `https://${id}.test/`;
+      const cover = `https://cdn-${id}.test/c.png`;
+      const get = (u: string, c: SourceCtx) => c.http.getText(u, { signal: c.signal, priority: c.priority, onWait: c.onWait });
+      return {
+        id,
+        name: `${id}.test`,
+        home: root,
+        owns: (u) => u.startsWith(root),
+        suggestions: async (c) => (await get(root, c), [{ title: "Hàng", items: [{ url: `${root}x/`, name: "X", cover }] }]),
+        search: async (q, c) => (await get(`${root}tim?q=${encodeURIComponent(q)}`, c), [{ url: `${root}x/`, name: q, cover }]),
+        story: async (url, c) => (await get(url, c), { url, name: `Truyện ${id}`, genres: [], chapters: 3, chaptersApprox: false, cover }),
+        openToc: async (url, c) => {
+          await get(`${url}muc-luc`, c);
+          return { pages: 1, read: async () => ({ entries: [1, 2, 3].map((i) => ({ url: `${url}${i}`, title: `Hồi ${i}`, index: i })), page: 1, pages: 1 }) };
+        },
+        chapter: async (u, c) => (await get(u, c), { kind: "ok", text: LONG }),
+      };
+    };
+    const ok = (l: ProxyLine): CheckResult => ({ ok: true, ip: l.host.replace(/^10\./, "5."), country: "VN", ms: 1, at: Date.now() });
+    const dead = (): CheckResult => ({ ok: false, kind: "connect", at: Date.now() });
+    const allText = () => JSON.stringify(events) + logText();
+
+    beforeEach(() => {
+      rig = { home: [], tunneled: [], checks: [], checkUrls: [], verdict: ok, blocked: false };
+      ctl.deps.net = undefined;
+      ctl.deps.netIo = {
+        fetch: (async (u: string | URL | Request) => (rig.home.push(String(u)), site(String(u)))) as typeof fetch,
+        openTunnel: ((l: ProxyLine) => ({
+          fetch: (async (u: string | URL | Request) => (rig.tunneled.push({ via: l.id, url: String(u) }), site(String(u)))) as typeof fetch,
+          close: async () => {},
+        })) as never,
+        checkProxies: async (lines, o) => {
+          rig.checks.push(lines.map((l) => l.id));
+          rig.checkUrls.push(o.url);
+          for (const l of lines) o.onResult(l.id, rig.verdict(l));
+          return { offline: false };
+        },
+        homeIp: async () => "8.8.8.8",
+      };
+      ctl.deps.sources = () => [proxySource("a"), proxySource("b")];
+    });
+    afterEach(() => {
+      delete ctl.deps.netIo;
+    });
+
+    test.each([
+      ["a list that works", [1, 2], ok],
+      ["an empty list", [], ok],
+      ["a list where every proxy is dead", [1, 2], dead],
+    ] as const)("a proxied source never uses the home fetch: %s", async (_name, lines, verdict) => {
+      rig.verdict = verdict;
+      if (lines.length > 0) await writeProxies(lines.map(line).join("\n"));
+      const works = verdict === ok && lines.length > 0;
+      await call("chooseLibrary", join(dir, "lib"));
+      // With working proxies every call is made through them from the start (robots.txt of each host included). Else
+      // the story is saved from home first, then checked through the pool: the background work stops there too.
+      if (works) await call("setSourceProxy", "a", true);
+      const { slug } = await call("discoverSave", "a", "https://a.test/s/");
+      await until(() => fetchedCount(slug) === 3);
+      await until(() => !ctl.downloadsRunning);
+      await call("setSourceProxy", "a", true);
+      if (!works) rig.home.length = 0;
+      await ctl.invoke("discoverSuggestions", ["a", true]);
+      await ctl.invoke("discoverSearch", ["a", "tên"]);
+      await ctl.invoke("discoverStory", ["a", "https://a.test/x/"]);
+      await ctl.invoke("discoverCover", ["https://cdn-a.test/c.png"]);
+      await ctl.invoke("discoverSave", ["a", "https://a.test/y/"]);
+      await call("checkSource", slug);
+      await until(() => downloads().some((e) => e.type === "check-done" || e.type === "source-stop"));
+      await until(() => !ctl.downloadsRunning);
+      expect(rig.home).toEqual([]);
+      if (works) {
+        const urls = rig.tunneled.map((t) => t.url);
+        for (const u of ["https://a.test/robots.txt", "https://cdn-a.test/robots.txt", "https://cdn-a.test/c.png", "https://a.test/tim?q=t%C3%AAn", "https://a.test/s/muc-luc"]) expect(urls).toContain(u);
+        expect(downloads().some((e) => e.type === "source-stop")).toBe(false);
+      } else {
+        expect(rig.tunneled).toEqual([]);
+        expect(downloads().find((e) => e.type === "source-stop")).toMatchObject({ source: "a", kind: "proxy" });
+      }
+      // a source without proxies still goes from home
+      await call("discoverSearch", "b", "x");
+      expect(rig.home.some((u) => u.startsWith("https://b.test/"))).toBe(true);
+    });
+
+    test("the proxy switch of a source takes effect from its next call; proxies.txt edited while running changes proxyState", async () => {
+      await writeProxies(line(1));
+      await call("setSourceProxy", "a", true);
+      await call("discoverSearch", "a", "x");
+      expect(rig.home).toEqual([]);
+      expect(rig.tunneled.length).toBeGreaterThan(0);
+      await call("setSourceProxy", "a", false);
+      const before = rig.tunneled.length;
+      await call("discoverSearch", "a", "y");
+      expect(rig.home.some((u) => u.startsWith("https://a.test/"))).toBe(true);
+      expect(rig.tunneled.length).toBe(before);
+      expect((await call("sourceLimits")).find((v: { source: string }) => v.source === "a").proxy).toBe(false);
+
+      expect((await call("proxyState")).rows.map((r: { id: string }) => r.id)).toEqual([idOf(1)]);
+      const checked = rig.checks.length;
+      await writeProxies(`${line(1)}\n${line(2)}\nsocks4://9.9.9.9:1080\n`);
+      await until(() => rig.checks.length > checked);
+      const st = await call("proxyState");
+      expect(st.rows.map((r: { id: string }) => r.id)).toEqual([idOf(1), idOf(2)]);
+      expect(st.bad).toEqual([{ lineNo: 3, shown: "socks4://9.9.9.9:1080", why: "SOCKS4 không được hỗ trợ" }]);
+      expect(rig.checks.at(-1)).toEqual([idOf(2)]); // only the new line is checked
+    });
+
+    test("adding proxies, changing mode or assigning does not restart a stopped source", async () => {
+      await call("setSourceProxy", "a", true);
+      await call("chooseLibrary", join(dir, "lib"));
+      const { slug } = await call("discoverSave", "b", "https://b.test/s/");
+      await until(() => fetchedCount(slug) === 3);
+      ctl.library!.db.run("UPDATE stories SET source = 'a', check_wanted = 1 WHERE slug = ?", slug);
+      ctl.library!.setSourceStop("a", { kind: "proxy", message: "m", retryAt: null });
+      await reopen();
+      const early = vi.spyOn(ctl.net().gate, "resumeEarly");
+      rig.tunneled.length = 0;
+      await call("addProxies", `${line(1)}\n${line(2)}`);
+      await call("checkProxies");
+      await call("setProxyMode", "sequential");
+      await call("assignSource", "a", idOf(2));
+      await call("moveSource", "a");
+      await call("setProxyMode", "fixed");
+      await call("setFixedProxy", idOf(1));
+      await call("setSourceProxy", "a", true);
+      await ctl.tick();
+      await new Promise((r) => setTimeout(r, 100));
+      await until(() => !ctl.downloadsRunning);
+      expect(early).not.toHaveBeenCalled();
+      expect(rig.tunneled).toEqual([]);
+      expect((await call("sourceStops")).map((x: { source: string }) => x.source)).toEqual(["a"]);
+      const st = await call("proxyState");
+      expect(st).toMatchObject({ mode: "fixed", fixed: idOf(1), counts: { ready: 2, blocked: 0, dead: 0 } });
+      expect(st.rows.map((r: { sources: string[] }) => r.sources)).toEqual([[], []]); // labels only in sequential
+    });
+
+    test("the password is in no command result, event, log line or export", async () => {
+      const results: unknown[] = [];
+      const run = async (name: string, ...args: unknown[]) => results.push(await ctl.invoke(name, args));
+      const pick = join(dir, "them.txt");
+      await writeFile(pick, `${line(3)}\nhttp://u9:${PW}@\nsocks4://u:${PW}@1.2.3.4:1080\n`);
+      proxyPick = pick;
+      settingsSave = join(dir, "export.json");
+      await call("chooseLibrary", join(dir, "lib"));
+      await run("addProxies", `${line(1)}\n${line(2)}\nx:${PW}\nhttp://x:${PW}@bad host:1\n`);
+      await run("importProxyFile");
+      await run("proxyState");
+      await run("setSourceProxy", "a", true);
+      await run("setProxyMode", "sequential");
+      await run("assignSource", "a", idOf(2));
+      await run("moveSource", "a");
+      // a download through the pool that gets 429s: faults, a switch to another line, a stop
+      rig.blocked = true;
+      await run("discoverSave", "a", "https://a.test/s/");
+      await until(() => !ctl.downloadsRunning);
+      rig.blocked = false;
+      rig.verdict = (l) => (l.id === idOf(3) ? dead() : ok(l));
+      await run("checkProxies");
+      await run("checkProxies", [idOf(1)]);
+      await run("setProxyMode", "fixed");
+      await run("setFixedProxy", idOf(1));
+      await run("setFixedProxy", line(1)); // refused, and the message does not repeat it
+      await run("proxyState");
+      await run("removeDeadProxies");
+      await run("removeProxies", [idOf(2)]);
+      await run("openProxyFolder");
+      await run("sourceLimits");
+      await run("sourceStops");
+      await run("exportSettings");
+      await run("proxyState");
+      expect(events.some((e) => e.type === "source-ip")).toBe(true);
+      expect(logText()).toMatch(/source\.ip-fault/);
+      const out = JSON.stringify(results) + allText() + readFileSync(settingsSave, "utf8");
+      expect(out).not.toContain(PW);
+      expect(results.at(-1)).toMatchObject({ ok: true, value: { rows: [{ id: idOf(1), shown: "http://u1:•••@10.0.0.1:8000" }] } });
+    });
+
+    test("bad arguments are refused with InputError", async () => {
+      await writeProxies(line(1));
+      for (const [name, args] of [
+        ["setProxyMode", ["bogus"]], ["setProxyMode", [1]], ["setFixedProxy", ["http://khong@co:1"]], ["setFixedProxy", [null]],
+        ["assignSource", ["a", "http://khong@co:1"]], ["assignSource", ["khong-co", idOf(1)]], ["moveSource", ["khong-co"]],
+        ["setSourceProxy", ["khong-co", true]], ["setSourceProxy", ["a", "yes"]], ["removeProxies", [["http://khong@co:1"]]], ["removeProxies", ["x"]],
+        ["checkProxies", [["http://khong@co:1"]]], ["checkProxies", ["x"]], ["addProxies", [5]], ["addProxies", ["x".repeat(1024 * 1024 + 1)]],
+      ] as const) {
+        expect(await ctl.invoke(name, [...args]), `${name} ${JSON.stringify(args).slice(0, 80)}`).toMatchObject({ ok: false, error: { code: "InputError" } });
+      }
+      expect(readFileSync(proxiesFile(), "utf8")).toBe(line(1));
+    });
+
+    test("one log line per check run: total, ok, offline", async () => {
+      await writeProxies(`${line(1)}\n${line(2)}`);
+      rig.verdict = (l) => (l.id === idOf(2) ? dead() : ok(l));
+      expect(await call("checkProxies")).toEqual({ offline: false });
+      expect(logText().match(/INFO proxy\.check .*/g)).toEqual(['INFO proxy.check {"total":2,"ok":1,"offline":false}']);
+      expect((await call("proxyState")).counts).toEqual({ ready: 1, blocked: 0, dead: 1 });
+      expect(await call("removeDeadProxies")).toBe(1);
+      expect(readFileSync(proxiesFile(), "utf8")).toBe(`${line(1)}\n`);
+    });
+
+    test("N2A_PROXY_CHECK_URL is used only with N2A_E2E=1", async () => {
+      await writeProxies(line(1));
+      const url = "http://127.0.0.1:9/trace";
+      for (const [extra, want] of [[{ N2A_PROXY_CHECK_URL: url }, undefined], [{ N2A_PROXY_CHECK_URL: url, N2A_E2E: "1" }, url]] as const) {
+        const c = new Controller({ ...ctl.deps, env: { ...cfgEnv(), ...extra } });
+        try {
+          rig.checkUrls.length = 0;
+          await c.invoke("checkProxies", []);
+          expect(rig.checkUrls).toEqual([want]);
+        } finally {
+          await c.shutdown();
+        }
+      }
+    });
   });
 });
 

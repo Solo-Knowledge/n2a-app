@@ -87,4 +87,8 @@ test("proxy settings: default perRequest, bad mode falls back, fixed never holds
   await expect(setProxySettings({ mode: "x" as never }, env)).rejects.toThrow();
   await updateUserConfig((cur) => ({ ...cur, proxy: { mode: "fixed", fixed: "u:p@h:1" } }), env);
   expect(proxySettings(env).fixed).toBeNull();
+  // a line id with a login and no password (`scheme://user@host:port`) is a valid choice
+  await setProxySettings({ fixed: "http://user@1.2.3.4:80" }, env);
+  expect(proxySettings(env).fixed).toBe("http://user@1.2.3.4:80");
+  await expect(setProxySettings({ fixed: "http://user:secret@1.2.3.4:80" }, env)).rejects.toThrow();
 });

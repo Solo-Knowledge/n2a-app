@@ -1,7 +1,7 @@
 // The calls the renderer may make. Each one validates its input, calls one operation of core/library
 // and returns plain data; errors with a code become Vietnamese messages in Controller.invoke.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
@@ -30,12 +30,12 @@ import type { Pauses } from "../core/media/pauses";
 import { defaultPauses, readPauses, savePauses, SHORT_PAUSES } from "../core/providers/pauses";
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
-import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
+import { type ProxyMode, readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
 import type { LimitField, SourceLimit } from "../core/sources/limits";
 import { takeFromSource } from "../core/library/source-check";
 import type { Source, SourceCtx, StoryCard, StoryInfo } from "../core/sources/types";
 import type { Candidate } from "../core/text/candidates";
-import { UserConfigError } from "../core/user-config";
+import { configDir, UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
 /** The sentence every voice sample reads. */
@@ -146,6 +146,15 @@ export type ProviderValues = {
 
 const optStr = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
 const optRate = (v: unknown) => (typeof v === "number" ? v : undefined);
+
+const PROXY_MODES: readonly ProxyMode[] = ["fixed", "sequential", "perRequest"];
+/** The biggest proxy text taken at once (pasted or from a file): 500 lines fit many times over. */
+const PROXY_TEXT_MAX = 1024 * 1024;
+const proxyText = (v: unknown): string => {
+  const t = str(v, "Danh sách proxy");
+  if (t.length > PROXY_TEXT_MAX) throw new InputError("Danh sách proxy quá dài.");
+  return t;
+};
 
 const LIMIT_FIELDS: LimitField[] = ["perSecond", "perMinute", "perHour"];
 /** A limit patch from the renderer: only the three fields, each a number or null (no limit); the range is checked when saved. */
@@ -1073,6 +1082,63 @@ export function makeApi(c: Controller) {
       c.dismissSuggestion(sourceOf(sourceId).id);
       return null;
     },
+    // ---- proxies (spec 2026-12-31-proxy-nguon-truyen); a change never restarts a stopped source ----
+    proxyState: () => providerCall(() => c.proxyState()),
+    /** "Dùng proxy" of a source: from its next call. */
+    setSourceProxy: async (sourceId: unknown, on: unknown) => {
+      const s = sourceOf(sourceId);
+      if (typeof on !== "boolean") throw new InputError("Giá trị bật/tắt không hợp lệ.");
+      await providerCall(() => c.setSourceProxy(s.id, on));
+      return null;
+    },
+    setProxyMode: async (mode: unknown) => {
+      if (!PROXY_MODES.includes(mode as ProxyMode)) throw new InputError("Chế độ proxy không hợp lệ.");
+      await providerCall(() => c.setProxyMode(mode as ProxyMode));
+      return null;
+    },
+    setFixedProxy: async (id: unknown) => {
+      await providerCall(() => c.setFixedProxy(str(id, "Proxy")));
+      return null;
+    },
+    /** Lần lượt: the source uses this line from its next call. */
+    assignSource: (sourceId: unknown, id: unknown) => {
+      c.assignSource(sourceOf(sourceId).id, str(id, "Proxy"));
+      return null;
+    },
+    /** The × of a source's label: it moves to the next line. */
+    moveSource: (sourceId: unknown) => {
+      c.moveSource(sourceOf(sourceId).id);
+      return null;
+    },
+    addProxies: (text: unknown) => c.addProxies(proxyText(text)),
+    /** Adds the lines of a .txt the user picks in a dialog (main); null = cancelled. */
+    importProxyFile: async () => {
+      const path = await c.deps.dialogs.pickProxyFile();
+      if (path === null) return null;
+      let st;
+      try {
+        st = await stat(path);
+      } catch {
+        throw new InputError("Không đọc được file.");
+      }
+      if (!st.isFile() || st.size > PROXY_TEXT_MAX) throw new InputError("File không đọc được hoặc quá lớn.");
+      return c.addProxies(proxyText(await readFile(path, "utf8")));
+    },
+    /** Opens the folder of proxies.txt (the config folder). */
+    async openProxyFolder() {
+      const dir = configDir(c.env);
+      await mkdir(dir, { recursive: true });
+      const err = await c.deps.dialogs.openFolder(dir);
+      if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
+      return dir;
+    },
+    removeProxies: async (ids: unknown) => {
+      await c.removeProxies(strs(ids, "Proxy"));
+      return null;
+    },
+    removeDeadProxies: () => c.removeDeadProxies(),
+    checkProxies: (ids?: unknown) => c.checkProxies(ids === undefined || ids === null ? undefined : strs(ids, "Proxy")),
+
     /** Discover's "Thử lại": the IP of the source may be used early; no stop is cleared. */
     retrySource: (sourceId: unknown) => {
       c.net().gate.resumeEarly(sourceOf(sourceId).id);

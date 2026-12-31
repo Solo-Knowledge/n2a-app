@@ -16,7 +16,7 @@ vi.mock("node:fs", async (real) => {
   };
 });
 
-import { errorFields, eventLogEntry, gateLogEntry, OpLog } from "./oplog";
+import { errorFields, eventLogEntry, gateLogEntry, OpLog, proxySecrets } from "./oplog";
 
 let dir: string;
 beforeEach(() => {
@@ -194,4 +194,13 @@ test("source gate: an IP fault and a switch of IP, with no password; a plain cha
   // the controller logs the gate event itself: the app events it sends are not logged again
   expect(eventLogEntry({ type: "source-ip", source: "s", name: "S", from: "a", to: "b", kind: "limited" })).toBeNull();
   expect(eventLogEntry({ type: "sources-changed" })).toBeNull();
+});
+
+test("proxy passwords from proxies.txt are hidden, a {session} password by its fixed parts; no file, no secret", () => {
+  expect(proxySecrets(join(dir, "none"))).toEqual([]);
+  writeFileSync(join(dir, "proxies.txt"), "http://u:s3cret-pw@1.2.3.4:8000\nhttp://g-{session}:fixd-{session}-tail@gate.test:7000\n1.2.3.5:80\n");
+  expect(proxySecrets(dir)).toEqual(["s3cret-pw", "fixd-", "-tail"]);
+  const log = new OpLog(join(dir, "logs"), { secrets: () => proxySecrets(dir) });
+  log.write("warn", "x", { message: "lỗi s3cret-pw và fixd-ab12cd34-tail", ip: "http://u@1.2.3.4:8000" });
+  expect(text()).not.toMatch(/s3cret-pw|fixd-|-tail|u@/);
 });

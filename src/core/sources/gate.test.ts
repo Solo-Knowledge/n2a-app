@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { SourceLimited, SourceRefused, SourceTransient } from "./errors";
-import { type Exit, FaultRules, type GateEvent, type GateQuery, HomeGate } from "./gate";
+import { type CallResult, type Exit, FaultRules, type GateEvent, type GateQuery, type GateStep, HomeGate, RoutingGate, type SourceGate } from "./gate";
 import { HOME_IP, SourceHistory } from "./history";
 import { DEFAULT_LIMIT, type SourceLimit } from "./limits";
 
@@ -184,5 +184,61 @@ describe("HomeGate", () => {
     gate.touch();
     await p;
     expect(done).toBe(true);
+  });
+});
+
+describe("RoutingGate", () => {
+  /** A gate that records what it was asked and goes with its own exit. */
+  function fakeGate(name: string) {
+    const exit: Exit = { ip: name, faultKey: name, fetch: (async () => new Response(name)) as typeof fetch };
+    const log: string[] = [];
+    let wake: (() => void) | null = null;
+    const g: SourceGate & { log: string[]; exit: Exit } = {
+      log,
+      exit,
+      next: (q): GateStep => (log.push(`next ${q.source}`), { kind: "go", exit }),
+      report: async (q, _e, _t, _r: CallResult) => void log.push(`report ${q.source}`),
+      resumeEarly: (s) => void log.push(`resume ${s}`),
+      changed: () => new Promise<void>((r) => (wake = r)),
+      touch: () => {
+        log.push("touch");
+        wake?.();
+      },
+    };
+    return g;
+  }
+
+  test("asks usesProxy before every call; the report goes to the gate that gave the exit", async () => {
+    const home = fakeGate("home");
+    const pool = fakeGate("pool");
+    const on = new Set<string>(["a"]);
+    const gate = new RoutingGate({ home, pool, usesProxy: (s) => on.has(s) });
+    const a1 = gate.next(q());
+    expect(a1).toEqual({ kind: "go", exit: pool.exit });
+    expect(gate.next(q({ source: "b" }))).toEqual({ kind: "go", exit: home.exit });
+    on.delete("a"); // switched off while the call runs: the call ends on the pool, the next one goes home
+    await gate.report(q(), (a1 as { exit: Exit }).exit, T0, { status: 200, retryAt: null });
+    expect(pool.log).toEqual(["next a", "report a"]);
+    expect(gate.next(q())).toEqual({ kind: "go", exit: home.exit });
+    gate.resumeEarly("a");
+    on.add("a");
+    gate.resumeEarly("a");
+    expect(home.log).toEqual(["next b", "next a", "resume a"]);
+    expect(pool.log).toEqual(["next a", "report a", "resume a"]);
+  });
+
+  test("changed() resolves at a change of either gate; touch() wakes both", async () => {
+    const home = fakeGate("home");
+    const pool = fakeGate("pool");
+    const gate = new RoutingGate({ home, pool, usesProxy: () => true });
+    let done = false;
+    const p = gate.changed().then(() => (done = true));
+    await Promise.resolve();
+    expect(done).toBe(false);
+    pool.touch();
+    await p;
+    expect(done).toBe(true);
+    gate.touch();
+    expect(home.log).toContain("touch");
   });
 });

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { redactSecrets } from "../core/providers/http";
 import type { AppEvent } from "../shared/ipc";
 import type { GateEvent } from "../core/sources/gate";
+import { ProxyStore } from "../core/proxy/store";
 
 export type LogLevel = "info" | "warn" | "error";
 export type LogFields = Record<string, unknown>;
@@ -119,6 +120,16 @@ export class OpLog {
       if (home.length > 1) s = s.split(home).join("~");
       return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s;
     });
+  }
+}
+
+/** The passwords of `proxies.txt` in `dir` (for `secrets`); none when it cannot be read. */
+export function proxySecrets(dir: string): string[] {
+  try {
+    // A `{session}` password goes out with a code in its place: its fixed parts are hidden instead.
+    return new ProxyStore(dir).read().lines.flatMap((l) => l.pass.split("{session}").filter((x) => x !== ""));
+  } catch {
+    return [];
   }
 }
 

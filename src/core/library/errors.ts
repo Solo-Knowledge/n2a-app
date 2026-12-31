@@ -1,6 +1,6 @@
 // Coded errors of the library layer. The app maps `code` to a Vietnamese message.
 import { InputError } from "../text/loader";
-import { SourceLayoutChanged, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
+import { SourceLayoutChanged, SourceNoExit, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 
 export { InputError };
 
@@ -8,7 +8,8 @@ export type ErrorCode = "InputError" | "NotFound" | "Busy" | "ProcessingError" |
   | "SourceRefused"
   | "SourceLayoutChanged"
   | "SourceTransient"
-  | "SourceNotFound";
+  | "SourceNotFound"
+  | "SourceNoExit";
 
 export class NotFound extends Error {
   override name = "NotFound";
@@ -49,7 +50,7 @@ export type LibraryErrorLike = InputError | NotFound | Busy | ProcessingError | 
 export function errorCode(e: unknown): ErrorCode | undefined {
   if (e instanceof InputError) return "InputError";
   if (e instanceof NotFound || e instanceof Busy || e instanceof ProcessingError || e instanceof LibraryTooNew || e instanceof LibraryTooOld) return e.code;
-  if (e instanceof SourceRefused || e instanceof SourceLayoutChanged || e instanceof SourceNotFound) return e.code;
+  if (e instanceof SourceRefused || e instanceof SourceLayoutChanged || e instanceof SourceNotFound || e instanceof SourceNoExit) return e.code;
   if (e instanceof SourceTransient) return "SourceTransient";
   return undefined;
 }

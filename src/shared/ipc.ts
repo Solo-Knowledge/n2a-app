@@ -1,5 +1,8 @@
 // The contract between main, preload and renderer. Only plain data crosses the IPC boundary.
 import type { AssetEvent, DownloadEvent, QueueEvent } from "../core/library/index";
+import type { BadLine } from "../core/proxy/parse";
+import type { ProxyRow } from "../core/proxy/pool";
+import type { ProxyMode } from "../core/sources/config";
 import type { FaultKind } from "../core/sources/history";
 import type { SourceLimit } from "../core/sources/limits";
 import type { Suggestion } from "../core/sources/suggest";
@@ -28,6 +31,9 @@ export type AppEvent =
 export type BlockView = { ip: string; status: number; at: number; m: number; h: number; suggestion: Suggestion | null };
 /** One source in Settings: its limit per IP (`isDefault` = nothing set by the user), proxy switch, IPs it may use, stop and block. */
 export type SourceLimitView = { source: string; name: string; limit: SourceLimit; isDefault: boolean; proxy: boolean; ipCount: number; stopped: boolean; block: BlockView | null };
+
+/** The proxy list in Settings: no field holds a password (`rows[].shown` and `bad[].shown` are masked). */
+export type ProxyStateView = { mode: ProxyMode; fixed: string | null; rows: ProxyRow[]; bad: BadLine[]; counts: { ready: number; blocked: number; dead: number } };
 
 export type UpdateState =
   | { kind: "unsupported" }
