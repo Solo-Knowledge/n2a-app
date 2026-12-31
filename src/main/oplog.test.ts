@@ -140,10 +140,15 @@ test("downloads: a source stop and a wait are logged with their status and times
   expect(
     eventLogEntry({ type: "downloads", event: { type: "source-stop", source: "fake", slug: "a", kind: "limited", message: "m", retryAt: 5, status: 429 } }),
   ).toEqual(["warn", "downloads.source-stop", { slug: "a", source: "fake", kind: "limited", status: 429, retryAt: 5, message: "m" }]);
-  expect(eventLogEntry({ type: "downloads", event: { type: "wait", slug: "a", attempt: 1, until: 9, status: 503 } })).toEqual([
+  expect(eventLogEntry({ type: "downloads", event: { type: "wait", slug: "a", wait: { why: "limit", until: 9 } } })).toEqual([
     "info",
     "downloads.wait",
-    { slug: "a", attempt: 1, status: 503, until: 9 },
+    { slug: "a", why: "limit", until: 9 },
+  ]);
+  expect(eventLogEntry({ type: "downloads", event: { type: "wait", slug: "a", wait: { why: "checking" } } })).toEqual([
+    "info",
+    "downloads.wait",
+    { slug: "a", why: "checking", until: null },
   ]);
 });
 

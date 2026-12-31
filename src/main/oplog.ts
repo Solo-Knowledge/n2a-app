@@ -180,7 +180,7 @@ export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null
       case "source-stop":
         return ["warn", name, { slug: d.slug, source: d.source, kind: d.kind, status: d.status, retryAt: d.retryAt, message: d.message }];
       case "wait":
-        return ["info", name, { slug: d.slug, attempt: d.attempt, status: d.status, until: d.until }];
+        return ["info", name, { slug: d.slug, why: d.wait.why, until: d.wait.why === "limit" ? d.wait.until : null }];
       case "chapter-done":
         return d.result === "ok" ? null : ["warn", name, { slug: d.slug, chapterId: d.chapterId, result: d.result }];
       default:

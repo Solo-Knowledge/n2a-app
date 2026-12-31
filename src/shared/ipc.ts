@@ -39,8 +39,8 @@ export type DownloadStatus = {
   pages?: number;
   done?: number;
   total?: number;
-  /** A request of this story is waiting to try again (attempt 1 or 2 of 2) until `until` (epoch ms); gone at its next event. */
-  wait?: { attempt: 1 | 2; until: number; status: number | null };
+  /** A request of this story waits: for the source's limit until `until` (epoch ms), or for the proxy check; gone at its next event. */
+  wait?: { why: "limit"; until: number } | { why: "checking" };
   counts: { total: number; fetched: number; locked: number; failed: number; pending: number; waiting: number };
 };
 

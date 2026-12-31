@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { SourceLayoutChanged } from "./errors";
-import { PoliteClient } from "./http";
+import { testHttp } from "./test-http";
 import { makeMetruyenchuComVn } from "./metruyenchu-com-vn";
 import type { SourceCtx, TocEntry } from "./types";
 
@@ -23,7 +23,7 @@ function rig(pages: (path: string) => string | undefined, signal?: AbortSignal) 
     const body = pages(u.pathname + u.search);
     return body === undefined ? new Response("nope", { status: 404 }) : new Response(body, { status: 200 });
   }) as typeof fetch;
-  const http = new PoliteClient({ userAgent: "n2a/test", fetch: fetchFn, minGapMs: 0, sleep: async () => {} });
+  const http = testHttp(fetchFn);
   const ctx: SourceCtx = { http, priority: "interactive", signal };
   return { ctx, requested };
 }

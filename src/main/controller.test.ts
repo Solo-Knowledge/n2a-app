@@ -13,7 +13,7 @@ import { FakeImageProvider, FakeTextProvider, solidPng } from "../core/ai/index"
 import { FakeImageGenerator } from "../core/providers/fake-image";
 import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
-import { PoliteClient } from "../core/sources/http";
+import { testClient } from "../core/sources/test-http";
 import type { Source } from "../core/sources/types";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1340,15 +1340,10 @@ describe("discover", () => {
   beforeEach(() => {
     src = fakeSource();
     fetched = [];
-    const http = new PoliteClient({
-      userAgent: "n2a/test",
-      minGapMs: 0,
-      sleep: async () => {},
-      fetch: (async (u: string | URL | Request) => {
-        fetched.push(String(u));
-        return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
-      }) as typeof fetch,
-    });
+    const http = testClient((async (u: string | URL | Request) => {
+      fetched.push(String(u));
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+    }) as typeof fetch);
     Object.assign(ctl.deps, { sources: () => [src], http });
     // the default controller resolves these lazily, so replacing them on deps is enough
   });
@@ -1510,17 +1505,14 @@ describe("discover", () => {
   });
 
   test("discoverCover refuses non-https, a non-image, and a body over 2 MB; the cache keeps at most 200", async () => {
-    const big = new PoliteClient({
-      userAgent: "n2a/test", minGapMs: 0, sleep: async () => {},
-      fetch: (async (u: string | URL | Request) => {
-        const url = String(u);
-        if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
-        fetched.push(url);
-        if (url.includes("html")) return new Response("<html>", { headers: { "content-type": "text/html" } });
-        if (url.includes("huge")) return new Response(new Uint8Array(2 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
-        return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
-      }) as typeof fetch,
-    });
+    const big = testClient((async (u: string | URL | Request) => {
+      const url = String(u);
+      if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+      fetched.push(url);
+      if (url.includes("html")) return new Response("<html>", { headers: { "content-type": "text/html" } });
+      if (url.includes("huge")) return new Response(new Uint8Array(2 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
+      return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
+    }) as typeof fetch);
     Object.assign(ctl.deps, { http: big });
     const items = ["html", "huge", "ok"].map((n) => ({ url: `${ROOT}${n}/`, name: n, cover: `https://cdn.test/${n}.png` }));
     src.suggestions = async () => [{ title: "t", items }];
@@ -1708,7 +1700,7 @@ describe("discover", () => {
     await call("chooseLibrary", join(dir, "lib"));
     hold(src);
     const orig = src.chapter;
-    src.chapter = async (u, c) => (c.onWait?.({ attempt: 1, until: Date.now() + 60_000, status: 429 }), orig(u, c));
+    src.chapter = async (u, c) => (c.onWait?.({ why: "limit", until: Date.now() + 60_000 }), orig(u, c));
     const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
     await until(() => downloads().some((e) => e.type === "wait"));
     src.chapter = orig;
@@ -1802,7 +1794,7 @@ describe("discover", () => {
     src.chapter = async (u, c) => {
       if (first) {
         first = false;
-        c.onWait?.({ attempt: 2, until: until0, status: 429 });
+        c.onWait?.({ why: "limit", until: until0 });
         return orig(u, c);
       }
       // the second chapter hangs, so the story stays in the list
@@ -1810,7 +1802,7 @@ describe("discover", () => {
     };
     const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
     await until(() => downloads().some((e) => e.type === "wait"));
-    expect((await call("downloadsStatus"))[0]).toMatchObject({ slug, wait: { attempt: 2, until: until0, status: 429 } });
+    expect((await call("downloadsStatus"))[0]).toMatchObject({ slug, wait: { why: "limit", until: until0 } });
     src.open();
     await until(() => downloads().some((e) => e.type === "chapter-done"));
     const st = await call("downloadsStatus");

@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
 import { SourceLayoutChanged, SourceLimited, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
-import type { PoliteClient } from "../sources/http";
+import { unusedClient } from "../sources/test-http";
 import type { ChapterResult, Source, TocEntry } from "../sources/types";
 import { acceptChapterText, type DownloadEvent, LOCKED_STREAK } from "./chapter-fetch";
 import { runDownloads } from "./downloads";
@@ -21,7 +21,7 @@ async function save(ctx: Ctx, src: Source, name: string): Promise<number> {
 }
 const run = (ctx: Ctx, srcs: Source[], o: { enabled?: (id: string) => boolean; signal?: AbortSignal } = {}) => {
   const events: DownloadEvent[] = [];
-  const p = runDownloads(ctx.lib, { sources: srcs, http: {} as PoliteClient, enabled: o.enabled ?? (() => true), signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), tocCache: new Map() });
+  const p = runDownloads(ctx.lib, { sources: srcs, http: unusedClient, enabled: o.enabled ?? (() => true), signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), tocCache: new Map() });
   return { p, events };
 };
 const entries = (n: number, from = 0): TocEntry[] => Array.from({ length: n }, (_, i) => ({ url: chUrl(from + i + 1), title: `Hồi ${from + i + 1}`, index: i + 1 }));
@@ -428,7 +428,7 @@ describe("runDownloads", () => {
     const ac = new AbortController();
     src.chapterFn = async (n, ctx) => {
       if (n < 2) return { kind: "ok", text: LONG };
-      ctx.onWait?.({ attempt: 1, until: 120_000, status: 429 });
+      ctx.onWait?.({ why: "limit", until: 120_000 });
       setTimeout(() => ac.abort(), 5);
       return new Promise<ChapterResult>((_, rej) => ctx.signal!.addEventListener("abort", () => rej(new SourceTransient("Fake", "huỷ"))));
     };
@@ -445,13 +445,13 @@ describe("runDownloads", () => {
     c = await makeLibrary();
     const src = fakeSource();
     src.chapterFn = async (n, ctx) => {
-      if (n === 1) ctx.onWait?.({ attempt: 2, until: 77_000, status: 503 });
+      if (n === 1) ctx.onWait?.({ why: "limit", until: 77_000 });
       return { kind: "ok", text: LONG };
     };
     await save(c, src, "a");
     const { p, events } = run(c, [src]);
     await p;
-    expect(events.filter((e) => e.type === "wait")).toEqual([{ type: "wait", slug: "a", attempt: 2, until: 77_000, status: 503 }]);
+    expect(events.filter((e) => e.type === "wait")).toEqual([{ type: "wait", slug: "a", wait: { why: "limit", until: 77_000 } }]);
   });
 
   test("SourceRefused stops the source, the chapter stays chua-tai, and no further request goes to that source", async () => {

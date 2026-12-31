@@ -28,8 +28,12 @@ import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import { UiLog } from "./ui-log";
-import { sourceEnabled } from "../core/sources/config";
+import { sourceEnabled, sourceLimit } from "../core/sources/config";
+import { FaultRules, type GateEvent, HomeGate, type SourceGate } from "../core/sources/gate";
+import { SourceHistory } from "../core/sources/history";
+import { DEFAULT_LIMIT } from "../core/sources/limits";
 import { PoliteClient } from "../core/sources/http";
+import { configDir } from "../core/user-config";
 import { guardedFetch } from "../core/sources/net-guard";
 import { builtinSources } from "../core/sources/index";
 import type { Source } from "../core/sources/types";
@@ -76,7 +80,7 @@ export type ControllerDeps = {
   pollMs?: number;
   /** The story sources (tests pass fakes). Default: `builtinSources(env)`. */
   sources?: () => Source[];
-  /** The polite HTTP client for sources (tests pass one with a fake `fetch`). Default: `n2a/<version>`. */
+  /** The polite HTTP client for sources (tests pass one with a fake `fetch`). Default: `n2a/<version>` over a HomeGate. */
   http?: PoliteClient;
   /** The local operation log (oplog.ts). Without it nothing is recorded. */
   log?: OpLog;
@@ -114,6 +118,8 @@ export class Controller {
   private io = new AbortController();
   private ioPending = new Set<Promise<unknown>>();
   private httpClient: PoliteClient | null = null;
+  /** Call history of the sources (`source-history.json` in the config folder); made with the client. */
+  private sourceHistory: SourceHistory | null = null;
   readonly env: Record<string, string | undefined>;
   readonly updates: Updates;
   readonly api = makeApi(this);
@@ -171,6 +177,7 @@ export class Controller {
     await this.stopDownloads();
     this.library?.close();
     this.library = null;
+    await this.sourceHistory?.flush();
   }
 
   ttsProvider(id: string, draft?: CustomTTSConfig): TTSProvider {
@@ -295,12 +302,28 @@ export class Controller {
   }
 
   http(): PoliteClient {
-    // The 1 s gap per host may be shortened for the e2e only (N2A_E2E=1); a user's build never sets it.
-    const rawGap = this.env.N2A_E2E === "1" ? this.env.N2A_SOURCE_MIN_GAP_MS?.trim() : undefined;
-    const gap = rawGap ? Number(rawGap) : NaN;
-    const minGapMs = Number.isFinite(gap) && gap >= 0 ? gap : undefined;
-    return this.deps.http ?? (this.httpClient ??= new PoliteClient({ userAgent: `n2a/${VERSION}`, minGapMs, fetch: guardedFetch(this.env) }));
+    if (this.deps.http) return this.deps.http;
+    if (!this.httpClient) {
+      // Every call of a source asks the gate first: the source's limit (config.json, read at each call) and its faults.
+      const history = (this.sourceHistory = SourceHistory.load(join(configDir(this.env), "source-history.json")));
+      // A config.json that cannot be read must not fail every call: the default limit applies until it is fixed.
+      const limitOf = (id: string) => {
+        try {
+          return sourceLimit(id, this.env);
+        } catch {
+          return DEFAULT_LIMIT;
+        }
+      };
+      const nameOf = (id: string) => this.sources().find((s) => s.id === id)?.name ?? id;
+      const rules = new FaultRules({ history, limitOf, now: Date.now, onEvent: (e) => this.gateEvent(e) });
+      const gate: SourceGate = new HomeGate({ history, rules, limitOf, nameOf, fetch: guardedFetch(this.env) });
+      this.httpClient = new PoliteClient({ userAgent: `n2a/${VERSION}`, gate, nameOf });
+    }
+    return this.httpClient;
   }
+
+  /** Faults and block records of the sources. Not told to the renderer yet. */
+  private gateEvent(_e: GateEvent): void {}
 
   /** Signal for one Discover call: aborted when the library is about to close or the app quits. */
   get ioSignal(): AbortSignal {
@@ -370,7 +393,7 @@ export class Controller {
       else if (e.type === "sync-chapter") this.progress.set(e.slug, { phase: "sync", done: e.done, total: e.total });
       else if (e.type === "wait") {
         const p = this.progress.get(e.slug);
-        if (p) p.wait = { attempt: e.attempt, until: e.until, status: e.status };
+        if (p) p.wait = e.wait;
       } else if (e.type === "source-stop") this.dropSourceProgress(lib, e.source);
       else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.progress.delete(e.slug);
       this.emit({ type: "downloads", event: e });

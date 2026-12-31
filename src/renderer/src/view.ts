@@ -610,11 +610,7 @@ export function fetchLine(s: FetchLineStory, d: DownloadStatus | undefined, sour
   const asked = s.checkWanted || s.selectedPending > 0;
   const work = asked || !s.tocDone || s.fetchCounts.waiting > 0;
   if (d && !s.fetchError && !s.sourceStop) {
-    if (d.wait) {
-      const when = `thử lại lần ${d.wait.attempt}/2 lúc ${clock(d.wait.until)}`;
-      const text = d.wait.status === 429 ? `${sourceName} giới hạn lượt tải · ${when}` : `Không kết nối được ${sourceName} · ${when}`;
-      return { tone: "wait", text, action: "pause" };
-    }
+    if (d.wait) return { tone: "wait", text: waitText(d.wait, clock), action: "pause" };
     return { tone: "run", text: runningText(s, d), action: "pause" };
   }
   if (s.paused) {
@@ -638,8 +634,17 @@ function runningText(s: FetchLineStory, d: DownloadStatus): string {
   return `Đang tải chương ${Math.min(c.total, c.total - c.waiting + 1)}/${c.total}`;
 }
 
-/** A download waiting to try again (Jobs screen): "chờ thử lại lần 1/2 lúc 10:41". */
-export const waitNote = (w: { attempt: number; until: number }, clock: (ms: number) => string): string => `chờ thử lại lần ${w.attempt}/2 lúc ${clock(w.until)}`;
+type Wait = NonNullable<DownloadStatus["wait"]>;
+
+/** A download held by the source's limit, or by the proxy check: "Đã đạt giới hạn tải, tiếp tục lúc 10:52". */
+export const waitText = (w: Wait, clock: (ms: number) => string): string =>
+  w.why === "limit" ? `Đã đạt giới hạn tải, tiếp tục lúc ${clock(w.until)}` : "Đang kiểm proxy…";
+
+/** The same, inside a line of the Jobs screen. */
+export const waitNote = (w: Wait, clock: (ms: number) => string): string => {
+  const t = waitText(w, clock);
+  return t.charAt(0).toLowerCase() + t.slice(1);
+};
 
 /** What "Tải nội dung" says: how many chapters wait to download, and how many were left out. */
 export function downloadQueuedMessage(r: { queued: number; skipped: number }): string {

@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import type { PoliteClient } from "../sources/http";
+import type { SourceHttp } from "../sources/http";
+import { unusedClient } from "../sources/test-http";
 import type { Source, SourceCtx, StoryInfo, TocEntry } from "../sources/types";
 import { LOCKED_STREAK } from "./chapter-fetch";
 import { runDownloads, saveFromSource } from "./downloads";
@@ -27,7 +28,7 @@ async function webp(): Promise<Uint8Array> {
   return new Uint8Array(execFileSync(ff, ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=32x18", "-frames:v", "1", "-c:v", "libwebp", "-f", "webp", "pipe:1"]));
 }
 const ctxWith = (getBytes: () => Promise<{ bytes: Uint8Array; contentType: string }>): SourceCtx =>
-  ({ http: { getBytes } as unknown as PoliteClient, priority: "interactive" });
+  ({ http: { getBytes } as unknown as SourceHttp, priority: "interactive" });
 
 const entries = (...ns: number[]): TocEntry[] => ns.map((n) => ({ url: `https://example.test/c/${n}`, title: `Hồi ${n}`, index: n }));
 
@@ -455,7 +456,7 @@ describe("source story commands", () => {
     c = await makeLibrary();
     const src = fakeSource();
     const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
-    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
+    await runDownloads(c.lib, { sources: [src], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     const id = c.lib.storyRow(added.slug).id as number;
     const wall = c.lib.lockWall(id);
     expect(wall.length).toBeGreaterThan(LOCKED_STREAK);
@@ -464,7 +465,7 @@ describe("source story commands", () => {
     src.chapterFn = async () => ({ kind: "ok", text: LONG });
     c.lib.retryLocked(last.id);
     expect(c.lib.chapterRow(last.id)).toMatchObject({ fetch_state: "chua-tai", force_open: 1 });
-    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
+    await runDownloads(c.lib, { sources: [src], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     expect(src.calls.chapter).toEqual([12]);
     expect(c.lib.chapterRow(last.id)).toMatchObject({ fetch_state: null, force_open: 0 });
   });
@@ -473,7 +474,7 @@ describe("source story commands", () => {
     c = await makeLibrary();
     const src = fakeSource();
     const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
-    const run = () => runDownloads(c!.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
+    const run = () => runDownloads(c!.lib, { sources: [src], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     await run();
     const id = c.lib.storyRow(added.slug).id as number;
     const second = c.lib.db.get("SELECT id FROM chapters WHERE story_id = ? AND position = 2", id)!.id as number;

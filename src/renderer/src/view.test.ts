@@ -739,10 +739,9 @@ describe("fetchLine, fetchProgress, stopText", () => {
     expect(line(done, dl({ phase: "sync", done: 12, total: 20 }))).toEqual({ tone: "run", text: "Đang đồng bộ 12/20", action: "pause" });
   });
 
-  test("waiting to try again", () => {
-    expect(line(story(), dl({ wait: { attempt: 1, until: 1, status: 429 } }))).toEqual({ tone: "wait", text: "truyenhh.com giới hạn lượt tải · thử lại lần 1/2 lúc 10:41", action: "pause" });
-    expect(line(story(), dl({ wait: { attempt: 2, until: 1, status: null } }))).toEqual({ tone: "wait", text: "Không kết nối được truyenhh.com · thử lại lần 2/2 lúc 10:41", action: "pause" });
-    expect(line(story(), dl({ wait: { attempt: 2, until: 1, status: 503 } }))).toEqual({ tone: "wait", text: "Không kết nối được truyenhh.com · thử lại lần 2/2 lúc 10:41", action: "pause" });
+  test("waiting for the limit or the proxy check", () => {
+    expect(line(story(), dl({ wait: { why: "limit", until: 1 } }))).toEqual({ tone: "wait", text: "Đã đạt giới hạn tải, tiếp tục lúc 10:41", action: "pause" });
+    expect(line(story(), dl({ wait: { why: "checking" } }))).toEqual({ tone: "wait", text: "Đang kiểm proxy…", action: "pause" });
   });
 
   test("work left, not its turn yet", () => {
@@ -806,7 +805,10 @@ test("stoppedBadge: the library card marks a paused or stopped story", () => {
   expect(stoppedBadge(null)).toBeNull();
 });
 
-test("waitNote", () => expect(waitNote({ attempt: 2, until: 5 }, () => "10:41")).toBe("chờ thử lại lần 2/2 lúc 10:41"));
+test("waitNote", () => {
+  expect(waitNote({ why: "limit", until: 5 }, () => "10:41")).toBe("đã đạt giới hạn tải, tiếp tục lúc 10:41");
+  expect(waitNote({ why: "checking" }, () => "10:41")).toBe("đang kiểm proxy…");
+});
 
 test("fetchLine: chapters gone from the source never keep a story waiting", () => {
   const s: FetchLineStory = { paused: false, tocDone: true, tocNext: null, tocPages: 3, fetchError: null, fetchCounts: { total: 5, fetched: 3, waiting: 0 }, sourceStop: null, checkWanted: false, selectedPending: 0 };

@@ -1,7 +1,7 @@
 // Real truyenhh.com, one polite request at a time. Run with `npm run test:network -- truyenhh`.
 // Its job: notice that the site changed its layout before a user does.
 import { describe, expect, test } from "vitest";
-import { PoliteClient } from "./http";
+import { networkTestHttp } from "./test-http";
 import { outsideAllowed } from "./net-guard";
 import { makeTruyenhhCom } from "./truyenhh-com";
 import type { SourceCtx, TocEntry } from "./types";
@@ -16,7 +16,7 @@ async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], p
     await onPage(p.entries, p.page, p.pages);
   }
 }
-const ctx: SourceCtx = { http: new PoliteClient({ userAgent: "n2a/network-test" }), priority: "interactive" };
+const ctx: SourceCtx = { http: networkTestHttp("truyenhh-com"), priority: "interactive" };
 const STORY = "https://truyenhh.com/truyen/tien-nhiem-deu-la-alpha/";
 
 describe.skipIf(!outsideAllowed())("truyenhh.com (network)", () => {

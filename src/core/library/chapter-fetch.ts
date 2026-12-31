@@ -1,7 +1,7 @@
 // Downloading the chapters of a story one by one: what the download (downloads.ts) and the check (source-check.ts) share.
 // It imports neither of them.
 import { SourceLayoutChanged } from "../sources/errors";
-import type { Source, SourceCtx } from "../sources/types";
+import type { Source, SourceCtx, SourceWait } from "../sources/types";
 import type { Library } from "./library";
 import { type StopKind, sourceStopOf } from "./source-stop";
 import { normalizeStoredText } from "./stored-text";
@@ -23,7 +23,7 @@ export type DownloadEvent =
   | { type: "sync-chapter"; slug: string; done: number; total: number }
   | { type: "sync-done"; slug: string; summary: SyncSummary }
   | { type: "source-stop"; source: string; slug: string; kind: StopKind; message: string; retryAt: number | null; status: number | null }
-  | { type: "wait"; slug: string; attempt: 1 | 2; until: number; status: number | null }
+  | { type: "wait"; slug: string; wait: SourceWait }
   | { type: "idle" };
 
 export type FetchOptions = { signal: AbortSignal; onEvent: (e: DownloadEvent) => void };

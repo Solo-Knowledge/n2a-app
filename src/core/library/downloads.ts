@@ -68,7 +68,8 @@ export async function saveFromSource(
 
 export type RunOptions = FetchOptions & {
   sources: Source[];
-  http: PoliteClient;
+  /** Each piece of work gets `http.forSource(its source)`, so every call counts under that source's limit. */
+  http: Pick<PoliteClient, "forSource">;
   enabled: (sourceId: string) => boolean;
   /** Toc pages of the manual checks stopped part way; kept by the caller across runs. */
   tocCache: TocCache;
@@ -103,7 +104,6 @@ function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: Run
  * others go on. Never creates a job. An abort returns at once and writes nothing.
  */
 export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
-  const base: SourceCtx = { http: o.http, signal: o.signal, priority: "background" };
   const active = new Map<string, { w: Work; gen: Step; yielded: boolean }>();
   const idle = new Set<string>(); // pieces of work that did nothing or failed this run: left for the next run
   const keyOf = (w: Work) => `${w.storyId}:${w.kind}`;
@@ -140,7 +140,7 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
       let a = active.get(pick.key);
       if (!a) {
         const w = pick.w;
-        const ctx: SourceCtx = { ...base, onWait: (x) => o.onEvent({ type: "wait", slug: w.slug, attempt: x.attempt, until: x.until, status: x.status }) };
+        const ctx: SourceCtx = { http: o.http.forSource(w.source), signal: o.signal, priority: "background", onWait: (wait) => o.onEvent({ type: "wait", slug: w.slug, wait }) };
         a = { w, gen: startWork(lib, sourceOf(w)!, w, ctx, o), yielded: false };
         active.set(pick.key, a);
       }

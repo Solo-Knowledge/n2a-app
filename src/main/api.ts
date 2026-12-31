@@ -214,7 +214,7 @@ export function makeApi(c: Controller) {
   // ---- Discover (phase 6a) ----
   const suggestionsCache = new Map<string, { at: number; value: unknown }>();
   const coverCache = new Map<string, string>(); // LRU: oldest first
-  const knownCovers = new Set<string>();
+  const knownCovers = new Map<string, string>(); // cover address -> the source that gave it
   const viewed = new Map<string, StoryInfo>(); // the last stories the detail pane read, oldest first
   const sourceOf = (id: unknown): Source => {
     const sid = str(id, "Nguồn");
@@ -233,12 +233,13 @@ export function makeApi(c: Controller) {
     if (u.length > 2048 || !s.owns(u)) throw new InputError(`Địa chỉ không thuộc ${s.name}.`);
     return u;
   };
-  const ctxOf = (): SourceCtx => ({ http: c.http(), signal: c.ioSignal, priority: "interactive" });
-  const rememberCovers = (cards: StoryCard[]) => {
+  const ctxOf = (s: Source): SourceCtx => ({ http: c.http().forSource(s.id), signal: c.ioSignal, priority: "interactive" });
+  const rememberCovers = (s: Source, cards: StoryCard[]) => {
     for (const k of cards) {
       if (!k.cover) continue;
-      if (knownCovers.size >= COVER_URLS_MAX) knownCovers.delete(knownCovers.values().next().value!);
-      knownCovers.add(k.cover);
+      knownCovers.delete(k.cover);
+      if (knownCovers.size >= COVER_URLS_MAX) knownCovers.delete(knownCovers.keys().next().value!);
+      knownCovers.set(k.cover, s.id);
     }
   };
 
@@ -888,8 +889,8 @@ export function makeApi(c: Controller) {
           const s = enabledSource(sourceId);
           const hit = suggestionsCache.get(s.id);
           if (hit && refresh !== true && Date.now() - hit.at < SUGGESTIONS_TTL_MS) return hit.value as Awaited<ReturnType<Source["suggestions"]>>;
-          const rows = await s.suggestions(ctxOf());
-          for (const r of rows) rememberCovers(r.items);
+          const rows = await s.suggestions(ctxOf(s));
+          for (const r of rows) rememberCovers(s, r.items);
           suggestionsCache.set(s.id, { at: Date.now(), value: rows });
           return rows;
         }),
@@ -899,16 +900,16 @@ export function makeApi(c: Controller) {
         const s = enabledSource(sourceId);
         const q = str(query, "Từ khoá");
         if (q.length > 200) throw new InputError("Từ khoá quá dài.");
-        const cards = await s.search(q, ctxOf());
-        rememberCovers(cards);
+        const cards = await s.search(q, ctxOf(s));
+        rememberCovers(s, cards);
         return cards;
       }),
     discoverStory: (sourceId: unknown, url: unknown) =>
       c.tracked(async () => {
         const s = enabledSource(sourceId);
         const u = ownedUrl(s, url);
-        const info = await s.story(u, ctxOf());
-        rememberCovers([info]);
+        const info = await s.story(u, ctxOf(s));
+        rememberCovers(s, [info]);
         const key = `${s.id} ${u}`;
         viewed.delete(key);
         viewed.set(key, info);
@@ -935,10 +936,12 @@ export function makeApi(c: Controller) {
           parsed = null;
         }
         // https only, except an address a source owns itself (a local test server answers over http in the e2e).
-        const owned = c.sources().some((s) => s.owns(u));
-        if (!parsed || !((parsed.protocol === "https:" && knownCovers.has(u)) || owned)) throw new InputError("Địa chỉ ảnh không hợp lệ.");
+        const owner = c.sources().find((s) => s.owns(u));
+        const known = parsed?.protocol === "https:" ? knownCovers.get(u) : undefined;
+        if (!parsed || !(known || owner)) throw new InputError("Địa chỉ ảnh không hợp lệ.");
         if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new InputError("Địa chỉ ảnh không hợp lệ.");
-        const { bytes, contentType } = await c.http().getBytes(u, { signal: c.ioSignal, priority: "interactive", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
+        // Counted under the limit of the source that gave the address (or owns it).
+        const { bytes, contentType } = await c.http().forSource(known ?? owner!.id).getBytes(u, { signal: c.ioSignal, priority: "interactive", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
         const type = contentType.split(";")[0]!.trim();
         const dataUrl = `data:${type.toLowerCase()};base64,${Buffer.from(bytes).toString("base64")}`;
         coverCache.set(u, dataUrl);
@@ -954,7 +957,7 @@ export function makeApi(c: Controller) {
         const info = viewed.get(`${s.id} ${u}`);
         const dataUrl = info?.cover ? coverCache.get(info.cover) : undefined;
         const cover = dataUrl ? new Uint8Array(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64")) : undefined;
-        const r = await saveFromSource(l, s, u, ctxOf(), info ? { info, cover } : undefined);
+        const r = await saveFromSource(l, s, u, ctxOf(s), info ? { info, cover } : undefined);
         c.wakeDownloads();
         return r;
       }),
@@ -1051,7 +1054,7 @@ export function makeApi(c: Controller) {
         const sid = l.storyById(l.chapterRow(id).story_id as number).source as string | null;
         const s = sid ? c.sources().find((x) => x.id === sid) : undefined;
         if (!s) throw new InputError("Không tìm thấy nguồn của truyện này.");
-        await takeFromSource(l, s, id, ctxOf());
+        await takeFromSource(l, s, id, ctxOf(s));
         return null;
       });
     },
