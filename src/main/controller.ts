@@ -19,6 +19,7 @@ import {
   scanStale,
   runDownloads,
   type DownloadEvent,
+  type WorkKind,
   writeConfiguredLibrary,
   type TocCache,
 } from "../core/library/index";
@@ -146,7 +147,8 @@ export class Controller {
   private downloadWake: { promise: Promise<void>; resolve: () => void } | null = null;
   /** Toc pages of the manual checks stopped part way, per library, kept across the download runs (in memory only). */
   private tocCaches = new WeakMap<Library, TocCache>();
-  private progress = new Map<string, Progress>();
+  /** Per story, the pieces of work under way; the last one is the one that moved last. */
+  private progress = new Map<string, Map<WorkKind, Progress>>();
   /** Calls that read or save for the renderer (Discover): aborted, then awaited, before the library closes. */
   private io = new AbortController();
   private ioPending = new Set<Promise<unknown>>();
@@ -694,7 +696,9 @@ export class Controller {
     const lib = this.library;
     if (!lib) return [];
     const out: DownloadStatus[] = [];
-    for (const [slug, p] of this.progress) {
+    for (const [slug, pieces] of this.progress) {
+      const p = [...pieces.values()].at(-1);
+      if (!p) continue;
       try {
         const s = lib.fetchSummary(slug);
         out.push({ slug, name: s.name, phase: p.phase, page: p.page, pages: p.pages, done: p.done, total: p.total, ...(p.wait ? { wait: p.wait } : {}), counts: s.counts });
@@ -723,29 +727,22 @@ export class Controller {
     this.wakeAgain = false;
     const ac = new AbortController();
     let sawWork = false;
-    const onEvent = (e: DownloadEvent) => {
+    const onEvent = (e: DownloadEvent, work?: WorkKind) => {
       if (this.library !== lib || ac.signal.aborted) return;
       if (e.type === "idle") {
         this.progress.clear();
         if (!sawWork) return;
       } else sawWork = true;
-      // A wait is shown until the next event of that story: the request went on (or ended).
-      if (e.type !== "idle" && e.type !== "wait") delete this.progress.get(e.slug)?.wait;
-      if (e.type === "story-start") this.progress.set(e.slug, { phase: e.phase });
-      else if (e.type === "toc-page") this.progress.set(e.slug, { phase: "toc", page: e.page, pages: e.pages });
-      else if (e.type === "check-start") this.progress.set(e.slug, { phase: "check" });
-      else if (e.type === "check-page") this.progress.set(e.slug, { phase: "check", page: e.page, pages: e.pages });
-      else if (e.type === "sync-chapter") this.progress.set(e.slug, { phase: "sync", done: e.done, total: e.total });
-      else if (e.type === "wait") {
-        const p = this.progress.get(e.slug);
-        if (p) p.wait = e.wait;
-      } else if (e.type === "source-stop") {
+      if (e.type === "source-stop") {
         this.dropSourceProgress(lib, e.source);
         if (this.markStopped(lib, e.source)) this.tellStop(e);
-      }
-      else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.progress.delete(e.slug);
+      } else if (e.type === "story-error") this.progress.delete(e.slug);
+      else if (e.type !== "idle" && work) this.trackProgress(e, work);
       this.emit({ type: "downloads", event: e });
       if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done" || e.type === "source-stop") this.emit({ type: "changed" });
+    };
+    const onWorkEnd = (slug: string, work: WorkKind) => {
+      if (this.library === lib && !ac.signal.aborted) this.endProgress(slug, work);
     };
     let tocCache = this.tocCaches.get(lib);
     if (!tocCache) this.tocCaches.set(lib, (tocCache = new Map()));
@@ -759,7 +756,7 @@ export class Controller {
           }
           return this.downloadWake.promise;
         };
-        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, tocCache, woken });
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, onWorkEnd, tocCache, woken });
       } catch (e) {
         if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }
@@ -785,6 +782,33 @@ export class Controller {
     await Promise.allSettled([...(d ? [d.done] : []), ...pending]);
     if (d && this.downloading === d) this.downloading = null;
     this.progress.clear();
+  }
+
+  /** One event of a piece of work: only that piece moves, so a chosen chapter that ends leaves the long download shown. */
+  private trackProgress(e: Exclude<DownloadEvent, { type: "idle" }>, work: WorkKind): void {
+    const old = this.progress.get(e.slug)?.get(work);
+    const set = (p: Progress) => {
+      const pieces = this.progress.get(e.slug) ?? new Map<WorkKind, Progress>();
+      pieces.delete(work); // set again below: the piece that moved last comes last
+      pieces.set(work, p);
+      this.progress.set(e.slug, pieces);
+    };
+    if (e.type === "story-start") set({ phase: e.phase });
+    else if (e.type === "toc-page") set({ phase: "toc", page: e.page, pages: e.pages });
+    else if (e.type === "check-start") set({ phase: "check" });
+    else if (e.type === "check-page") set({ phase: "check", page: e.page, pages: e.pages });
+    else if (e.type === "sync-chapter") set({ phase: "sync", done: e.done, total: e.total });
+    else if (e.type === "story-done" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.endProgress(e.slug, work);
+    else if (old) {
+      // A wait is shown until the next event of that piece: the request went on (or ended).
+      const { wait: _, ...rest } = old;
+      set(e.type === "wait" ? { ...rest, wait: e.wait } : rest);
+    }
+  }
+
+  private endProgress(slug: string, work: WorkKind): void {
+    const pieces = this.progress.get(slug);
+    if (pieces?.delete(work) && pieces.size === 0) this.progress.delete(slug);
   }
 
   /** A stopped source runs nothing more: none of its stories is in progress (a story of it left part way included). */
