@@ -75,7 +75,7 @@ PoliteClient: hàng chờ theo trang, cách 1 giây, robots.txt
 | `src/core/proxy/transport.ts` | `fetch` qua `undici.ProxyAgent` (HTTP và SOCKS5) |
 | `src/core/sources/http.ts` | Mượn IP trước mỗi lượt gọi, báo kết quả sau đó |
 
-`undici` thành dependency chính. Lượt qua proxy dùng `fetch` của chính `undici`, vì `fetch` có sẵn của Node có thể không khớp phiên bản với `ProxyAgent`. Lượt gọi thẳng giữ nguyên như hiện nay.
+`undici` thành dependency chính. Lượt qua proxy dùng `fetch` của chính `undici`, vì `fetch` có sẵn của Node có thể không khớp phiên bản với `ProxyAgent`. Lượt gọi thẳng vẫn dùng `fetch` có sẵn, chỉ khác là theo nhịp ở mục Nhịp tải.
 
 ## Proxy trong một lượt gọi
 
@@ -176,6 +176,19 @@ Mỗi IP có một **hạn mức**: gọi một lượt thì trừ 1, thời gia
 - Lịch sử (thời điểm gọi, mã HTTP, theo trang và IP ra, giữ 24 giờ) và hai số ước lượng lưu ở `rate-history.json` trong thư mục cấu hình, để mở lại app không học từ đầu. Hai số ước lượng quá 7 ngày không dùng thì về mặc định.
 - Các hệ số trên là quyết định của Claude, chọn bằng mô phỏng.
 
+### Nhịp tải theo từng nguồn
+
+Người dùng muốn nhịp tải của mỗi nguồn đi theo giới hạn đã ước lượng (2026-12-31).
+
+    nhịp bền = 60 giây ÷ (số IP dùng được × tốc độ hồi), không dưới 1 giây
+
+- Tổng hạn mức còn trên một nửa: cách nhau 1 giây, nên việc ngắn vẫn nhanh. Dưới một nửa: chuyển sang nhịp bền, để tải đều thay vì chạy nhanh rồi đứng chờ.
+- Nhịp tính lại sau mỗi lượt gọi, nên tự đổi khi có IP chết, có IP mới hay ước lượng thay đổi. Mỗi trang một nhịp riêng.
+- **Nguồn không dùng proxy cũng theo nhịp này**, coi IP nhà là một IP duy nhất, với hai khác biệt: chưa từng bị 429 thì không giới hạn gì (giữ 1 giây như hiện nay); và chỉ cần IP nhà bị 429 là điều chỉnh. Lần 429 đầu tiên đặt sức chứa bằng 80% số lượt vừa gọi được và tốc độ hồi 1,5. Việc dừng hay thử lại sau 429 vẫn theo tài liệu điều khiển việc tải.
+- Ước lượng của IP nhà và của proxy lưu riêng, vì trang có thể đối xử khác nhau.
+- **Người dùng chỉnh được** *(quyết định của Claude)*: mỗi nguồn chọn **Tự động** (mặc định) hoặc **Cố định** N giây, từ 1 đến 300. Cố định thì không dùng nhịp bền và không chờ hạn mức, nhưng 429 vẫn xử lý như thường và lịch sử vẫn được ghi.
+- Tìm kiếm, đề xuất và xem truyện luôn dùng 1 giây, trừ vào hạn mức như mọi lượt khác, để màn hình không chậm theo việc tải nền.
+
 **Mô phỏng** 3.000 lượt gọi, 1,3 giây mỗi lượt, trang giả cho một IP 20 lượt liền rồi hồi dần. So với cách cũ (nghỉ cứng 10 phút sau 15 lượt):
 
 | Trang cho mỗi IP hồi | 15 IP, nghỉ cứng | 15 IP, tự học | 7 IP, nghỉ cứng | 7 IP, tự học |
@@ -185,7 +198,7 @@ Mỗi IP có một **hạn mức**: gọi một lượt thì trừ 1, thời gia
 | 2 lượt/phút | 136 phút | 95 phút | 290 phút | 213 phút |
 | 3 lượt/phút | 136 phút | 67 phút | 290 phút | 177 phút |
 
-Không cách nào nhanh hơn 65 phút vì vẫn cách nhau ít nhất 1 giây. Đổi lại, tự học dò giới hạn nên đôi khi chạm 429 ở trang dễ tính (60 lần trong 3.000 lượt ở dòng 2 lượt/phút, 15 IP). Giới hạn thật của truyenhh.com chưa biết; mô phỏng chỉ so hai cách với nhau.
+Mô phỏng chưa có phần nhịp bền; phần này chỉ dàn đều thời gian chờ nên tổng thời gian gần như không đổi. Không cách nào nhanh hơn 65 phút vì vẫn cách nhau ít nhất 1 giây. Đổi lại, tự học dò giới hạn nên đôi khi chạm 429 ở trang dễ tính (60 lần trong 3.000 lượt ở dòng 2 lượt/phút, 15 IP). Giới hạn thật của truyenhh.com chưa biết; mô phỏng chỉ so hai cách với nhau.
 
 ### Khi không còn IP
 
@@ -205,7 +218,11 @@ Không bao giờ tự quay về IP nhà. Muốn vậy, người dùng tắt prox
 Cài đặt, mục mới **Proxy cho nguồn truyện**:
 
 ```
-Dùng proxy cho:  [x] truyenhh.com  [ ] metruyenchu.com.vn  [ ] webnovel.vn
+Nguồn                Proxy   Nhịp tải           Ước lượng hiện tại
+truyenhh.com          [x]    [Tự động ▾]        2,7 giây/lượt · 15 IP
+metruyenchu.com.vn    [ ]    [Tự động ▾]        1 giây/lượt · chưa thấy giới hạn
+webnovel.vn           [ ]    [Cố định ▾] [2] giây
+                                                [Học lại từ đầu]
 Đổi IP sau [15] lượt
 
 Danh sách proxy                      24 sẵn sàng · 3 nghỉ · 11 hỏng
@@ -224,7 +241,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 ## Dữ liệu
 
-- Danh sách proxy ở `proxies.txt`. `config.json` chỉ thêm `sourceProxy.rotateAfter` và `sources.<id>.proxy`. Không đổi schema thư viện.
+- Danh sách proxy ở `proxies.txt`. `config.json` chỉ thêm `sourceProxy.rotateAfter`, `sources.<id>.proxy` và `sources.<id>.gapSeconds` (không có là Tự động). Không đổi schema thư viện.
 - Mật khẩu proxy nằm dạng chữ trong `proxies.txt`, như key của provider trong `config.json` hiện nay. Giao diện chỉ nhận bản đã che. File xuất cài đặt giữ nguyên định dạng, không mang theo cài đặt proxy nào.
 - `rate-history.json`: lịch sử gọi và ước lượng giới hạn theo trang. Hỏng hay thiếu thì học lại từ đầu.
 - Log ghi: IP ra, nước, mã HTTP, lý do đổi IP, kết quả mỗi đợt kiểm. Không ghi tài khoản hay mật khẩu.
@@ -232,7 +249,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 ## Kiểm thử
 
-- Pool với đồng hồ giả: đổi sau 15 lượt, hai proxy chung IP ra đếm chung, từng dòng của bảng phán đoán, hết hạn mức thì chậm lại chứ không dừng, nhớ ước lượng qua lần mở app, nghỉ theo từng trang, `Retry-After`, loại sau 2 lần hỏng, thứ tự chọn, pool cạn, `{session}`.
+- Pool với đồng hồ giả: đổi sau 15 lượt, hai proxy chung IP ra đếm chung, từng dòng của bảng phán đoán, hết hạn mức thì chậm lại chứ không dừng, nhịp bền theo số IP và tốc độ hồi, nhịp cố định, nguồn gọi thẳng chưa từng 429 giữ 1 giây, nhớ ước lượng qua lần mở app, nghỉ theo từng trang, `Retry-After`, loại sau 2 lần hỏng, thứ tự chọn, pool cạn, `{session}`.
 - Danh sách: các dạng dòng, dòng sai, trùng, ghi chú được giữ, file đổi khi app đang chạy, file không có.
 - Client: mỗi dòng của bảng kết quả; tối đa 5 IP; vẫn cách 1 giây khi đổi IP; **nguồn bật proxy không bao giờ gọi thẳng**, kể cả khi pool rỗng, ảnh bìa và `robots.txt`.
 - Vận chuyển: proxy giả chạy tại máy cho HTTP và SOCKS5, có mật khẩu, 407, đứt giữa chừng, chứng chỉ sai bị từ chối.
