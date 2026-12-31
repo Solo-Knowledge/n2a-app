@@ -72,6 +72,7 @@ export function makeWebnovelVn(base: string = DEFAULT_BASE): Source {
     id: "webnovel-vn",
     name: NAME,
     home: root,
+    notice: "Chỉ tải chương miễn phí (thường khoảng 20 chương đầu).",
     owns: (url) => url.startsWith(root) && !url.slice(root.length).startsWith("@"),
 
     async suggestions(ctx) {

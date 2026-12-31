@@ -417,7 +417,7 @@ export class Library {
     const warnings: string[] = [];
     if (p.voice !== undefined) await this.checkVoice(provider, p.voice, warnings);
     const rate = p.rate === undefined ? undefined : normalizeRate(p.rate);
-    const before = this.inheritingOutdated();
+    const before = this.outdatedChapters();
     this.db.tx(() => {
       this.checkKeep(keep);
       if (p.voice !== undefined) {
@@ -428,36 +428,41 @@ export class Library {
       }
       if (rate !== undefined) this.db.run("UPDATE settings SET rate = ? WHERE id = 1", rate);
     });
-    const after = this.inheritingOutdated();
-    return {
-      ...this.getDefaults(),
-      affectedChapters: Math.max(0, after.chapters - before.chapters),
-      affectedStories: Math.max(0, after.stories - before.stories),
-      warnings,
-    };
+    const { affectedChapters, affectedStories } = this.newlyOutdated(before, this.outdatedChapters());
+    return { ...this.getDefaults(), affectedChapters, affectedStories, warnings };
   }
 
-  private inheritingOutdated(defaults: Row = this.settingsRow()): { chapters: number; stories: number } {
-    let chapters = 0;
-    let stories = 0;
-    for (const s of this.db.all("SELECT * FROM stories")) {
-      let n = 0;
-      for (const ch of this.db.all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL", s.id)) {
-        if (this.reasonsFor(ch, s, defaults).length > 0) n++;
-      }
-      chapters += n;
-      if (n > 0) stories++;
+  /** Every chapter whose audio is out of date under `defaults`, in story and chapter order. */
+  private outdatedChapters(defaults: Row = this.settingsRow()): { id: number; position: number; slug: string; name: string }[] {
+    return this.db.all("SELECT * FROM stories ORDER BY sort_order, id").flatMap((s) =>
+      this.db
+        .all("SELECT * FROM chapters WHERE story_id = ? AND audio_file IS NOT NULL ORDER BY position", s.id)
+        .filter((ch) => this.reasonsFor(ch, s, defaults).length > 0)
+        .map((ch) => ({ id: ch.id as number, position: ch.position as number, slug: s.slug as string, name: s.name as string })),
+    );
+  }
+
+  /**
+   * The chapters of `after` that were not out of date in `before`, by story. Never a difference of two totals: chapters
+   * that become current again must not hide the ones that go out of date.
+   */
+  private newlyOutdated(before: ReturnType<Library["outdatedChapters"]>, after: ReturnType<Library["outdatedChapters"]>) {
+    const was = new Set(before.map((x) => x.id));
+    const fresh = after.filter((x) => !was.has(x.id));
+    const stories = new Map<string, { slug: string; name: string; positions: number[] }>();
+    for (const { slug, name, position } of fresh) {
+      const s = stories.get(slug) ?? { slug, name, positions: [] };
+      s.positions.push(position);
+      stories.set(slug, s);
     }
-    return { chapters, stories };
+    return { affectedChapters: fresh.length, affectedStories: stories.size, stories: [...stories.values()] };
   }
 
-  /** What `setDefaults` would mark out of date, without changing anything (the app warns before saving). */
+  /** What `setDefaults` would newly mark out of date (which chapters of which stories), without changing anything (the app warns before saving). `rate` = as it would be saved. */
   previewDefaults(p: { provider?: string; voice?: string; rate?: number }) {
     const cur = this.settingsRow();
     const next: Row = { ...cur, provider: p.provider ?? cur.provider, voice: p.voice ?? cur.voice, rate: p.rate === undefined ? cur.rate : normalizeRate(p.rate) };
-    const before = this.inheritingOutdated(cur);
-    const after = this.inheritingOutdated(next);
-    return { affectedChapters: Math.max(0, after.chapters - before.chapters), affectedStories: Math.max(0, after.stories - before.stories) };
+    return { rate: next.rate as number, ...this.newlyOutdated(this.outdatedChapters(cur), this.outdatedChapters(next)) };
   }
 
   /**

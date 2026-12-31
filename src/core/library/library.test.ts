@@ -212,6 +212,36 @@ describe("outdated detection", () => {
     expect(c.lib.previewStory(s.slug, { background: true } as never)).toEqual({ affectedChapters: 0 });
   });
 
+  test("previewDefaults lists the stories and the chapters that newly go out of date", async () => {
+    const { s, ids } = await ready();
+    await c.lib.updateChapter(ids[1]!, await textFile(c.dir, "n.txt", chapterText(2, "Thêm câu mới. "))); // already out of date
+    const own = await c.lib.addStory({ name: "Tốc độ riêng", rate: 1.2 });
+    await addChapters(own.slug, 1);
+    await run(c.lib);
+    await c.lib.updateChapter(ids[1]!, await textFile(c.dir, "n2.txt", chapterText(2, "Lại thêm câu nữa. ")));
+    expect(c.lib.previewDefaults({ rate: 1.496 })).toEqual({
+      rate: 1.5, // as it would be saved
+      affectedChapters: 2,
+      affectedStories: 1,
+      stories: [{ slug: s.slug, name: s.name, positions: [1, 3] }],
+    });
+    expect(c.lib.previewDefaults({ rate: 1 })).toEqual({ rate: 1, affectedChapters: 0, affectedStories: 0, stories: [] });
+  });
+
+  test("chapters that become current again do not hide the ones that go out of date", async () => {
+    c.lib.db.run("UPDATE settings SET voice = 'fake-vi'");
+    const s = await addStory();
+    await addChapters(s.slug, 1);
+    await run(c.lib);
+    await c.lib.setDefaults({ rate: 1.5 });
+    await c.lib.addChapter(s.slug, { input: await textFile(c.dir, "two.txt", chapterText(2)) });
+    await run(c.lib);
+    expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["lech", "co-audio"]);
+    expect(c.lib.previewDefaults({ rate: 1 }).stories.map((x) => x.positions)).toEqual([[2]]);
+    expect(await c.lib.setDefaults({ rate: 1 })).toMatchObject({ affectedChapters: 1, affectedStories: 1 });
+    expect((await stateOf(s.slug)).map((x) => x.state)).toEqual(["co-audio", "lech"]);
+  });
+
   test("pauseQueue records the reason, and defaults to a manual pause", async () => {
     c.lib.pauseQueue("loi-worker");
     expect(c.lib.queueInfo()).toMatchObject({ paused: true, pauseReason: "loi-worker" });

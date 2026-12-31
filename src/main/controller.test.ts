@@ -1407,6 +1407,12 @@ describe("discover", () => {
     expect((await call("discoverStory", "fake", `${ROOT}b/`)).savedSlug).toBeNull();
   });
 
+  test("discoverStory passes on the notice of its source, null when it has none", async () => {
+    expect((await call("discoverStory", "fake", `${ROOT}a/`)).notice).toBeNull();
+    src.notice = "Chỉ tải chương miễn phí.";
+    expect((await call("discoverStory", "fake", `${ROOT}a/`)).notice).toBe("Chỉ tải chương miễn phí.");
+  });
+
   test("savedSourceUrls lists the addresses of stories saved from a source", async () => {
     expect(await call("savedSourceUrls")).toEqual([]); // no library yet
     await call("chooseLibrary", join(dir, "lib"));

@@ -57,6 +57,22 @@ const flow = async (h) => {
   await ask.getByRole("button", { name: "Tạo audio" }).click();
   await page.getByText(/Đã tạo job #\d+ với 3 chương\./).waitFor({ timeout: 10_000 });
   ok(jobs() === before + 1, "đồng ý thì tạo job làm lại 3 chương");
+
+  // Changing the default speed names the stories and the chapter ranges it puts out of date.
+  const savedRate = () => h.db((d) => d.prepare("SELECT rate r FROM settings").get().r);
+  const rateBefore = savedRate();
+  await nav(page, "Cài đặt");
+  const rate = page.getByLabel("Tốc độ", { exact: true });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Tốc độ"]')?.disabled === false);
+  await rate.fill("1.5");
+  await page.locator(".set-row", { has: rate }).getByRole("button", { name: "Lưu", exact: true }).click();
+  await ask.getByText("4 chương ở 1 truyện", { exact: false }).waitFor({ timeout: 5000 });
+  const row = await ask.locator(".affected li").innerText();
+  ok(row.includes("Truyện thử") && row.includes("Chương 1–4"), `cảnh báo đổi tốc độ ghi truyện và khoảng chương: ${row.replaceAll("\n", " | ")}`);
+  if (process.env.N2A_SHOT) await page.screenshot({ path: join(process.env.N2A_SHOT, "range-job.png") });
+  await ask.getByRole("button", { name: "Huỷ" }).click();
+  await ask.waitFor({ state: "detached" });
+  ok(savedRate() === rateBefore, "Huỷ thì tốc độ đã lưu không đổi");
 };
 flow.opts = { withChapter: false }; // the 4 chapters are added below, after the auto job is turned off
 await run("d4-khoang-chuong", flow);
