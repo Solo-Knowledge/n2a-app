@@ -8,7 +8,8 @@
 // first `--max` chapters through the pool (never from this machine's own address), one request at a time, and stops at
 // the very first 429 or 401/403: no retry. It prints numbers only: never a password, a title or chapter text.
 // The core code is bundled with esbuild into a temp folder, removed at the end; the call history stays in memory, so
-// nothing is written anywhere else. Exit codes: 0 done, 1 usage / no --yes / --max over 60 / any other stop, 2 blocked.
+// nothing is written anywhere else. Exit codes: 0 done, 1 usage / no --yes / --max over 60 / --per-minute over 30 / any
+// other stop, 2 blocked. Printed error messages go through `redactSecrets` with the list's passwords.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,8 @@ import { defines, version } from "./version.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const MAX_CHAPTERS = 60;
+/** A gentle pace per exit IP: the script only tries a source out. */
+const MAX_PER_MINUTE = 30;
 /** Calls beyond the chapters: robots.txt, the story page, up to three more toc pages. */
 const EXTRA_CALLS = 5;
 const MODES = ["perRequest", "sequential", "fixed"];
@@ -56,6 +59,7 @@ function parseArgs(argv) {
   if (cmd === "load") {
     if (!o.story) throw new Usage("Thiếu --story.");
     if (o.max > MAX_CHAPTERS) throw new Usage(`--max tối đa ${MAX_CHAPTERS}.`);
+    if (o.perMinute > MAX_PER_MINUTE) throw new Usage(`--per-minute tối đa ${MAX_PER_MINUTE}.`);
     if (!MODES.includes(o.mode)) throw new Usage(`--mode phải là ${MODES.join(", ")}.`);
   }
   return o;
@@ -78,6 +82,7 @@ async function loadCore() {
           'export { parseProxies } from "./src/core/proxy/parse";',
           'export { ProxyPool } from "./src/core/proxy/pool";',
           'export { CHECK_URL, checkProxies, homeIp } from "./src/core/proxy/check";',
+          'export { redactSecrets } from "./src/core/providers/http";',
         ].join("\n"),
         resolveDir: ROOT,
         loader: "ts",
@@ -102,8 +107,13 @@ async function loadCore() {
 /** The IP check page: a test server only in an e2e run (as in the app's controller). */
 const checkUrlOf = (core) => (process.env.N2A_E2E === "1" && process.env.N2A_PROXY_CHECK_URL ? process.env.N2A_PROXY_CHECK_URL : core.CHECK_URL);
 
+/** The passwords of the list read, hidden in every printed error message. */
+let secrets = [];
+const safe = (core, text) => core.redactSecrets(String(text), secrets);
+
 function readLines(core, file) {
   const { lines, bad, duplicate } = core.parseProxies(readFileSync(file, "utf8"));
+  secrets = lines.map((l) => l.pass).filter(Boolean);
   // Line numbers and reasons only: a refused line may hold a password in a shape the parser did not understand.
   for (const b of bad) console.log(`Dòng ${b.lineNo} bị bỏ qua: ${b.why}`);
   if (duplicate > 0) console.log(`Bỏ ${duplicate} dòng trùng.`);
@@ -241,7 +251,7 @@ async function runLoad(core, o) {
   } catch (e) {
     const err = w.stop ?? e;
     if (abort.signal.aborted) console.log("Đã dừng theo yêu cầu.");
-    else console.log(err instanceof Blocked ? err.message : `Dừng: ${err.name}: ${err.message}`);
+    else console.log(err instanceof Blocked ? safe(core, err.message) : `Dừng: ${err.name}: ${safe(core, err.message)}`);
     return err instanceof Blocked ? 2 : 1;
   } finally {
     process.off("SIGINT", onSigint);
@@ -264,7 +274,7 @@ let code;
 try {
   code = opts.cmd === "check" ? await runCheck(core, opts) : await runLoad(core, opts);
 } catch (e) {
-  console.error(e instanceof Usage ? `${e.message}\n${USAGE}` : `${e.name}: ${e.message}`);
+  console.error(e instanceof Usage ? `${e.message}\n${USAGE}` : `${e.name}: ${safe(core, e.message)}`);
   code = 1;
 } finally {
   dispose();

@@ -2,7 +2,7 @@
 // fakes on loopback: proxies from scripts/e2e/lib/proxy-server.mjs (each leaves from its own 127.0.0.(10+i)) and
 // truyenhh.com from scripts/e2e/lib/truyenhh-server.mjs. `check` calls only the check page; `load` fetches 20 chapters
 // through the proxies and prints one line per chapter, never a password, a title or chapter text; a 429 or a 403 stops it
-// at once (exit 2); no --yes or --max 61 exits 1 before any call; on GitHub Actions a real truyenhh.com address is
+// at once (exit 2); no --yes, --max 61 or --per-minute 31 exits 1 before any call; on GitHub Actions a real truyenhh.com address is
 // refused (OutsideBlocked) before any call. No Electron needed.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -82,7 +82,7 @@ try {
     await dead.close();
   }
 
-  // 2. No --yes: exit 1, says the most calls it would make, nothing is called. --max 61: exit 1.
+  // 2. No --yes: exit 1, says the most calls it would make, nothing is called. --max 61, --per-minute 31: exit 1.
   const tunnels = () => proxies.connects.join(",");
   const tunnels0 = tunnels(); // the check of step 1 opened one tunnel per proxy
   {
@@ -91,7 +91,9 @@ try {
     ok(/tối đa 25 lượt/.test(r.out), `thiếu --yes: in số lượt tối đa (${r.out.trim().split("\n").pop()})`);
     const r2 = await tryScript(["load", "--proxies", list, "--story", story, "--max", "61", "--yes"], fakeEnv);
     ok(r2.code === 1, `--max 61: mã thoát ${r2.code}`);
-    ok(site.requests.length === 0 && tunnels() === tunnels0, `thiếu --yes, --max 61: trang và proxy nhận 0 lượt (${site.requests.length}, ${tunnels()})`);
+    const r3 = await tryScript(["load", "--proxies", list, "--story", story, "--max", "20", "--per-minute", "31", "--yes"], fakeEnv);
+    ok(r3.code === 1 && /--per-minute tối đa 30/.test(r3.out), `--per-minute 31: mã thoát ${r3.code}`);
+    ok(site.requests.length === 0 && tunnels() === tunnels0, `thiếu --yes, --max 61, --per-minute 31: trang và proxy nhận 0 lượt (${site.requests.length}, ${tunnels()})`);
   }
 
   // 3. On GitHub Actions a real truyenhh.com address is refused before any call.
