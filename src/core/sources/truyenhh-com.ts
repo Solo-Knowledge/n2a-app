@@ -45,7 +45,7 @@ export function makeTruyenhhCom(base: string = DEFAULT_BASE): Source {
   const abs = (href: string) => new URL(href, root).toString();
 
   const page = async (url: string, ctx: SourceCtx, ignoreRobots?: true) =>
-    parse((await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority, ignoreRobots })).text);
+    parse((await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority, onWait: ctx.onWait, ignoreRobots })).text);
 
   const cover = (img: HTMLElement | null) => {
     const v = img?.getAttribute("data-src") || img?.getAttribute("src");

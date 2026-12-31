@@ -21,7 +21,7 @@ export function makeWebnovelVn(base: string = DEFAULT_BASE): Source {
   const abs = (href: string) => new URL(href, root).toString();
 
   const page = async (url: string, ctx: SourceCtx) =>
-    parse((await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority })).text);
+    parse((await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority, onWait: ctx.onWait })).text);
 
   const cover = (img: HTMLElement | null) => {
     const v = img?.getAttribute("data-src") || img?.getAttribute("src");

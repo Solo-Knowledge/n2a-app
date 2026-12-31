@@ -6,7 +6,9 @@ export type StoryInfo = StoryCard & { description?: string; genres: string[]; ch
 export type TocEntry = { url: string; title: string; index: number };
 export type ChapterResult = { kind: "ok"; text: string; title?: string } | { kind: "locked" };
 export type Priority = "interactive" | "background";
-export type SourceCtx = { http: PoliteClient; signal?: AbortSignal; priority: Priority };
+/** The client is waiting before trying again (`attempt` 1 or 2); `until` is epoch ms. */
+export type SourceWait = { attempt: 1 | 2; until: number; status: number | null };
+export type SourceCtx = { http: PoliteClient; signal?: AbortSignal; priority: Priority; onWait?: (w: SourceWait) => void };
 
 export interface Source {
   id: string;

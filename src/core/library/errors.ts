@@ -49,6 +49,7 @@ export type LibraryErrorLike = InputError | NotFound | Busy | ProcessingError | 
 export function errorCode(e: unknown): ErrorCode | undefined {
   if (e instanceof InputError) return "InputError";
   if (e instanceof NotFound || e instanceof Busy || e instanceof ProcessingError || e instanceof LibraryTooNew || e instanceof LibraryTooOld) return e.code;
-  if (e instanceof SourceRefused || e instanceof SourceLayoutChanged || e instanceof SourceTransient || e instanceof SourceNotFound) return e.code;
+  if (e instanceof SourceRefused || e instanceof SourceLayoutChanged || e instanceof SourceNotFound) return e.code;
+  if (e instanceof SourceTransient) return "SourceTransient";
   return undefined;
 }

@@ -36,7 +36,7 @@ export function makeMetruyenchuComVn(base: string = DEFAULT_BASE): Source {
   const root = base.endsWith("/") ? base : `${base}/`;
   const abs = (href: string) => new URL(href, root).toString();
 
-  const text = async (url: string, ctx: SourceCtx) => (await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority })).text;
+  const text = async (url: string, ctx: SourceCtx) => (await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority, onWait: ctx.onWait })).text;
   const page = async (url: string, ctx: SourceCtx) => parse(await text(url, ctx));
 
   const cover = (img: HTMLElement | null) => {

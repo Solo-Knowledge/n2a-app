@@ -21,9 +21,28 @@ export class SourceLayoutChanged extends Error {
 /** Network error, timeout, or the site kept answering 429/5xx: worth trying again later. */
 export class SourceTransient extends Error {
   override name = "SourceTransient";
-  readonly code = "SourceTransient";
-  constructor(sourceName: string, detail: string) {
+  readonly code: string = "SourceTransient";
+  readonly status: number | null;
+  constructor(sourceName: string, detail: string, status: number | null = null) {
     super(`${sourceName} tạm thời không phản hồi (${detail}).`);
+    this.status = status;
+  }
+}
+
+const hhmm = (at: number) => {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+/** The site answered 429. `retryAt` (epoch ms) is when it asked to come back, or null when it did not say. */
+export class SourceLimited extends SourceTransient {
+  override name = "SourceLimited";
+  override readonly code = "SourceLimited";
+  readonly retryAt: number | null;
+  constructor(sourceName: string, retryAt: number | null) {
+    super(sourceName, "HTTP 429", 429);
+    this.message = `${sourceName} đang giới hạn lượt tải (HTTP 429)${retryAt === null ? "." : `, nên thử lại sau ${hhmm(retryAt)}.`}`;
+    this.retryAt = retryAt;
   }
 }
 
