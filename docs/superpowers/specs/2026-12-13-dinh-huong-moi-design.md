@@ -55,7 +55,7 @@ Roadmap cũ đặt CLI làm cửa vào cho một crawler (dự án riêng) để
   - Trang chủ có bảng xếp hạng và "Truyện mới ra mắt" (dùng làm đề xuất).
   - Trang có bản quyền, bán chương (Hội viên, xu). Chương bị khoá trả HTTP 200 nhưng chỉ có khung "mở khoá chương" (lớp `unlock__chapter`, `UnlockChapterClick`), không có nội dung. Ví dụ: Huyền Giám Tiên Tộc chương 1 có nội dung, chương 3000 bị khoá.
   - `robots.txt` cấm một danh sách bot AI có tên (GPTBot, ClaudeBot, CCBot…) đọc trang chương; nhóm `User-agent: *` chỉ cấm `/pub/` và `/app/`, tức cho đọc trang chương. Một user-agent tự xưng `n2a/…` nhận HTTP 200 (thử 2026-12-13).
-  - **Cách n2a tự nhận diện** *(quyết định của Claude)*: user-agent trung thực `n2a/<phiên bản>`, không giả trình duyệt hay bot khác. Tôn trọng `robots.txt` của nguồn theo nhóm áp dụng cho n2a (đọc lúc chạy, cache theo ngày). Nguồn từ chối (403, trang chặn, robots cấm) thì báo rõ "nguồn từ chối n2a", **không tìm cách lách**. Tải chậm, lịch sự (mục 5.4).
+  - **Cách n2a tự nhận diện** *(quyết định của Claude)*: user-agent trung thực `n2a/<phiên bản>`, không giả trình duyệt hay bot khác. Tôn trọng `robots.txt` của nguồn theo nhóm áp dụng cho n2a (đọc lúc chạy, cache theo ngày). Nguồn từ chối (403, trang chặn, robots cấm) thì báo rõ "nguồn từ chối n2a". Tải chậm, lịch sự (mục 5.4).
   - Cấu trúc HTML có thể đổi bất cứ lúc nào: provider phải hỏng **ồn ào** (báo lỗi rõ), không hỏng âm thầm.
 - **Fixture test của nguồn không được chứa nội dung truyện thật** (bản quyền): lưu HTML mẫu đã thay phần nội dung chương bằng văn bản giả, giữ nguyên cấu trúc thẻ. *(quyết định của Claude)*
 

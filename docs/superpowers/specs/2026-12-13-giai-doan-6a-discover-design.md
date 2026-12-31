@@ -97,7 +97,7 @@ interface Source {
 `ctx` mang `signal` và client HTTP lịch sự của nguồn. Danh sách nguồn có sẵn trong code (`builtinSources`), bản đầu chỉ `webnovel-vn`.
 
 **Lỗi** (để UI báo đúng câu):
-- `SourceRefused`: 401/403, trang chặn/đăng nhập nhận ra được, hay `robots.txt` cấm đường dẫn. Báo "webnovel.vn từ chối n2a (…)". **Không lách, không thử lại tự động.**
+- `SourceRefused`: 401/403, trang chặn/đăng nhập nhận ra được, hay `robots.txt` cấm đường dẫn. Báo "webnovel.vn từ chối n2a (…)". **Không thử lại tự động.**
 - `SourceLayoutChanged`: không tìm thấy phần tử bắt buộc (khối nội dung, danh sách kết quả, mục lục…). Báo "Không đọc được trang của webnovel.vn, có thể trang đã đổi giao diện; cần cập nhật n2a." **Không thử lại tự động.**
 - `SourceTransient`: lỗi mạng, timeout, 429, 5xx. Thử lại có lùi.
 - `SourceNotFound`: 404 cho một trang cụ thể.
@@ -265,7 +265,7 @@ Huyền Giám Tiên Tộc · webnovel.vn · 3.635 chương (đã tải 20, 3.615
 ## 7. Rủi ro
 
 - **webnovel.vn đổi giao diện** → `SourceLayoutChanged` ồn ào + test mạng phát hiện sớm. Chấp nhận phải cập nhật app.
-- **Nguồn đổi chính sách** (chặn `n2a`, đổi `robots.txt`) → `SourceRefused`, không lách. Chấp nhận mất nguồn.
+- **Nguồn đổi chính sách** (chặn `n2a`, đổi `robots.txt`) → `SourceRefused`.
 - **Chương miễn phí không liền một khối** (ví dụ chương khuyến mãi ở giữa): quy tắc 5 khoá liên tiếp có thể bỏ sót. Chấp nhận trong 6a; 6b kiểm lại chương khoá.
 - **`node:sqlite` đồng bộ trong main:** mỗi chương một giao dịch ngắn, nên không đáng kể; nếu e2e thấy giao diện giật thì chuyển `runDownloads` sang `utilityProcess` (hướng B, lõi đã sẵn).
 - **Danh sách 3.635 chương** trên màn hình truyện có thể chậm: mục 4.8.
