@@ -52,6 +52,7 @@ const flow = async (h) => {
   const hitsAtClose = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i + 1, chapterHits(i + 1)]));
 
   server.setDelay(0);
+  server.setTocDelay(100); // the table of contents is still loading when the audio job is made below
   h.app = await electron.launch({ args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(h.dir, "ud")}`, resolve(outRoot, "app", "main", "index.js")], env: h.env });
   page = await h.app.firstWindow();
   page.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`));
@@ -78,7 +79,24 @@ const flow = async (h) => {
   await page.getByRole("button", { name: "Tạo audio", exact: true }).click();
   await page.getByLabel("Từ chương", { exact: true }).fill("1");
   await page.getByLabel("đến", { exact: true }).fill(String(total));
-  await page.getByRole("button", { name: /^Tạo audio \(/ }).click();
+  // The total grows with every toc page: the button must stay usable, or a click that falls in between is lost.
+  const make = page.getByRole("button", { name: /^Tạo audio \(/ });
+  await make.waitFor();
+  const watched = await make.evaluate(async (b) => {
+    const max = () => Number(b.closest(".range-form").querySelector("input").max);
+    let locked = 0, grown = 0, last = max();
+    const seen = new MutationObserver(() => { if (b.disabled) locked++; });
+    seen.observe(b, { attributes: true, attributeFilter: ["disabled"] });
+    for (const t0 = performance.now(); grown < 3 && performance.now() - t0 < 15_000; ) {
+      await new Promise((r) => setTimeout(r, 20));
+      if (max() !== last) { last = max(); grown++; }
+    }
+    seen.disconnect();
+    return { locked, grown };
+  });
+  ok(watched.grown === 3 && watched.locked === 0, `mục lục đang tải (tổng số chương tăng ${watched.grown} lần): nút 'Tạo audio' không bị khoá (${watched.locked} lần)`);
+  await make.click();
+  server.setTocDelay(0);
   await page.getByText(/Bỏ qua \d+ chương chưa có nội dung\./).waitFor({ timeout: 15_000 });
   ok(true, "tạo audio '1 đến hết': thông báo bỏ qua chương chưa có nội dung");
   const items = h.db((d) => d.prepare("SELECT count(*) n FROM job_items WHERE job_id = (SELECT max(id) FROM jobs)").get().n);

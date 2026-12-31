@@ -52,17 +52,20 @@ type JobResult = { jobId: number; chapters: number[]; skipped: { chapterId: numb
 function RangeForm({ slug, total, onMake }: { slug: string; total: number; onMake: (from: number, to: number) => void }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [preview, setPreview] = useState<{ ok: boolean; todo?: number; done?: number }>({ ok: false });
+  // The answer belongs to the range it was asked for. A new `total` (the table of contents is still loading) asks again but
+  // keeps the old answer meanwhile: locking the button on every toc page would swallow clicks.
+  const key = `${slug}\n${from}\n${to}`;
+  const [answer, setAnswer] = useState<{ key: string; ok: boolean; todo?: number; done?: number } | null>(null);
+  const preview = answer?.key === key ? answer : { ok: false, todo: undefined, done: undefined };
   const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : null);
   useEffect(() => {
     const f = whole(from);
     const t = whole(to);
-    setPreview({ ok: false });
     if (f === null || t === null) return;
     let live = true;
-    void api.rangePreview(slug, f, t).then((r) => live && setPreview(r), () => {});
+    void api.rangePreview(slug, f, t).then((r) => live && setAnswer({ key, ...r }), () => live && setAnswer(null));
     return () => void (live = false);
-  }, [slug, from, to, total]);
+  }, [slug, from, to, key, total]);
   return (
     <div className="range-form">
       <span>Theo khoảng chương</span>
