@@ -90,10 +90,11 @@ await run("update", async (h) => {
   ok(off <= 1, `nút thẳng hàng với chữ của dải (lệch ${off}px)`);
   const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
   const bottom = async () => { const b = await strip.boundingBox(); return b.y + b.height; };
-  await toc.getByRole("button", { name: "Hỗ trợ" }).click();
+  await toc.getByRole("button", { name: "Tất cả cài đặt" }).click();
+  await page.locator(".content").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await page.waitForTimeout(300);
   ok((await toc.boundingBox()).y >= (await bottom()), "cuộn xuống cuối Cài đặt: dải không che mục lục");
   await toc.getByRole("button", { name: "Provider" }).click();
   await page.waitForTimeout(300);
-  ok((await page.locator("#set-providers").boundingBox()).y >= (await bottom()), "nhảy tới một mục: dải không che đầu mục");
+  ok((await page.locator("#set-providers").boundingBox()).y >= (await bottom()), "chọn một mục: dải không che đầu mục");
 });
