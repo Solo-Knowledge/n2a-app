@@ -193,7 +193,7 @@ Mỗi lượt gọi:    vòng 1: A ✗  B ✗  C ✗
 
 Bấm tiếp tục trước giờ đó vẫn được: n2a dùng IP có giờ hết lỗi sớm nhất. Chế độ Cố định có thêm nút **Chọn proxy khác**. IP hỏng do không kết nối được thì thông báo ghi "không kết nối được" và không có đề xuất giới hạn.
 
-**Cách tính đề xuất** *(quyết định của Claude)*: gọi `m` và `h` là số lượt thành công của IP đó trong 60 giây và 60 phút trước lần 429 **đầu tiên** của yêu cầu bị chặn. Các lần thử lại không tính.
+**Cách tính đề xuất** *(quyết định của Claude)*: gọi `m` và `h` là số lượt thành công của IP đó trong 60 giây và 60 phút trước lần 429 **đầu tiên** của yêu cầu bị chặn. Các lần thử lại không tính. `v` là tốc độ thật trong 10 giây cuối (lượt/giây).
 
 Xét lần lượt, dừng ở dòng đầu tiên đúng:
 
@@ -203,6 +203,7 @@ Xét lần lượt, dừng ở dòng đầu tiên đúng:
 | Từ 3 IP khác nhau bị chặn trong 10 phút, mỗi IP mới gọi dưới 4 lượt | Trang có thể giới hạn **cả nguồn**, không theo IP: ô phút = 80% tổng lượt của mọi IP trong phút cuối ÷ số IP dùng được. Nói rõ đổi IP có thể không giúp |
 | `h` dưới 4 | **Giữ nguyên.** IP này có thể đã bị trang chặn từ trước |
 | Trong 24 giờ qua có IP khác gọi từ **1,5 lần** `h` trở lên trong một giờ mà không bị chặn | **Giữ nguyên.** IP này có thể đang có người dùng chung |
+| Đã có giới hạn phút, bị chặn khi `m` còn dưới 80% giới hạn đó, và ít nhất 80% của `m` nằm trong 10 giây cuối | **Ô giây** = 80% của `v`, làm tròn xuống. IP còn xa giới hạn phút mà vẫn bị chặn thì thủ phạm là gọi quá dồn. Kết quả dưới 1 thì bỏ qua dòng này |
 | Các lượt dồn trong phút cuối (`m` ≥ 80% `h`), hoặc ô phút đang trống | Ô phút = 80% của `m` |
 | Đã có giới hạn phút mà vẫn bị chặn sau thời gian dài hơn | Ô giờ = 80% của `h` |
 
@@ -218,7 +219,7 @@ Xét lần lượt, dừng ở dòng đầu tiên đúng:
 - Giới hạn và đề xuất luôn viết theo **mỗi IP**, nên đổi chế độ không làm sai số đã đặt. Bên cạnh luôn ghi mức tương ứng cho cả nguồn ở chế độ hiện tại, ví dụ "mỗi IP 16 lượt/phút · cả nguồn tối đa 240 lượt/phút với 15 IP".
 - Đổi chế độ không xoá lịch sử: trang vẫn nhớ các lượt IP đó đã gọi.
 
-- Đề xuất làm tròn xuống, ít nhất 1, và luôn thấp hơn giới hạn đang đặt (ô trống coi như không giới hạn). Không thấp hơn được nữa thì đề xuất giữ nguyên và nạp thêm proxy. Chỉ đề xuất cho ô phút và giờ; ô giây do người dùng tự chỉnh.
+- Đề xuất làm tròn xuống, ít nhất 1, và luôn thấp hơn giới hạn đang đặt (ô trống coi như không giới hạn). Không thấp hơn được nữa thì đề xuất giữ nguyên và nạp thêm proxy. Mỗi lần chỉ đề xuất một ô, hai ô kia giữ nguyên.
 - Đề xuất được tính ngay ở lần 429 đầu tiên, kể cả khi thử lại sau đó thành công.
 - **Đề xuất nằm ở một chỗ duy nhất** (bản ghi IP bị chặn gần nhất của nguồn). Thông báo và Cài đặt cùng đọc chỗ đó, nên luôn giống nhau.
 - **Trong Cài đặt**, đề xuất hiện ngay dưới ô giới hạn của nguồn và tự cập nhật khi có IP bị chặn, kể cả khi màn hình đang mở. **Áp dụng** lưu ngay số đề xuất. Nguồn đang dừng thì có thêm **Áp dụng và tiếp tục**.
@@ -358,7 +359,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 ## Kiểm thử
 
 - Giới hạn với đồng hồ giả: cửa sổ 1 giây, 60 giây và 60 phút, mặc định 5 lượt/giây rải đều 0,2 giây, config không chứa mặc định, đổi giới hạn giữa chừng, lịch sử còn sau khi mở lại, nguồn không proxy, ô trống.
-- Đề xuất: từng dòng của bảng, làm tròn, giới hạn đã ở mức thấp nhất. Đề xuất ở Cài đặt cập nhật khi IP bị chặn, và mất đúng lúc. **Không đường nào ghi giới hạn mà không qua lệnh của người dùng.**
+- Đề xuất: từng dòng của bảng, đủ cả ba ô giây, phút, giờ, làm tròn, giới hạn đã ở mức thấp nhất. Đề xuất ở Cài đặt cập nhật khi IP bị chặn, và mất đúng lúc. **Không đường nào ghi giới hạn mà không qua lệnh của người dùng.**
 - Chế độ: từng ô của bảng ba chế độ; gán nguồn khi đang tải; nhãn chuyển khi nhảy IP; quay vòng cuối danh sách; đổi chế độ giữa chừng rồi đổi lại; xoá dòng đang được dùng (nguồn nhảy sang dòng kế; Cố định thì báo chưa chọn proxy).
 - Đếm theo chế độ: cùng lịch sử của một IP thì ra cùng đề xuất ở mọi chế độ (một IP gọi chậm hơn vì chia lượt với IP khác thì `m` nhỏ hơn, nên đề xuất có thể thấp hơn, đó là đúng); IP khác gọi nhiều hơn vài lượt không làm mất đề xuất; trang giới hạn cả nguồn.
 - Pool: hai proxy chung IP ra đếm chung, bị chặn theo từng trang, lỗi sau 3 lần gọi hỏng liền, kể cả thuộc các yêu cầu khác nhau, pool cạn, `{session}`.
