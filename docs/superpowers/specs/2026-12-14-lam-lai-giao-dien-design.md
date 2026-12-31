@@ -205,7 +205,7 @@ Theo [bản xem trước các tab](2026-12-14-lam-lai-giao-dien-mockup-cac-tab.h
 Không đổi hành vi, chỉ đổi bố cục:
 
 - **Khung đầu**: tiêu đề + đường dẫn thư viện.
-- **Mục lục trái cố định**: Đọc mặc định · Provider · Nguồn truyện · Thư viện & bộ nhớ · Sao lưu & chuyển máy. Bấm để cuộn tới; tô mục đang trong khung nhìn. *(cách tô: quyết định của Claude)*
+- **Mục lục trái cố định**: Đọc mặc định · Provider · Nguồn truyện · Thư viện & bộ nhớ · Sao lưu & chuyển máy. Từ 2026-12-31: mục đầu là Tất cả cài đặt, bấm mục khác thì chỉ hiện mục đó ([spec](2026-12-31-cai-dat-theo-muc-design.md)).
 - **Mỗi khối là một thẻ, mỗi thiết lập một dòng**: tên + giải thích bên trái, điều khiển bên phải.
   - **Đọc mặc định**: giọng (nút "Đổi giọng…" mở provider đang là mặc định); tốc độ (ô + Lưu, vẫn hỏi khi chương bị đánh dấu lệch); "Tự tạo job cho chương mới" (công tắc).
   - **Provider**: một khối, bộ lọc Đọc (TTS) / Tạo ảnh / Văn bản có số, nút "＋ Thêm" theo loại đang chọn. Dòng provider: tên, ★ đang dùng (giọng mặc định / ảnh bìa / tóm tắt) hoặc nút chọn, trạng thái chấm màu, Sửa / Giọng / Xoá khi rê chuột. Ghi chú nhóm (`aiGroupNote`) hiện dưới danh sách.
