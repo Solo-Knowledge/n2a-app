@@ -12,6 +12,8 @@ export interface Source {
   id: string;
   name: string;
   home: string;
+  /** A limit of this source, told on the detail of each of its stories in Discover (Vietnamese, shown as is). */
+  notice?: string;
   owns(url: string): boolean;
   suggestions(ctx: SourceCtx): Promise<{ title: string; items: StoryCard[] }[]>;
   search(query: string, ctx: SourceCtx): Promise<StoryCard[]>;

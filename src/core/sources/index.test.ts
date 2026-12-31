@@ -9,6 +9,10 @@ describe("builtinSources", () => {
     expect(ids({})).toEqual(["webnovel-vn", "truyenhh-com", "metruyenchu-com-vn"]);
   });
 
+  test("only webnovel.vn carries a notice", () => {
+    expect(builtinSources({}).map((s) => s.notice)).toEqual(["Chỉ tải chương miễn phí (thường khoảng 20 chương đầu).", undefined, undefined]);
+  });
+
   test("a base address without N2A_E2E=1 is ignored", () => {
     expect(ids({ N2A_SOURCE_BASE_TRUYENHH_COM: T })).toEqual(["webnovel-vn", "truyenhh-com", "metruyenchu-com-vn"]);
     expect(builtinSources({ N2A_SOURCE_BASE_TRUYENHH_COM: T })[1]!.owns(`${T}a/`)).toBe(false);

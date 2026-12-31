@@ -39,15 +39,15 @@
 - Produces: `previewDefaults(p): { affectedChapters: number; affectedStories: number; stories: { slug: string; name: string; positions: number[] }[] }`, truyện theo `sort_order, id`, chỉ truyện có chương bị ảnh hưởng, `positions` tăng dần. `setDefaults` giữ kiểu trả về, đếm theo cùng quy tắc.
 - Produces: `confirm(text: string, okLabel?: string, details?: ReactNode): Promise<boolean>`.
 
-- [ ] **Step 1: Viết test hỏng** trong `library.test.ts`:
+- [x] **Step 1: Viết test hỏng** trong `library.test.ts`:
   - `previewDefaults lists the stories and the chapters that newly go out of date`: truyện theo mặc định có 3 chương audio, chương 2 đã sửa nội dung; truyện khác có `rate` riêng. `previewDefaults({ rate: 1.5 })` bằng `{ affectedChapters: 2, affectedStories: 1, stories: [{ slug, name, positions: [1, 3] }] }`.
   - `chapters that become current again do not hide the ones that go out of date`: chương 1 render ở 1.0, chương 2 render ở 1.5, mặc định đang là 1.5. Đổi về 1: xem trước cho `positions: [2]`, và `setDefaults({ rate: 1 })` trả `affectedChapters: 1, affectedStories: 1`.
-- [ ] **Step 2:** `npx vitest run src/core/library/library.test.ts`. Expected: hai test mới FAIL.
-- [ ] **Step 3: Sửa core** theo Interfaces.
-- [ ] **Step 4:** chạy lại lệnh ở Step 2 cùng `src/main/controller.test.ts src/core/library/settings-transfer.test.ts`. Expected: PASS.
-- [ ] **Step 5: Giao diện.** Câu: `Đổi tốc độ mặc định từ ${d.rate} thành ${r}: ${n} chương ở ${m} truyện sẽ bị đánh dấu cũ (lệch). Tiếp tục?`. Dưới câu là `<ul className="pick-list">`, mỗi truyện một dòng: tên, "N chương", rồi "Chương " + `chapterRuns(positions)`. Danh sách nhận được focus bàn phím để cuộn.
-- [ ] **Step 6: E2e** thêm vào flow có sẵn audio: đổi tốc độ, hộp thoại có tên truyện và khoảng chương; Huỷ thì tốc độ đã lưu không đổi.
-- [ ] **Step 7: Commit** `fix(ui): cảnh báo đổi tốc độ mặc định liệt kê truyện và khoảng chương`.
+- [x] **Step 2:** `npx vitest run src/core/library/library.test.ts`. Expected: hai test mới FAIL.
+- [x] **Step 3: Sửa core** theo Interfaces.
+- [x] **Step 4:** chạy lại lệnh ở Step 2 cùng `src/main/controller.test.ts src/core/library/settings-transfer.test.ts`. Expected: PASS.
+- [x] **Step 5: Giao diện.** Câu: `Đổi tốc độ mặc định từ ${d.rate} thành ${r}: ${n} chương ở ${m} truyện sẽ bị đánh dấu cũ (lệch). Tiếp tục?`. Dưới câu là `<ul className="pick-list">`, mỗi truyện một dòng: tên, "N chương", rồi "Chương " + `chapterRuns(positions)`. Danh sách nhận được focus bàn phím để cuộn.
+- [x] **Step 6: E2e** thêm vào flow có sẵn audio: đổi tốc độ, hộp thoại có tên truyện và khoảng chương; Huỷ thì tốc độ đã lưu không đổi.
+- [x] **Step 7: Commit** `fix(ui): cảnh báo đổi tốc độ mặc định liệt kê truyện và khoảng chương`.
 
 ### Task 2: Ghi chú riêng của nguồn
 
@@ -58,11 +58,11 @@
 **Interfaces:**
 - Produces: `Source.notice?: string`; `discoverStory` trả thêm `notice: string | null`.
 
-- [ ] **Step 1: Viết test hỏng:** `only webnovel.vn carries a notice` (`builtinSources({})` có `notice` lần lượt là `"Chỉ tải chương miễn phí (thường khoảng 20 chương đầu)."`, `undefined`, `undefined`); trong `controller.test.ts`, `discoverStory` của nguồn không khai báo trả `notice: null`, có khai báo thì trả đúng chữ.
-- [ ] **Step 2:** `npx vitest run src/core/sources/index.test.ts src/main/controller.test.ts`. Expected: test mới FAIL.
-- [ ] **Step 3: Cài đặt;** `StoryDetail` chỉ vẽ `.callout` khi `info.notice` có giá trị. README nói giới hạn 20 chương là của webnovel.vn.
-- [ ] **Step 4:** chạy lại Step 2. Expected: PASS. Flow `discover-truyenhh` kiểm chi tiết truyện không có câu này; flow `discover` (webnovel) vẫn kiểm là có.
-- [ ] **Step 5: Commit** `fix(discover): câu "Chỉ tải chương miễn phí" chỉ hiện ở webnovel.vn`.
+- [x] **Step 1: Viết test hỏng:** `only webnovel.vn carries a notice` (`builtinSources({})` có `notice` lần lượt là `"Chỉ tải chương miễn phí (thường khoảng 20 chương đầu)."`, `undefined`, `undefined`); trong `controller.test.ts`, `discoverStory` của nguồn không khai báo trả `notice: null`, có khai báo thì trả đúng chữ.
+- [x] **Step 2:** `npx vitest run src/core/sources/index.test.ts src/main/controller.test.ts`. Expected: test mới FAIL.
+- [x] **Step 3: Cài đặt;** `StoryDetail` chỉ vẽ `.callout` khi `info.notice` có giá trị. README nói giới hạn 20 chương là của webnovel.vn.
+- [x] **Step 4:** chạy lại Step 2. Expected: PASS. Flow `discover-truyenhh` kiểm chi tiết truyện không có câu này; flow `discover` (webnovel) vẫn kiểm là có.
+- [x] **Step 5: Commit** `fix(discover): câu "Chỉ tải chương miễn phí" chỉ hiện ở webnovel.vn`.
 
 ### Task 3: Kiểm tra toàn bộ và PR
 

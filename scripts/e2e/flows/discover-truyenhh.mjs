@@ -24,6 +24,8 @@ const flow = async (h) => {
   await hit.waitFor({ timeout: 30_000 });
   ok(requests.some((r) => r.startsWith("/?s=")), "tìm 'ngôn triều mộ' gọi /?s= và có 'Tiền Nhiệm Đều Là Alpha'");
   await hit.click();
+  await page.getByRole("button", { name: "Lưu vào thư viện" }).waitFor({ timeout: 30_000 });
+  ok((await page.getByText("Chỉ tải chương miễn phí", { exact: false }).count()) === 0, "chi tiết không nói 'Chỉ tải chương miễn phí' (chỉ webnovel.vn có)");
   await page.getByRole("button", { name: "Lưu vào thư viện" }).click();
   await page.getByRole("dialog").waitFor({ state: "detached", timeout: 30_000 });
   await page.locator(".chapters").waitFor({ timeout: 30_000 });

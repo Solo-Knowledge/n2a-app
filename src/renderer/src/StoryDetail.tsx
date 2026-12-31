@@ -75,7 +75,7 @@ export function StoryDetail({ sourceId, sourceName, url, onClose, openStory }: {
             <dt>Số chương</dt>
             <dd>{info.chaptersApprox ? "khoảng " : ""}{info.chapters.toLocaleString("vi-VN")}</dd>
           </dl>
-          <p className="callout">Chỉ tải chương miễn phí (thường khoảng 20 chương đầu).</p>
+          {info.notice && <p className="callout">{info.notice}</p>}
           {info.description && <p className="pre">{info.description}</p>}
         </div>
       )}
