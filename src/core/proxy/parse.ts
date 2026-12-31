@@ -34,6 +34,7 @@ export function maskLine(line: string): string {
   } else {
     const parts = rest.split(":");
     if (parts.length > 2) rest = `${parts[0]}:${parts[1]}:…`;
+    else if (parts.length === 2 && !/^\d+$/.test(parts[1]!)) rest = `${parts[0]}:***`; // user:password, not host:port
   }
   const out = scheme + rest;
   return out.length > 100 ? `${out.slice(0, 100)}…` : out;

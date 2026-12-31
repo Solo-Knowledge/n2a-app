@@ -75,10 +75,12 @@ describe("parseProxies", () => {
       "http://u:SECRET5@1.2.3.4:70000",
       "1.2.3.4:80:u:SECRET6",
       "u:SECRET7@",
+      "u:SECRET8",
+      "http://u:SECRET8",
     ].join("\n");
     const r = parseProxies(text);
     const out = JSON.stringify({ ids: r.lines.map((l) => l.id), bad: r.bad });
-    for (let i = 1; i <= 7; i++) expect(out).not.toContain(`SECRET${i}`);
+    for (let i = 1; i <= 8; i++) expect(out).not.toContain(`SECRET${i}`);
   });
 });
 
