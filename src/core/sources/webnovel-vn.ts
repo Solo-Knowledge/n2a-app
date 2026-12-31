@@ -120,15 +120,20 @@ export function makeWebnovelVn(base: string = DEFAULT_BASE): Source {
       };
     },
 
-    async toc(url, ctx, onPage) {
+    async openToc(url, ctx) {
       const first = await page(url, ctx);
       const pages = pageCount(first);
-      await onPage(tocEntries(first), 1, pages);
+      const firstEntries = tocEntries(first);
       const slug = new URL(url, root).pathname.replace(/\/+$/, "");
-      for (let k = 2; k <= pages; k++) {
-        if (ctx.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
-        await onPage(tocEntries(await page(`${new URL(root).origin}${slug}/${k}/`, ctx)), k, pages);
-      }
+      return {
+        pages,
+        async read(k, rctx) {
+          if (k === 1) return { entries: firstEntries, page: 1, pages };
+          if (!Number.isInteger(k) || k < 1 || k > pages) throw new RangeError(`trang mục lục ${k} ngoài phạm vi`);
+          if (rctx.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+          return { entries: tocEntries(await page(`${new URL(root).origin}${slug}/${k}/`, rctx)), page: k, pages };
+        },
+      };
     },
 
     async chapter(url, ctx): Promise<ChapterResult> {

@@ -1,5 +1,5 @@
 // A scripted Source for the library tests (downloads, source check). Test-only.
-import type { ChapterResult, Source, SourceCtx, StoryInfo, TocEntry } from "../sources/types";
+import type { ChapterResult, Source, SourceCtx, StoryInfo, TocEntry, TocPage } from "../sources/types";
 
 export const LONG = "Đây là một câu khá dài của truyện giả để đủ độ dài. ".repeat(10);
 export const chUrl = (n: number) => `https://example.test/c/${n}`;
@@ -16,25 +16,23 @@ export function fakeSource(id = "fake-src"): Fake {
     calls: { chapter: [], toc: 0, ctxs: [] },
     tocFn: () => {},
     chapterFn: async (n) => (n <= 6 ? { kind: "ok", text: LONG } : { kind: "locked" }),
-    toc: async (_u, ctx, onPage) => {
+    openToc: async (_u, ctx) => {
       f.calls.toc++;
       f.calls.ctxs.push(ctx);
-      if (f.entries) {
-        const all = f.entries;
-        const n = Math.max(1, Math.ceil(all.length / 4));
-        for (let p = 1; p <= n; p++) {
-          f.tocFn(p);
-          f.order.push(`toc:${p}`);
-          await onPage(all.slice((p - 1) * 4, p * 4), p, n);
-        }
-        return;
-      }
-      for (let p = 1; p <= f.pages; p++) {
+      const all = f.entries;
+      const pages = all ? Math.max(1, Math.ceil(all.length / 4)) : f.pages;
+      const make = (p: number): TocEntry[] =>
+        all
+          ? all.slice((p - 1) * 4, p * 4)
+          : [1, 2, 3, 4].map((i) => ({ url: chUrl((p - 1) * 4 + i), title: `Hồi ${(p - 1) * 4 + i}`, index: (p - 1) * 4 + i }));
+      const read = async (p: number): Promise<TocPage> => {
         f.tocFn(p);
         f.order.push(`toc:${p}`);
-        const es: TocEntry[] = [1, 2, 3, 4].map((i) => ({ url: chUrl((p - 1) * 4 + i), title: `Hồi ${(p - 1) * 4 + i}`, index: (p - 1) * 4 + i }));
-        await onPage(es, p, f.pages);
-      }
+        return { entries: make(p), page: p, pages };
+      };
+      // Page 1 is read by openToc itself.
+      const first = await read(1);
+      return { pages, read: async (p) => (p === 1 ? first : read(p)) };
     },
     chapter: async (url, ctx) => {
       const n = Number(url.split("/").pop());

@@ -124,13 +124,16 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
     if (!w.tocDone) {
       o.onEvent({ type: "story-start", slug, phase: "toc" });
       try {
-        await source.toc(w.sourceUrl, ctx, async (entries, page, pages) => {
-          if (o.signal.aborted) return;
+        const reader = await source.openToc(w.sourceUrl, ctx);
+        for (let k = 1; k <= reader.pages; k++) {
+          if (o.signal.aborted) break;
+          const { entries, page, pages } = await reader.read(k, ctx);
+          if (o.signal.aborted) break;
           if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
           lib.appendTocEntries(storyId, entries);
           o.onEvent({ type: "toc-page", slug, page, pages });
           if ((await drainPending(lib, source, w, ctx, o, memo)) === "stopped") throw new StoryStopped();
-        });
+        }
       } catch (e) {
         if (e instanceof StoryStopped) {
           if (storyExists(lib, storyId) && lib.storyById(storyId).fetch_error) stopped.add(source.id);

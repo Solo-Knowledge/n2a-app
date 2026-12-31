@@ -165,23 +165,29 @@ export function makeTruyenhhCom(base: string = DEFAULT_BASE): Source {
       };
     },
 
-    async toc(url, ctx, onPage) {
+    async openToc(url, ctx) {
       const first = await page(url, ctx);
       const entries = tocEntries(first);
-      const pages = pageCount(first, entries.length); // before onPage: a truncated toc is never handed on
-      await onPage(entries, 1, pages);
+      const pages = pageCount(first, entries.length); // before it is handed on: a truncated toc is never read
       const path = new URL(url, root).pathname;
-      const seen = new Set(entries.map((e) => e.url));
-      for (let k = 2; k <= pages; k++) {
-        if (ctx.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
-        const doc = await page(`${origin}${path}?tc=${k}`, ctx);
-        const got = tocEntries(doc);
-        // A site that ignores ?tc= serves page 1 again: the page must say it is page k and bring a url not seen yet.
-        if (currentPage(doc) !== k) throw layout(`trang mục lục ${k} không đúng trang`);
-        if (!got.some((e) => !seen.has(e.url))) throw layout(`trang mục lục ${k} lặp lại các chương đã có`);
-        for (const e of got) seen.add(e.url);
-        await onPage(got, k, pages);
-      }
+      const read = new Map<number, Set<string>>([[1, new Set(entries.map((e) => e.url))]]); // urls of each page read
+      return {
+        pages,
+        async read(k, rctx) {
+          if (k === 1) return { entries, page: 1, pages };
+          if (!Number.isInteger(k) || k < 1 || k > pages) throw new RangeError(`trang mục lục ${k} ngoài phạm vi`);
+          if (rctx.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+          const doc = await page(`${origin}${path}?tc=${k}`, rctx);
+          const got = tocEntries(doc);
+          // A site that ignores ?tc= serves page 1 again: the page must say it is page k and bring a url not seen on another page.
+          if (currentPage(doc) !== k) throw layout(`trang mục lục ${k} không đúng trang`);
+          const others = new Set<string>();
+          for (const [p, urls] of read) if (p !== k) for (const u of urls) others.add(u);
+          if (!got.some((e) => !others.has(e.url))) throw layout(`trang mục lục ${k} lặp lại các chương đã có`);
+          read.set(k, new Set(got.map((e) => e.url)));
+          return { entries: got, page: k, pages };
+        },
+      };
     },
 
     async chapter(url, ctx): Promise<ChapterResult> {
@@ -190,9 +196,9 @@ export function makeTruyenhhCom(base: string = DEFAULT_BASE): Source {
       if (!body) throw layout("trang chương không có .chuong-content");
       for (const e of body.querySelectorAll(AD)) e.remove();
       const text = paragraphs(body).join("\n\n");
-      // Never { kind: "locked" }: no locked chapter was seen in the survey, so its HTML is unknown. A page that does not
-      // hold the text (locked or anything else) has no or an empty .chuong-content and fails here instead of being saved.
-      if (!text) throw layout("nội dung chương rỗng");
+      // Never { kind: "locked" }: no locked chapter was seen in the survey, so its HTML is unknown. A page without
+      // .chuong-content fails above; an empty one gives empty text, which acceptChapterText turns into an error of
+      // this chapter alone (it is never saved).
       const heading = clean(doc.querySelector(".rh-chuong")?.text ?? "");
       const title = ONLY_NUMBER.test(heading) ? undefined : heading.replace(PREFIX, "") || undefined;
       return { kind: "ok", text, title };

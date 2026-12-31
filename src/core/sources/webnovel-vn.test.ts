@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { SourceLayoutChanged } from "./errors";
 import { PoliteClient } from "./http";
 import { builtinSources, sourceById } from "./index";
-import type { SourceCtx } from "./types";
+import type { SourceCtx, TocEntry } from "./types";
 import { makeWebnovelVn } from "./webnovel-vn";
 
 const dir = join(__dirname, "fixtures", "webnovel-vn");
@@ -26,6 +26,15 @@ function rig(pages: (path: string) => string | undefined) {
 }
 
 const src = makeWebnovelVn();
+
+/** Reads every page in order, handing each on (what the downloader does). */
+async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], page: number, pages: number) => Promise<void>): Promise<void> {
+  const reader = await src.openToc(url, ctx);
+  for (let k = 1; k <= reader.pages; k++) {
+    const p = await reader.read(k, ctx);
+    await onPage(p.entries, p.page, p.pages);
+  }
+}
 
 describe("webnovel-vn", () => {
   test("suggestions gives Bảng xếp hạng and Truyện mới ra mắt, not Sách hội viên", async () => {
@@ -75,7 +84,7 @@ describe("webnovel-vn", () => {
     const seen: number[] = [];
     let last: { index: number; url: string }[] = [];
     let pages = 0;
-    await src.toc(`${BASE}huyen-giam-tien-toc/`, ctx, async (entries, page, total) => {
+    await walk(`${BASE}huyen-giam-tien-toc/`, ctx, async (entries, page, total) => {
       seen.push(page);
       pages = total;
       last = entries;
@@ -86,6 +95,25 @@ describe("webnovel-vn", () => {
     expect(requested[1]).toBe("/huyen-giam-tien-toc/2/");
     expect(last.at(-1)!.index).toBe(3635);
     expect(last.at(-1)!.url).toMatch(/^https:\/\/webnovel\.vn\/huyen-giam-tien-toc\/chuong-3635\/$/);
+  });
+
+  test("reads the last page straight after page 1", async () => {
+    const { ctx, requested } = rig((p) => (p === "/huyen-giam-tien-toc/182/" ? fx("toc-last.html") : fx("story.html")));
+    const reader = await src.openToc(`${BASE}huyen-giam-tien-toc/`, ctx);
+    expect(requested).toHaveLength(1);
+    const last = await reader.read(reader.pages, ctx);
+    expect(requested).toEqual(["/huyen-giam-tien-toc/", "/huyen-giam-tien-toc/182/"]);
+    expect(last.page).toBe(182);
+    expect(last.entries.at(-1)!.index).toBe(3635);
+  });
+
+  test("read(1) costs no request", async () => {
+    const { ctx, requested } = rig(() => fx("story.html"));
+    const reader = await src.openToc(`${BASE}huyen-giam-tien-toc/`, ctx);
+    const before = requested.length;
+    const p = await reader.read(1, ctx);
+    expect(p.page).toBe(1);
+    expect(requested).toHaveLength(before);
   });
 
   test("an open chapter gives its paragraphs; a locked one gives locked", async () => {

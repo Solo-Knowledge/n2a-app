@@ -32,11 +32,13 @@ export async function checkStory(
     // 1. the table of contents
     const entries: TocEntry[] = [];
     try {
-      await source.toc(story.sourceUrl, ctx, async (es, page, pages) => {
-        if (gone()) return;
+      const reader = await source.openToc(story.sourceUrl, ctx);
+      for (let k = 1; k <= reader.pages; k++) {
+        const { entries: es, page, pages } = await reader.read(k, ctx);
+        if (gone()) break;
         entries.push(...es);
         o.onEvent({ type: "check-page", slug, page, pages });
-      });
+      }
     } catch (e) {
       if (gone()) return;
       if (e instanceof SourceTransient || e instanceof SourceNotFound) {

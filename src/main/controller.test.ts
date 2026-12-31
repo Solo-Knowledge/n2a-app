@@ -1300,9 +1300,10 @@ describe("discover", () => {
       suggestions: async () => [{ title: "Hàng", items: [{ url: `${ROOT}a/`, name: "A", cover: "https://cdn.test/a.png" }] }],
       search: async (q) => [{ url: `${ROOT}a/`, name: `kết quả ${q}` }],
       story: async (url) => ({ url, name: "Truyện giả", genres: [], chapters: 3, chaptersApprox: false }),
-      toc: async (_u, _c, onPage) => {
-        await onPage([1, 2, 3].map((i) => ({ url: `${ROOT}a/${i}`, title: `Hồi ${i}`, index: i })), 1, 1);
-      },
+      openToc: async () => ({
+        pages: 1,
+        read: async () => ({ entries: [1, 2, 3].map((i) => ({ url: `${ROOT}a/${i}`, title: `Hồi ${i}`, index: i })), page: 1, pages: 1 }),
+      }),
       chapter: async (_u, ctx) => {
         f.chapterCalls++;
         await new Promise<void>((res, rej) => {
@@ -1626,9 +1627,9 @@ describe("discover", () => {
   test("stopSourceWork aborts the running check of that story and the next run does not redo it", async () => {
     const slug = await saved();
     let tocCalls = 0;
-    src.toc = async (_u, ctx) => {
+    src.openToc = async (_u, ctx) => {
       tocCalls++;
-      await new Promise<void>((_, rej) => ctx.signal?.addEventListener("abort", () => rej(Object.assign(new Error("Aborted"), { name: "AbortError" })), { once: true }));
+      return new Promise((_, rej) => ctx.signal?.addEventListener("abort", () => rej(Object.assign(new Error("Aborted"), { name: "AbortError" })), { once: true }));
     };
     await call("checkSource", slug);
     await until(() => tocCalls === 1);

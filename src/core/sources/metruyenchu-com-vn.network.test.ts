@@ -6,6 +6,15 @@ import { makeMetruyenchuComVn } from "./metruyenchu-com-vn";
 import type { SourceCtx, TocEntry } from "./types";
 
 const src = makeMetruyenchuComVn();
+
+/** Reads every page in order, handing each on (what the downloader does). */
+async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], page: number, pages: number) => Promise<void>): Promise<void> {
+  const reader = await src.openToc(url, ctx);
+  for (let k = 1; k <= reader.pages; k++) {
+    const p = await reader.read(k, ctx);
+    await onPage(p.entries, p.page, p.pages);
+  }
+}
 const ctx: SourceCtx = { http: new PoliteClient({ userAgent: "n2a/network-test" }), priority: "interactive" };
 const STORY = "https://metruyenchu.com.vn/tuyet-dau-mua";
 const SLOW = 60_000;
@@ -15,7 +24,7 @@ let toc: TocEntry[] | null = null;
 async function tocOf(): Promise<TocEntry[]> {
   if (toc) return toc;
   const all: TocEntry[] = [];
-  await src.toc(STORY, ctx, async (entries) => { all.push(...entries); });
+  await walk(STORY, ctx, async (entries) => { all.push(...entries); });
   toc = all;
   return all;
 }
