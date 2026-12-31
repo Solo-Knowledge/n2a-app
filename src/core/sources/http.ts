@@ -57,7 +57,12 @@ const defaultSleep: Sleep = (ms, signal) =>
   });
 
 type Waiter = { priority: Priority; go: () => void };
-type Lane = { busy: boolean; queue: Waiter[]; lastEnd: number | undefined; restUntil?: number; robots?: { at: number; allowed: (p: string) => boolean } };
+/**
+ * `restUntil`: the end of the last Retry-After; until then an interactive request fails at once. `holdUntil`: the same
+ * time while a wait is worth it (at most `MAX_RETRY_AFTER_MS`); background requests wait for it. A background request
+ * that gives up clears it: from then on the source is stopped, and only the user ("Tiếp tục") sends again.
+ */
+type Lane = { busy: boolean; queue: Waiter[]; lastEnd: number | undefined; restUntil?: number; holdUntil?: number; robots?: { at: number; allowed: (p: string) => boolean } };
 
 export class PoliteClient {
   private readonly fetchFn: typeof fetch;
@@ -186,8 +191,11 @@ export class PoliteClient {
     const tries = { robots: 0, page: 0 };
     for (;;) {
       if (o.priority === "interactive" && lane.restUntil !== undefined && this.now() < lane.restUntil) throw new SourceLimited(name, lane.restUntil);
-      // A background request (also one made again after its run was stopped) never goes out before the site's Retry-After ends.
-      while (lane.restUntil !== undefined && this.now() < lane.restUntil) await this.sleep(lane.restUntil - this.now(), o.signal);
+      // A background request made again after its run was cut (another story paused) still waits what the site asked.
+      while (lane.holdUntil !== undefined && this.now() < lane.holdUntil) {
+        o.onWait?.({ attempt: Math.min(tries.robots + tries.page + 1, 2) as 1 | 2, until: lane.holdUntil, status: 429 });
+        await this.sleep(lane.holdUntil - this.now(), o.signal);
+      }
       await this.acquire(lane, o.priority, o.signal);
       let again: Retry;
       try {
@@ -201,9 +209,15 @@ export class PoliteClient {
       const limited = again.status === 429;
       const seq = limited ? this.limitBackoff : this.networkBackoff;
       const n = tries[again.stage];
-      const fail = (retryAt: number | null) => again.err ?? (limited ? new SourceLimited(name, retryAt) : new SourceTransient(name, again.detail, again.status));
+      const fail = (retryAt: number | null) => {
+        if (o.priority === "background") lane.holdUntil = undefined;
+        return again.err ?? (limited ? new SourceLimited(name, retryAt) : new SourceTransient(name, again.detail, again.status));
+      };
       const askedAt = again.afterMs === undefined ? null : this.now() + again.afterMs;
-      if (limited && again.afterMs !== undefined) lane.restUntil = this.now() + again.afterMs;
+      if (limited && again.afterMs !== undefined) {
+        lane.restUntil = this.now() + again.afterMs;
+        if (again.afterMs <= MAX_RETRY_AFTER_MS) lane.holdUntil = lane.restUntil;
+      }
       if (n >= seq.length || (again.afterMs ?? 0) > MAX_RETRY_AFTER_MS) throw fail(askedAt);
       const wait = again.afterMs ?? seq[n]!;
       if (limited && o.priority === "interactive" && wait > INTERACTIVE_MAX_WAIT_MS) throw fail(askedAt);

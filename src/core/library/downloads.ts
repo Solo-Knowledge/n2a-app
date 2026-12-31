@@ -6,7 +6,7 @@ import { isWebp, webpToPng } from "../media/ffmpeg";
 import { SourceNotFound } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx, StoryInfo } from "../sources/types";
-import { type DrainMemo, drainPending, type FetchOptions, storyExists } from "./chapter-fetch";
+import { type DownloadEvent, type DrainMemo, drainPending, type FetchOptions, storyExists } from "./chapter-fetch";
 import type { Library, WorkKind } from "./library";
 import { checkStory, checkTail, syncStory, type TocCache } from "./source-check";
 import { sourceStopOf } from "./source-stop";
@@ -66,7 +66,11 @@ export async function saveFromSource(
   }
 }
 
-export type RunOptions = FetchOptions & {
+export type RunOptions = Omit<FetchOptions, "onEvent"> & {
+  /** `work` names the piece of work the event comes from: several pieces of one story may be under way at once. */
+  onEvent: (e: DownloadEvent, work?: WorkKind) => void;
+  /** A piece of work ended, for whatever reason (done, error, dropped). */
+  onWorkEnd?: (slug: string, work: WorkKind) => void;
   sources: Source[];
   http: PoliteClient;
   enabled: (sourceId: string) => boolean;
@@ -88,7 +92,8 @@ function mayGoOn(lib: Library, w: Work): boolean {
   return !(r.paused && (w.kind === "download" || w.kind === "tail"));
 }
 
-function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: RunOptions): Step {
+function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, run: RunOptions): Step {
+  const o = { signal: run.signal, tocCache: run.tocCache, onEvent: (e: DownloadEvent) => run.onEvent(e, w.kind) };
   if (w.kind === "download" || w.kind === "selected") return downloadStory(lib, source, w, ctx, o);
   if (w.kind === "check") return checkStory(lib, source, w, ctx, o);
   if (w.kind === "tail") return checkTail(lib, source, w, ctx, o);
@@ -113,6 +118,7 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
       if (!which(a.w)) continue;
       active.delete(k);
       await a.gen.return(undefined).catch(() => {});
+      o.onWorkEnd?.(a.w.slug, a.w.kind);
     }
   };
   try {
@@ -140,7 +146,7 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
       let a = active.get(pick.key);
       if (!a) {
         const w = pick.w;
-        const ctx: SourceCtx = { ...base, onWait: (x) => o.onEvent({ type: "wait", slug: w.slug, attempt: x.attempt, until: x.until, status: x.status }) };
+        const ctx: SourceCtx = { ...base, onWait: (x) => o.onEvent({ type: "wait", slug: w.slug, attempt: x.attempt, until: x.until, status: x.status }, w.kind) };
         a = { w, gen: startWork(lib, sourceOf(w)!, w, ctx, o), yielded: false };
         active.set(pick.key, a);
       }
@@ -149,12 +155,14 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
         if (!step.done) a.yielded = true;
         else {
           active.delete(pick.key);
+          o.onWorkEnd?.(a.w.slug, a.w.kind);
           if (!a.yielded) idle.add(pick.key); // it found nothing to do: do not start it again this run
         }
       } catch (e) {
         active.delete(pick.key);
         if (o.signal.aborted) return;
         const w = a.w;
+        o.onWorkEnd?.(w.slug, w.kind);
         const exists = storyExists(lib, w.storyId);
         const storyError = (message: string) => {
           if (!exists) return;
@@ -172,7 +180,9 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
           if (stop.kind === "layout") storyError(stop.message);
           await drop((x) => x.source === w.source);
         } else {
-          if (exists) o.onEvent({ type: "story-error", slug: w.slug, message: (e as Error).message });
+          // Not an error of the source (a bug, a local write error): kept on the story, or every later run would meet it
+          // again. The user goes on with "Tiếp tục"; the other stories go on now.
+          storyError(`Lỗi không mong đợi: ${(e as Error).message}`);
           idle.add(pick.key);
         }
       }
@@ -189,7 +199,7 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
  * The toc remembers its next page (`toc_next`): resuming first downloads the pending chapters, opens the toc again
  * (page 1, for the page count) and reads on from there. A `selected` piece only downloads the chapters the user chose.
  */
-async function* downloadStory(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: RunOptions): Step {
+async function* downloadStory(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: FetchOptions): Step {
   const { slug, storyId } = w;
   const memo: DrainMemo = { streak: null }; // the streak goes on across toc pages
   const gone = () => o.signal.aborted || !storyExists(lib, storyId);

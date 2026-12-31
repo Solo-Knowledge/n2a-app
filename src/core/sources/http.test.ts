@@ -229,6 +229,29 @@ describe("PoliteClient", () => {
     expect(sent[1]!.at).toBeGreaterThanOrEqual(restUntil);
   });
 
+  test("once a background request gave up, the next one is sent at once, whatever Retry-After said", async () => {
+    // "Tiếp tục" before the suggested time is allowed (spec, "Dừng và tiếp tục").
+    for (const after of ["3600", "60"]) {
+      let open = false;
+      const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : open ? new Response("ok") : limited(after)));
+      await expect(r.client.getText(A, bg)).rejects.toBeInstanceOf(SourceLimited);
+      open = true;
+      r.sleeps.length = 0;
+      expect((await r.client.getText(A, bg)).text).toBe("ok");
+      expect(r.sleeps.filter((ms) => ms > 1000)).toEqual([]);
+    }
+  });
+
+  test("a background request held by the Retry-After of another one reports the wait", async () => {
+    let n = 0;
+    const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : ++n === 1 ? limited("60") : new Response("ok")));
+    await expect(r.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceLimited);
+    const waits: SourceWait[] = [];
+    await r.client.getText(`${A}2`, { ...bg, onWait: (w) => waits.push(w) });
+    expect(waits).toEqual([{ attempt: 1, until: expect.any(Number), status: 429 }]);
+    expect(r.sleeps).toContain(60_000);
+  });
+
   test("abort while waiting rejects at once with AbortError", async () => {
     const ctl = new AbortController();
     let clock = 0;

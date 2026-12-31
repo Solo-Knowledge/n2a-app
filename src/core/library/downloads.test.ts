@@ -309,6 +309,33 @@ describe("runDownloads", () => {
     expect(events.filter((e) => e.type === "story-error")).toHaveLength(1);
   });
 
+  test("an unexpected error is kept on its story: no later run meets it again until the user resumes", async () => {
+    c = await makeLibrary();
+    const src = fakeSource();
+    const a = await save(c, src, "a");
+    const b = await save(c, src, "b");
+    const real = src.openToc;
+    let broken = 0;
+    src.openToc = async (u, ctx) => {
+      if (!u.endsWith("/a")) return { pages: 1, read: async () => ({ entries: entries(2, 100), page: 1, pages: 1 }) };
+      broken++;
+      throw new TypeError("boom");
+    };
+    src.chapterFn = async () => ({ kind: "ok", text: LONG });
+    const first = run(c, [src]);
+    await first.p;
+    await run(c, [src]).p;
+    expect(broken).toBe(1);
+    expect(first.events.filter((e) => e.type === "story-error")).toEqual([{ type: "story-error", slug: "a", message: "Lỗi không mong đợi: boom" }]);
+    expect(c.lib.storyById(a).fetch_error).toBe("Lỗi không mong đợi: boom");
+    expect(c.lib.sourceStops()).toEqual([]);
+    expect(c.lib.storyById(b).toc_done).toBe(1);
+    src.openToc = real;
+    c.lib.resumeFetch("a");
+    await run(c, [src]).p;
+    expect(c.lib.storyById(a)).toMatchObject({ toc_done: 1, fetch_error: null });
+  });
+
   test("one source stopped, the other finishes all its work", async () => {
     c = await makeLibrary();
     const one = fakeSource("one");

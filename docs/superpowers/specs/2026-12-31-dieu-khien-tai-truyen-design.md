@@ -72,7 +72,7 @@ Nếu không, bấm tải 5 chương của truyện này phải chờ hàng ngh�
 | Loại | Do đâu | Chặn gì | Bỏ khi |
 |---|---|---|---|
 | Người dùng dừng | Nút Dừng | Việc tự động của truyện đó | Bấm Tiếp tục ở truyện đó |
-| Lỗi của truyện (`fetch_error`) | Trang đổi cấu trúc; 404 ở mục lục; mục lục không đáng tin (6b) | Mọi việc của truyện đó | Bấm Tiếp tục, Kiểm tra chương mới hoặc Tải nội dung ở truyện đó |
+| Lỗi của truyện (`fetch_error`) | Trang đổi cấu trúc; 404 ở mục lục; mục lục không đáng tin (6b); lỗi không mong đợi (lỗi code, lỗi ghi đĩa) | Mọi việc của truyện đó | Bấm Tiếp tục, Kiểm tra chương mới hoặc Tải nội dung ở truyện đó |
 | Dấu dừng nguồn | Các dòng "Dừng nguồn" | Mọi việc nền của nguồn đó | Người dùng bấm một nút tải ở truyện bất kỳ của nguồn, hoặc sang ngày mới (xem Tự kiểm) |
 
 Lỗi không bao giờ bật trạng thái "người dùng dừng".

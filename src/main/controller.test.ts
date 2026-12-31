@@ -1690,6 +1690,31 @@ describe("discover", () => {
     expect(storyField(slug, "paused")).toBe(0);
   });
 
+  test("a chosen chapter that ends leaves the long download of the same story in downloadsStatus", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    src.openToc = async () => ({ pages: 1, read: async () => ({ entries: [1, 2, 3, 4, 5, 6].map((i) => ({ url: `${ROOT}a/${i}`, title: `Hồi ${i}`, index: i })), page: 1, pages: 1 }) });
+    hold(src);
+    const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls === 1);
+    const last = ctl.library!.db.get("SELECT id FROM chapters ORDER BY position DESC LIMIT 1")!.id;
+    await call("downloadChapters", slug, [last]);
+    // Lets the chapter in hand end and holds the next one.
+    const step = async (n: number) => {
+      const open = src.open;
+      hold(src);
+      open();
+      await until(() => src.chapterCalls === n);
+    };
+    await step(2); // the chosen chapter
+    expect(await call("downloadsStatus")).toEqual([expect.objectContaining({ slug, phase: "text" })]);
+    await step(3); // back to the long download
+    expect(downloads().filter((e) => e.type === "story-done")).toHaveLength(1);
+    expect(await call("downloadsStatus")).toEqual([expect.objectContaining({ slug, phase: "toc", page: 1, pages: 1 })]);
+    src.open();
+    await until(() => downloads().some((e) => e.type === "idle"));
+    expect(await call("downloadsStatus")).toEqual([]);
+  });
+
   test("pauseStory on one story lets the others go on", async () => {
     tocOfStory();
     await call("chooseLibrary", join(dir, "lib"));
