@@ -7,6 +7,7 @@ import { FakeTextProvider } from "../ai/fake";
 import { PermanentProviderError } from "../providers/base";
 import { HttpStatusError } from "../providers/http";
 import { openLibrary } from "./library";
+import { SCHEMA_VERSION } from "./store";
 import { type Ctx, makeLibrary, makeV15Library, textFile } from "./test-helpers";
 import { cleanView, scanChapter, scanStale } from "./text-rules";
 import { addProposals, BATCH, dismissProposals, findCandidates, proposalsView, resetProposals, reviewCandidates, RUN_MAX } from "./rule-proposals";
@@ -62,7 +63,7 @@ test("upgrade 15 -> 16: rules and audio stay, no proposals", async () => {
   await writeFile(join(root, "t", "out", "00001 - c.mp3"), "x");
   const lib = openLibrary(root);
   try {
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(16);
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
     expect(lib.db.all("SELECT scope, scope_key, kind, pattern, replacement FROM text_rules")).toEqual([
       { scope: "truyen", scope_key: "1", kind: "thay", pattern: "Zorvax", replacement: "Do-vác" },
     ]);

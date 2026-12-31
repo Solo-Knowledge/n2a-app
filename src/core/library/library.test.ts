@@ -1014,7 +1014,16 @@ describe("chapters without text (schema 10)", () => {
     await strip(ids[3]!, "bi-khoa");
     const v = await c.lib.showStory(s.slug);
     expect(v.chapterList.map((x) => [x.fetch, x.fetchInferred])).toEqual([[null, false], ["chua-tai", false], ["bi-khoa", false], ["bi-khoa", true]]);
-    expect(v).toMatchObject({ source: null, tocDone: false, fetchError: null, fetchCounts: { total: 4, fetched: 1, locked: 2, failed: 0, pending: 1 } });
+    expect(v).toMatchObject({ source: null, tocDone: false, fetchError: null, fetchCounts: { total: 4, fetched: 1, locked: 2, failed: 0, pending: 1, waiting: 1 } });
+  });
+
+  test("a chua-tai chapter gone from the source is pending but never waits for a download", async () => {
+    const { s, ids } = await textless(3);
+    await strip(ids[1]!, "chua-tai");
+    await strip(ids[2]!, "chua-tai");
+    c.lib.db.run("UPDATE chapters SET gone_at = 1 WHERE id = ?", ids[2]!);
+    expect((await c.lib.showStory(s.slug)).fetchCounts).toEqual({ total: 3, fetched: 1, locked: 0, failed: 0, pending: 2, waiting: 1 });
+    expect(c.lib.fetchSummary(s.slug).counts.waiting).toBe(1);
   });
 });
 

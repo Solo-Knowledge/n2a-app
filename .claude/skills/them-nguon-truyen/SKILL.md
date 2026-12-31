@@ -5,7 +5,7 @@ description: Use when the user wants n2a to support a new story source or site (
 
 # Adding a story source
 
-A source is one module in `src/core/sources/` that implements `Source` (`types.ts`): `suggestions`, `search`, `story`, `toc`, `chapter`. The UI, the download queue and the sync with the source work through that interface, so a new source normally needs no change in `src/main`, `src/renderer` or `src/core/library`.
+A source is one module in `src/core/sources/` that implements `Source` (`types.ts`): `suggestions`, `search`, `story`, `openToc` (a `TocReader`: `pages` and `read(page)`; page 1 is read by `openToc`, any page may be read in any order), `chapter`. The UI, the download queue and the sync with the source work through that interface, so a new source normally needs no change in `src/main`, `src/renderer` or `src/core/library`.
 
 This process is general on purpose. **Problems peculiar to one site go on the list for step 7, and the work goes on**; they do not grow the first version of the source.
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type KnownChapter, planTocApply, syncDecision, tocTrustProblem } from "./source-sync";
+import { type KnownChapter, planTailApply, planTocApply, syncDecision, tocTrustProblem } from "./source-sync";
 
 const k = (id: number, url: string | null, o: Partial<KnownChapter> = {}): KnownChapter => ({ id, position: id, sourceUrl: url, title: `T${id}`, sourceTitle: `T${id}`, gone: false, ...o });
 const e = (url: string, title = url, index = 0) => ({ url, title, index });
@@ -82,5 +82,45 @@ describe("syncDecision", () => {
     expect(syncDecision("h", "t", "t")).toBe("update");
     expect(syncDecision("h", "t", "s")).toBe("conflict");
     expect(syncDecision("h", "t", null)).toBe("conflict");
+  });
+});
+
+describe("planTailApply", () => {
+  const kn = [k(1, "a"), k(2, "b"), k(3, "c")];
+  const names = (p: ReturnType<typeof planTailApply>) => p.order.map((x) => (typeof x === "number" ? x : x.url));
+
+  test("new chapters at the end go after the last known one", () => {
+    const p = planTailApply(kn, toc("b", "c", "d", "e"), new Set());
+    expect(p.add.map((x) => x.url)).toEqual(["d", "e"]);
+    expect(names(p)).toEqual([1, 2, 3, "d", "e"]);
+  });
+
+  test("a new chapter between two known ones goes right after the earlier one", () => {
+    const p = planTailApply(kn, toc("a", "x", "y", "b", "c"), new Set());
+    expect(names(p)).toEqual([1, "x", "y", 2, 3]);
+  });
+
+  test("before the first known entry of the tail they go right before it", () => {
+    const p = planTailApply(kn, toc("x", "b", "c"), new Set());
+    expect(names(p)).toEqual([1, "x", 2, 3]);
+  });
+
+  test("a tombstone is not added back", () => {
+    const p = planTailApply(kn, toc("c", "d", "e"), new Set(["d"]));
+    expect(p.add.map((x) => x.url)).toEqual(["e"]);
+    expect(names(p)).toEqual([1, 2, 3, "e"]);
+  });
+
+  test("a chapter the user moved keeps its place; the new one follows its anchor", () => {
+    const moved = [k(1, "a", { position: 1 }), k(3, "c", { position: 2 }), k(2, "b", { position: 3 })];
+    const p = planTailApply(moved, toc("b", "c", "d"), new Set());
+    expect(names(p)).toEqual([1, 3, "d", 2]);
+  });
+
+  test("an entry with the title of an old chapter changed does not rename it", () => {
+    const p = planTailApply(kn, [e("b", "Tên mới"), e("c", "Tên khác"), e("d", "D")], new Set());
+    expect(p).not.toHaveProperty("retitle");
+    expect(p.add).toEqual([{ url: "d", title: "D" }]);
+    expect(names(p)).toEqual([1, 2, 3, "d"]);
   });
 });

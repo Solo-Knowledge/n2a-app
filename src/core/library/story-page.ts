@@ -22,6 +22,10 @@ export function chapterGroup(c: GroupInput): ChapterGroup {
 /** Has text and is not already waiting or running in a job: it can be ticked and put in a new one. */
 export const isSelectable = (c: GroupInput): boolean => c.fetch === null && c.job?.status !== "cho" && c.job?.status !== "dang-lam";
 
+/** Has a tick box on the story screen: selectable, or (story from a source) a chapter with no text that "Tải nội dung" can fetch. */
+export const isTickable = (c: GroupInput & { sourceUrl: string | null }, sourced: boolean): boolean =>
+  isSelectable(c) || (sourced && c.fetch !== null && c.sourceUrl !== null && !c.gone);
+
 export const inFilter = (c: GroupInput, f: ChapterFilter): boolean => f === "all" || chapterGroup(c) === f;
 
 /** The parts of the progress bar; they add up to `total`. */

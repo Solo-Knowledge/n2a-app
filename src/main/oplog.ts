@@ -177,6 +177,10 @@ export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null
       case "story-error":
       case "check-error":
         return ["error", name, { slug: d.slug, message: d.message }];
+      case "source-stop":
+        return ["warn", name, { slug: d.slug, source: d.source, kind: d.kind, status: d.status, retryAt: d.retryAt, message: d.message }];
+      case "wait":
+        return ["info", name, { slug: d.slug, attempt: d.attempt, status: d.status, until: d.until }];
       case "chapter-done":
         return d.result === "ok" ? null : ["warn", name, { slug: d.slug, chapterId: d.chapterId, result: d.result }];
       default:

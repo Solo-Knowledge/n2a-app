@@ -1,6 +1,7 @@
-import { describe, expect, test } from "vitest";
-import { SourceNotFound, SourceRefused, SourceTransient } from "./errors";
+import { describe, expect, test, vi } from "vitest";
+import { SourceLimited, SourceNotFound, SourceRefused, SourceTransient } from "./errors";
 import { PoliteClient } from "./http";
+import type { SourceWait } from "./types";
 
 type Call = { url: string; at: number; ua: string | null };
 type Handler = (url: string, n: number) => Response | Promise<Response>;
@@ -32,6 +33,8 @@ function rig(handler: Handler, extra: Partial<ConstructorParameters<typeof Polit
   return { client, calls, sleeps };
 }
 
+const limited = (after?: string) => new Response("", { status: 429, headers: after ? { "retry-after": after } : {} });
+const bg = { priority: "background" as const };
 const page = (url: string) => (url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : new Response("hi"));
 const A = "https://a.test/x";
 
@@ -71,15 +74,186 @@ describe("PoliteClient", () => {
     expect(calls.map((c) => c.url).filter((u) => !u.endsWith("robots.txt"))).toEqual([`${A}1`, `${A}9`, `${A}2`, `${A}3`]);
   });
 
-  test("429 with Retry-After waits that long; without it backs off 5/15/45/120 s then SourceTransient", async () => {
-    const withHeader = rig((u, n) => (u.endsWith("robots.txt") ? page(u) : n === 1 ? new Response("", { status: 429, headers: { "retry-after": "7" } }) : new Response("ok")));
-    await withHeader.client.getText(A, { priority: "interactive" });
-    expect(withHeader.sleeps).toContain(7000);
+  test("429 with Retry-After waits that long, then succeeds", async () => {
+    const r = rig((u, n) => (u.endsWith("robots.txt") ? page(u) : n === 1 ? limited("7") : new Response("ok")));
+    await r.client.getText(A, { priority: "interactive" });
+    expect(r.sleeps).toContain(7000);
+  });
 
-    const never = rig((u) => (u.endsWith("robots.txt") ? page(u) : new Response("", { status: 503 })));
-    await expect(never.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
-    expect(never.calls.filter((c) => c.url === A)).toHaveLength(5);
-    expect(never.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000, 45000, 120000]);
+  test("429: three requests in all, waiting what the site asks", async () => {
+    const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : limited("60")));
+    const waits: SourceWait[] = [];
+    const e = await r.client.getText(A, { ...bg, onWait: (w) => waits.push(w) }).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceLimited);
+    expect(r.calls.filter((c) => c.url === A)).toHaveLength(3);
+    expect(r.sleeps.filter((ms) => ms > 1000)).toEqual([60_000, 60_000]);
+    expect(waits.map((w) => [w.attempt, w.status])).toEqual([[1, 429], [2, 429]]);
+  });
+
+  test("429 without Retry-After waits 30 then 60 s and names no time", async () => {
+    const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : limited()));
+    const e = await r.client.getText(A, bg).catch((x) => x);
+    expect(r.sleeps.filter((ms) => ms > 1000)).toEqual([30_000, 60_000]);
+    expect(e.retryAt).toBeNull();
+  });
+
+  test("Retry-After over 120 s: one request, no sleep, retryAt set", async () => {
+    const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : limited("240")));
+    const e = await r.client.getText(A, bg).catch((x) => x);
+    expect(r.calls.filter((c) => c.url === A)).toHaveLength(1);
+    expect(r.sleeps.filter((ms) => ms > 1000)).toEqual([]);
+    expect(e.retryAt).toBeGreaterThanOrEqual(240_000);
+  });
+
+  test("5xx and network errors wait 5 then 15 s, then SourceTransient with the status", async () => {
+    const down = rig((u) => (u.endsWith("robots.txt") ? page(u) : new Response("", { status: 503 })));
+    const e = await down.client.getText(A, bg).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceTransient);
+    expect(e.status).toBe(503);
+    expect(down.calls.filter((c) => c.url === A)).toHaveLength(3);
+    expect(down.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000]);
+
+    const net = rig((u) => {
+      if (u.endsWith("robots.txt")) return page(u);
+      throw new TypeError("fetch failed");
+    });
+    const n = await net.client.getText(A, bg).catch((x) => x);
+    expect(n).toBeInstanceOf(SourceTransient);
+    expect(n.status).toBeNull();
+    expect(net.calls.filter((c) => c.url === A)).toHaveLength(3);
+  });
+
+  test("Retry-After as an HTTP date is honoured; garbage or a negative number counts as absent", async () => {
+    const date = new Date(60_000).toUTCString();
+    const d = rig((u) => (u.endsWith("robots.txt") ? page(u) : limited(date)));
+    await d.client.getText(A, bg).catch(() => undefined);
+    expect(d.sleeps.filter((ms) => ms > 1000)[0]).toBeGreaterThan(55_000);
+    expect(d.sleeps.filter((ms) => ms > 1000)[0]).toBeLessThanOrEqual(60_000);
+    for (const bad of ["abc", "-5"]) {
+      const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : limited(bad)));
+      await r.client.getText(A, bg).catch(() => undefined);
+      expect(r.sleeps.filter((ms) => ms > 1000)).toEqual([30_000, 60_000]);
+    }
+  });
+
+  test("robots.txt follows the same two retries", async () => {
+    const r = rig((u) => (u.endsWith("robots.txt") ? limited() : page(u)));
+    const e = await r.client.getText(A, bg).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceLimited);
+    expect(r.calls.filter((c) => c.url.endsWith("robots.txt"))).toHaveLength(3);
+    expect(r.calls.filter((c) => c.url === A)).toHaveLength(0);
+  });
+
+  test("an interactive request asked to wait over 10 s fails at once; 10 s or less is waited", async () => {
+    const over = rig((u) => (u.endsWith("robots.txt") ? page(u) : limited("11")));
+    const e = await over.client.getText(A, { priority: "interactive" }).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceLimited);
+    expect(over.calls.filter((c) => c.url === A)).toHaveLength(1);
+    const ok = rig((u, n) => (u.endsWith("robots.txt") ? page(u) : n === 1 ? limited("10") : new Response("ok")));
+    expect((await ok.client.getText(A, { priority: "interactive" })).text).toBe("ok");
+    expect(ok.sleeps).toContain(10_000);
+  });
+
+  test("a waiting background request does not hold the lane", async () => {
+    const gate: { release?: () => void } = {};
+    const waiting = new Promise<void>((res) => (gate.release = res));
+    let clock = 0;
+    const calls: string[] = [];
+    const client = new PoliteClient({
+      userAgent: "n2a/1",
+      now: () => clock,
+      fetch: (async (u: string | URL | Request) => {
+        const url = String(u);
+        calls.push(url);
+        clock += 10;
+        if (url.endsWith("robots.txt")) return page(url);
+        return url === `${A}1` && calls.filter((c) => c === url).length === 1 ? new Response("", { status: 503 }) : new Response("ok");
+      }) as typeof fetch,
+      sleep: async (ms) => {
+        if (ms >= 5000) await waiting;
+        clock += ms;
+      },
+    });
+    const bgP = client.getText(`${A}1`, bg);
+    await vi.waitFor(() => expect(calls).toContain(`${A}1`));
+    await new Promise((r) => setTimeout(r, 5));
+    await client.getText(`${A}2`, { priority: "interactive" });
+    expect(calls.filter((c) => c === `${A}1`)).toHaveLength(1);
+    gate.release!();
+    await bgP;
+    expect(calls.filter((c) => c === `${A}1`)).toHaveLength(2);
+  });
+
+  test("while the site's Retry-After is running, an interactive request fails without a request", async () => {
+    const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : limited("60")));
+    await r.client.getText(A, { ...bg, onWait: () => undefined }).catch(() => undefined);
+    const before = r.calls.length;
+    const e = await r.client.getText(`${A}2`, { priority: "interactive" }).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceLimited);
+    expect(r.calls).toHaveLength(before);
+    const b = await r.client.getText(`${A}3`, bg).catch((x) => x);
+    expect(r.calls.length).toBeGreaterThan(before);
+    expect(b).toBeInstanceOf(SourceLimited);
+  });
+
+  test("a background request made while the site's Retry-After runs waits it out before sending", async () => {
+    let clock = 0;
+    const calls: { url: string; at: number }[] = [];
+    const ctl = new AbortController();
+    const client = new PoliteClient({
+      userAgent: "n2a/1",
+      now: () => clock,
+      fetch: (async (u: string | URL | Request) => {
+        const url = String(u);
+        calls.push({ url, at: clock });
+        clock += 10;
+        if (url.endsWith("robots.txt")) return page(url);
+        return calls.filter((c) => c.url === A).length === 1 ? limited("60") : new Response("ok");
+      }) as typeof fetch,
+      sleep: async (ms, signal) => {
+        if (signal?.aborted) throw Object.assign(new Error("x"), { name: "AbortError" });
+        if (ms === 60_000) {
+          // the run is stopped (another story paused) while this request waits for the site
+          clock += 1000;
+          ctl.abort();
+          throw Object.assign(new Error("x"), { name: "AbortError" });
+        }
+        clock += ms;
+      },
+    });
+    await expect(client.getText(A, { ...bg, signal: ctl.signal })).rejects.toMatchObject({ name: "AbortError" });
+    const restUntil = calls.find((c) => c.url === A)!.at + 10 + 60_000;
+    await client.getText(A, bg);
+    const sent = calls.filter((c) => c.url === A);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.at).toBeGreaterThanOrEqual(restUntil);
+  });
+
+  test("abort while waiting rejects at once with AbortError", async () => {
+    const ctl = new AbortController();
+    let clock = 0;
+    const client = new PoliteClient({
+      userAgent: "n2a/1",
+      now: () => clock,
+      fetch: (async (u: string | URL | Request) => (String(u).endsWith("robots.txt") ? page(String(u)) : new Response("", { status: 503 }))) as typeof fetch,
+      sleep: async (ms, signal) => {
+        if (ms >= 5000) {
+          ctl.abort();
+          throw Object.assign(new Error("x"), { name: "AbortError" });
+        }
+        if (signal?.aborted) throw Object.assign(new Error("x"), { name: "AbortError" });
+        clock += ms;
+      },
+    });
+    await expect(client.getText(A, { ...bg, signal: ctl.signal })).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  test("an interactive 5xx still retries after 5 then 15 s", async () => {
+    const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : new Response("", { status: 503 })));
+    const e = await r.client.getText(A, { priority: "interactive" }).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceTransient);
+    expect(r.calls.filter((c) => c.url === A)).toHaveLength(3);
+    expect(r.sleeps.filter((ms) => ms >= 5000)).toEqual([5000, 15000]);
   });
 
   test("robots disallow gives SourceRefused without sending the request", async () => {
@@ -187,8 +361,8 @@ describe("PoliteClient", () => {
       throw new TypeError("fetch failed");
     });
     await expect(down.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
-    expect(down.calls.filter((c) => c.url === A)).toHaveLength(5);
-    expect(down.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000, 45000, 120000]);
+    expect(down.calls.filter((c) => c.url === A)).toHaveLength(3);
+    expect(down.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000]);
 
     const ctl = new AbortController();
     const aborted = rig((u) => {
@@ -209,17 +383,17 @@ describe("PoliteClient", () => {
     const b = withRobots(() => Promise.reject(new TypeError("fetch failed")));
     await expect(b.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
     expect(b.calls.every((c) => c.url.endsWith("robots.txt"))).toBe(true);
-    expect(b.calls).toHaveLength(5);
+    expect(b.calls).toHaveLength(3);
 
     const c = withRobots(() => new Response("", { status: 503 }));
     await expect(c.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
-    expect(c.calls).toHaveLength(5);
-    expect(c.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000, 45000, 120000]);
+    expect(c.calls).toHaveLength(3);
+    expect(c.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000]);
 
     let n = 0;
-    const d = withRobots(() => (++n === 1 ? new Response("", { status: 429, headers: { "retry-after": "9999" } }) : new Response("")));
+    const d = withRobots(() => (++n === 1 ? new Response("", { status: 429, headers: { "retry-after": "7" } }) : new Response("")));
     await d.client.getText(A, { priority: "interactive" });
-    expect(d.sleeps).toContain(120000);
+    expect(d.sleeps).toContain(7000);
   });
 
   test("abort while waiting in the queue rejects with AbortError and sends nothing", async () => {

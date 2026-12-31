@@ -3,9 +3,18 @@
 import { describe, expect, test } from "vitest";
 import { PoliteClient } from "./http";
 import { makeTruyenhhCom } from "./truyenhh-com";
-import type { SourceCtx } from "./types";
+import type { SourceCtx, TocEntry } from "./types";
 
 const src = makeTruyenhhCom();
+
+/** Reads every page in order, handing each on (what the downloader does). */
+async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], page: number, pages: number) => Promise<void>): Promise<void> {
+  const reader = await src.openToc(url, ctx);
+  for (let k = 1; k <= reader.pages; k++) {
+    const p = await reader.read(k, ctx);
+    await onPage(p.entries, p.page, p.pages);
+  }
+}
 const ctx: SourceCtx = { http: new PoliteClient({ userAgent: "n2a/network-test" }), priority: "interactive" };
 const STORY = "https://truyenhh.com/truyen/tien-nhiem-deu-la-alpha/";
 
@@ -24,7 +33,7 @@ describe("truyenhh.com (network)", () => {
     const info = await src.story(STORY, ctx);
     expect(info.chapters).toBe(10);
     const toc: number[] = [];
-    await src.toc(STORY, ctx, async (entries) => { toc.push(...entries.map((e) => e.index)); });
+    await walk(STORY, ctx, async (entries) => { toc.push(...entries.map((e) => e.index)); });
     expect(toc).toHaveLength(10);
   });
 

@@ -1,12 +1,25 @@
 // Polite HTTP client for story sources: one request at a time per host, spaced apart, robots.txt honoured,
-// backs off on 429/5xx. Spec phase 6a.
+// backs off on 429/5xx (two retries, outside the lane). Specs phase 6a and dieu-khien-tai-truyen.
 import { InputError } from "../text/loader";
-import { SourceNotFound, SourceRefused, SourceTransient } from "./errors";
+import { SourceLimited, SourceNotFound, SourceRefused, SourceTransient } from "./errors";
 import { parseRobots } from "./robots";
-import type { Priority } from "./types";
+import type { Priority, SourceWait } from "./types";
 
 type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
-type ReqOpts = { signal?: AbortSignal; priority: Priority };
+type ReqOpts = { signal?: AbortSignal; priority: Priority; onWait?: (w: SourceWait) => void };
+type Stage = "robots" | "page";
+type RunState = { url: string; hops: number; stage: Stage };
+
+/** A failed pass worth another go (after the lane is given back). `err` is a ready error (network); otherwise built from status. */
+class Retry {
+  constructor(
+    readonly stage: Stage,
+    readonly status: number | null,
+    readonly afterMs: number | undefined,
+    readonly detail: string,
+    readonly err?: SourceTransient,
+  ) {}
+}
 
 export type PoliteClientOptions = {
   userAgent: string;
@@ -15,12 +28,14 @@ export type PoliteClientOptions = {
   sleep?: Sleep;
   minGapMs?: number;
   timeoutMs?: number;
-  backoffMs?: number[];
+  networkBackoffMs?: number[];
+  limitBackoffMs?: number[];
   sourceName?: (host: string) => string;
 };
 
 const ROBOTS_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_RETRY_AFTER_MS = 120_000;
+const INTERACTIVE_MAX_WAIT_MS = 10_000;
 const MAX_REDIRECTS = 5;
 const LOGIN_PATH = /dang-nhap|login/i;
 
@@ -42,7 +57,7 @@ const defaultSleep: Sleep = (ms, signal) =>
   });
 
 type Waiter = { priority: Priority; go: () => void };
-type Lane = { busy: boolean; queue: Waiter[]; lastEnd: number | undefined; robots?: { at: number; allowed: (p: string) => boolean } };
+type Lane = { busy: boolean; queue: Waiter[]; lastEnd: number | undefined; restUntil?: number; robots?: { at: number; allowed: (p: string) => boolean } };
 
 export class PoliteClient {
   private readonly fetchFn: typeof fetch;
@@ -50,7 +65,8 @@ export class PoliteClient {
   private readonly sleep: Sleep;
   private readonly minGap: number;
   private readonly timeoutMs: number;
-  private readonly backoff: number[];
+  private readonly networkBackoff: number[];
+  private readonly limitBackoff: number[];
   private readonly userAgent: string;
   private readonly nameOf: (host: string) => string;
   private readonly lanes = new Map<string, Lane>();
@@ -62,7 +78,8 @@ export class PoliteClient {
     this.sleep = o.sleep ?? defaultSleep;
     this.minGap = o.minGapMs ?? 1000;
     this.timeoutMs = o.timeoutMs ?? 30_000;
-    this.backoff = o.backoffMs ?? [5000, 15000, 45000, 120000];
+    this.networkBackoff = o.networkBackoffMs ?? [5000, 15000];
+    this.limitBackoff = o.limitBackoffMs ?? [30000, 60000];
     this.nameOf = o.sourceName ?? ((h) => h);
   }
 
@@ -164,28 +181,51 @@ export class PoliteClient {
   ): Promise<{ url: string; status: number; value: T; contentType: string }> {
     const host = new URL(url).host;
     const lane = this.lane(host);
-    await this.acquire(lane, o.priority, o.signal);
-    try {
-      return await this.run(lane, url, o.signal, read, ignoreRobots);
-    } finally {
-      this.release(lane);
+    const name = this.nameOf(host);
+    const state: RunState = { url, hops: 0, stage: "page" };
+    const tries = { robots: 0, page: 0 };
+    for (;;) {
+      if (o.priority === "interactive" && lane.restUntil !== undefined && this.now() < lane.restUntil) throw new SourceLimited(name, lane.restUntil);
+      // A background request (also one made again after its run was stopped) never goes out before the site's Retry-After ends.
+      while (lane.restUntil !== undefined && this.now() < lane.restUntil) await this.sleep(lane.restUntil - this.now(), o.signal);
+      await this.acquire(lane, o.priority, o.signal);
+      let again: Retry;
+      try {
+        return await this.run(lane, state, o.signal, read, ignoreRobots);
+      } catch (e) {
+        if (!(e instanceof Retry)) throw e;
+        again = e;
+      } finally {
+        this.release(lane);
+      }
+      const limited = again.status === 429;
+      const seq = limited ? this.limitBackoff : this.networkBackoff;
+      const n = tries[again.stage];
+      const fail = (retryAt: number | null) => again.err ?? (limited ? new SourceLimited(name, retryAt) : new SourceTransient(name, again.detail, again.status));
+      const askedAt = again.afterMs === undefined ? null : this.now() + again.afterMs;
+      if (limited && again.afterMs !== undefined) lane.restUntil = this.now() + again.afterMs;
+      if (n >= seq.length || (again.afterMs ?? 0) > MAX_RETRY_AFTER_MS) throw fail(askedAt);
+      const wait = again.afterMs ?? seq[n]!;
+      if (limited && o.priority === "interactive" && wait > INTERACTIVE_MAX_WAIT_MS) throw fail(askedAt);
+      tries[again.stage]++;
+      o.onWait?.({ attempt: (n + 1) as 1 | 2, until: this.now() + wait, status: again.status });
+      await this.sleep(wait, o.signal);
     }
   }
 
-  /** One HTTP exchange; a network error or timeout is retried with the same backoff as 429/5xx, then SourceTransient. Never retries an abort. */
+  /** One HTTP exchange; a network error or timeout becomes a Retry of `stage`. Never retries an abort. */
   private async exchange<T>(
     lane: Lane,
+    stage: Stage,
     url: string,
     signal: AbortSignal | undefined,
     read: (res: Response) => Promise<T>,
   ): Promise<{ res: Response; value: T | undefined }> {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await this.exchangeOnce(lane, url, signal, read);
-      } catch (e) {
-        if (!(e instanceof SourceTransient) || signal?.aborted || attempt >= this.backoff.length) throw e;
-        await this.sleep(this.backoff[attempt]!, signal);
-      }
+    try {
+      return await this.exchangeOnce(lane, url, signal, read);
+    } catch (e) {
+      if (e instanceof SourceTransient && !signal?.aborted) throw new Retry(stage, null, undefined, "", e);
+      throw e;
     }
   }
 
@@ -237,73 +277,61 @@ export class PoliteClient {
       const at = this.now();
       const name = this.nameOf(u.host);
       let allowedFn: (p: string) => boolean = () => true;
-      for (let attempt = 0; ; attempt++) {
-        const { res, value } = await this.exchange(lane, `${u.origin}/robots.txt`, signal, (r) => r.text());
-        const s = res.status;
-        if (s >= 200 && s < 300) {
-          allowedFn = parseRobots(value ?? "", "n2a");
-          break;
-        }
-        if (s === 401 || s === 403) throw new SourceRefused(name, `robots.txt: HTTP ${s}`);
-        if (s === 429 || s >= 500) {
-          if (attempt >= this.backoff.length) throw new SourceTransient(name, `robots.txt: HTTP ${s}`);
-          await this.sleep(retryAfterMs(res.headers.get("retry-after"), this.now()) ?? this.backoff[attempt]!, signal);
-          continue;
-        }
-        break; // 404 and other 4xx: no rules, nothing forbidden
-      }
+      const { res, value } = await this.exchange(lane, "robots", `${u.origin}/robots.txt`, signal, (r) => r.text());
+      const s = res.status;
+      if (s >= 200 && s < 300) allowedFn = parseRobots(value ?? "", "n2a");
+      else if (s === 401 || s === 403) throw new SourceRefused(name, `robots.txt: HTTP ${s}`);
+      else if (s === 429 || s >= 500) throw new Retry("robots", s, retryAfterMs(res.headers.get("retry-after"), this.now()), `robots.txt: HTTP ${s}`);
+      // 404 and other 4xx: no rules, nothing forbidden
       lane.robots = { at, allowed: allowedFn };
     }
     return lane.robots.allowed(u.pathname + u.search);
   }
 
+  /** One pass inside a held lane: robots.txt when needed, then the page and its redirects. Throws Retry when it is worth another go. */
   private async run<T>(
     lane: Lane,
-    startUrl: string,
+    st: RunState,
     signal: AbortSignal | undefined,
     read: (res: Response) => Promise<T>,
     ignoreRobots: boolean,
   ): Promise<{ url: string; status: number; value: T; contentType: string }> {
-    let url = startUrl;
-    const host = new URL(url).host;
+    const host = new URL(st.url).host;
     const name = this.nameOf(host);
-    let hops = 0;
-    let attempt = 0;
     for (;;) {
-      const u = new URL(url);
-      if (!(ignoreRobots && hops === 0) && !(await this.allowed(lane, u, signal))) throw new SourceRefused(name, "robots.txt không cho phép");
-      const { res, value } = await this.exchange(lane, url, signal, read);
+      const u = new URL(st.url);
+      st.stage = "robots";
+      if (!(ignoreRobots && st.hops === 0) && !(await this.allowed(lane, u, signal))) throw new SourceRefused(name, "robots.txt không cho phép");
+      st.stage = "page";
+      const { res, value } = await this.exchange(lane, "page", st.url, signal, read);
       const s = res.status;
       if (s >= 300 && s < 400) {
         const loc = res.headers.get("location");
-        if (!loc || ++hops > MAX_REDIRECTS) throw new SourceTransient(name, "chuyển hướng bất thường");
-        const next = new URL(loc, url);
+        if (!loc || ++st.hops > MAX_REDIRECTS) throw new SourceTransient(name, "chuyển hướng bất thường");
+        const next = new URL(loc, st.url);
         if (next.host !== host) throw new SourceRefused(name, `chuyển sang ${next.host}`);
         if (LOGIN_PATH.test(next.pathname)) throw new SourceRefused(name, "đòi đăng nhập");
-        url = next.href;
+        st.url = next.href;
         continue;
       }
       if (s >= 200 && s < 300) {
-        return { url, status: s, value: value as T, contentType: res.headers.get("content-type") ?? "" };
+        return { url: st.url, status: s, value: value as T, contentType: res.headers.get("content-type") ?? "" };
       }
       if (s === 404) throw new SourceNotFound(name, "HTTP 404");
       if (s === 401 || s === 403) throw new SourceRefused(name, `HTTP ${s}`);
-      if (s === 429 || s >= 500) {
-        if (attempt >= this.backoff.length) throw new SourceTransient(name, `HTTP ${s}`);
-        const wait = retryAfterMs(res.headers.get("retry-after"), this.now()) ?? this.backoff[attempt]!;
-        attempt++;
-        await this.sleep(wait, signal);
-        continue;
-      }
+      if (s === 429 || s >= 500) throw new Retry("page", s, retryAfterMs(res.headers.get("retry-after"), this.now()), `HTTP ${s}`);
       throw new SourceRefused(name, `HTTP ${s}`);
     }
   }
 }
 
+/** Seconds, or an HTTP date; garbage and negative numbers count as absent. Not capped: the caller decides. */
 function retryAfterMs(h: string | null, now: number): number | undefined {
   if (!h) return undefined;
-  const secs = Number(h);
-  if (Number.isFinite(secs) && secs >= 0) return Math.min(secs * 1000, MAX_RETRY_AFTER_MS);
-  const at = Date.parse(h);
-  return Number.isNaN(at) ? undefined : Math.min(Math.max(0, at - now), MAX_RETRY_AFTER_MS);
+  const t = h.trim();
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t) * 1000;
+  if (/^-?\d/.test(t) && !Number.isNaN(Number(t))) return undefined;
+  if (!/\b\d{4}\b/.test(t) || !/\d{1,2}:\d{2}:\d{2}/.test(t)) return undefined;
+  const at = Date.parse(t);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
 }

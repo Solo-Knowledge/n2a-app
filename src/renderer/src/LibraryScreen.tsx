@@ -1,10 +1,10 @@
-import { Library, Plus, Wand2 } from "lucide-react";
+import { Library, Play, Plus, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { MenuToggle } from "./menu";
 import { StoryDialog } from "./StoryDialog";
-import { Empty, Pill, Progress, Thumb, useUi } from "./ui";
-import { cardFacts, jobCreatedMessage, skippedText } from "./view";
+import { Empty, fmtClock, Pill, Progress, Thumb, useUi } from "./ui";
+import { cardFacts, fetchLine, jobCreatedMessage, skippedText, stopText, stoppedBadge } from "./view";
 
 export function LibraryScreen({ open, openJob }: { open: (slug: string) => void; openJob: (id: number) => void }) {
   const { notify } = useUi();
@@ -24,6 +24,9 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
   const { data: downloads } = useLive(() => api.downloadsStatus(), []);
   const sourceName = (id: string | null) => (id ? (sources?.find((x) => x.id === id)?.name ?? id) : null);
   const downloading = new Set((downloads ?? []).map((d) => d.slug));
+  // Sources the background work leaves alone while some daily checks still wait for them.
+  const { data: stops } = useLive(() => api.sourceStops(), []);
+  const resumeSource = (id: string) => api.resumeSource(id).catch((e) => notify(errorText(e), "error"));
   const runningSlug = queue?.current?.story ?? null;
   return (
     <main>
@@ -36,6 +39,16 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
         <button className="primary" onClick={() => setAdding(true)}><Plus size={15} />Truyện</button>
       </div>
       {error && <p className="error">{error}</p>}
+      {stops?.some((x) => x.waitingChecks > 0) && (
+        <div className="source-stops">
+          {stops.filter((x) => x.waitingChecks > 0).map((x) => (
+            <div key={x.source} className="fetch-state error" role="alert">
+              <p className="source-line grow">{stopText(x, x.name, fmtClock)} · còn {x.waitingChecks} truyện chưa kiểm</p>
+              <button className="sm" onClick={() => void resumeSource(x.source)}><Play size={13} />Tiếp tục kiểm tra</button>
+            </div>
+          ))}
+        </div>
+      )}
       {data && data.stories.length === 0 && (
         <Empty>
           <Library size={28} aria-hidden="true" />
@@ -46,6 +59,8 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
       <ul className="story-grid">
         {data?.stories.map((s) => {
           const f = cardFacts(s, runningSlug);
+          const name = sourceName(s.source);
+          const stopped = name ? stoppedBadge(fetchLine(s.fetch, downloads?.find((d) => d.slug === s.slug), name, fmtClock)) : null;
           return (
             <li key={s.slug}>
               <button className="story-card" onClick={() => open(s.slug)}>
@@ -61,8 +76,8 @@ export function LibraryScreen({ open, openJob }: { open: (slug: string) => void;
                 <span className="story-name" title={s.name}>{s.name}</span>
                 {s.source && (
                   <span className="story-facts muted source-tag">
-                    {sourceName(s.source)}
-                    {downloading.has(s.slug) && <Pill badge={{ tone: "run", text: "Đang tải" }} />}
+                    {name}
+                    {stopped ? <Pill badge={stopped} /> : downloading.has(s.slug) && <Pill badge={{ tone: "run", text: "Đang tải" }} />}
                   </span>
                 )}
                 <span className="story-facts">

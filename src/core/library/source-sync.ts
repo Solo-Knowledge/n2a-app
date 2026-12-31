@@ -2,8 +2,6 @@ import type { TocEntry } from "../sources/types";
 
 /** Pure rules for checking and syncing a story with its source (phase 6b). */
 
-export const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
-export const DUE_SCAN_MS = 10 * 60 * 1000;
 export const AUTO_AUDIO_CAP = 50;
 export const TRUST_MIN_RATIO = 0.5;
 
@@ -86,6 +84,48 @@ export function planTocApply(known: KnownChapter[], entries: TocEntry[], removed
     else if (seenNew) reordered = true;
   }
   return { add, retitle, gone, back, order, reordered };
+}
+
+/** A tail check reads at most this many toc pages back from the last one before it turns into a full check. */
+export const TAIL_MAX_PAGES = 5;
+
+/**
+ * The tail of a toc: only adds. Each new chapter goes right after the nearest known entry before it in `entries`, or
+ * right before the first known entry when none comes before it. Old chapters keep their order, never renamed or
+ * marked gone. Chapters the user deleted (`removed`) are not added back.
+ */
+export function planTailApply(known: KnownChapter[], entries: TocEntry[], removed: Set<string>): { add: { url: string; title: string }[]; order: (number | { url: string })[] } {
+  const sorted = [...known].sort((a, b) => a.position - b.position);
+  const byUrl = new Map<string, KnownChapter>();
+  for (const c of known) if (c.sourceUrl) byUrl.set(c.sourceUrl, c);
+  const add: { url: string; title: string }[] = [];
+  const after = new Map<number, { url: string }[]>();
+  const before = new Map<number, { url: string }[]>();
+  const tail: { url: string }[] = [];
+  let lastKnown: number | null = null;
+  let pending: { url: string }[] = []; // new entries before the first known one
+  for (const en of entries) {
+    const c = byUrl.get(en.url);
+    if (c) {
+      if (lastKnown === null && pending.length) before.set(c.id, pending);
+      if (lastKnown === null) pending = [];
+      lastKnown = c.id;
+    } else if (!removed.has(en.url)) {
+      add.push({ url: en.url, title: norm(en.title) });
+      const item = { url: en.url };
+      if (lastKnown === null) pending.push(item);
+      else {
+        const list = after.get(lastKnown) ?? [];
+        list.push(item);
+        after.set(lastKnown, list);
+      }
+    }
+  }
+  tail.push(...pending); // no known entry at all: at the end
+  const order: (number | { url: string })[] = [];
+  for (const c of sorted) order.push(...(before.get(c.id) ?? []), c.id, ...(after.get(c.id) ?? []));
+  order.push(...tail);
+  return { add, order };
 }
 
 export type SyncDecision = "same" | "kept-edit" | "update" | "conflict";

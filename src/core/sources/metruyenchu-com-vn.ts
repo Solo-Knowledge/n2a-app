@@ -36,7 +36,7 @@ export function makeMetruyenchuComVn(base: string = DEFAULT_BASE): Source {
   const root = base.endsWith("/") ? base : `${base}/`;
   const abs = (href: string) => new URL(href, root).toString();
 
-  const text = async (url: string, ctx: SourceCtx) => (await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority })).text;
+  const text = async (url: string, ctx: SourceCtx) => (await ctx.http.getText(url, { signal: ctx.signal, priority: ctx.priority, onWait: ctx.onWait })).text;
   const page = async (url: string, ctx: SourceCtx) => parse(await text(url, ctx));
 
   const cover = (img: HTMLElement | null) => {
@@ -179,36 +179,46 @@ export function makeMetruyenchuComVn(base: string = DEFAULT_BASE): Source {
       };
     },
 
-    async toc(url, ctx, onPage) {
+    async openToc(url, ctx) {
       const first = await page(url, ctx);
       const list = first.querySelector("#chapter-list");
       if (!list) throw layout("không thấy mục lục");
       const firstLinks = tocLinks(list);
       const rows = firstLinks.length;
       const bid = first.querySelector("input[name=bid]")?.getAttribute("value")?.trim() || null;
-      let pages = pageCount(first, rows, bid); // before onPage: a truncated toc is never handed on
-      const seen = new Set<string>();
-      let index = 0;
-      const number = (links: Omit<TocEntry, "index">[]): TocEntry[] => {
+      let pages = pageCount(first, rows, bid); // before it is handed on: a truncated toc is never read
+      const read = new Map<number, Set<string>>(); // urls of each page read
+      const take = (k: number, links: Omit<TocEntry, "index">[]): TocEntry[] => {
+        const others = new Set<string>();
+        for (const [p, urls] of read) if (p !== k) for (const u of urls) others.add(u);
+        const mine = new Set<string>();
         for (const e of links) {
-          if (seen.has(e.url)) throw layout("mục lục lặp lại một chương đã có");
-          seen.add(e.url);
+          if (others.has(e.url) || mine.has(e.url)) throw layout("mục lục lặp lại một chương đã có");
+          mine.add(e.url);
         }
-        return links.map((e) => ({ ...e, index: ++index }));
+        read.set(k, mine);
+        return links.map((e, i) => ({ ...e, index: (k - 1) * rows + i + 1 }));
       };
-      await onPage(number(firstLinks), 1, pages);
-      for (let k = 2; k <= pages; k++) {
-        if (ctx.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
-        const doc = listPage(await text(`${root}get/listchap/${bid}?page=${k}`, ctx));
-        // Asked past its last page, the site serves page 1 again: the page must say it is page k, every page but the
-        // last must be as long as page 1, and no url may repeat. Everything is checked before the page is handed on.
-        if (activePage(doc) !== k) throw layout(`trang mục lục ${k} không đúng trang`);
-        // A pager without the "Cuối" link names only nearby pages, and a story may grow meanwhile: read on, never cut.
-        pages = Math.max(pages, lastNamedPage(doc, bid));
-        const links = tocLinks(doc);
-        if (k < pages ? links.length !== rows : links.length > rows) throw layout(`trang mục lục ${k} không đủ chương`);
-        await onPage(number(links), k, pages);
-      }
+      const firstEntries = take(1, firstLinks);
+      return {
+        get pages() {
+          return pages;
+        },
+        async read(k, rctx) {
+          if (k === 1) return { entries: firstEntries, page: 1, pages };
+          if (!Number.isInteger(k) || k < 1 || k > pages) throw new RangeError(`trang mục lục ${k} ngoài phạm vi`);
+          if (rctx.signal?.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+          const doc = listPage(await text(`${root}get/listchap/${bid}?page=${k}`, rctx));
+          // Asked past its last page, the site serves page 1 again: the page must say it is page k, every page but the
+          // last must be as long as page 1, and no url may repeat. Everything is checked before the page is handed on.
+          if (activePage(doc) !== k) throw layout(`trang mục lục ${k} không đúng trang`);
+          // A pager without the "Cuối" link names only nearby pages, and a story may grow meanwhile: read on, never cut.
+          pages = Math.max(pages, lastNamedPage(doc, bid));
+          const links = tocLinks(doc);
+          if (k < pages ? links.length !== rows : links.length > rows) throw layout(`trang mục lục ${k} không đủ chương`);
+          return { entries: take(k, links), page: k, pages };
+        },
+      };
     },
 
     async chapter(url, ctx): Promise<ChapterResult> {

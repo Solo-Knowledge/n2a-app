@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { readConfiguredLibrary, writeConfiguredLibrary } from "./config";
 import { InputError, LibraryTooNew, LibraryTooOld } from "./errors";
 import { initLibrary, openLibrary } from "./library";
-import { makeV10Library, makeV11Library, makeV9Library } from "./test-helpers";
+import { makeV10Library, makeV11Library, makeV16Library, makeV9Library } from "./test-helpers";
 import { BASE_VERSION, migrate, openDb, SCHEMA_VERSION } from "./store";
 
 let dir: string;
@@ -176,10 +176,39 @@ test.each([false, true])("a phase-6b library (schema 11) is lifted to 12 (wal=%s
   );
   const lib = openLibrary(root);
   try {
-    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(16);
-    expect(SCHEMA_VERSION).toBe(16);
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
     expect(lib.db.all("SELECT name, video_mix FROM stories")).toEqual([{ name: "Truyện", video_mix: null }]);
     for (const t of ["assets", "video_jobs", "videos"]) expect(lib.db.all(`SELECT * FROM ${t}`)).toEqual([]);
+  } finally {
+    lib.close();
+  }
+});
+
+test.each([false, true])("step 16 -> 17 puts chapters lost to 429 back and keeps the rest (wal=%s)", async (wal) => {
+  const root = join(dir, "v16");
+  await makeV16Library(
+    root,
+    (db) => {
+      db.run("INSERT INTO stories (slug, name, thumbnail_file, thumbnail_auto, sort_order, created_at, source, toc_done, fetch_error) VALUES ('t', 'Truyện', 'thumbnail.png', 1, 1, 500, 'truyenhh-com', 1, 'Lỗi giữ nguyên')");
+      const ins = (pos: number, err: string) =>
+        db.run("INSERT INTO chapters (story_id, position, title, text_hash, created_at, updated_at, source_url, fetch_state, fetch_error, fetched_at) VALUES (1, ?, 'c', '', 1, 1, ?, 'loi-tai', ?, 7)", pos, `https://x.test/c${pos}`, err);
+      ins(1, "truyenhh.com tạm thời không phản hồi (HTTP 429).");
+      ins(2, "Trang không có nội dung chương.");
+      ins(3, "truyenhh.com không có trang này (HTTP 404).");
+    },
+    { wal },
+  );
+  const lib = openLibrary(root);
+  try {
+    expect(Number(lib.db.get("PRAGMA user_version")!.user_version)).toBe(SCHEMA_VERSION);
+    expect(lib.db.all("SELECT position, fetch_state, fetch_error, fetched_at FROM chapters ORDER BY position")).toEqual([
+      { position: 1, fetch_state: "chua-tai", fetch_error: null, fetched_at: null },
+      { position: 2, fetch_state: "loi-tai", fetch_error: "Trang không có nội dung chương.", fetched_at: 7 },
+      { position: 3, fetch_state: "loi-tai", fetch_error: "truyenhh.com không có trang này (HTTP 404).", fetched_at: 7 },
+    ]);
+    expect(lib.db.get("SELECT fetch_error, paused, toc_next, toc_pages FROM stories")).toEqual({ fetch_error: "Lỗi giữ nguyên", paused: 0, toc_next: null, toc_pages: null });
+    expect(lib.db.get("SELECT daily_check FROM settings")).toEqual({ daily_check: null });
+    expect(lib.db.all("SELECT * FROM source_stops")).toEqual([]);
   } finally {
     lib.close();
   }
