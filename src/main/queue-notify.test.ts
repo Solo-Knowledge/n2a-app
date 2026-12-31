@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QueueEvent } from "../core/library/index";
-import { queueNotification, sourceCheckNotification, workerNotification } from "./queue-notify";
+import { queueNotification, sourceCheckNotification, sourceStopNotification, workerNotification } from "./queue-notify";
 
 const labelOf = (p: string) => (p === "c-abc123" ? "Gateway nhà" : p);
 const stopped = (o: Partial<Extract<QueueEvent, { event: "stopped" }>> = {}): QueueEvent => ({
@@ -66,5 +66,21 @@ describe("sourceCheckNotification", () => {
   it("nhiều truyện: chỉ đếm truyện có chương mới", () => {
     const n = sourceCheckNotification([...one, { name: "B", added: 1, unlocked: 0 }, { name: "C", added: 0, unlocked: 0 }], { windowHidden: true });
     expect(n?.body).toBe("2 truyện có chương mới");
+  });
+});
+
+describe("sourceStopNotification", () => {
+  const stop = { name: "truyenhh.com", kind: "limited" as const, message: "truyenhh.com đang giới hạn lượt tải (HTTP 429).", suggestion: "Đề xuất: 16 lượt/phút cho mỗi IP (đang để trống). IP nhà bị chặn lúc 10:36 sau 20 lượt." };
+  it("429, 403 và proxy khi cửa sổ ẩn: tiêu đề nêu nguồn, nội dung là đề xuất", () => {
+    for (const kind of ["limited", "refused", "proxy"] as const) {
+      expect(sourceStopNotification({ ...stop, kind }, { windowHidden: true })).toEqual({ title: "Đã dừng tải từ truyenhh.com", body: stop.suggestion });
+    }
+  });
+  it("không có đề xuất thì nội dung là lý do dừng", () => {
+    expect(sourceStopNotification({ ...stop, suggestion: "" }, { windowHidden: true })?.body).toBe(stop.message);
+  });
+  it("cửa sổ đang hiện, hoặc dừng vì mạng, 5xx hay đổi giao diện: không báo", () => {
+    expect(sourceStopNotification(stop, { windowHidden: false })).toBeNull();
+    for (const kind of ["network", "broken", "layout"] as const) expect(sourceStopNotification({ ...stop, kind }, { windowHidden: true })).toBeNull();
   });
 });

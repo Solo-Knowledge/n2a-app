@@ -28,18 +28,21 @@ import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import { UiLog } from "./ui-log";
-import { sourceEnabled, sourceLimit } from "../core/sources/config";
+import { setSourceLimit, sourceEnabled, sourceLimit, sourceLimitIsDefault, sourceUsesProxy } from "../core/sources/config";
 import { FaultRules, type GateEvent, HomeGate, type SourceGate } from "../core/sources/gate";
 import { SourceHistory } from "../core/sources/history";
-import { DEFAULT_LIMIT } from "../core/sources/limits";
+import { DEFAULT_LIMIT, type LimitField, type SourceLimit } from "../core/sources/limits";
+import { openSuggestion } from "../core/sources/suggest";
 import { PoliteClient } from "../core/sources/http";
 import { configDir } from "../core/user-config";
 import { guardedFetch } from "../core/sources/net-guard";
 import { builtinSources } from "../core/sources/index";
 import type { Source } from "../core/sources/types";
-import type { AppEvent, AppState, DownloadStatus, Envelope } from "../shared/ipc";
+import type { StopKind } from "../core/library/source-stop";
+import type { AppEvent, AppState, BlockView, DownloadStatus, Envelope, SourceLimitView } from "../shared/ipc";
+import { suggestionText } from "../shared/source-text";
 import { makeApi } from "./api";
-import { errorFields, eventLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
+import { errorFields, eventLogEntry, gateLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
 import { Updates } from "./updater";
 import { VERSION } from "./version";
 
@@ -80,12 +83,27 @@ export type ControllerDeps = {
   pollMs?: number;
   /** The story sources (tests pass fakes). Default: `builtinSources(env)`. */
   sources?: () => Source[];
-  /** The polite HTTP client for sources (tests pass one with a fake `fetch`). Default: `n2a/<version>` over a HomeGate. */
-  http?: PoliteClient;
+  /**
+   * Builds the polite HTTP client of the sources with its gate and call history; `onEvent` gets the gate's events.
+   * Default: `n2a/<version>` over a HomeGate, history in `source-history.json`. Tests pass one with a fake `fetch`.
+   */
+  net?: (onEvent: (e: GateEvent) => void) => SourceNet;
+  /** A source has just stopped (once per stop, however many stories it has): `index.ts` turns it into a system notice. */
+  sourceStopped?: (s: StopNotice) => void;
   /** The local operation log (oplog.ts). Without it nothing is recorded. */
   log?: OpLog;
   /** The self-update state machine. Without it the app reports "unsupported" (tests, dev). */
   updates?: Updates;
+};
+
+/** What the sources go through: the client, the gate that picks the IP of each call, and the call history. */
+export type SourceNet = { http: PoliteClient; gate: SourceGate; history: SourceHistory };
+/** `suggestion`: the open suggestion as text, "" when there is none. */
+export type StopNotice = { source: string; name: string; kind: StopKind; message: string; suggestion: string };
+
+const hhmm = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
 /** A lock heartbeat older than this means the owner is gone (the worker beats every 10 s). */
@@ -117,9 +135,10 @@ export class Controller {
   /** Calls that read or save for the renderer (Discover): aborted, then awaited, before the library closes. */
   private io = new AbortController();
   private ioPending = new Set<Promise<unknown>>();
-  private httpClient: PoliteClient | null = null;
-  /** Call history of the sources (`source-history.json` in the config folder); made with the client. */
-  private sourceHistory: SourceHistory | null = null;
+  /** Made on first use by `deps.net` (or the default), again if a test swaps the factory. */
+  private sourceNet: { make: NonNullable<ControllerDeps["net"]>; net: SourceNet } | null = null;
+  /** The stopped sources of the open library, as last seen: one that is gone after a button press resumes early. */
+  private stops: { lib: Library; set: Set<string> } | null = null;
   readonly env: Record<string, string | undefined>;
   readonly updates: Updates;
   readonly api = makeApi(this);
@@ -177,7 +196,7 @@ export class Controller {
     await this.stopDownloads();
     this.library?.close();
     this.library = null;
-    await this.sourceHistory?.flush();
+    await this.sourceNet?.net.history.flush();
   }
 
   ttsProvider(id: string, draft?: CustomTTSConfig): TTSProvider {
@@ -223,6 +242,7 @@ export class Controller {
         await this.library.retryPending();
         await this.library.cleanCoverTmp();
         this.state = { kind: "ready", path };
+        this.refreshStops(this.library, false);
         this.scheduleSweep(this.library);
         this.scheduleAssetPrep(this.library);
         this.scheduleTextScan(this.library);
@@ -281,6 +301,7 @@ export class Controller {
     this.workerFailures = 0;
     await library.retryPending();
     await library.cleanCoverTmp();
+    this.refreshStops(library, false);
     this.scheduleSweep(library);
     this.scheduleAssetPrep(library);
     this.scheduleTextScan(library);
@@ -302,28 +323,142 @@ export class Controller {
   }
 
   http(): PoliteClient {
-    if (this.deps.http) return this.deps.http;
-    if (!this.httpClient) {
-      // Every call of a source asks the gate first: the source's limit (config.json, read at each call) and its faults.
-      const history = (this.sourceHistory = SourceHistory.load(join(configDir(this.env), "source-history.json")));
-      // A config.json that cannot be read must not fail every call: the default limit applies until it is fixed.
-      const limitOf = (id: string) => {
-        try {
-          return sourceLimit(id, this.env);
-        } catch {
-          return DEFAULT_LIMIT;
-        }
-      };
-      const nameOf = (id: string) => this.sources().find((s) => s.id === id)?.name ?? id;
-      const rules = new FaultRules({ history, limitOf, now: Date.now, onEvent: (e) => this.gateEvent(e) });
-      const gate: SourceGate = new HomeGate({ history, rules, limitOf, nameOf, fetch: guardedFetch(this.env) });
-      this.httpClient = new PoliteClient({ userAgent: `n2a/${VERSION}`, gate, nameOf });
-    }
-    return this.httpClient;
+    return this.net().http;
   }
 
-  /** Faults and block records of the sources. Not told to the renderer yet. */
-  private gateEvent(_e: GateEvent): void {}
+  net(): SourceNet {
+    const make = this.deps.net ?? this.defaultNet;
+    if (this.sourceNet?.make !== make) this.sourceNet = { make, net: make((e) => this.gateEvent(e)) };
+    return this.sourceNet.net;
+  }
+
+  /** The user's limit of a source; a config.json that cannot be read must not fail every call: the default applies until it is fixed. */
+  limitOf(id: string): SourceLimit {
+    try {
+      return sourceLimit(id, this.env);
+    } catch {
+      return DEFAULT_LIMIT;
+    }
+  }
+
+  private readonly defaultNet = (onEvent: (e: GateEvent) => void): SourceNet => {
+    // Every call of a source asks the gate first: the source's limit (config.json, read at each call) and its faults.
+    const history = SourceHistory.load(join(configDir(this.env), "source-history.json"));
+    const limitOf = (id: string) => this.limitOf(id);
+    const nameOf = (id: string) => this.sourceName(id);
+    const rules = new FaultRules({ history, limitOf, now: Date.now, onEvent });
+    const gate: SourceGate = new HomeGate({ history, rules, limitOf, nameOf, fetch: guardedFetch(this.env) });
+    return { http: new PoliteClient({ userAgent: `n2a/${VERSION}`, gate, nameOf }), gate, history };
+  };
+
+  sourceName(id: string): string {
+    return this.sources().find((s) => s.id === id)?.name ?? id;
+  }
+
+  /** Faults and block records of the sources: logged, and told to the renderer. */
+  private gateEvent(e: GateEvent): void {
+    const entry = gateLogEntry(e);
+    if (entry) this.log(...entry);
+    if (e.type === "switched") this.emit({ type: "source-ip", source: e.source, name: this.sourceName(e.source), from: e.from, to: e.to, kind: e.kind });
+    else if (e.type === "changed") this.emit({ type: "sources-changed" });
+  }
+
+  // ---- limits and suggestions (spec 2026-12-31-proxy-nguon-truyen); only these commands write a limit ----
+  /** The last block of a source, with its suggestion while it is open. */
+  blockView(source: string): BlockView | null {
+    const b = this.net().history.blockOf(source);
+    if (!b) return null;
+    return { ip: b.ip, status: b.status, at: b.at, m: b.m, h: b.h, suggestion: openSuggestion(b, this.limitOf(source)) };
+  }
+
+  /** How many IPs a source may use: only this machine's until the proxy pool comes. */
+  ipCount(_source: string): number {
+    return 1;
+  }
+
+  sourceLimits(): SourceLimitView[] {
+    const stopped = new Set(this.library?.sourceStops().map((s) => s.source) ?? []);
+    return this.sources().map((s) => ({
+      source: s.id,
+      name: s.name,
+      limit: sourceLimit(s.id, this.env),
+      isDefault: sourceLimitIsDefault(s.id, this.env),
+      proxy: sourceUsesProxy(s.id, this.env),
+      ipCount: this.ipCount(s.id),
+      stopped: stopped.has(s.id),
+      block: this.blockView(s.id),
+    }));
+  }
+
+  /** A limit was saved: a request waiting for the old one asks again at once, and the screens reload. */
+  limitsChanged(): void {
+    this.net().gate.touch();
+    this.emit({ type: "sources-changed" });
+  }
+
+  async saveSourceLimit(source: string, patch: Partial<SourceLimit> | null): Promise<void> {
+    await setSourceLimit(source, patch, this.env);
+    this.limitsChanged();
+  }
+
+  /**
+   * "Áp dụng": saves only the field the user saw, and only if the suggestion is still that one (it may have changed
+   * since the screen drew it). `resume`: "Áp dụng và tiếp tục".
+   */
+  async applySuggestion(source: string, seen: { field: LimitField; value: number }, resume: boolean): Promise<void> {
+    const open = openSuggestion(this.net().history.blockOf(source), this.limitOf(source));
+    if (!open || open.kind !== "set" || open.field !== seen.field || open.value !== seen.value) throw new InputError("Đề xuất vừa đổi, hãy xem lại.");
+    await this.saveSourceLimit(source, { [seen.field]: seen.value });
+    if (resume) this.resumeSource(source);
+  }
+
+  dismissSuggestion(source: string): void {
+    this.net().history.dismissBlock(source);
+    this.emit({ type: "sources-changed" });
+  }
+
+  /** "Tiếp tục" of a stopped source: clears its stop; `wakeDownloads` then lets its IP go early. */
+  resumeSource(source: string): void {
+    this.library?.clearSourceStop(source);
+    this.wakeDownloads();
+  }
+
+  /**
+   * Takes in the stops of `lib`. With `resume`, a source whose stop is gone since the last look (a button cleared it)
+   * gets `resumeEarly`, so the IP fault behind the stop does not stop it again at once. Opening a library and the daily
+   * checks only take the new set in.
+   */
+  private refreshStops(lib: Library, resume: boolean): void {
+    let now: Set<string>;
+    try {
+      now = new Set(lib.sourceStops().map((s) => s.source));
+    } catch {
+      return; // the library is closing
+    }
+    const before = this.stops?.lib === lib ? this.stops.set : null;
+    this.stops = { lib, set: now };
+    if (!resume || !before) return;
+    for (const s of before) if (!now.has(s)) this.net().gate.resumeEarly(s);
+  }
+
+  /** A stop the run just wrote: true when the source was not stopped yet (one notice per stop, not per story). */
+  private markStopped(lib: Library, source: string): boolean {
+    if (this.stops?.lib !== lib) {
+      this.refreshStops(lib, false);
+      this.stops?.set.delete(source); // the row is written already: it was not stopped before this run
+    }
+    const set = this.stops?.set ?? new Set<string>();
+    const fresh = !set.has(source);
+    set.add(source);
+    return fresh;
+  }
+
+  private tellStop(e: { source: string; kind: StopKind; message: string }): void {
+    if (!this.deps.sourceStopped) return;
+    const b = this.blockView(e.source);
+    const suggestion = b && e.kind !== "network" && e.kind !== "broken" ? suggestionText(b, this.limitOf(e.source), this.ipCount(e.source), hhmm) : "";
+    this.deps.sourceStopped({ source: e.source, name: this.sourceName(e.source), kind: e.kind, message: e.message, suggestion });
+  }
 
   /** Signal for one Discover call: aborted when the library is about to close or the app quits. */
   get ioSignal(): AbortSignal {
@@ -370,6 +505,7 @@ export class Controller {
   wakeDownloads(): void {
     const lib = this.library;
     if (!lib || this.closing || this.state.kind !== "ready") return;
+    this.refreshStops(lib, true);
     if (this.downloading) {
       // The run may have read its work list already: start another one when it ends, so this wake is not lost.
       if (this.downloading.lib === lib) this.wakeAgain = true;
@@ -394,7 +530,10 @@ export class Controller {
       else if (e.type === "wait") {
         const p = this.progress.get(e.slug);
         if (p) p.wait = e.wait;
-      } else if (e.type === "source-stop") this.dropSourceProgress(lib, e.source);
+      } else if (e.type === "source-stop") {
+        this.dropSourceProgress(lib, e.source);
+        if (this.markStopped(lib, e.source)) this.tellStop(e);
+      }
       else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.progress.delete(e.slug);
       this.emit({ type: "downloads", event: e });
       if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done" || e.type === "source-stop") this.emit({ type: "changed" });
@@ -461,6 +600,7 @@ export class Controller {
     try {
       const stops = lib.sourceStops().length;
       const queued = lib.queueDailyChecks(new Date(), (id) => sourceEnabled(id, this.env));
+      this.refreshStops(lib, false); // a stop a new day cured is not a button press
       if (queued > 0) this.log("info", "downloads.daily-checks", { queued });
       if (queued > 0 || lib.sourceStops().length !== stops) this.emit({ type: "changed" });
     } catch (e) {
@@ -711,7 +851,7 @@ export class Controller {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus", "sourceStops",
+  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus", "sourceStops", "sourceLimits",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",

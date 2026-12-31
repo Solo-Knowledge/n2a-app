@@ -16,7 +16,7 @@ vi.mock("node:fs", async (real) => {
   };
 });
 
-import { errorFields, eventLogEntry, OpLog } from "./oplog";
+import { errorFields, eventLogEntry, gateLogEntry, OpLog } from "./oplog";
 
 let dir: string;
 beforeEach(() => {
@@ -181,4 +181,17 @@ test("a log file held by another program loses no new line and no older file, an
   log.write("info", "after", { pad });
   expect(text()).toContain("after");
   expect(text()).not.toContain("held-5");
+});
+
+test("source gate: an IP fault and a switch of IP, with no password; a plain change is not logged", () => {
+  expect(gateLogEntry({ type: "ip-fault", fault: { ip: "home", host: "truyenhh.com", source: "truyenhh-com", kind: "limited", at: 1, until: 600_001 } })).toEqual([
+    "warn", "source.ip-fault", { source: "truyenhh-com", host: "truyenhh.com", ip: "home", kind: "limited", until: 600_001 },
+  ]);
+  expect(gateLogEntry({ type: "switched", source: "truyenhh-com", from: "1.2.3.4", to: "5.6.7.8", kind: "refused" })).toEqual([
+    "info", "source.switched", { source: "truyenhh-com", from: "1.2.3.4", to: "5.6.7.8", kind: "refused" },
+  ]);
+  expect(gateLogEntry({ type: "changed" })).toBeNull();
+  // the controller logs the gate event itself: the app events it sends are not logged again
+  expect(eventLogEntry({ type: "source-ip", source: "s", name: "S", from: "a", to: "b", kind: "limited" })).toBeNull();
+  expect(eventLogEntry({ type: "sources-changed" })).toBeNull();
 });

@@ -31,6 +31,7 @@ import { defaultPauses, readPauses, savePauses, SHORT_PAUSES } from "../core/pro
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
 import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
+import type { LimitField, SourceLimit } from "../core/sources/limits";
 import { takeFromSource } from "../core/library/source-check";
 import type { Source, SourceCtx, StoryCard, StoryInfo } from "../core/sources/types";
 import type { Candidate } from "../core/text/candidates";
@@ -145,6 +146,18 @@ export type ProviderValues = {
 
 const optStr = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
 const optRate = (v: unknown) => (typeof v === "number" ? v : undefined);
+
+const LIMIT_FIELDS: LimitField[] = ["perSecond", "perMinute", "perHour"];
+/** A limit patch from the renderer: only the three fields, each a number or null (no limit); the range is checked when saved. */
+function limitPatch(v: unknown): Partial<SourceLimit> {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new InputError("Giới hạn không hợp lệ.");
+  const out: Partial<SourceLimit> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (!LIMIT_FIELDS.includes(k as LimitField) || (x !== null && typeof x !== "number")) throw new InputError("Giới hạn không hợp lệ.");
+    out[k as LimitField] = x as number | null;
+  }
+  return out;
+}
 
 /** A provider that is unknown or has no key is the user's to fix (InputError); any other provider error, or a config file n2a will not overwrite, keeps its Vietnamese reason. */
 async function providerCall<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -1020,15 +1033,45 @@ export function makeApi(c: Controller) {
       if (r.queued > 0) c.wakeDownloads();
       return r;
     },
-    /** The sources the background work leaves alone, with their display name. */
+    /** The sources the background work leaves alone, with their display name and their last block. */
     sourceStops: () => {
       const names = new Map(c.sources().map((s) => [s.id, s.name]));
-      return lib().sourceStops().map((s) => ({ source: s.source, name: names.get(s.source) ?? s.source, kind: s.kind, message: s.message, retryAt: s.retryAt, waitingChecks: s.waitingChecks }));
+      return lib().sourceStops().map((s) => ({ source: s.source, name: names.get(s.source) ?? s.source, kind: s.kind, message: s.message, retryAt: s.retryAt, waitingChecks: s.waitingChecks, block: c.blockView(s.source) }));
     },
-    /** "Tiếp tục kiểm tra": clears the stop of a source and wakes the downloads. */
+    /** "Tiếp tục kiểm tra" / "Giữ nguyên, tiếp tục": clears the stop of a source, lets its IP go early and wakes the downloads. */
     resumeSource: (sourceId: unknown) => {
-      lib().clearSourceStop(str(sourceId, "Nguồn"));
-      c.wakeDownloads();
+      lib();
+      c.resumeSource(str(sourceId, "Nguồn"));
+      return null;
+    },
+    // ---- limits and suggestions (spec 2026-12-31-proxy-nguon-truyen) ----
+    sourceLimits: () => providerCall(() => c.sourceLimits()),
+    setSourceLimit: async (sourceId: unknown, patch: unknown) => {
+      const s = sourceOf(sourceId);
+      await providerCall(() => c.saveSourceLimit(s.id, limitPatch(patch)));
+      return null;
+    },
+    /** "Về mặc định": drops the user's limit of the source. */
+    resetSourceLimit: async (sourceId: unknown) => {
+      const s = sourceOf(sourceId);
+      await providerCall(() => c.saveSourceLimit(s.id, null));
+      return null;
+    },
+    /** `seen` = the field and value the screen showed: a suggestion that changed since is refused. */
+    applySuggestion: async (sourceId: unknown, seen: unknown, resume: unknown) => {
+      const s = sourceOf(sourceId);
+      if (!isObj(seen) || !LIMIT_FIELDS.includes(seen.field as LimitField) || typeof seen.value !== "number") throw new InputError("Đề xuất không hợp lệ.");
+      if (typeof resume !== "boolean") throw new InputError("Giá trị tiếp tục không hợp lệ.");
+      await providerCall(() => c.applySuggestion(s.id, { field: seen.field as LimitField, value: seen.value as number }, resume));
+      return null;
+    },
+    dismissSuggestion: (sourceId: unknown) => {
+      c.dismissSuggestion(sourceOf(sourceId).id);
+      return null;
+    },
+    /** Discover's "Thử lại": the IP of the source may be used early; no stop is cleared. */
+    retrySource: (sourceId: unknown) => {
+      c.net().gate.resumeEarly(sourceOf(sourceId).id);
       return null;
     },
     setSourceOptions: (slug: unknown, opts: unknown) => {

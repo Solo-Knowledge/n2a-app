@@ -17,7 +17,7 @@ import { Updates } from "./updater";
 import { COMMIT, VERSION } from "./version";
 import { Activity, type TrayAction, trayMenu } from "./tray-model";
 import { appMenu, type MenuSpec } from "./app-menu";
-import { type Notice, queueNotification, sourceCheckNotification, workerNotification } from "./queue-notify";
+import { type Notice, queueNotification, sourceCheckNotification, sourceStopNotification, workerNotification } from "./queue-notify";
 import { guardNavigation } from "./window-policy";
 
 // Only one copy of the app runs (spec 3c, 3.3): a second launch just shows the window of the first.
@@ -214,6 +214,7 @@ const controller = new Controller({
   }),
   launchWorker,
   log,
+  sourceStopped: (stop) => notify(sourceStopNotification(stop, { windowHidden: windowHidden() })),
   emit: (e: AppEvent) => {
     if (e.type === "queue") {
       activity.apply(e.event);

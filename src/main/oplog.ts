@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { redactSecrets } from "../core/providers/http";
 import type { AppEvent } from "../shared/ipc";
+import type { GateEvent } from "../core/sources/gate";
 
 export type LogLevel = "info" | "warn" | "error";
 export type LogFields = Record<string, unknown>;
@@ -126,6 +127,16 @@ export function errorFields(e: unknown): LogFields {
   if (!(e instanceof Error)) return { message: String(e) };
   const cause = e.cause === undefined ? undefined : e.cause instanceof Error ? e.cause.message : String(e.cause);
   return { error: e.name, message: e.message, stack: e.stack, ...(cause === undefined ? {} : { cause }) };
+}
+
+/** The log entry of a source gate event: an IP that failed, a source that left one IP for another. */
+export function gateLogEntry(e: GateEvent): [LogLevel, string, LogFields] | null {
+  if (e.type === "ip-fault") {
+    const f = e.fault;
+    return ["warn", "source.ip-fault", { source: f.source, host: f.host, ip: f.ip, kind: f.kind, until: f.until }];
+  }
+  if (e.type === "switched") return ["info", "source.switched", { source: e.source, from: e.from, to: e.to, kind: e.kind }];
+  return null;
 }
 
 /**

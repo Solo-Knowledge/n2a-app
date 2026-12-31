@@ -1,5 +1,6 @@
 // When to tell the user something while the window is hidden (spec dot4 D4). Free of Electron so it can be tested.
 import type { QueueEvent } from "../core/library/index";
+import type { StopKind } from "../core/library/source-stop";
 
 export type Notice = { title: string; body: string };
 
@@ -35,4 +36,14 @@ export function sourceCheckNotification(batch: { name: string; added: number; un
   if (found.length === 0) return null;
   if (found.length === 1) return { title: "n2a: có chương mới", body: `${found[0]!.name}: +${found[0]!.added + found[0]!.unlocked} chương mới` };
   return { title: "n2a: có chương mới", body: `${found.length} truyện có chương mới` };
+}
+
+/**
+ * A source stopped because of a blocked IP (429, 403) or no proxy left: the user must decide (spec proxy-nguon-truyen,
+ * "Hai mức thông báo"). `suggestion` = the suggestion as text, "" when there is none. Network, 5xx and layout stops
+ * are only shown in the app. The controller calls this once per stop of a source, however many stories it has.
+ */
+export function sourceStopNotification(e: { name: string; kind: StopKind; message: string; suggestion: string }, o: { windowHidden: boolean }): Notice | null {
+  if (!o.windowHidden || (e.kind !== "limited" && e.kind !== "refused" && e.kind !== "proxy")) return null;
+  return { title: `Đã dừng tải từ ${e.name}`, body: e.suggestion || e.message };
 }

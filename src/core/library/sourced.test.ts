@@ -711,17 +711,19 @@ describe("source control (schema 17)", () => {
       expect(flags).toEqual([2, 0, 0, 0, 0, 0, 0, 1]);
     });
 
-    test("clears limited and network stops unless retryAt is still ahead; refused and layout stay", async () => {
+    test("clears only network and broken stops; limited, refused, proxy and layout stay, even with retryAt past", async () => {
       c = await makeLibrary();
       const now = day(10);
       c.lib.setSourceStop("net", { kind: "network", message: "m", retryAt: null });
+      c.lib.setSourceStop("broken", { kind: "broken", message: "m", retryAt: null });
       c.lib.setSourceStop("lim-past", { kind: "limited", message: "m", retryAt: now.getTime() - 1 });
       c.lib.setSourceStop("lim-none", { kind: "limited", message: "m", retryAt: null });
       c.lib.setSourceStop("lim-ahead", { kind: "limited", message: "m", retryAt: now.getTime() + H });
       c.lib.setSourceStop("ref", { kind: "refused", message: "m", retryAt: null });
+      c.lib.setSourceStop("proxy", { kind: "proxy", message: "m", retryAt: now.getTime() - 1 });
       c.lib.setSourceStop("lay", { kind: "layout", message: "m", retryAt: null });
       c.lib.queueDailyChecks(now, () => true);
-      expect(c.lib.sourceStops().map((x) => x.source).sort()).toEqual(["lay", "lim-ahead", "ref"]);
+      expect(c.lib.sourceStops().map((x) => x.source).sort()).toEqual(["lay", "lim-ahead", "lim-none", "lim-past", "proxy", "ref"]);
     });
   });
 });

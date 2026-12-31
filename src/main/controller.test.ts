@@ -13,13 +13,16 @@ import { FakeImageProvider, FakeTextProvider, solidPng } from "../core/ai/index"
 import { FakeImageGenerator } from "../core/providers/fake-image";
 import { FakeTextGenerator } from "../core/providers/fake-text";
 import type { AppEvent } from "../shared/ipc";
-import { testClient } from "../core/sources/test-http";
+import { testNet } from "../core/sources/test-http";
+import type { GateEvent } from "../core/sources/gate";
+import { HOME_IP } from "../core/sources/history";
+import { sourceLimit } from "../core/sources/config";
 import type { Source } from "../core/sources/types";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
-import { SourceLimited } from "../core/sources/errors";
-import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
+import { SourceLimited, SourceTransient } from "../core/sources/errors";
+import { Controller, type StopNotice, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 import { OpLog } from "./oplog";
 import { Updates, type UpdateBackend } from "./updater";
 
@@ -1337,14 +1340,27 @@ describe("discover", () => {
   };
   const downloads = () => events.filter((e) => e.type === "downloads").map((e) => (e as any).event);
 
+  let net: ReturnType<typeof testNet>;
+  /**
+   * One client, gate and history for the whole test (reopen() makes a new controller over the same deps, as the app
+   * keeps source-history.json across runs); the gate's events go to the controller that asked last.
+   */
+  const useNet = (fetchFn: typeof fetch, o: Parameters<typeof testNet>[1] = {}) => {
+    let sink: (e: GateEvent) => void = () => {};
+    net = testNet(fetchFn, { ...o, onEvent: (e) => sink(e) });
+    const n = net;
+    ctl.deps.net = (onEvent) => ((sink = onEvent), n);
+    return n;
+  };
+
   beforeEach(() => {
     src = fakeSource();
     fetched = [];
-    const http = testClient((async (u: string | URL | Request) => {
+    useNet((async (u: string | URL | Request) => {
       fetched.push(String(u));
       return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
     }) as typeof fetch);
-    Object.assign(ctl.deps, { sources: () => [src], http });
+    Object.assign(ctl.deps, { sources: () => [src] });
     // the default controller resolves these lazily, so replacing them on deps is enough
   });
 
@@ -1505,7 +1521,7 @@ describe("discover", () => {
   });
 
   test("discoverCover refuses non-https, a non-image, and a body over 2 MB; the cache keeps at most 200", async () => {
-    const big = testClient((async (u: string | URL | Request) => {
+    useNet((async (u: string | URL | Request) => {
       const url = String(u);
       if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
       fetched.push(url);
@@ -1513,7 +1529,6 @@ describe("discover", () => {
       if (url.includes("huge")) return new Response(new Uint8Array(2 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
       return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
     }) as typeof fetch);
-    Object.assign(ctl.deps, { http: big });
     const items = ["html", "huge", "ok"].map((n) => ({ url: `${ROOT}${n}/`, name: n, cover: `https://cdn.test/${n}.png` }));
     src.suggestions = async () => [{ title: "t", items }];
     await call("discoverSuggestions", "fake", true);
@@ -1722,7 +1737,7 @@ describe("discover", () => {
     const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
     await until(() => downloads().some((e) => e.type === "source-stop"));
     await until(() => !ctl.downloadsRunning);
-    expect(await call("sourceStops")).toEqual([{ source: "fake", name: "Fake", kind: "limited", message: "Fake đang giới hạn lượt tải (HTTP 429).", retryAt: null, waitingChecks: 0 }]);
+    expect(await call("sourceStops")).toEqual([{ source: "fake", name: "Fake", kind: "limited", message: "Fake đang giới hạn lượt tải (HTTP 429).", retryAt: null, waitingChecks: 0, block: null }]);
     expect(await call("downloadsStatus")).toEqual([]);
     limited = false;
     const calls = src.chapterCalls;
@@ -1763,6 +1778,248 @@ describe("discover", () => {
     expect(events.some((e) => e.type === "changed")).toBe(true);
     src.chapter = orig;
     expect(a.slug).toBeTruthy();
+  });
+
+  // ---- limits, suggestions and stops (spec 2026-12-31-proxy-nguon-truyen) ----
+  /** A source whose chapters really go through `ctx.http` (to https://<id>.test/), so the gate sees every call. */
+  const httpSource = (id: string): Source => {
+    const root = `https://${id}.test/`;
+    return {
+      id,
+      name: `${id}.test`,
+      home: root,
+      owns: (u) => u.startsWith(root),
+      suggestions: async () => [],
+      search: async () => [],
+      story: async (url) => ({ url, name: `Truyện ${id} ${url.length}`, genres: [], chapters: 3, chaptersApprox: false }),
+      openToc: async (url) => ({ pages: 1, read: async () => ({ entries: [1, 2, 3].map((i) => ({ url: `${url}${i}`, title: `Hồi ${i}`, index: i })), page: 1, pages: 1 }) }),
+      chapter: async (u, c) => {
+        await c.http.getText(u, { signal: c.signal, priority: c.priority, onWait: c.onWait });
+        return { kind: "ok", text: LONG };
+      },
+    };
+  };
+  /** The fake sites: per host, the calls made (robots.txt left out), the hosts answering 429, and an optional hold. */
+  type Sites = { calls: Map<string, number>; blocked: Set<string>; hold: ((host: string, n: number) => Promise<void> | void) | null };
+  const useSites = (ids: string[]): Sites => {
+    const sites: Sites = { calls: new Map(), blocked: new Set(), hold: null };
+    const sources = ids.map(httpSource);
+    useNet(
+      (async (u: string | URL | Request) => {
+        const url = new URL(String(u));
+        if (url.pathname === "/robots.txt") return new Response("", { status: 404 });
+        const n = (sites.calls.get(url.host) ?? 0) + 1;
+        sites.calls.set(url.host, n);
+        await sites.hold?.(url.host, n);
+        if (sites.blocked.has(url.host)) return new Response("", { status: 429 });
+        return new Response("<html>trang</html>", { headers: { "content-type": "text/html" } });
+      }) as typeof fetch,
+      { limitOf: (id) => sourceLimit(id, cfgEnv()), nameOf: (id) => `${id}.test` },
+    );
+    ctl.deps.sources = () => sources;
+    return sites;
+  };
+  const calls = (sites: Sites, id: string) => sites.calls.get(`${id}.test`) ?? 0;
+  const chapterStates = (slug: string) =>
+    ctl.library!.db.all("SELECT c.fetch_state AS f FROM chapters c JOIN stories s ON s.id = c.story_id WHERE s.slug = ? ORDER BY c.position", slug).map((r) => r.f);
+  const settle = async () => {
+    await ctl.tick();
+    await new Promise((x) => setTimeout(x, 100));
+    await until(() => !ctl.downloadsRunning);
+  };
+  const cfgFile = () => join(dir, "cfg", "config.json");
+
+  test("a stopped source makes no call after reopening, after midnight, or after a limit change, until the user continues", async () => {
+    const sites = useSites(["a", "b"]);
+    sites.blocked.add("a.test");
+    await call("chooseLibrary", join(dir, "lib"));
+    const a = await call("discoverSave", "a", "https://a.test/x/");
+    const b = await call("discoverSave", "b", "https://b.test/x/");
+    await until(() => downloads().some((e) => e.type === "source-stop" && e.source === "a"));
+    await until(() => fetchedCount(b.slug) === 3);
+    await until(() => !ctl.downloadsRunning);
+    expect(calls(sites, "a")).toBe(3); // one call and two retries, then the home IP is faulty
+    expect(chapterStates(a.slug)).toEqual(["chua-tai", "chua-tai", "chua-tai"]);
+    sites.blocked.delete("a.test"); // the site would answer now: only the user may go on
+    await reopen();
+    await settle();
+    ctl.library!.db.run("UPDATE settings SET daily_check = '2000-01-01'");
+    ctl.dailyChecks();
+    await settle();
+    await call("setSourceLimit", "a", { perMinute: 30 });
+    await settle();
+    expect(calls(sites, "a")).toBe(3);
+    expect(chapterStates(a.slug)).toEqual(["chua-tai", "chua-tai", "chua-tai"]);
+    expect((await call("sourceStops")).map((x: { source: string }) => x.source)).toEqual(["a"]);
+    await call("resumeSource", "a");
+    await until(() => fetchedCount(a.slug) === 3);
+    expect(await call("sourceStops")).toEqual([]);
+  });
+
+  test("nothing writes a limit without a command: a run to a 429 stop leaves config.json byte for byte", async () => {
+    const sites = useSites(["a"]);
+    sites.blocked.add("a.test");
+    await call("chooseLibrary", join(dir, "lib"));
+    const before = readFileSync(cfgFile());
+    await call("discoverSave", "a", "https://a.test/x/");
+    await until(() => downloads().some((e) => e.type === "source-stop"));
+    await until(() => !ctl.downloadsRunning);
+    expect((await call("sourceLimits"))[0].block).toMatchObject({ ip: HOME_IP, status: 429 });
+    expect(readFileSync(cfgFile()).equals(before)).toBe(true);
+  });
+
+  test.each([
+    ["resumeSource", (_slug: string, _id: number) => ["fake"]],
+    ["resumeFetch", (slug: string) => [slug]],
+    ["retryFetch", (_slug: string, id: number) => [id]],
+    ["downloadChapters", (slug: string, id: number) => [slug, [id]]],
+  ] as const)("every continue button calls resumeEarly once: %s", async (name, args) => {
+    const slug = await saved();
+    const id = ctl.library!.db.get("SELECT id FROM chapters ORDER BY position LIMIT 1")!.id as number;
+    ctl.library!.db.run("UPDATE chapters SET fetch_state = 'loi-tai', fetch_error = 'x' WHERE id = ?", id);
+    ctl.library!.setSourceStop("fake", { kind: "limited", message: "m", retryAt: null });
+    await reopen();
+    const early = vi.spyOn(net.gate, "resumeEarly");
+    await call(name, ...args(slug, id));
+    await ctl.tick();
+    expect(early).toHaveBeenCalledTimes(1);
+    expect(early).toHaveBeenCalledWith("fake");
+  });
+
+  test("opening another library calls resumeEarly zero times", async () => {
+    await saved();
+    ctl.library!.setSourceStop("fake", { kind: "limited", message: "m", retryAt: null });
+    await reopen();
+    const early = vi.spyOn(net.gate, "resumeEarly");
+    await call("chooseLibrary", join(dir, "lib2"));
+    await ctl.tick();
+    await call("chooseLibrary", join(dir, "lib"));
+    await ctl.tick();
+    expect(early).not.toHaveBeenCalled();
+  });
+
+  test("retrySource lets the IP go early and clears no stop", async () => {
+    await saved();
+    ctl.library!.setSourceStop("fake", { kind: "limited", message: "m", retryAt: null });
+    const early = vi.spyOn(net.gate, "resumeEarly");
+    await call("retrySource", "fake");
+    expect(early).toHaveBeenCalledWith("fake");
+    expect((await call("sourceStops")).map((x: { source: string }) => x.source)).toEqual(["fake"]);
+  });
+
+  test("sourceLimits shows the block right after the first 429, while the source still downloads", async () => {
+    const sites = useSites(["a"]);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let reached = false;
+    sites.hold = async (_h, n) => {
+      if (n === 1) sites.blocked.add("a.test"); // the first call gets a 429, the retry an answer
+      else sites.blocked.delete("a.test");
+      if (n === 3) {
+        reached = true;
+        await held;
+      }
+    };
+    await call("chooseLibrary", join(dir, "lib"));
+    const { slug } = await call("discoverSave", "a", "https://a.test/x/");
+    await until(() => reached);
+    expect(ctl.downloadsRunning).toBe(true);
+    const [view] = await call("sourceLimits");
+    expect(view).toMatchObject({ source: "a", name: "a.test", isDefault: true, proxy: false, ipCount: 1, stopped: false, block: { ip: HOME_IP, status: 429, suggestion: { kind: "keep", reason: "few-calls" } } });
+    expect(events.some((e) => e.type === "sources-changed")).toBe(true);
+    release();
+    await until(() => fetchedCount(slug) === 3);
+  });
+
+  describe("suggestions", () => {
+    const setBlock = (value = 16) =>
+      net.history.setBlock({ source: "fake", host: "fake.test", ip: HOME_IP, status: 429, at: Date.now(), m: 20, h: 40, suggestion: { kind: "set", field: "perMinute", value, wholeSource: false }, dismissed: false });
+    const savedLimit = () => JSON.parse(readFileSync(cfgFile(), "utf8")).sources?.fake?.limit;
+
+    test("applySuggestion saves only the field shown and wakes a waiting request (touch)", async () => {
+      await call("chooseLibrary", join(dir, "lib"));
+      setBlock();
+      const touch = vi.spyOn(net.gate, "touch");
+      await call("applySuggestion", "fake", { field: "perMinute", value: 16 }, false);
+      expect(savedLimit()).toEqual({ perMinute: 16 });
+      expect(sourceLimit("fake", cfgEnv())).toEqual({ perSecond: 5, perMinute: 16, perHour: null });
+      expect(touch).toHaveBeenCalled();
+      // applied: the suggestion is no longer open
+      expect((await call("sourceLimits"))[0].block.suggestion).toBeNull();
+    });
+
+    test("a suggestion that changed since it was shown is refused and config.json stays", async () => {
+      await call("chooseLibrary", join(dir, "lib"));
+      setBlock(12);
+      const before = readFileSync(cfgFile());
+      const r = await ctl.invoke("applySuggestion", ["fake", { field: "perMinute", value: 16 }, false]);
+      expect(r).toEqual({ ok: false, error: { code: "InputError", message: "Đề xuất vừa đổi, hãy xem lại." } });
+      expect(readFileSync(cfgFile()).equals(before)).toBe(true);
+      net.history.dismissBlock("fake");
+      expect((await ctl.invoke("applySuggestion", ["fake", { field: "perMinute", value: 12 }, false])).ok).toBe(false);
+    });
+
+    test("applySuggestion with resume clears the stop, lets the IP go early and the story downloads", async () => {
+      await call("chooseLibrary", join(dir, "lib"));
+      ctl.library!.setSourceStop("fake", { kind: "limited", message: "m", retryAt: null });
+      const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
+      await settle();
+      expect(fetchedCount(slug)).toBe(0);
+      setBlock();
+      const early = vi.spyOn(net.gate, "resumeEarly");
+      await call("applySuggestion", "fake", { field: "perMinute", value: 16 }, true);
+      await until(() => fetchedCount(slug) === 3);
+      expect(early).toHaveBeenCalledWith("fake");
+      expect(await call("sourceStops")).toEqual([]);
+    });
+
+    test("dismissSuggestion hides it; sourceStops carries the block", async () => {
+      await call("chooseLibrary", join(dir, "lib"));
+      setBlock();
+      ctl.library!.setSourceStop("fake", { kind: "limited", message: "m", retryAt: null });
+      expect((await call("sourceStops"))[0].block).toMatchObject({ ip: HOME_IP, m: 20, suggestion: { kind: "set", value: 16 } });
+      await call("dismissSuggestion", "fake");
+      expect((await call("sourceStops"))[0].block).toMatchObject({ ip: HOME_IP, suggestion: null });
+    });
+
+    test("setSourceLimit and resetSourceLimit touch the gate; bad input is refused", async () => {
+      const touch = vi.spyOn(net.gate, "touch");
+      await call("setSourceLimit", "fake", { perHour: 100, perSecond: null });
+      expect(sourceLimit("fake", cfgEnv())).toEqual({ perSecond: null, perMinute: null, perHour: 100 });
+      expect(touch).toHaveBeenCalledTimes(1);
+      expect((await call("sourceLimits"))[0].isDefault).toBe(false);
+      await call("resetSourceLimit", "fake");
+      expect(touch).toHaveBeenCalledTimes(2);
+      expect((await call("sourceLimits"))[0]).toMatchObject({ isDefault: true, limit: { perSecond: 5, perMinute: null, perHour: null } });
+      for (const args of [["fake", { perDay: 3 }], ["fake", { perMinute: "3" }], ["fake", { perMinute: 0 }], ["fake", null], ["khong-co", {}], ["fake", { field: "perDay", value: 1 }, false]]) {
+        const r = await ctl.invoke(args.length === 3 ? "applySuggestion" : "setSourceLimit", args);
+        expect(r, JSON.stringify(args)).toMatchObject({ ok: false, error: { code: "InputError" } });
+      }
+      expect(touch).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  test("a stop is told once for a source with two stories, and again after the user continues; the fault is logged", async () => {
+    const sites = useSites(["a"]);
+    sites.blocked.add("a.test");
+    const told: StopNotice[] = [];
+    ctl.deps.sourceStopped = (s) => told.push(s);
+    try {
+      await call("chooseLibrary", join(dir, "lib"));
+      await call("discoverSave", "a", "https://a.test/x/");
+      await call("discoverSave", "a", "https://a.test/y/");
+      await until(() => downloads().some((e) => e.type === "source-stop"));
+      await settle();
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ source: "a", name: "a.test", kind: "limited", suggestion: "Nên giữ nguyên giới hạn: IP này có thể đã bị chặn từ trước." });
+      await call("resumeSource", "a");
+      await until(() => downloads().filter((e) => e.type === "source-stop").length === 2);
+      await settle();
+      expect(told).toHaveLength(2);
+      expect(logText()).toMatch(/WARN source\.ip-fault \{"source":"a","host":"a\.test","ip":"home","kind":"limited","until":\d+\}/);
+    } finally {
+      delete ctl.deps.sourceStopped;
+    }
   });
 
   test("downloadChapters checks its arguments", async () => {
@@ -1841,24 +2098,42 @@ describe("discover", () => {
       await until(() => checks() === 2);
     });
 
-    test("a new day clears a limited stop of yesterday and the story goes on", async () => {
+    test("a new day clears a network stop of yesterday and the story goes on, without resumeEarly", async () => {
       vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
       setDay("2027-01-05");
       await call("chooseLibrary", join(dir, "lib"));
-      let limited = true;
+      let down = true;
       const orig = src.chapter;
       src.chapter = async (u, c) => {
-        if (limited) throw new SourceLimited("Fake", null);
+        if (down) throw new SourceTransient("Fake", "không kết nối được");
         return orig(u, c);
       };
       const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
       await until(() => downloads().some((e) => e.type === "source-stop"));
       await until(() => !ctl.downloadsRunning);
-      limited = false;
+      expect((await call("sourceStops"))[0]).toMatchObject({ kind: "network" });
+      down = false;
+      const early = vi.spyOn(net.gate, "resumeEarly");
       setDay("2027-01-06");
       ctl.dailyChecks();
       await until(() => fetchedCount(slug) === 3);
       expect(await call("sourceStops")).toEqual([]);
+      expect(early).not.toHaveBeenCalled();
+    });
+
+    test("a new day leaves a limited stop: the user must continue", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+      setDay("2027-01-05");
+      await call("chooseLibrary", join(dir, "lib"));
+      src.chapter = async () => {
+        throw new SourceLimited("Fake", null);
+      };
+      await call("discoverSave", "fake", `${ROOT}a/`);
+      await until(() => downloads().some((e) => e.type === "source-stop"));
+      await until(() => !ctl.downloadsRunning);
+      setDay("2027-01-06");
+      ctl.dailyChecks();
+      expect((await call("sourceStops")).map((x: { kind: string }) => x.kind)).toEqual(["limited"]);
     });
   });
 

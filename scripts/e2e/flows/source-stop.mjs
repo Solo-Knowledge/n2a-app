@@ -59,7 +59,7 @@ const flow = async (h) => {
   await page.locator(".chapters").waitFor({ timeout: 30_000 });
   await state().filter({ hasText: /giới hạn lượt tải · nên thử lại sau \d{1,2}:\d{2}/ }).waitFor({ timeout: 60_000 });
   ok(true, "trang trả 429: hiện 'giới hạn lượt tải · nên thử lại sau HH:MM'");
-  ok(server.limited.length === 1, `chỉ một yêu cầu bị trả 429, không thử lại (${server.limited.length})`);
+  ok(server.limited.length === 3, `429: một lần gọi và 2 lần thử lại ngay, rồi dừng (${server.limited.length})`);
   ok(count("fetch_state = 'loi-tai'") === 0, "không có chương 'loi-tai'");
   const got1 = texts();
   ok(got1 > 0 && got1 < 20, `đã có ${got1} chương trước khi bị giới hạn`);
