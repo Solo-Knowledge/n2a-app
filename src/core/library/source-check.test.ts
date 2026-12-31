@@ -591,6 +591,57 @@ describe("checkTail", () => {
     expect(c!.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND auto_audio = 1", id)!.n).toBe(50);
   });
 
+  test("a tail check that falls back to a full check runs it once", async () => {
+    const { src, id } = await setup();
+    src.entries = [...entriesTo(12), ...Array.from({ length: 30 }, (_, i) => ({ url: chUrl(100 + i), title: `X${i}`, index: 13 + i }))];
+    c!.lib.db.run("UPDATE stories SET check_wanted = 2 WHERE id = ?", id);
+    src.calls.toc = 0;
+    const events = await runAll(src);
+    expect(events.filter((e) => e.type === "check-done")).toHaveLength(1);
+    expect(src.calls.toc).toBe(2); // the tail's openToc, then the full check's (its pages come from the cache)
+    expect(src.order.filter((x) => x.startsWith("toc")).filter((x) => x !== "toc:1").sort()).toEqual(Array.from({ length: 10 }, (_, i) => `toc:${i + 2}`).sort());
+    expect(story(id).check_wanted).toBe(0);
+    expect(rows(id)).toHaveLength(42);
+  });
+
+  test("a full check asked during a daily check replaces it", async () => {
+    const { src, id } = await setup({ pages: 5 });
+    let asked = false;
+    src.chapterFn = async (n) => {
+      if (n === 7 && !asked) {
+        asked = true; // "Kiểm tra chương mới" pressed while the daily check opens the wall
+        c!.lib.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", id);
+      }
+      return { kind: "locked" };
+    };
+    c!.lib.db.run("UPDATE stories SET check_wanted = 2 WHERE id = ?", id);
+    const events = await runAll(src);
+    expect(events.filter((e) => e.type === "check-done")).toHaveLength(1);
+    expect(story(id).check_wanted).toBe(0);
+  });
+
+  test("a toc that grows while the tail is read: only the pages counted at the start are used", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    const open = src.openToc.bind(src);
+    src.openToc = async (u, ctx) => {
+      const r = await open(u, ctx);
+      let pages = r.pages;
+      return {
+        get pages() {
+          return pages;
+        },
+        read: async (p, x) => {
+          const page = await r.read(p, x);
+          if (p === 5) pages = 6; // the source shows one more page after the last one was read
+          return page;
+        },
+      };
+    };
+    const events = await tail(src, id, slug);
+    expect(done(events)).toMatchObject({ added: 0 });
+    expect(story(id).check_wanted).toBe(0);
+  });
+
   test("a limit on the last page keeps check_wanted = 2 and stops the source", async () => {
     const { src, id } = await setup({ pages: 5 });
     src.tocFn = (p) => {

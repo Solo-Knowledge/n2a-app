@@ -1634,14 +1634,15 @@ export class Library {
     const ch = this.chapterRow(chapterId);
     this.db.tx(() => {
       this.reopen(this.storyById(ch.story_id as number));
-      this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE id = ? AND fetch_state = 'loi-tai'", chapterId);
+      // A paused story downloads only the chapters the user chose: a retried one counts as chosen there.
+      this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL, force_open = (SELECT paused FROM stories WHERE id = chapters.story_id) WHERE id = ? AND fetch_state = 'loi-tai'", chapterId);
     });
   }
 
   retryFetchFailed(slug: string): number {
     const s = this.storyRow(slug);
     this.reopen(s);
-    return this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL WHERE story_id = ? AND fetch_state = 'loi-tai'", s.id).changes;
+    return this.db.run("UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL, force_open = ? WHERE story_id = ? AND fetch_state = 'loi-tai'", s.paused ? 1 : 0, s.id).changes;
   }
 
   /** Puts the chapter in the open auto job (status `cho`, not yet started), creating it if needed. */

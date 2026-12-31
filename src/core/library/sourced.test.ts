@@ -216,6 +216,22 @@ describe("chapters from a source", () => {
     expect(c.lib.chapterRow(ids[0]).fetch_state).toBe("loi-tai");
   });
 
+  test("on a paused story, Thử lại marks the chapters as chosen so they download; otherwise they stay plain", async () => {
+    c = await makeLibrary();
+    const s = await sourcedStory(c);
+    c.lib.appendTocEntries(s.id, entries(1, 2, 3));
+    const ids = c.lib.db.all("SELECT id FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((r) => r.id as number);
+    for (const id of ids) c.lib.setFetchState(id, "loi-tai", "ngắn");
+    c.lib.retryFetch(ids[0]);
+    expect(c.lib.chapterRow(ids[0]).force_open).toBe(0);
+    c.lib.markTocDone(s.id);
+    c.lib.pauseStory(s.slug);
+    c.lib.retryFetch(ids[1]);
+    expect(c.lib.retryFetchFailed(s.slug)).toBe(1);
+    expect(c.lib.db.all("SELECT force_open AS f FROM chapters WHERE story_id = ? ORDER BY position", s.id).map((r) => r.f)).toEqual([0, 1, 1]);
+    expect(c.lib.sourceWork().map((w) => w.kind)).toEqual(["selected"]);
+  });
+
   test("while toc_done is 0, delete, move and add chapter are refused; after markTocDone they work", async () => {
     c = await makeLibrary();
     const s = await sourcedStory(c);

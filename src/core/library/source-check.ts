@@ -71,29 +71,35 @@ export async function* checkTail(
   o.onEvent({ type: "check-start", slug });
   const reader = await source.openToc(story.sourceUrl, ctx);
   if (gone()) return;
-  if (reader.pages <= 1) return yield* fullCheck(lib, source, story, ctx, o, reader, queuedBefore);
+  const P = reader.pages; // read once: a source may show more pages while the tail is read
+  if (P <= 1) return yield* fullCheck(lib, source, story, ctx, o, reader, queuedBefore);
 
   const known = new Set(
     lib.db.all("SELECT source_url FROM chapters WHERE story_id = ? AND source_url IS NOT NULL AND gone_at IS NULL", storyId).map((r) => r.source_url as string),
   );
   const pages = new Map<number, TocEntry[]>();
   let first = -1; // the first page of the tail
-  for (let k = reader.pages; k >= 1 && first < 0; k--) {
-    if (reader.pages - k >= TAIL_MAX_PAGES && k > 1) break;
+  for (let k = P; k >= 1 && first < 0; k--) {
+    if (P - k >= TAIL_MAX_PAGES && k > 1) break;
     const page = await reader.read(k, ctx); // page 1 costs no request
     if (gone()) return;
     pages.set(k, page.entries);
-    o.onEvent({ type: "check-page", slug, page: k, pages: reader.pages });
+    o.onEvent({ type: "check-page", slug, page: k, pages: P });
     if (page.entries.some((e) => known.has(e.url))) first = k;
     yield;
     if (gone()) return;
   }
   const entries: TocEntry[] = [];
-  for (let k = Math.max(first, 1); first >= 0 && k <= reader.pages; k++) entries.push(...pages.get(k)!);
-  if (first < 0 || new Set(entries.map((e) => e.url)).size !== entries.length) {
+  let missing = false;
+  for (let k = Math.max(first, 1); first >= 0 && k <= P; k++) {
+    const es = pages.get(k);
+    if (es) entries.push(...es);
+    else missing = true;
+  }
+  if (first < 0 || missing || new Set(entries.map((e) => e.url)).size !== entries.length) {
     // Not a tail we can trust: the full check goes on with the pages already read.
     lib.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", storyId);
-    const cache = cacheFor(lib, o.tocCache, storyId, reader.pages);
+    const cache = cacheFor(lib, o.tocCache, storyId, P);
     for (const [k, es] of pages) if (k > 1) cache.read.set(k, es);
     return yield* fullCheck(lib, source, story, ctx, o, reader, queuedBefore);
   }

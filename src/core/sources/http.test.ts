@@ -196,6 +196,39 @@ describe("PoliteClient", () => {
     expect(b).toBeInstanceOf(SourceLimited);
   });
 
+  test("a background request made while the site's Retry-After runs waits it out before sending", async () => {
+    let clock = 0;
+    const calls: { url: string; at: number }[] = [];
+    const ctl = new AbortController();
+    const client = new PoliteClient({
+      userAgent: "n2a/1",
+      now: () => clock,
+      fetch: (async (u: string | URL | Request) => {
+        const url = String(u);
+        calls.push({ url, at: clock });
+        clock += 10;
+        if (url.endsWith("robots.txt")) return page(url);
+        return calls.filter((c) => c.url === A).length === 1 ? limited("60") : new Response("ok");
+      }) as typeof fetch,
+      sleep: async (ms, signal) => {
+        if (signal?.aborted) throw Object.assign(new Error("x"), { name: "AbortError" });
+        if (ms === 60_000) {
+          // the run is stopped (another story paused) while this request waits for the site
+          clock += 1000;
+          ctl.abort();
+          throw Object.assign(new Error("x"), { name: "AbortError" });
+        }
+        clock += ms;
+      },
+    });
+    await expect(client.getText(A, { ...bg, signal: ctl.signal })).rejects.toMatchObject({ name: "AbortError" });
+    const restUntil = calls.find((c) => c.url === A)!.at + 10 + 60_000;
+    await client.getText(A, bg);
+    const sent = calls.filter((c) => c.url === A);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.at).toBeGreaterThanOrEqual(restUntil);
+  });
+
   test("abort while waiting rejects at once with AbortError", async () => {
     const ctl = new AbortController();
     let clock = 0;

@@ -79,10 +79,12 @@ type Step = AsyncGenerator<void, void>;
 /** Lower goes first: the chapters the user chose, a manual check, downloads, daily checks, then content syncs. */
 const RANK: Record<WorkKind, number> = { selected: 0, check: 1, download: 2, tail: 3, sync: 4 };
 
-/** Whether a started piece of work may go on: its story is there, not in error, its source not stopped, and a paused story keeps only what the user asked for. */
+/** Whether a started piece of work may go on: its story is there, not in error, its source not stopped, a paused story keeps only what the user asked for, and a daily check gives way to a full one. */
 function mayGoOn(lib: Library, w: Work): boolean {
-  const r = lib.db.get("SELECT paused, fetch_error, EXISTS (SELECT 1 FROM source_stops WHERE source = stories.source) AS stopped FROM stories WHERE id = ?", w.storyId);
+  const r = lib.db.get("SELECT paused, fetch_error, check_wanted, EXISTS (SELECT 1 FROM source_stops WHERE source = stories.source) AS stopped FROM stories WHERE id = ?", w.storyId);
   if (!r || r.fetch_error !== null || r.stopped) return false;
+  // A full check was asked (by the user, or by the tail itself falling back): it runs as its own piece, with the toc cache.
+  if (w.kind === "tail" && r.check_wanted === 1) return false;
   return !(r.paused && (w.kind === "download" || w.kind === "tail"));
 }
 

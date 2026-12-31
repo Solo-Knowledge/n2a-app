@@ -186,6 +186,8 @@ export class PoliteClient {
     const tries = { robots: 0, page: 0 };
     for (;;) {
       if (o.priority === "interactive" && lane.restUntil !== undefined && this.now() < lane.restUntil) throw new SourceLimited(name, lane.restUntil);
+      // A background request (also one made again after its run was stopped) never goes out before the site's Retry-After ends.
+      while (lane.restUntil !== undefined && this.now() < lane.restUntil) await this.sleep(lane.restUntil - this.now(), o.signal);
       await this.acquire(lane, o.priority, o.signal);
       let again: Retry;
       try {
