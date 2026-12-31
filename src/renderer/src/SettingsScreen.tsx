@@ -15,6 +15,8 @@ import { aiGroupNote, updateNote, aiUse, chapterRuns, providerStatus, voiceLabel
 
 type Kind = "tts" | "image" | "text";
 const vn = (n: number) => n.toLocaleString("vi-VN");
+/** The first entry of the list on the left: every section, one under the other. */
+const ALL = "all";
 const SECTIONS = [
   { id: "set-read", label: "Đọc mặc định" },
   { id: "set-providers", label: "Provider" },
@@ -30,37 +32,10 @@ const KINDS: { id: Kind; label: string; add: string; empty: string }[] = [
   { id: "text", label: "Văn bản", add: "Thêm provider văn bản", empty: "Chưa có provider văn bản nào." },
 ];
 
-/** The section of the table of contents to highlight: the first one in view, or the last when the page is at its end. */
-function useActiveSection(): [string, (id: string) => void] {
-  const [active, setActive] = useState(SECTIONS[0].id);
-  useEffect(() => {
-    const inView = new Set<string>();
-    const first = SECTIONS[0].id;
-    const last = SECTIONS[SECTIONS.length - 1].id;
-    const seen = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) e.intersectionRatio >= 0.6 ? inView.add(e.target.id) : inView.delete(e.target.id);
-        const next = inView.has(last) && !inView.has(first) ? last : SECTIONS.find((s) => inView.has(s.id))?.id;
-        if (next) setActive(next);
-      },
-      { threshold: [0, 0.6] },
-    );
-    for (const s of SECTIONS) {
-      const el = document.getElementById(s.id);
-      if (el) seen.observe(el);
-    }
-    return () => seen.disconnect();
-  }, []);
-  const go = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ block: "start" });
-    setActive(id);
-  };
-  return [active, go];
-}
-
-function Card({ id, title, head, children }: { id: string; title: string; head?: ReactNode; children: ReactNode }) {
+/** One section. Left out by the choice on the left it is hidden, not removed: what is typed in it stays. */
+function Card({ id, chosen, title, head, children }: { id: string; chosen: string; title: string; head?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} className="surface settings-section">
+    <section id={id} hidden={chosen !== ALL && chosen !== id} className="surface settings-section">
       <div className="section-head">
         <h2>{title}</h2>
         {head}
@@ -114,25 +89,13 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
   // The open provider box: `id` null = adding a new one of that kind.
   const [editing, setEditing] = useState<{ kind: Kind; id: string | null } | null>(null);
   const [kind, setKind] = useState<Kind>("tts");
-  const [active, goTo] = useActiveSection();
-  // Opened from elsewhere with a section: go to it, and stay on it while the cards above are still loading and growing.
-  // The user's first action, or 3 s, ends that.
-  const cards = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!section || !cards.current) return;
-    goTo(section);
-    const grown = new ResizeObserver(() => goTo(section));
-    grown.observe(cards.current);
-    const inputs = ["wheel", "pointerdown", "keydown"] as const;
-    const stop = () => {
-      grown.disconnect();
-      clearTimeout(timer);
-      for (const e of inputs) window.removeEventListener(e, stop, true);
-    };
-    const timer = setTimeout(stop, 3000);
-    for (const e of inputs) window.addEventListener(e, stop, true);
-    return stop;
-  }, [section]);
+  // The section shown; opened from elsewhere, it is the one asked for.
+  const [chosen, setChosen] = useState(section ?? ALL);
+  const layout = useRef<HTMLDivElement>(null);
+  const choose = (id: string) => {
+    setChosen(id);
+    layout.current?.closest(".content")?.scrollTo(0, 0);
+  };
   const [pausing, setPausing] = useState<{ id: string; label: string; builtin: boolean } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [importing, setImporting] = useState<Awaited<ReturnType<typeof api.previewImportSettings>>>(null);
@@ -228,7 +191,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
       notify(`Đã xóa ${p.label}.`);
     });
   // The star of an image/text group: the provider the feature uses now, or a button to choose one.
-  const choose = (slot: "coverImage" | "summaryText", p: ProviderInfo) =>
+  const chooseAi = (slot: "coverImage" | "summaryText", p: ProviderInfo) =>
     guard(async () => {
       await api.setAiChoice(slot, p.id);
       reloadProviders();
@@ -249,7 +212,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
             p.usedFor === use.slot ? (
               <span className="ai-use"><Star size={14} className="star" />{use.label}</span>
             ) : (
-              <button className="sm" onClick={() => choose(use.slot, p)}>{use.label}</button>
+              <button className="sm" onClick={() => chooseAi(use.slot, p)}>{use.label}</button>
             )
           ) : (
             d?.provider === p.id && <span className="ai-use"><Star size={14} className="star" />Giọng mặc định</span>
@@ -275,14 +238,14 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
   return (
     <main>
       <PageHead title="Cài đặt" sub={path && `Thư viện: ${path}`} />
-      <div className="settings-layout">
+      <div className="settings-layout" ref={layout}>
         <nav className="settings-toc" aria-label="Mục cài đặt">
-          {SECTIONS.map((s) => (
-            <button key={s.id} aria-current={s.id === active || undefined} onClick={() => goTo(s.id)}>{s.label}</button>
+          {[{ id: ALL, label: "Tất cả cài đặt" }, ...SECTIONS].map((s) => (
+            <button key={s.id} aria-current={s.id === chosen || undefined} onClick={() => choose(s.id)}>{s.label}</button>
           ))}
         </nav>
-        <div className="settings-cards" ref={cards}>
-          <Card id="set-read" title="Đọc mặc định">
+        <div className="settings-cards">
+          <Card id="set-read" chosen={chosen} title="Đọc mặc định">
             <Row name="Giọng" note={d ? voiceLabel(d.provider, d.voice, labels) : "…"}>
               <button className="sm" disabled={!d} onClick={() => d && (setKind("tts"), setEditing({ kind: "tts", id: d.provider }))}>Đổi giọng…</button>
             </Row>
@@ -303,6 +266,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
           </Card>
           <Card
             id="set-providers"
+            chosen={chosen}
             title="Provider"
             head={
               <button className="sm" aria-label={current.add} onClick={() => setEditing({ kind, id: null })}>
@@ -314,7 +278,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
             {rows && rows.length > 0 ? <ul className="provider-list">{rows}</ul> : providers && <p className="muted">{current.empty}</p>}
             {note && <p className="warn-text">{note}</p>}
           </Card>
-          <Card id="set-sources" title="Nguồn truyện">
+          <Card id="set-sources" chosen={chosen} title="Nguồn truyện">
             <p className="muted">Các nguồn trong tab Discover. Tắt một nguồn thì không tìm, không đề xuất và không tải chương từ nguồn đó nữa.</p>
             {sources?.map((s) => (
               <Row key={s.id} source={s.id} name={s.name} note={perSource && `${vn(perSource[s.id] ?? 0)} truyện trong thư viện`}>
@@ -329,10 +293,10 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
               </Row>
             ))}
           </Card>
-          <Card id="set-text" title="Chuẩn hoá văn bản">
+          <Card id="set-text" chosen={chosen} title="Chuẩn hoá văn bản">
             <TextRulesSettings />
           </Card>
-          <Card id="set-library" title="Thư viện & bộ nhớ">
+          <Card id="set-library" chosen={chosen} title="Thư viện & bộ nhớ">
             <Row name="Thư mục thư viện" note={path}>
               <button className="sm" aria-label="Đổi thư viện" onClick={change}><FolderOpen size={15} />Đổi…</button>
             </Row>
@@ -350,7 +314,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
               </button>
             </Row>
           </Card>
-          <Card id="set-backup" title="Sao lưu và chuyển máy">
+          <Card id="set-backup" chosen={chosen} title="Sao lưu và chuyển máy">
             <Row
               name="Xuất / nhập cài đặt"
               note="Provider, lựa chọn AI và giọng mặc định trong một file, nhập lại ở máy khác. File không chứa key API: phải nhập lại key ở máy nhận. Kiểm tra cả phần tham số thêm của provider nếu bạn có dán token vào đó."
@@ -359,7 +323,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
               <button className="sm" disabled={fileBusy} onClick={importFile}><Upload size={15} />Nhập cài đặt...</button>
             </Row>
           </Card>
-          <Card id="set-support" title="Hỗ trợ">
+          <Card id="set-support" chosen={chosen} title="Hỗ trợ">
             {update && (
               <Row name={`Phiên bản ${update.current}`} note={updateNote(update)}>
                 <button
