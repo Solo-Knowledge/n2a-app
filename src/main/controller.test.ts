@@ -18,7 +18,7 @@ import type { Source } from "../core/sources/types";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
-import { DUE_SCAN_MS } from "../core/library/source-sync";
+import { SourceLimited } from "../core/sources/errors";
 import { Controller, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 import { OpLog } from "./oplog";
 import { Updates, type UpdateBackend } from "./updater";
@@ -1633,7 +1633,7 @@ describe("discover", () => {
     expect(storyField(slug, "checked_at")).not.toBeNull();
   });
 
-  test("stopSourceWork aborts the running check of that story and the next run does not redo it", async () => {
+  test("pauseStory aborts the running check of that story and the next run does not redo it", async () => {
     const slug = await saved();
     let tocCalls = 0;
     src.openToc = async (_u, ctx) => {
@@ -1643,13 +1643,231 @@ describe("discover", () => {
     await call("checkSource", slug);
     await until(() => tocCalls === 1);
     expect((await call("downloadsStatus"))[0]).toMatchObject({ slug, phase: "check" });
-    await call("stopSourceWork", slug);
+    await call("pauseStory", slug);
     expect(storyField(slug, "check_wanted")).toBe(0);
     await new Promise((x) => setTimeout(x, 50));
     await ctl.tick();
     await new Promise((x) => setTimeout(x, 50));
     expect(tocCalls).toBe(1);
     expect(await call("downloadsStatus")).toEqual([]);
+  });
+
+  // ---- control of the downloads (2026-12-31) ----
+  /** Closes the app and opens it again on the same library (a new controller with the same deps). */
+  const reopen = async () => {
+    await ctl.shutdown();
+    ctl = new Controller(ctl.deps);
+    await ctl.start();
+  };
+  const fetchedCount = (slug: string) =>
+    ctl.library!.db.get("SELECT COUNT(*) AS n FROM chapters c JOIN stories s ON s.id = c.story_id WHERE s.slug = ? AND c.fetch_state IS NULL", slug)!.n as number;
+  /** A toc of three chapters under the story's own address, so two stories never share a chapter. */
+  const tocOfStory = () => {
+    src.openToc = async (url) => ({
+      pages: 1,
+      read: async () => ({ entries: [1, 2, 3].map((i) => ({ url: `${url}${i}`, title: `Hồi ${i}`, index: i })), page: 1, pages: 1 }),
+    });
+  };
+
+  test("pauseStory cuts the running request, survives reopening the library, and resumeFetch goes on", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    await call("pauseStory", slug);
+    expect(src.aborted).toBe(1);
+    expect(storyField(slug, "paused")).toBe(1);
+    expect(await call("downloadsStatus")).toEqual([]);
+    src.open();
+    await reopen();
+    const calls = src.chapterCalls;
+    await ctl.tick();
+    await new Promise((x) => setTimeout(x, 50));
+    expect(src.chapterCalls).toBe(calls);
+    expect(fetchedCount(slug)).toBe(0);
+    await call("resumeFetch", slug);
+    await until(() => fetchedCount(slug) === 3);
+    expect(storyField(slug, "paused")).toBe(0);
+  });
+
+  test("pauseStory on one story lets the others go on", async () => {
+    tocOfStory();
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const a = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    const b = await call("discoverSave", "fake", `${ROOT}b/`);
+    await call("pauseStory", a.slug);
+    src.open();
+    await until(() => fetchedCount(b.slug) === 3);
+    expect(fetchedCount(a.slug)).toBe(0);
+    expect(storyField(b.slug, "paused")).toBe(0);
+  });
+
+  test("closing the app while a request waits: reopening goes on by itself", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const orig = src.chapter;
+    src.chapter = async (u, c) => (c.onWait?.({ attempt: 1, until: Date.now() + 60_000, status: 429 }), orig(u, c));
+    const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => downloads().some((e) => e.type === "wait"));
+    src.chapter = orig;
+    src.open();
+    await reopen();
+    await until(() => fetchedCount(slug) === 3);
+    expect(ctl.library!.sourceStops()).toEqual([]);
+    expect(storyField(slug, "paused")).toBe(0);
+  });
+
+  test("a stopped source stays stopped after reopening until resumeSource; sourceStops names it", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    let limited = true;
+    const orig = src.chapter;
+    src.chapter = async (u, c) => {
+      if (limited) throw new SourceLimited("Fake", null);
+      return orig(u, c);
+    };
+    const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => downloads().some((e) => e.type === "source-stop"));
+    await until(() => !ctl.downloadsRunning);
+    expect(await call("sourceStops")).toEqual([{ source: "fake", name: "Fake", kind: "limited", message: "Fake đang giới hạn lượt tải (HTTP 429).", retryAt: null, waitingChecks: 0 }]);
+    expect(await call("downloadsStatus")).toEqual([]);
+    limited = false;
+    const calls = src.chapterCalls;
+    await reopen();
+    await ctl.tick();
+    await new Promise((x) => setTimeout(x, 50));
+    expect(src.chapterCalls).toBe(calls);
+    expect(fetchedCount(slug)).toBe(0);
+    expect((await call("sourceStops")).map((s: { source: string }) => s.source)).toEqual(["fake"]);
+    await call("resumeSource", "fake");
+    await until(() => fetchedCount(slug) === 3);
+    expect(await call("sourceStops")).toEqual([]);
+  });
+
+  test("a source stop drops the progress of every story of that source", async () => {
+    tocOfStory();
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const a = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => src.chapterCalls > 0);
+    // a stale entry of another story of the same source, as a check left part way would leave it
+    const b = await call("discoverSave", "fake", `${ROOT}b/`);
+    (ctl as any).progress.set(b.slug, { phase: "check" });
+    const orig = src.chapter;
+    src.chapter = async () => {
+      throw new SourceLimited("Fake", null);
+    };
+    // what the list holds at the very moment the stop is told (before the end of the run clears it anyway)
+    let atStop: string[] | null = null;
+    const emit = ctl.deps.emit;
+    ctl.deps.emit = (e) => {
+      if (e.type === "downloads" && e.event.type === "source-stop") atStop = [...(ctl as any).progress.keys()];
+      emit(e);
+    };
+    src.open();
+    await until(() => downloads().some((e) => e.type === "source-stop"));
+    expect(atStop).toEqual([]);
+    expect(events.some((e) => e.type === "changed")).toBe(true);
+    src.chapter = orig;
+    expect(a.slug).toBeTruthy();
+  });
+
+  test("downloadChapters checks its arguments", async () => {
+    const slug = await saved();
+    const id = ctl.library!.db.get("SELECT id FROM chapters ORDER BY position LIMIT 1")!.id as number;
+    for (const args of [["khong-co", [id]], [slug, []], [slug, [1.5]], [slug, ["1"]], [slug, "1"], [7, [id]]]) {
+      const r = await ctl.invoke("downloadChapters", args);
+      expect(r, JSON.stringify(args)).toMatchObject({ ok: false, error: { code: "InputError" } });
+    }
+  });
+
+  test("downloadChapters makes no audio job", async () => {
+    const slug = await saved();
+    await call("setAutoJob", true);
+    const ids = ctl.library!.db.all("SELECT id FROM chapters ORDER BY position").map((r) => r.id as number);
+    ctl.library!.db.run("UPDATE chapters SET fetch_state = 'loi-tai', fetch_error = 'x' WHERE id IN (?, ?)", ids[0], ids[1]);
+    const jobsBefore = ctl.library!.db.get("SELECT COUNT(*) AS n FROM jobs")!.n;
+    expect(await call("downloadChapters", slug, [ids[0], ids[1], ids[2]])).toEqual({ queued: 2, skipped: 1 });
+    await until(() => fetchedCount(slug) === 3);
+    expect(ctl.library!.db.get("SELECT COUNT(*) AS n FROM jobs")!.n).toBe(jobsBefore);
+  });
+
+  test("downloadsStatus shows the wait and drops it when the request goes on", async () => {
+    await call("chooseLibrary", join(dir, "lib"));
+    hold(src);
+    const until0 = Date.now() + 60_000;
+    let first = true;
+    const orig = src.chapter;
+    src.chapter = async (u, c) => {
+      if (first) {
+        first = false;
+        c.onWait?.({ attempt: 2, until: until0, status: 429 });
+        return orig(u, c);
+      }
+      // the second chapter hangs, so the story stays in the list
+      return new Promise((_, rej) => c.signal?.addEventListener("abort", () => rej(Object.assign(new Error("Aborted"), { name: "AbortError" })), { once: true }));
+    };
+    const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
+    await until(() => downloads().some((e) => e.type === "wait"));
+    expect((await call("downloadsStatus"))[0]).toMatchObject({ slug, wait: { attempt: 2, until: until0, status: 429 } });
+    src.open();
+    await until(() => downloads().some((e) => e.type === "chapter-done"));
+    const st = await call("downloadsStatus");
+    expect(st).toHaveLength(1);
+    expect(st[0].wait).toBeUndefined();
+  });
+
+  describe("dailyChecks", () => {
+    afterEach(() => vi.useRealTimers());
+    const checks = () => downloads().filter((e) => e.type === "check-start").length;
+    const setDay = (d: string) => vi.setSystemTime(new Date(`${d}T10:00:00`));
+
+    test("once at start, not again the same day, again when the window is shown after midnight", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+      setDay("2027-01-05");
+      const slug = await saved();
+      // as if the app was last opened yesterday and the story was checked then
+      ctl.library!.db.run("UPDATE settings SET daily_check = '2027-01-04'");
+      ctl.library!.db.run("UPDATE stories SET checked_at = ?", new Date("2027-01-04T10:00:00").getTime());
+      await reopen();
+      await until(() => checks() === 1);
+      await until(() => !ctl.downloadsRunning);
+      expect(storyField(slug, "check_wanted")).toBe(0);
+      await reopen();
+      ctl.dailyChecks();
+      await ctl.tick();
+      await new Promise((x) => setTimeout(x, 50));
+      expect(checks()).toBe(1);
+      // past midnight: the poll alone queues nothing, showing the window does
+      vi.setSystemTime(new Date("2027-01-06T00:05:00"));
+      await ctl.tick();
+      await new Promise((x) => setTimeout(x, 50));
+      expect(checks()).toBe(1);
+      expect(storyField(slug, "check_wanted")).toBe(0);
+      ctl.dailyChecks();
+      await until(() => checks() === 2);
+    });
+
+    test("a new day clears a limited stop of yesterday and the story goes on", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+      setDay("2027-01-05");
+      await call("chooseLibrary", join(dir, "lib"));
+      let limited = true;
+      const orig = src.chapter;
+      src.chapter = async (u, c) => {
+        if (limited) throw new SourceLimited("Fake", null);
+        return orig(u, c);
+      };
+      const { slug } = await call("discoverSave", "fake", `${ROOT}a/`);
+      await until(() => downloads().some((e) => e.type === "source-stop"));
+      await until(() => !ctl.downloadsRunning);
+      limited = false;
+      setDay("2027-01-06");
+      ctl.dailyChecks();
+      await until(() => fetchedCount(slug) === 3);
+      expect(await call("sourceStops")).toEqual([]);
+    });
   });
 
   test("resolveConflict source takes the source text", async () => {
@@ -1666,7 +1884,7 @@ describe("discover", () => {
   test("IPC validates input: bad slug, bad chapter id, bad range", async () => {
     const slug = await saved();
     for (const [name, args] of [
-      ["checkSource", [42]], ["checkSource", ["khong-co"]], ["syncSource", [7]], ["previewSync", [{}]], ["stopSourceWork", [null]],
+      ["checkSource", [42]], ["checkSource", ["khong-co"]], ["syncSource", [7]], ["previewSync", [{}]], ["pauseStory", [null]], ["resumeSource", [3]],
       ["markNewSeen", ["khong-co"]], ["restoreRemoved", [1]], ["setSourceOptions", [slug, { autoCheck: "yes" }]], ["setSourceOptions", [slug, null]],
       ["resolveConflict", ["a", "source"]], ["resolveConflict", [1, "other"]], ["resolveConflict", [999999, "mine"]], ["resolveConflict", [999999, "source"]],
       ["retryLocked", ["a"]], ["retryLocked", [999999]],

@@ -419,7 +419,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
               {work ? (
                 <p className="source-line" role="status">
                   Đang {work.charAt(0).toLowerCase() + work.slice(1)} …
-                  <button className="sm" onClick={() => guard(() => api.stopSourceWork(slug))}><Square size={13} />Dừng</button>
+                  <button className="sm" onClick={() => guard(() => api.pauseStory(slug))}><Square size={13} />Dừng</button>
                 </p>
               ) : (
                 lineOfCheck && (

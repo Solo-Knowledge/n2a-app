@@ -1551,15 +1551,6 @@ export class Library {
     });
   }
 
-  /** "Dừng": clears the check request and every sync request of the story. */
-  stopSourceWork(slug: string): void {
-    const s = this.sourcedStory(slug);
-    this.db.tx(() => {
-      this.db.run("UPDATE stories SET check_wanted = 0 WHERE id = ?", s.id);
-      this.db.run("UPDATE chapters SET sync_wanted = 0 WHERE story_id = ?", s.id);
-    });
-  }
-
   setSourceOptions(slug: string, p: { autoCheck?: boolean; autoAudio?: boolean }): void {
     const s = this.sourcedStory(slug);
     if (p.autoCheck !== undefined) this.db.run("UPDATE stories SET auto_check = ? WHERE id = ?", p.autoCheck ? 1 : 0, s.id);

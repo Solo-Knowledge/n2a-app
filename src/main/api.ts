@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { addProposals, BATCH, dismissProposals, findCandidates, proposalsView, resetProposals, reviewCandidates, addAssets, addSharedRule, addTextRule, setGlobalSwitch, setRuleOff, textConfigView, textImpact, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addProposals, BATCH, dismissProposals, findCandidates, proposalsView, resetProposals, reviewCandidates, addAssets, addSharedRule, addTextRule, setGlobalSwitch, setRuleOff, textConfigView, textImpact, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, NotFound, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -988,14 +988,36 @@ export function makeApi(c: Controller) {
       if (n > 0) c.wakeDownloads();
       return { requested: n };
     },
-    /** Clears the check and sync requests; a run that is on this story is aborted and the others go on. */
-    stopSourceWork: async (slug: unknown) => {
+    /** "Dừng": the story asks for nothing more; its running request is cut at once and the other stories go on. */
+    pauseStory: async (slug: unknown) => {
+      await c.pauseStory(str(slug, "Truyện"));
+      return null;
+    },
+    /** "Tải nội dung": the chosen chapters go before any other work and are really opened. Never makes an audio job. */
+    downloadChapters: (slug: unknown, ids: unknown) => {
       const name = str(slug, "Truyện");
-      lib().stopSourceWork(name);
-      if (c.isDownloading(name)) {
-        await c.stopDownloads({ io: false });
-        c.wakeDownloads();
+      const list = ints(ids, "Chương");
+      if (list.length === 0) throw new InputError("Chưa chọn chương nào.");
+      const l = lib();
+      try {
+        l.storyRow(name);
+      } catch (e) {
+        if (e instanceof NotFound) throw new InputError(e.message);
+        throw e;
       }
+      const r = l.selectForDownload(name, list);
+      if (r.queued > 0) c.wakeDownloads();
+      return r;
+    },
+    /** The sources the background work leaves alone, with their display name. */
+    sourceStops: () => {
+      const names = new Map(c.sources().map((s) => [s.id, s.name]));
+      return lib().sourceStops().map((s) => ({ source: s.source, name: names.get(s.source) ?? s.source, kind: s.kind, message: s.message, retryAt: s.retryAt, waitingChecks: s.waitingChecks }));
+    },
+    /** "Tiếp tục kiểm tra": clears the stop of a source and wakes the downloads. */
+    resumeSource: (sourceId: unknown) => {
+      lib().clearSourceStop(str(sourceId, "Nguồn"));
+      c.wakeDownloads();
       return null;
     },
     setSourceOptions: (slug: unknown, opts: unknown) => {

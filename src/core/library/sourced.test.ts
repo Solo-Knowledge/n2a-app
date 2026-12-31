@@ -435,21 +435,6 @@ describe("source story commands", () => {
     expect(c.lib.storyById(id).checked_at).toBe(5);
   });
 
-  test("stopSourceWork clears the flags", async () => {
-    c = await makeLibrary();
-    const s = await sourcedStory(c);
-    c.lib.appendTocEntries(s.id, entries(1, 2));
-    c.lib.markTocDone(s.id);
-    for (const { id } of c.lib.db.all("SELECT id FROM chapters WHERE story_id = ?", s.id) as { id: number }[]) {
-      c.lib.db.run("UPDATE chapters SET fetch_state = NULL WHERE id = ?", id);
-      c.lib.db.run("UPDATE chapters SET sync_wanted = 1 WHERE id = ?", id);
-    }
-    c.lib.requestCheck(s.slug);
-    c.lib.stopSourceWork(s.slug);
-    expect(c.lib.storyById(s.id).check_wanted).toBe(0);
-    expect(c.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE sync_wanted = 1")!.n).toBe(0);
-  });
-
   test("retryLocked: the chapter is opened even after the locked streak", async () => {
     c = await makeLibrary();
     const src = fakeSource();
@@ -490,7 +475,7 @@ describe("source story commands", () => {
     const { slug } = await c.lib.addStory({ name: "Thường" });
     const msg = "Truyện này không lấy từ nguồn.";
     expect(() => c!.lib.requestCheck(slug)).toThrow(msg);
-    expect(() => c!.lib.stopSourceWork(slug)).toThrow(msg);
+    expect(() => c!.lib.pauseStory(slug)).toThrow(msg);
     expect(() => c!.lib.setSourceOptions(slug, { autoCheck: false })).toThrow(msg);
     expect(() => c!.lib.markNewSeen(slug)).toThrow(msg);
     expect(() => c!.lib.restoreRemoved(slug)).toThrow(msg);
