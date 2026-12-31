@@ -65,8 +65,8 @@ function Shell() {
   );
   const tab = screen.name === "story" ? "library" : screen.name;
   const openJob = (job: number) => setScreen({ name: "jobs", job });
-  // "Tự chỉnh…" of a stopped source: Settings, at that source's limits.
-  const openSourceSettings = (source: string) => leave(() => setScreen({ name: "settings", section: "set-sources", source }));
+  // "Tự chỉnh…" of a stopped source: Settings, at that source's limits; "Chọn proxy khác": the proxy list.
+  const openSourceSettings = (source: string, section: "set-sources" | "set-proxy" = "set-sources") => leave(() => setScreen({ name: "settings", section, source }));
   return (
     <MenuProvider>
       <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : t === "assets" ? { name: "assets" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />

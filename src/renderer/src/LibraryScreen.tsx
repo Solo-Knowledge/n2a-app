@@ -7,7 +7,7 @@ import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, Pill, Progress, Thumb, useUi } from "./ui";
 import { cardFacts, fetchLine, jobCreatedMessage, skippedText, stoppedBadge } from "./view";
 
-export function LibraryScreen({ open, openJob, openSourceSettings }: { open: (slug: string) => void; openJob: (id: number) => void; openSourceSettings: (source: string) => void }) {
+export function LibraryScreen({ open, openJob, openSourceSettings }: { open: (slug: string) => void; openJob: (id: number) => void; openSourceSettings: (source: string, section?: "set-sources" | "set-proxy") => void }) {
   const { notify } = useUi();
   const { data, error } = useLive(() => api.overview(), []);
   const { data: queue } = useLive(() => api.queueStatus(), []);

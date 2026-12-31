@@ -88,7 +88,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
   back: () => void;
   openJob: (id: number) => void;
   openTextSettings: (section?: string) => void;
-  openSourceSettings: (source: string) => void;
+  openSourceSettings: (source: string, section?: "set-sources" | "set-proxy") => void;
 }) {
   const { notify, confirm } = useUi();
   const { filter, page, size } = view;

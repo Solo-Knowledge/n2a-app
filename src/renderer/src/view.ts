@@ -3,7 +3,7 @@ import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core
 import type { Proposal, StoryChapter, SwitchId } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
 import { LIMIT_MAX } from "../../core/sources/limits";
-import { ipText, suggestionText } from "../../shared/source-text";
+import { FAULT_NAME, ipText, suggestionText } from "../../shared/source-text";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
 export type Badge = { tone: Tone; text: string };
@@ -326,12 +326,15 @@ export function updateNote(s: UpdateStatus): string {
   }
 }
 
-/** How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be skipped by a screen that does not show them. */
-export function liveDelay(e: { type: string }, o: { queue?: boolean } = {}): number | null {
+/**
+ * How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be
+ * skipped by a screen that does not show them; `every` makes a screen reload at most that often (a proxy check sends
+ * one event per line).
+ */
+export function liveDelay(e: { type: string }, o: { queue?: boolean; every?: number } = {}): number | null {
   if (e.type === "update") return null; // shown by the banner only
-  if (e.type === "assets") return 500; // progress of a normalizing run
-  if (e.type !== "queue") return 100;
-  return o.queue === false ? null : 500;
+  const wait = e.type === "assets" ? 500 : e.type !== "queue" ? 100 : o.queue === false ? null : 500;
+  return wait === null ? null : Math.max(wait, o.every ?? 0);
 }
 
 /** Why the chapters in the save confirmation go out of date. */
@@ -648,6 +651,50 @@ export function blockedNotice(
   if (o.canPickProxy) actions.push("pick-proxy");
   return { title: `Đã dừng tải từ ${stop.name}: ${who}`, lines, actions };
 }
+
+// ---- the proxy list in Settings (spec 2026-12-31-proxy-nguon-truyen, "Màn hình") ----
+export type ProxyRowView = import("../../core/proxy/pool").ProxyRow;
+type ProxyMode = import("../../core/sources/config").ProxyMode;
+type BadLine = import("../../core/proxy/parse").BadLine;
+
+const CHECK_FAIL: Record<"same-ip" | "bad-answer", string> = { "same-ip": "Không đổi được IP", "bad-answer": "Trả lời lạ" };
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1).replace(".", ",")} giây`;
+
+/**
+ * One line of the list: its last check (`ok` = passed, `off` = failed or never checked, `busy` = checking now) and one
+ * fault line per source that cannot use it now (a 407 once: it holds for every source until the line is edited).
+ */
+export function proxyRowText(r: ProxyRowView, clock: (ms: number) => string, names: Record<string, string> = {}): { tone: "ok" | "off" | "busy"; text: string; faults: string[] } {
+  const faults: string[] = [];
+  for (const f of r.faults) {
+    const line = f.kind === "auth"
+      ? `${FAULT_NAME.auth}, sửa dòng này để dùng lại`
+      : `${names[f.source] ?? f.source}: ${FAULT_NAME[f.kind]}${f.until === null ? "" : `, dùng lại lúc ${clock(f.until)}`}`;
+    if (!faults.includes(line)) faults.push(line);
+  }
+  const c = r.check;
+  if (c === "checking") return { tone: "busy", text: "đang kiểm…", faults };
+  if (c === "unchecked") return { tone: "off", text: "chưa kiểm", faults };
+  if (c.ok) return { tone: "ok", text: ["khả dụng", c.country, seconds(c.ms)].filter(Boolean).join(" · "), faults };
+  const why = c.kind === "same-ip" || c.kind === "bad-answer" ? CHECK_FAIL[c.kind] : FAULT_NAME[c.kind];
+  return { tone: "off", text: `không khả dụng · ${why} · ${clock(c.at)}`, faults };
+}
+
+/** "24 sẵn sàng · 3 bị chặn · 11 hỏng" */
+export const proxyCountText = (c: { ready: number; blocked: number; dead: number }): string => `${c.ready} sẵn sàng · ${c.blocked} bị chặn · ${c.dead} hỏng`;
+
+/** A refused line of the list or of a paste, by its line number. */
+export const proxyBadText = (b: BadLine): string => `Dòng ${b.lineNo}: ${b.shown} (${b.why})`;
+
+/** When the first fault still shown ends (the screen reloads then, so the line goes away), or null. */
+export function nextFaultEnd(rows: ProxyRowView[], now: number): number | null {
+  let next: number | null = null;
+  for (const r of rows) for (const f of r.faults) if (f.until !== null && f.until > now && (next === null || f.until < next)) next = f.until;
+  return next;
+}
+
+/** "Chọn proxy khác" of a stopped source: only when it goes through the proxy list in Cố định. */
+export const canPickProxy = (proxyOn: boolean, mode: ProxyMode | undefined): boolean => proxyOn && mode === "fixed";
 
 const rangeText = (f: LimitField) => `Từ 1 đến ${LIMIT_MAX[f].toLocaleString("vi-VN")}`;
 

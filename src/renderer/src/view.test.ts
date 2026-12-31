@@ -72,6 +72,12 @@ import { updateBanner, updateNote, assetHint,
   switchedText,
   limitInput,
   type SourceStopView,
+  proxyRowText,
+  proxyCountText,
+  proxyBadText,
+  nextFaultEnd,
+  canPickProxy,
+  type ProxyRowView,
   downloadQueuedMessage,
   waitNote,
   stoppedBadge,
@@ -321,6 +327,9 @@ test("liveDelay: queue events wait 500 ms or are skipped, others 100 ms", () => 
   expect(liveDelay({ type: "queue" }, { queue: false })).toBeNull();
   expect(liveDelay({ type: "changed" }, { queue: false })).toBe(100);
   expect(liveDelay({ type: "state" })).toBe(100);
+  expect(liveDelay({ type: "sources-changed" }, { queue: false, every: 500 })).toBe(500);
+  expect(liveDelay({ type: "queue" }, { queue: false, every: 500 })).toBeNull();
+  expect(liveDelay({ type: "update" }, { every: 500 })).toBeNull();
 });
 
 describe("storyPatch and previewArgs", () => {
@@ -885,5 +894,55 @@ describe("source limits and blocks (spec 2026-12-31-proxy-nguon-truyen)", () => 
     expect(limitInput("perSecond", "101")).toEqual({ error: "Từ 1 đến 100" });
     expect(limitInput("perHour", "1,5")).toEqual({ error: "Từ 1 đến 360.000" });
     expect(limitInput("perMinute", "abc")).toEqual({ error: "Từ 1 đến 6.000" });
+  });
+});
+
+describe("proxy list (spec 2026-12-31-proxy-nguon-truyen, Màn hình)", () => {
+  const clock = (ms: number) => (ms === 1 ? "10:21" : ms === 2 ? "10:38" : "??");
+  const names = { "truyenhh-com": "truyenhh.com", "webnovel-vn": "webnovel.vn" };
+  const row = (o: Partial<ProxyRowView> = {}): ProxyRowView => ({ id: "http://1.2.3.4:8000", shown: "http://1.2.3.4:8000", session: false, check: "unchecked", faults: [], sources: [], ...o });
+
+  test("proxyRowText: the check of a line", () => {
+    expect(proxyRowText(row({ check: { ok: true, ip: "1.2.3.4", country: "VN", ms: 412, at: 1 } }), clock, names)).toEqual({ tone: "ok", text: "khả dụng · VN · 0,4 giây", faults: [] });
+    expect(proxyRowText(row({ check: { ok: false, kind: "timeout", at: 1 } }), clock, names)).toEqual({ tone: "off", text: "không khả dụng · Quá giờ · 10:21", faults: [] });
+    expect(proxyRowText(row({ check: "checking" }), clock, names)).toEqual({ tone: "busy", text: "đang kiểm…", faults: [] });
+    expect(proxyRowText(row(), clock, names)).toEqual({ tone: "off", text: "chưa kiểm", faults: [] });
+    expect(proxyRowText(row({ check: { ok: false, kind: "same-ip", at: 1 } }), clock, names).text).toMatch(/^không khả dụng · Không đổi được IP/);
+    expect(proxyRowText(row({ check: { ok: false, kind: "bad-answer", at: 1 } }), clock, names).text).toMatch(/^không khả dụng · Trả lời lạ/);
+    expect(proxyRowText(row({ check: { ok: true, ip: "1.2.3.4", country: "", ms: 1250, at: 1 } }), clock, names).text).toBe("khả dụng · 1,3 giây");
+  });
+
+  test("proxyRowText: one fault line per source, a 407 once", () => {
+    const r = row({
+      check: { ok: true, ip: "1.2.3.4", country: "VN", ms: 400, at: 1 },
+      faults: [
+        { source: "truyenhh-com", kind: "limited", until: 2 },
+        { source: "webnovel-vn", kind: "refused", until: null },
+        { source: "truyenhh-com", kind: "auth", until: null },
+        { source: "webnovel-vn", kind: "auth", until: null },
+        { source: "la-nguon", kind: "timeout", until: 2 },
+      ],
+    });
+    expect(proxyRowText(r, clock, names).faults).toEqual([
+      "truyenhh.com: Gọi quá nhanh (429), dùng lại lúc 10:38",
+      "webnovel.vn: Trang từ chối IP (403)",
+      "Sai tài khoản proxy (407), sửa dòng này để dùng lại",
+      "la-nguon: Quá giờ, dùng lại lúc 10:38",
+    ]);
+  });
+
+  test("proxyCountText, proxyBadText, nextFaultEnd", () => {
+    expect(proxyCountText({ ready: 24, blocked: 3, dead: 11 })).toBe("24 sẵn sàng · 3 bị chặn · 11 hỏng");
+    expect(proxyBadText({ lineNo: 3, shown: "abc", why: "Thiếu cổng" })).toBe("Dòng 3: abc (Thiếu cổng)");
+    expect(nextFaultEnd([row({ faults: [{ source: "a", kind: "limited", until: 50 }, { source: "a", kind: "auth", until: null }] }), row({ faults: [{ source: "b", kind: "limited", until: 30 }] })], 10)).toBe(30);
+    expect(nextFaultEnd([row({ faults: [{ source: "a", kind: "limited", until: 5 }] })], 10)).toBeNull();
+    expect(nextFaultEnd([], 10)).toBeNull();
+  });
+
+  test("canPickProxy: only a source with its proxy on, in Cố định", () => {
+    expect(canPickProxy(true, "fixed")).toBe(true);
+    expect(canPickProxy(false, "fixed")).toBe(false);
+    expect(canPickProxy(true, "sequential")).toBe(false);
+    expect(canPickProxy(true, undefined)).toBe(false);
   });
 });

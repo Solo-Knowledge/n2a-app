@@ -8,6 +8,7 @@ import { ImageProviderDialog } from "./ImageProviderDialog";
 import { ImportSettingsDialog } from "./ImportSettingsDialog";
 import { FilterTabs, PageHead, StatusDot } from "./kit";
 import { PauseDialog } from "./PauseDialog";
+import { ProxySettings } from "./ProxySettings";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
 import { SourceBlockedNotice } from "./SourceBlockedNotice";
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "set-read", label: "Đọc mặc định" },
   { id: "set-providers", label: "Provider" },
   { id: "set-sources", label: "Nguồn truyện" },
+  { id: "set-proxy", label: "Proxy" },
   { id: "set-text", label: "Chuẩn hoá văn bản" },
   { id: "set-library", label: "Thư viện & bộ nhớ" },
   { id: "set-backup", label: "Sao lưu & chuyển máy" },
@@ -180,7 +182,8 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
   const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
   const { data: perSource } = useLive(() => api.storiesBySource(), []);
   // Limits per source; config.json that cannot be read shows its error here and nothing else breaks.
-  const { data: limits, error: limitsError } = useLive(() => api.sourceLimits(), []);
+  // A proxy check sends one event per line: reload at most twice a second.
+  const { data: limits, error: limitsError } = useLive(() => api.sourceLimits(), [], { every: 500 });
   // The source whose boxes get the focus: opened from a notice's "Tự chỉnh…", or pressed here.
   const [focusSource, setFocusSource] = useState(source ?? null);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), [], { queue: false });
@@ -384,7 +387,7 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
           <Card id="set-sources" chosen={chosen} title="Nguồn truyện">
             <p className="muted">Các nguồn trong tab Discover. Tắt một nguồn thì không tìm, không đề xuất và không tải chương từ nguồn đó nữa.</p>
             <p className="muted">Giới hạn tải cho mỗi IP: để trống là không giới hạn. Mặc định 5 lượt/giây.</p>
-            <SourceBlockedNotice onEdit={(id) => (setFocusSource(null), setTimeout(() => setFocusSource(id)))} />
+            <SourceBlockedNotice onEdit={(id, to) => (to === "set-proxy" ? choose(to) : (setFocusSource(null), setTimeout(() => setFocusSource(id))))} />
             {limitsError && <p className="error">{limitsError}</p>}
             {sources?.map((s) => {
               const view = limits?.find((l) => l.source === s.id);
@@ -400,10 +403,28 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
                       onChange={(e) => guard(async () => (await api.setSourceEnabled(s.id, e.target.checked), reloadSources()))}
                     />
                   </Row>
+                  {view && (
+                    <label className="check source-proxy">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        aria-label={`${s.name} dùng proxy`}
+                        checked={view.proxy}
+                        onChange={(e) => guard(() => api.setSourceProxy(s.id, e.target.checked))}
+                      />
+                      <span>Dùng proxy</span>
+                      <small className="muted">{view.proxy ? "Mọi lượt gọi của nguồn này đi qua danh sách proxy, không gọi thẳng." : "Gọi thẳng từ IP của bạn."}</small>
+                    </label>
+                  )}
                   {view && <SourceLimitRow view={view} focus={focusSource === s.id} />}
                 </div>
               );
             })}
+          </Card>
+          <Card id="set-proxy" chosen={chosen} title="Proxy">
+            <p className="muted">Chỉ nguồn bật Dùng proxy (ở mục Nguồn truyện) mới đi qua danh sách này. Mặc định mọi nguồn đều tắt.</p>
+            <ProxySettings sources={sources ?? []} limits={limits} />
           </Card>
           <Card id="set-text" chosen={chosen} title="Chuẩn hoá văn bản">
             <TextRulesSettings />

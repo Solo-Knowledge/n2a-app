@@ -2,17 +2,20 @@ import { Check, Play, Server, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorText, useLive } from "./api";
 import { fmtClock, useUi } from "./ui";
-import { blockedNotice, type NoticeAction, switchedText } from "./view";
+import { blockedNotice, canPickProxy, type NoticeAction, switchedText } from "./view";
 
 /**
  * The stopped sources (all of them, or only `source`) with what stopped them, the last block and its suggestion, and the
  * buttons of `blockedNotice`; under it the latest "changed IP" line of each source. Library, story screen and Settings.
+ * `onEdit(source)` opens its limits, `onEdit(source, "set-proxy")` the proxy list ("Chọn proxy khác").
  */
-export function SourceBlockedNotice({ source, onEdit }: { source?: string | null; onEdit: (source: string) => void }) {
+export function SourceBlockedNotice({ source, onEdit }: { source?: string | null; onEdit: (source: string, section?: "set-sources" | "set-proxy") => void }) {
   const { notify } = useUi();
   const { data: stops } = useLive(() => api.sourceStops(), []);
   // Settings data; when config.json cannot be read the notices still show, without the suggestion.
   const { data: limits } = useLive(() => api.sourceLimits(), []);
+  // Only for "Chọn proxy khác" (Cố định); a library where proxies cannot be used just has no such button.
+  const { data: proxy } = useLive(() => api.proxyState(), [], { queue: false, every: 500 });
   const [switched, setSwitched] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   useEffect(
@@ -38,7 +41,7 @@ export function SourceBlockedNotice({ source, onEdit }: { source?: string | null
         const view = limits?.find((l) => l.source === stop.source);
         // No suggestion without the limit it is compared with.
         const s = view ? stop : { ...stop, block: stop.block && { ...stop.block, suggestion: null } };
-        const n = blockedNotice(s, { limit: view?.limit ?? { perSecond: null, perMinute: null, perHour: null }, ipCount: view?.ipCount ?? 1, canPickProxy: false }, fmtClock);
+        const n = blockedNotice(s, { limit: view?.limit ?? { perSecond: null, perMinute: null, perHour: null }, ipCount: view?.ipCount ?? 1, canPickProxy: canPickProxy(view?.proxy ?? false, proxy?.mode) }, fmtClock);
         const sug = s.block?.suggestion;
         const blocked = stop.kind === "limited" || stop.kind === "refused";
         const button = (a: NoticeAction) => {
@@ -46,7 +49,7 @@ export function SourceBlockedNotice({ source, onEdit }: { source?: string | null
             return <button key={a} className="sm primary" disabled={busy} onClick={() => act(() => api.applySuggestion(stop.source, { field: sug.field, value: sug.value }, true))}><Check size={13} />Áp dụng và tiếp tục</button>;
           if (a === "edit") return <button key={a} className="sm" onClick={() => onEdit(stop.source)}><SlidersHorizontal size={13} />Tự chỉnh…</button>;
           if (a === "keep") return <button key={a} className="sm" disabled={busy} onClick={() => act(() => api.resumeSource(stop.source))}><Play size={13} />{blocked ? "Giữ nguyên, tiếp tục" : "Tiếp tục"}</button>;
-          if (a === "pick-proxy") return <button key={a} className="sm" onClick={() => onEdit(stop.source)}><Server size={13} />Chọn proxy…</button>;
+          if (a === "pick-proxy") return <button key={a} className="sm" onClick={() => onEdit(stop.source, "set-proxy")}><Server size={13} />Chọn proxy khác</button>;
           return null;
         };
         return (
