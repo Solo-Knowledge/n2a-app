@@ -377,7 +377,10 @@ export function makeApi(c: Controller) {
       const st = await stat(join(l.storyDir(v.slug), v.thumbnail)).catch(() => null);
       return { ...v, thumbnailRev: st ? st.mtimeMs + st.size : 0 };
     },
-    chapterIds: (slug: unknown, filter: unknown) => lib().chapterIds(str(slug, "Truyện"), chapterFilter(filter)),
+    chapterIds: (slug: unknown, filter: unknown, tick?: unknown) => {
+      if (tick !== undefined && typeof tick !== "boolean") throw new InputError("Tuỳ chọn không hợp lệ.");
+      return lib().chapterIds(str(slug, "Truyện"), chapterFilter(filter), { tick: tick === true });
+    },
     chapterPageOf: (slug: unknown, position: unknown, filter: unknown, size: unknown) =>
       lib().chapterPageOf(str(slug, "Truyện"), int(position, "Vị trí"), chapterFilter(filter), int(size, "Cỡ trang")),
     keptChapterIds: (slug: unknown, ids: unknown) => lib().keptChapterIds(str(slug, "Truyện"), ints(ids, "Chương")),

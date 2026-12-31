@@ -10,7 +10,7 @@ import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
 import { VideoDialog } from "./VideoDialog";
 import {
-  canTick, checkLine, downloadQueuedMessage, editLockedWhileToc, fetchLine, fetchProgress, formatDuration, jobCreatedMessage, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, chapterLength, voiceLabel, skippedText } from "./view";
+  checkLine, downloadQueuedMessage, editLockedWhileToc, fetchLine, fetchProgress, formatDuration, jobCreatedMessage, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, chapterLength, voiceLabel, skippedText } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
 export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
@@ -203,14 +203,14 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
 
   // "Chọn tất cả N chương khớp bộ lọc": only asked for once everything on the page is ticked.
   const sourced = !!s?.source;
-  const order = (s?.chapters ?? []).filter((c) => canTick(c, sourced)).map((c) => c.id);
+  const order = (s?.chapters ?? []).filter((c) => c.tickable).map((c) => c.id);
   const onPage = selectAllState(order.filter((id) => selected.has(id)).length, order.length);
   const [matching, setMatching] = useState<number[]>([]);
   useEffect(() => {
     setMatching([]);
     if (onPage !== "all" || !current) return;
     let live = true;
-    void api.chapterIds(slug, filter).then((ids) => live && setMatching(ids), () => {});
+    void api.chapterIds(slug, filter, true).then((ids) => live && setMatching(ids), () => {});
     return () => void (live = false);
   }, [onPage, s, current]);
 
@@ -552,7 +552,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
                   }}
                   onDragEnd={() => ((dragId.current = null), setOverId(null))}
                 >
-                  {canTick(c, sourced) ? (
+                  {c.tickable ? (
                     <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
                   ) : <span />}
                   <span className="pos">{c.position}</span>

@@ -9,6 +9,7 @@ import {
   checkPageSize,
   filterCounts,
   isSelectable,
+  isTickable,
   paginate,
   progressCounts,
   rangePreview,
@@ -54,6 +55,17 @@ test("isSelectable: has text and is not waiting or running in a job", () => {
   expect(isSelectable(ch("chua-co-audio", null, "cho"))).toBe(false);
   expect(isSelectable(ch("chua-co-audio", null, "loi"))).toBe(true);
   expect(isSelectable(ch("chua-co-audio", "bi-khoa"))).toBe(false);
+});
+
+test("isTickable: a source story also ticks chapters with no text, to download them", () => {
+  const c = { ...ch("chua-co-audio", "chua-tai"), sourceUrl: "u" as string | null };
+  expect(isTickable(c, true)).toBe(true);
+  expect(isTickable(c, false)).toBe(false);
+  expect(isTickable({ ...c, fetch: "bi-khoa" }, true)).toBe(true);
+  expect(isTickable({ ...c, gone: true }, true)).toBe(false);
+  expect(isTickable({ ...c, sourceUrl: null }, true)).toBe(false);
+  expect(isTickable({ ...ch("chua-co-audio", null, "cho"), sourceUrl: "u" }, true)).toBe(false); // has text, held by a job
+  expect(isTickable({ ...ch("chua-co-audio"), sourceUrl: null }, false)).toBe(true);
 });
 
 test("every chapter is in exactly one group", () => {
@@ -178,6 +190,14 @@ describe("Library.storyPage", () => {
     const left = await lib.chapterIds(slug, "todo");
     expect(left).toEqual(all.filter((id) => id !== job.chapters[0]));
     expect(await lib.rangePreview(slug, 4, 1)).toEqual({ ok: false });
+  });
+
+  test("chapterIds with tick also gives the chapters with no text of a source story", async () => {
+    const { lib, slug } = await story(2);
+    const page = await lib.storyPage(slug, { filter: "all", page: 1, size: 50 });
+    expect(await lib.chapterIds(slug, "all", { tick: true })).toEqual(page.chapters.filter((x) => x.tickable).map((x) => x.id));
+    expect(await lib.chapterIds(slug, "all", { tick: true })).toHaveLength(5);
+    expect(await lib.chapterIds(slug, "all")).toHaveLength(2);
   });
 
   test("keptChapterIds drops the ids that are no longer chapters of the story", async () => {

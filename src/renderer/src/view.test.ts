@@ -70,7 +70,6 @@ import { updateBanner, updateNote, assetHint,
   stopText,
   downloadQueuedMessage,
   waitNote,
-  canTick,
   stoppedBadge,
   type FetchLineStory,
 } from "./view";
@@ -710,7 +709,7 @@ test("providerIssueNote: no text provider and several with none chosen are told 
 
 describe("fetchLine, fetchProgress, stopText", () => {
   const clock = (ms: number) => (ms === 1 ? "10:41" : ms === 2 ? "10:52" : "??");
-  const counts = { total: 150, fetched: 37, locked: 0, failed: 0, pending: 113 };
+  const counts = { total: 150, fetched: 37, locked: 0, failed: 0, pending: 113, waiting: 113 };
   const story = (o: Partial<FetchLineStory> = {}): FetchLineStory => ({
     paused: false,
     tocDone: false,
@@ -723,7 +722,7 @@ describe("fetchLine, fetchProgress, stopText", () => {
     selectedPending: 0,
     ...o,
   });
-  const done = story({ tocDone: true, tocNext: null, fetchCounts: { total: 150, fetched: 150, pending: 0 } });
+  const done = story({ tocDone: true, tocNext: null, fetchCounts: { total: 150, fetched: 150, waiting: 0 } });
   const dl = (o: Partial<DownloadStatus> = {}): DownloadStatus => ({ slug: "a", name: "A", phase: "toc", counts, ...o });
   const line = (s: FetchLineStory, d?: DownloadStatus) => fetchLine(s, d, "truyenhh.com", clock);
 
@@ -788,7 +787,7 @@ describe("fetchLine, fetchProgress, stopText", () => {
 });
 
 test("fetchLine: a paused story waits for what the user asked after the pause", () => {
-  const s: FetchLineStory = { paused: true, tocDone: true, tocNext: null, tocPages: 3, fetchError: null, fetchCounts: { total: 5, fetched: 3, pending: 2 }, sourceStop: null, checkWanted: true, selectedPending: 0 };
+  const s: FetchLineStory = { paused: true, tocDone: true, tocNext: null, tocPages: 3, fetchError: null, fetchCounts: { total: 5, fetched: 3, waiting: 2 }, sourceStop: null, checkWanted: true, selectedPending: 0 };
   expect(fetchLine(s, undefined, "x", () => "")).toEqual({ tone: "wait", text: "Đang chờ tới lượt", action: "pause" });
   expect(fetchLine({ ...s, checkWanted: false, selectedPending: 1 }, undefined, "x", () => "")?.tone).toBe("wait");
   expect(sourceWorkText({ phase: "check" })).toBe("Kiểm mục lục");
@@ -800,17 +799,6 @@ test("downloadQueuedMessage", () => {
   expect(downloadQueuedMessage({ queued: 0, skipped: 2 })).toBe("Đã đưa 0 chương vào hàng chờ tải. Bỏ qua 2 chương đã có nội dung hoặc không lấy từ nguồn.");
 });
 
-test("canTick: a source story also ticks chapters with no text, to download them", () => {
-  const c = { selectable: false, fetch: "chua-tai" as string | null, sourceUrl: "u" as string | null, gone: false };
-  expect(canTick(c, true)).toBe(true);
-  expect(canTick(c, false)).toBe(false);
-  expect(canTick({ ...c, fetch: "bi-khoa" }, true)).toBe(true);
-  expect(canTick({ ...c, gone: true }, true)).toBe(false);
-  expect(canTick({ ...c, sourceUrl: null }, true)).toBe(false);
-  expect(canTick({ ...c, fetch: null }, true)).toBe(false); // has text but held by a job
-  expect(canTick({ ...c, fetch: null, selectable: true }, false)).toBe(true);
-});
-
 test("stoppedBadge: the library card marks a paused or stopped story", () => {
   expect(stoppedBadge({ tone: "paused", text: "", action: "resume" })).toEqual({ tone: "warn", text: "Đang dừng" });
   expect(stoppedBadge({ tone: "error", text: "", action: "resume" })).toEqual({ tone: "err", text: "Đang dừng" });
@@ -819,3 +807,11 @@ test("stoppedBadge: the library card marks a paused or stopped story", () => {
 });
 
 test("waitNote", () => expect(waitNote({ attempt: 2, until: 5 }, () => "10:41")).toBe("chờ thử lại lần 2/2 lúc 10:41"));
+
+test("fetchLine: chapters gone from the source never keep a story waiting", () => {
+  const s: FetchLineStory = { paused: false, tocDone: true, tocNext: null, tocPages: 3, fetchError: null, fetchCounts: { total: 5, fetched: 3, waiting: 0 }, sourceStop: null, checkWanted: false, selectedPending: 0 };
+  expect(fetchLine(s, undefined, "x", () => "")).toBeNull();
+  expect(fetchLine({ ...s, fetchCounts: { total: 5, fetched: 3, waiting: 1 } }, undefined, "x", () => "")?.text).toBe("Đang chờ tới lượt");
+  const d: DownloadStatus = { slug: "a", name: "A", phase: "text", counts: { total: 5, fetched: 3, locked: 0, failed: 0, pending: 2, waiting: 1 } };
+  expect(fetchLine({ ...s, fetchCounts: d.counts }, d, "x", () => "")?.text).toBe("Đang tải chương 5/5");
+});

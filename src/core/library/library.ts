@@ -30,7 +30,7 @@ import { writeConfiguredLibrary } from "./config";
 import { InputError, NotFound, ProcessingError } from "./errors";
 import type { SourceStop, StopKind } from "./source-stop";
 import { type JobFilter, jobGroup, type JobItemFilter, JOBS_PER_PAGE, jobScope } from "./job-page";
-import { type ChapterFilter, checkPageSize, filterCounts, inFilter, isSelectable, paginate, progressCounts, rangePreview } from "./story-page";
+import { type ChapterFilter, checkPageSize, filterCounts, inFilter, isSelectable, isTickable, paginate, progressCounts, rangePreview } from "./story-page";
 import { type AssetKind, assetDir, resetInterruptedAssets, sweepAssetParts } from "./assets";
 import type { VideoMix } from "./video";
 import { chapterFileName, deriveTitle, slugify, uniqueSlug, validateCustomSlug } from "./naming";
@@ -627,16 +627,22 @@ export class Library {
     });
   }
 
-  /** How many chapters of a story are downloaded, locked, failed or still waiting (`fetched` = has text). */
+  /**
+   * How many chapters of a story are downloaded, locked, failed or not downloaded (`fetched` = has text). `waiting` =
+   * the `pending` ones the downloader will still fetch: a chapter gone from the source never is.
+   */
   private fetchCounts(storyId: number) {
-    const fetchCounts = { total: 0, fetched: 0, locked: 0, failed: 0, pending: 0 };
-    for (const r of this.db.all("SELECT fetch_state AS f, COUNT(*) AS n FROM chapters WHERE story_id = ? GROUP BY fetch_state", storyId)) {
+    const fetchCounts = { total: 0, fetched: 0, locked: 0, failed: 0, pending: 0, waiting: 0 };
+    for (const r of this.db.all("SELECT fetch_state AS f, gone_at IS NOT NULL AS gone, COUNT(*) AS n FROM chapters WHERE story_id = ? GROUP BY fetch_state, gone", storyId)) {
       const n = r.n as number;
       fetchCounts.total += n;
       if (r.f === null) fetchCounts.fetched += n;
       else if (r.f === "bi-khoa") fetchCounts.locked += n;
       else if (r.f === "loi-tai") fetchCounts.failed += n;
-      else fetchCounts.pending += n;
+      else {
+        fetchCounts.pending += n;
+        if (!r.gone) fetchCounts.waiting += n;
+      }
     }
     return fetchCounts;
   }
@@ -731,14 +737,15 @@ export class Library {
       pages: p.pages,
       size,
       total: p.total,
-      chapters: p.items.map((c) => ({ ...c, selectable: isSelectable(c) })),
+      chapters: p.items.map((c) => ({ ...c, selectable: isSelectable(c), tickable: isTickable(c, story.source !== null) })),
     };
   }
 
-  /** Ids of the chapters of a filter that can go into a job, by position. */
-  async chapterIds(slug: string, filter: ChapterFilter): Promise<number[]> {
-    const { chapterList } = await this.storyView(slug);
-    return chapterList.filter((c) => inFilter(c, filter) && isSelectable(c)).map((c) => c.id);
+  /** Ids of the chapters of a filter that can go into a job (`tick`: that have a tick box, see `isTickable`), by position. */
+  async chapterIds(slug: string, filter: ChapterFilter, o: { tick?: boolean } = {}): Promise<number[]> {
+    const { chapterList, ...story } = await this.storyView(slug);
+    const keep = o.tick ? (c: (typeof chapterList)[number]) => isTickable(c, story.source !== null) : isSelectable;
+    return chapterList.filter((c) => inFilter(c, filter) && keep(c)).map((c) => c.id);
   }
 
   /** The page of a filter that holds the chapter at `position`; null when the filter leaves that chapter out. */

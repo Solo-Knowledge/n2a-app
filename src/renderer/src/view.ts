@@ -578,7 +578,7 @@ export type FetchLineStory = {
   tocNext: number | null;
   tocPages: number | null;
   fetchError: string | null;
-  fetchCounts: { total: number; fetched: number; pending: number };
+  fetchCounts: { total: number; fetched: number; waiting: number };
   sourceStop: { kind: StopKind; message: string; retryAt: number | null } | null;
   checkWanted: boolean;
   selectedPending: number;
@@ -608,7 +608,7 @@ export function fetchProgress(s: FetchLineStory): string {
 export function fetchLine(s: FetchLineStory, d: DownloadStatus | undefined, sourceName: string, clock: (ms: number) => string): FetchLine | null {
   // The user asked for these after the pause: they run even while the story is paused.
   const asked = s.checkWanted || s.selectedPending > 0;
-  const work = asked || !s.tocDone || s.fetchCounts.pending > 0;
+  const work = asked || !s.tocDone || s.fetchCounts.waiting > 0;
   if (d && !s.fetchError && !s.sourceStop) {
     if (d.wait) {
       const when = `thử lại lần ${d.wait.attempt}/2 lúc ${clock(d.wait.until)}`;
@@ -635,7 +635,7 @@ function runningText(s: FetchLineStory, d: DownloadStatus): string {
     return `Đang tải mục lục${pages ? ` ${d.page ?? Math.max(0, (s.tocNext ?? 1) - 1)}/${pages}` : ""}`;
   }
   const c = d.counts;
-  return `Đang tải chương ${Math.min(c.total, c.total - c.pending + 1)}/${c.total}`;
+  return `Đang tải chương ${Math.min(c.total, c.total - c.waiting + 1)}/${c.total}`;
 }
 
 /** A download waiting to try again (Jobs screen): "chờ thử lại lần 1/2 lúc 10:41". */
@@ -644,11 +644,6 @@ export const waitNote = (w: { attempt: number; until: number }, clock: (ms: numb
 /** What "Tải nội dung" says: how many chapters wait to download, and how many were left out. */
 export function downloadQueuedMessage(r: { queued: number; skipped: number }): string {
   return `Đã đưa ${r.queued} chương vào hàng chờ tải.${r.skipped > 0 ? ` Bỏ qua ${r.skipped} chương đã có nội dung hoặc không lấy từ nguồn.` : ""}`;
-}
-
-/** Whether a chapter row has a tick box: ready for a job, or (source story) a chapter with no text that can be downloaded. */
-export function canTick(c: { selectable: boolean; fetch: string | null; sourceUrl: string | null; gone: boolean }, sourced: boolean): boolean {
-  return c.selectable || (sourced && c.fetch !== null && c.sourceUrl !== null && !c.gone);
 }
 
 /** The "Đang dừng" badge of a library card: the story is paused by the user or stopped by an error. */
