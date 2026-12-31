@@ -204,7 +204,7 @@ export class PoliteClient {
       if (limited && again.afterMs !== undefined) lane.restUntil = this.now() + again.afterMs;
       if (n >= seq.length || (again.afterMs ?? 0) > MAX_RETRY_AFTER_MS) throw fail(askedAt);
       const wait = again.afterMs ?? seq[n]!;
-      if (o.priority === "interactive" && wait > INTERACTIVE_MAX_WAIT_MS) throw fail(askedAt);
+      if (limited && o.priority === "interactive" && wait > INTERACTIVE_MAX_WAIT_MS) throw fail(askedAt);
       tries[again.stage]++;
       o.onWait?.({ attempt: (n + 1) as 1 | 2, until: this.now() + wait, status: again.status });
       await this.sleep(wait, o.signal);
@@ -329,6 +329,7 @@ function retryAfterMs(h: string | null, now: number): number | undefined {
   const t = h.trim();
   if (/^\d+(\.\d+)?$/.test(t)) return Number(t) * 1000;
   if (/^-?\d/.test(t) && !Number.isNaN(Number(t))) return undefined;
+  if (!/\b\d{4}\b/.test(t) || !/\d{1,2}:\d{2}:\d{2}/.test(t)) return undefined;
   const at = Date.parse(t);
   return Number.isNaN(at) ? undefined : Math.max(0, at - now);
 }

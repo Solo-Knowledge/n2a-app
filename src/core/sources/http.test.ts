@@ -215,6 +215,14 @@ describe("PoliteClient", () => {
     await expect(client.getText(A, { ...bg, signal: ctl.signal })).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  test("an interactive 5xx still retries after 5 then 15 s", async () => {
+    const r = rig((u) => (u.endsWith("robots.txt") ? page(u) : new Response("", { status: 503 })));
+    const e = await r.client.getText(A, { priority: "interactive" }).catch((x) => x);
+    expect(e).toBeInstanceOf(SourceTransient);
+    expect(r.calls.filter((c) => c.url === A)).toHaveLength(3);
+    expect(r.sleeps.filter((ms) => ms >= 5000)).toEqual([5000, 15000]);
+  });
+
   test("robots disallow gives SourceRefused without sending the request", async () => {
     const { client, calls } = rig((u) => (u.endsWith("robots.txt") ? new Response("User-agent: *\nDisallow: /pub/\n") : new Response("x")));
     await expect(client.getText("https://a.test/pub/1", { priority: "interactive" })).rejects.toBeInstanceOf(SourceRefused);
@@ -312,14 +320,14 @@ describe("PoliteClient", () => {
       if (fails-- > 0) throw new TypeError("fetch failed");
       return new Response("ok");
     });
-    expect((await flaky.client.getText(A, bg)).text).toBe("ok");
+    expect((await flaky.client.getText(A, { priority: "interactive" })).text).toBe("ok");
     expect(flaky.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000]);
 
     const down = rig((u) => {
       if (u.endsWith("robots.txt")) return page(u);
       throw new TypeError("fetch failed");
     });
-    await expect(down.client.getText(A, bg)).rejects.toBeInstanceOf(SourceTransient);
+    await expect(down.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
     expect(down.calls.filter((c) => c.url === A)).toHaveLength(3);
     expect(down.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000]);
 
@@ -329,29 +337,29 @@ describe("PoliteClient", () => {
       ctl.abort();
       throw Object.assign(new Error("a"), { name: "AbortError" });
     });
-    await expect(aborted.client.getText(A, { ...bg, signal: ctl.signal })).rejects.toMatchObject({ name: "AbortError" });
+    await expect(aborted.client.getText(A, { priority: "interactive", signal: ctl.signal })).rejects.toMatchObject({ name: "AbortError" });
     expect(aborted.calls.filter((c) => c.url === A)).toHaveLength(1);
   });
 
   test("robots.txt failures do not fail open", async () => {
     const withRobots = (r: () => Response | Promise<Response>) => rig((u) => (u.endsWith("robots.txt") ? r() : new Response("x")));
     const a = withRobots(() => new Response("", { status: 403 }));
-    await expect(a.client.getText(A, bg)).rejects.toBeInstanceOf(SourceRefused);
+    await expect(a.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceRefused);
     expect(a.calls.map((c) => c.url)).toEqual(["https://a.test/robots.txt"]);
 
     const b = withRobots(() => Promise.reject(new TypeError("fetch failed")));
-    await expect(b.client.getText(A, bg)).rejects.toBeInstanceOf(SourceTransient);
+    await expect(b.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
     expect(b.calls.every((c) => c.url.endsWith("robots.txt"))).toBe(true);
     expect(b.calls).toHaveLength(3);
 
     const c = withRobots(() => new Response("", { status: 503 }));
-    await expect(c.client.getText(A, bg)).rejects.toBeInstanceOf(SourceTransient);
+    await expect(c.client.getText(A, { priority: "interactive" })).rejects.toBeInstanceOf(SourceTransient);
     expect(c.calls).toHaveLength(3);
     expect(c.sleeps.filter((s) => s >= 5000)).toEqual([5000, 15000]);
 
     let n = 0;
     const d = withRobots(() => (++n === 1 ? new Response("", { status: 429, headers: { "retry-after": "7" } }) : new Response("")));
-    await d.client.getText(A, bg);
+    await d.client.getText(A, { priority: "interactive" });
     expect(d.sleeps).toContain(7000);
   });
 
