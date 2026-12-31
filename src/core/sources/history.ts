@@ -203,6 +203,11 @@ export class SourceHistory {
     return this.d.bound.get(source) ?? null;
   }
 
+  /** Every (source, proxy line id) binding. */
+  boundAll(): [string, string][] {
+    return [...this.d.bound];
+  }
+
   setBound(source: string, proxyId: string | null): void {
     if (proxyId === null) this.d.bound.delete(source);
     else this.d.bound.set(source, proxyId);

@@ -104,6 +104,7 @@ describe("SourceHistory", () => {
     expect(g.faults()).toEqual(h.faults());
     expect(g.blockOf("s")).toEqual(h.blockOf("s"));
     expect(g.bound("s")).toBe("px1");
+    expect(g.boundAll()).toEqual([["s", "px1"]]);
     g.dismissBlock("s");
     expect(g.blockOf("s")?.dismissed).toBe(true);
     writeFileSync(file, "{{ rubbish");
