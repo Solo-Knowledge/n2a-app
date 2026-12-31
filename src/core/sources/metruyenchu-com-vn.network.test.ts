@@ -2,6 +2,7 @@
 // Its job: notice that the site changed its layout before a user does. The site is slow (6-13 s a page), hence the timeouts.
 import { describe, expect, test } from "vitest";
 import { PoliteClient } from "./http";
+import { outsideAllowed } from "./net-guard";
 import { makeMetruyenchuComVn } from "./metruyenchu-com-vn";
 import type { SourceCtx, TocEntry } from "./types";
 
@@ -29,7 +30,7 @@ async function tocOf(): Promise<TocEntry[]> {
   return all;
 }
 
-describe("metruyenchu.com.vn (network)", () => {
+describe.skipIf(!outsideAllowed())("metruyenchu.com.vn (network)", () => {
   test("suggestions has a non-empty row", async () => {
     const rows = await src.suggestions(ctx);
     expect(rows.some((r) => r.items.length > 0)).toBe(true);

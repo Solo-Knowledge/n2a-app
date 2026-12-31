@@ -11,7 +11,7 @@ import { libToolsFile, outRoot } from "../../paths.mjs";
 export async function start({ withChapter = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "n2a-d-"));
   const cfg = join(dir, "cfg"), lib = join(dir, "lib");
-  const env = { ...process.env, N2A_CONFIG_DIR: cfg, N2A_PROVIDER: "fake" };
+  const env = { ...process.env, N2A_CONFIG_DIR: cfg, N2A_PROVIDER: "fake", N2A_LOOPBACK_ONLY: "1" };
   delete env.N2A_LIBRARY;
   const tools = await import(pathToFileURL(resolve(libToolsFile)).href);
   await tools.initLibrary(lib, env);

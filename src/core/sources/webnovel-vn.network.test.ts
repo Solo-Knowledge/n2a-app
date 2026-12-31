@@ -2,6 +2,7 @@
 // Its job: notice that the site changed its layout before a user does.
 import { describe, expect, test } from "vitest";
 import { PoliteClient } from "./http";
+import { outsideAllowed } from "./net-guard";
 import type { SourceCtx } from "./types";
 import { makeWebnovelVn } from "./webnovel-vn";
 
@@ -9,7 +10,7 @@ const src = makeWebnovelVn();
 const ctx: SourceCtx = { http: new PoliteClient({ userAgent: "n2a/network-test" }), priority: "interactive" };
 const STORY = "https://webnovel.vn/huyen-giam-tien-toc/";
 
-describe("webnovel.vn (network)", () => {
+describe.skipIf(!outsideAllowed())("webnovel.vn (network)", () => {
   test("suggestions has a non-empty row", async () => {
     const rows = await src.suggestions(ctx);
     expect(rows.some((r) => r.items.length > 0)).toBe(true);

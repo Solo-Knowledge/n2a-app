@@ -18,7 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), "n2a-pk-"));
 const fixtures = await startFixtureServer(fileURLToPath(new URL("../../src/core/sources/fixtures/webnovel-vn", import.meta.url)));
 const env = {
   ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake", N2A_FFMPEG: ffmpegStatic, N2A_FFPROBE: ffprobeStatic.path,
-  N2A_E2E: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: fixtures.base, N2A_SOURCE_MIN_GAP_MS: "20",
+  N2A_E2E: "1", N2A_LOOPBACK_ONLY: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: fixtures.base, N2A_SOURCE_MIN_GAP_MS: "20",
 };
 delete env.N2A_LIBRARY;
 const t = await import(pathToFileURL(resolve(libToolsFile)).href);

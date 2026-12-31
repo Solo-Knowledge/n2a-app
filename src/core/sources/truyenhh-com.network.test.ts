@@ -2,6 +2,7 @@
 // Its job: notice that the site changed its layout before a user does.
 import { describe, expect, test } from "vitest";
 import { PoliteClient } from "./http";
+import { outsideAllowed } from "./net-guard";
 import { makeTruyenhhCom } from "./truyenhh-com";
 import type { SourceCtx, TocEntry } from "./types";
 
@@ -18,7 +19,7 @@ async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], p
 const ctx: SourceCtx = { http: new PoliteClient({ userAgent: "n2a/network-test" }), priority: "interactive" };
 const STORY = "https://truyenhh.com/truyen/tien-nhiem-deu-la-alpha/";
 
-describe("truyenhh.com (network)", () => {
+describe.skipIf(!outsideAllowed())("truyenhh.com (network)", () => {
   test("suggestions has a non-empty row", async () => {
     const rows = await src.suggestions(ctx);
     expect(rows.some((r) => r.items.length > 0)).toBe(true);

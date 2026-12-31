@@ -30,6 +30,7 @@ import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromCon
 import { UiLog } from "./ui-log";
 import { sourceEnabled } from "../core/sources/config";
 import { PoliteClient } from "../core/sources/http";
+import { guardedFetch } from "../core/sources/net-guard";
 import { builtinSources } from "../core/sources/index";
 import type { Source } from "../core/sources/types";
 import type { AppEvent, AppState, DownloadStatus, Envelope } from "../shared/ipc";
@@ -298,7 +299,7 @@ export class Controller {
     const rawGap = this.env.N2A_E2E === "1" ? this.env.N2A_SOURCE_MIN_GAP_MS?.trim() : undefined;
     const gap = rawGap ? Number(rawGap) : NaN;
     const minGapMs = Number.isFinite(gap) && gap >= 0 ? gap : undefined;
-    return this.deps.http ?? (this.httpClient ??= new PoliteClient({ userAgent: `n2a/${VERSION}`, minGapMs }));
+    return this.deps.http ?? (this.httpClient ??= new PoliteClient({ userAgent: `n2a/${VERSION}`, minGapMs, fetch: guardedFetch(this.env) }));
   }
 
   /** Signal for one Discover call: aborted when the library is about to close or the app quits. */
