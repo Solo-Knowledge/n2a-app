@@ -244,7 +244,7 @@ Spec / plan: [spec](superpowers/specs/2026-12-31-proxy-nguon-truyen-design.md) �
 - [x] Mô phỏng tải hàng nghìn chương với trang và proxy giả (2026-12-31)
 - [x] Cài đặt > Proxy: chế độ, danh sách, nhãn nguồn, Chọn proxy khác (2026-12-31)
 - [x] E2e qua proxy giả (`source-limit.mjs`, `proxy-server.mjs`; bản đóng gói tải một chương qua proxy) và tài liệu (2026-12-31)
-- [ ] Script chạy thử `scripts/try-proxy-source.mjs`, chỉ thử với đồ giả
+- [x] Script chạy thử `scripts/try-proxy-source.mjs`, chỉ thử với đồ giả (`scripts/e2e/flows/try-proxy.mjs`; 2026-12-31). Chưa chạy với proxy hay trang thật: xem kế hoạch chạy thật
 - [ ] [Kế hoạch chạy thật](superpowers/plans/2026-12-31-proxy-nguon-truyen-chay-that.md) trên máy người dùng (proxy thật, truyenhh.com, tối đa 60 chương). **Chưa thử gì với proxy hay trang thật; không merge trước khi có kết quả này**
 - [ ] Xem bằng mắt thông báo dừng, ô giới hạn và mục Proxy; kiểm trên Windows
 

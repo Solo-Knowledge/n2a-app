@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const flows = ["cache", "import-export", "story-dialog", "range-job", "discover", "discover-truyenhh", "discover-metruyenchu", "source-check", "source-stop", "source-limit", "paging", "layout", "video", "log", "update", "speech", "clean", "pauses", "text-config", "proposals"];
+const flows = ["cache", "import-export", "story-dialog", "range-job", "discover", "discover-truyenhh", "discover-metruyenchu", "source-check", "source-stop", "source-limit", "paging", "layout", "video", "log", "update", "speech", "clean", "pauses", "text-config", "proposals", "try-proxy"];
 let code = 0;
 for (const f of flows) {
   const r = spawnSync(process.execPath, [fileURLToPath(new URL(`./${f}.mjs`, import.meta.url))], { stdio: "inherit", env: { ...process.env, N2A_PROVIDER: "fake" } });
