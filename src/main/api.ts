@@ -340,7 +340,12 @@ export function makeApi(c: Controller) {
         } catch {
           // missing file: no thumbnail
         }
-        withThumb.push({ ...s, thumbnailRev: rev, effectiveProvider: info.effectiveProvider, effectiveVoice: info.effectiveVoice, effectiveRate: info.effectiveRate });
+        // What `fetchLine` needs, so a card can say the story is paused or stopped.
+        const fetch = {
+          paused: info.paused, tocDone: info.tocDone, tocNext: info.tocNext, tocPages: info.tocPages, fetchError: info.fetchError,
+          fetchCounts: info.fetchCounts, sourceStop: info.sourceStop, checkWanted: info.checkWanted, selectedPending: info.selectedPending,
+        };
+        withThumb.push({ ...s, thumbnailRev: rev, effectiveProvider: info.effectiveProvider, effectiveVoice: info.effectiveVoice, effectiveRate: info.effectiveRate, fetch });
       }
       return { stories: withThumb, defaults: l.getDefaults() };
     },

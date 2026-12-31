@@ -384,6 +384,11 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .menu-panel > button:hover:not(:disabled) { background: var(--sel); }
 
 /* phase 6b: check and sync with the source */
+.fetch-state { display: flex; gap: 10px; align-items: center; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; --tone: var(--muted); border-left: 3px solid var(--tone); }
+.fetch-state .source-line { margin: 0; }
+.fetch-state.run { --tone: var(--accent-text); } .fetch-state.wait { --tone: var(--warn); } .fetch-state.paused { --tone: var(--muted); }
+.fetch-state.error { --tone: var(--err); background: color-mix(in srgb, var(--err) 8%, transparent); }
+.source-stops { display: grid; gap: 6px; margin: 0 0 12px; }
 .source-tools { display: grid; gap: 4px; margin: 8px 0; }
 .source-tools .check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .source-line .sm { margin-left: 8px; }

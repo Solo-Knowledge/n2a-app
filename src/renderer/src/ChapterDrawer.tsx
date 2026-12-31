@@ -5,7 +5,7 @@ import { audioUrl } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
 import { Drawer, MenuButton, type MenuItem, StatusDot } from "./kit";
 import { Modal, Pill, Progress, useCloseGuard, useLeaveGuard, useUi } from "./ui";
-import { closeMessage, drawerStatusText, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
+import { closeMessage, downloadQueuedMessage, drawerStatusText, jobCreatedMessage, statusOf, voiceCacheBadge, skippedText } from "./view";
 
 type Draft = { id: number; title?: string; text?: string };
 
@@ -118,6 +118,11 @@ export function ChapterDrawer({ slug, chapterId, position, total, sourceName, so
     );
   const retryLocked = () => void run(() => api.retryLocked(c!.id), "Đã thử mở lại chương.");
   const retryFetch = () => void run(() => api.retryFetch(c!.id), "Đã đưa chương vào hàng chờ tải lại.");
+  const download = () =>
+    void run(async () => {
+      const r = await api.downloadChapters(slug, [c!.id]);
+      notify(downloadQueuedMessage(r), r.queued === 0 ? "warn" : "ok");
+    });
   const upload = () =>
     guard(() =>
       void run(async () => {
@@ -173,6 +178,8 @@ export function ChapterDrawer({ slug, chapterId, position, total, sourceName, so
     )
   ) : c.fetch === "loi-tai" ? (
     <button className="primary" onClick={retryFetch}>Thử lại</button>
+  ) : c.fetch === "chua-tai" && c.sourceUrl && !c.gone ? (
+    <button className="primary" onClick={download}>Tải chương này</button>
   ) : hasText ? (
     <button className="primary" onClick={makeAudio}>{c.audioFile ? "Tạo lại audio" : "Tạo audio chương này"}</button>
   ) : null;

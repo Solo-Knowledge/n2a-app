@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { UpdateState, UpdateStatus } from "../../shared/ipc";
+import type { DownloadStatus, UpdateState, UpdateStatus } from "../../shared/ipc";
+import type { StopKind } from "../../core/library/source-stop";
 import { SWITCH_IDS } from "../../core/library/text-rules";
 import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText, sendQuestion, proposalPlaces, providerIssueNote, mergeDrafts, addedNote } from "./view";
 import type { Proposal } from "../../core/library/index";
@@ -64,6 +65,14 @@ import { updateBanner, updateNote, assetHint,
   syncLine,
   storiesLabel,
   selectionPages,
+  fetchLine,
+  fetchProgress,
+  stopText,
+  downloadQueuedMessage,
+  waitNote,
+  canTick,
+  stoppedBadge,
+  type FetchLineStory,
 } from "./view";
 
 test("voiceCacheBadge", () => {
@@ -698,3 +707,115 @@ test("providerIssueNote: no text provider and several with none chosen are told 
   expect(providerIssueNote("none")).toBe("Chưa có provider văn bản.");
   expect(providerIssueNote("many")).toBe('Có nhiều provider văn bản. Vào Cài đặt và bấm "Dùng cho văn bản" ở một provider.');
 });
+
+describe("fetchLine, fetchProgress, stopText", () => {
+  const clock = (ms: number) => (ms === 1 ? "10:41" : ms === 2 ? "10:52" : "??");
+  const counts = { total: 150, fetched: 37, locked: 0, failed: 0, pending: 113 };
+  const story = (o: Partial<FetchLineStory> = {}): FetchLineStory => ({
+    paused: false,
+    tocDone: false,
+    tocNext: 4,
+    tocPages: 12,
+    fetchError: null,
+    fetchCounts: counts,
+    sourceStop: null,
+    checkWanted: false,
+    selectedPending: 0,
+    ...o,
+  });
+  const done = story({ tocDone: true, tocNext: null, fetchCounts: { total: 150, fetched: 150, pending: 0 } });
+  const dl = (o: Partial<DownloadStatus> = {}): DownloadStatus => ({ slug: "a", name: "A", phase: "toc", counts, ...o });
+  const line = (s: FetchLineStory, d?: DownloadStatus) => fetchLine(s, d, "truyenhh.com", clock);
+
+  test("fetchProgress", () => {
+    expect(fetchProgress(story({ tocNext: 4 }))).toBe("Mục lục 3/12 trang · Nội dung 37/150 chương");
+    expect(fetchProgress(story({ tocDone: true, tocNext: null }))).toBe("Nội dung 37/150 chương");
+    expect(fetchProgress(story({ tocNext: null, tocPages: null }))).toBe("Mục lục chưa tải xong · Nội dung 37/150 chương");
+  });
+
+  test("running", () => {
+    expect(line(story(), dl({ page: 3, pages: 12 }))).toEqual({ tone: "run", text: "Đang tải mục lục 3/12", action: "pause" });
+    expect(line(story({ tocDone: true }), dl({ phase: "text" }))).toEqual({ tone: "run", text: "Đang tải chương 38/150", action: "pause" });
+    expect(line(done, dl({ phase: "check", page: 3, pages: 12 }))).toEqual({ tone: "run", text: "Đang kiểm mục lục 3/12", action: "pause" });
+    expect(line(done, dl({ phase: "sync", done: 12, total: 20 }))).toEqual({ tone: "run", text: "Đang đồng bộ 12/20", action: "pause" });
+  });
+
+  test("waiting to try again", () => {
+    expect(line(story(), dl({ wait: { attempt: 1, until: 1, status: 429 } }))).toEqual({ tone: "wait", text: "truyenhh.com giới hạn lượt tải · thử lại lần 1/2 lúc 10:41", action: "pause" });
+    expect(line(story(), dl({ wait: { attempt: 2, until: 1, status: null } }))).toEqual({ tone: "wait", text: "Không kết nối được truyenhh.com · thử lại lần 2/2 lúc 10:41", action: "pause" });
+    expect(line(story(), dl({ wait: { attempt: 2, until: 1, status: 503 } }))).toEqual({ tone: "wait", text: "Không kết nối được truyenhh.com · thử lại lần 2/2 lúc 10:41", action: "pause" });
+  });
+
+  test("work left, not its turn yet", () => {
+    const wait = { tone: "wait", text: "Đang chờ tới lượt", action: "pause" };
+    expect(line(story())).toEqual(wait);
+    expect(line({ ...done, checkWanted: true })).toEqual(wait);
+    expect(line({ ...done, selectedPending: 2 })).toEqual(wait);
+    expect(line(story({ tocDone: true, tocNext: null }))).toEqual(wait);
+  });
+
+  test("paused by the user", () => {
+    expect(line(story({ paused: true }))).toEqual({ tone: "paused", text: "Đã dừng · Mục lục 3/12 trang · Nội dung 37/150 chương", action: "resume" });
+    expect(line({ ...done, paused: true })).toEqual({ tone: "paused", text: "Đã dừng · không tự kiểm và không tải chương mới", action: "resume" });
+    // the user's pause wins over the stop of the source and the story error
+    const stop = { kind: "limited" as const, message: "x", retryAt: 2 };
+    expect(line(story({ paused: true, sourceStop: stop }))?.text).toBe("Đã dừng · Mục lục 3/12 trang · Nội dung 37/150 chương");
+    expect(line(story({ paused: true, fetchError: "Hỏng" }))?.tone).toBe("paused");
+  });
+
+  test("stopped by an error", () => {
+    const err = (text: string) => ({ tone: "error", text, action: "resume" });
+    const stopped = (kind: StopKind, retryAt: number | null = null, message = "Trang đổi cấu trúc") => line(story({ sourceStop: { kind, message, retryAt } }));
+    expect(stopped("limited", 2)).toEqual(err("truyenhh.com giới hạn lượt tải · nên thử lại sau 10:52"));
+    expect(stopped("limited")).toEqual(err("truyenhh.com giới hạn lượt tải"));
+    expect(stopped("network")).toEqual(err("Mất kết nối tới truyenhh.com"));
+    expect(stopped("refused")).toEqual(err("truyenhh.com từ chối n2a"));
+    expect(stopped("layout")).toEqual(err("Trang đổi cấu trúc"));
+    expect(line(story({ fetchError: "Không thấy mục lục." }))).toEqual(err("Không thấy mục lục."));
+    expect(line({ ...done, fetchError: "Mục lục không đáng tin." })).toEqual(err("Mục lục không đáng tin."));
+  });
+
+  test("nothing left to do", () => {
+    expect(line(done)).toBeNull();
+    expect(line({ ...done, sourceStop: { kind: "network", message: "x", retryAt: null } })).toBeNull();
+  });
+
+  test("stopText", () => {
+    expect(stopText({ kind: "limited", message: "x", retryAt: 2 }, "truyenhh.com", clock)).toBe("truyenhh.com giới hạn lượt tải · nên thử lại sau 10:52");
+    expect(stopText({ kind: "refused", message: "x", retryAt: null }, "truyenhh.com", clock)).toBe("truyenhh.com từ chối n2a");
+    expect(stopText({ kind: "layout", message: "Trang đổi cấu trúc", retryAt: null }, "truyenhh.com", clock)).toBe("Trang đổi cấu trúc");
+  });
+});
+
+test("fetchLine: a paused story waits for what the user asked after the pause", () => {
+  const s: FetchLineStory = { paused: true, tocDone: true, tocNext: null, tocPages: 3, fetchError: null, fetchCounts: { total: 5, fetched: 3, pending: 2 }, sourceStop: null, checkWanted: true, selectedPending: 0 };
+  expect(fetchLine(s, undefined, "x", () => "")).toEqual({ tone: "wait", text: "Đang chờ tới lượt", action: "pause" });
+  expect(fetchLine({ ...s, checkWanted: false, selectedPending: 1 }, undefined, "x", () => "")?.tone).toBe("wait");
+  expect(sourceWorkText({ phase: "check" })).toBe("Kiểm mục lục");
+});
+
+test("downloadQueuedMessage", () => {
+  expect(downloadQueuedMessage({ queued: 3, skipped: 0 })).toBe("Đã đưa 3 chương vào hàng chờ tải.");
+  expect(downloadQueuedMessage({ queued: 3, skipped: 2 })).toBe("Đã đưa 3 chương vào hàng chờ tải. Bỏ qua 2 chương đã có nội dung hoặc không lấy từ nguồn.");
+  expect(downloadQueuedMessage({ queued: 0, skipped: 2 })).toBe("Đã đưa 0 chương vào hàng chờ tải. Bỏ qua 2 chương đã có nội dung hoặc không lấy từ nguồn.");
+});
+
+test("canTick: a source story also ticks chapters with no text, to download them", () => {
+  const c = { selectable: false, fetch: "chua-tai" as string | null, sourceUrl: "u" as string | null, gone: false };
+  expect(canTick(c, true)).toBe(true);
+  expect(canTick(c, false)).toBe(false);
+  expect(canTick({ ...c, fetch: "bi-khoa" }, true)).toBe(true);
+  expect(canTick({ ...c, gone: true }, true)).toBe(false);
+  expect(canTick({ ...c, sourceUrl: null }, true)).toBe(false);
+  expect(canTick({ ...c, fetch: null }, true)).toBe(false); // has text but held by a job
+  expect(canTick({ ...c, fetch: null, selectable: true }, false)).toBe(true);
+});
+
+test("stoppedBadge: the library card marks a paused or stopped story", () => {
+  expect(stoppedBadge({ tone: "paused", text: "", action: "resume" })).toEqual({ tone: "warn", text: "Đang dừng" });
+  expect(stoppedBadge({ tone: "error", text: "", action: "resume" })).toEqual({ tone: "err", text: "Đang dừng" });
+  expect(stoppedBadge({ tone: "run", text: "", action: "pause" })).toBeNull();
+  expect(stoppedBadge(null)).toBeNull();
+});
+
+test("waitNote", () => expect(waitNote({ attempt: 2, until: 5 }, () => "10:41")).toBe("chờ thử lại lần 2/2 lúc 10:41"));

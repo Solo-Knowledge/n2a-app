@@ -1,4 +1,4 @@
-import { ArrowLeft, Eraser, ExternalLink, Film, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Download, Eraser, ExternalLink, Film, FolderOpen, Gauge, GripVertical, Mic, MoreHorizontal, Pencil, Play, Plus, RefreshCw, RotateCw, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorText, useLive, useProviderLabels } from "./api";
 import { ChapterDrawer } from "./ChapterDrawer";
@@ -10,7 +10,7 @@ import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
 import { VideoDialog } from "./VideoDialog";
 import {
-  checkLine, editLockedWhileToc, formatDuration, jobCreatedMessage, sourceWorkText, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, chapterLength, voiceLabel, skippedText } from "./view";
+  canTick, checkLine, downloadQueuedMessage, editLockedWhileToc, fetchLine, fetchProgress, formatDuration, jobCreatedMessage, syncAsk, syncLine, jumpTarget, rangeToggle, selectAllState, selectionPages, statusOf, chapterLength, voiceLabel, skippedText } from "./view";
 
 export type StoryViewState = { filter: "all" | "todo" | "ok" | "attn" | "locked"; page: number; size: number };
 export const FIRST_VIEW: StoryViewState = { filter: "all", page: 1, size: 50 };
@@ -202,7 +202,8 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
   }, [open?.position, current]);
 
   // "Chọn tất cả N chương khớp bộ lọc": only asked for once everything on the page is ticked.
-  const order = (s?.chapters ?? []).filter((c) => c.selectable).map((c) => c.id);
+  const sourced = !!s?.source;
+  const order = (s?.chapters ?? []).filter((c) => canTick(c, sourced)).map((c) => c.id);
   const onPage = selectAllState(order.filter((id) => selected.has(id)).length, order.length);
   const [matching, setMatching] = useState<number[]>([]);
   useEffect(() => {
@@ -262,6 +263,13 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
       if (redo > 0 && !(await confirm(`${vn(redo)} chương đã chọn đã có audio và sẽ được làm lại. Tiếp tục?`, "Tạo audio"))) return;
       await job(() => api.createJob(slug, ids));
     });
+  // "Tải nội dung": the main process keeps only the chapters that can be downloaded and says how many it left out.
+  const downloadSelection = () =>
+    guard(async () => {
+      const r = await api.downloadChapters(slug, [...selected]);
+      notify(downloadQueuedMessage(r), r.queued === 0 ? "warn" : "ok");
+      setSelected(new Set());
+    });
   const move = (id: number, to: number, keyboard = false) =>
     guard(async () => {
       await api.moveChapter(id, to);
@@ -307,11 +315,10 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
   const lockNote = locked ? "Đang tải mục lục" : undefined;
   const sourceName = s.source ? (sources?.find((x) => x.id === s.source)?.name ?? s.source) : null;
   const dl = downloads?.find((d) => d.slug === slug);
-  const tocLine = s.source && !s.tocDone && !s.fetchError ? (dl?.phase === "toc" && dl.pages ? `Đang tải mục lục ${dl.page ?? 0}/${dl.pages} …` : "Đang tải mục lục …") : null;
+  const fetch = sourceName ? fetchLine(s, dl, sourceName, fmtClock) : null;
   const counts = s.counts;
-  const work = dl ? sourceWorkText(dl) : null;
   const checking = dl?.phase === "check";
-  const lineOfCheck = s.source ? checkLine(s, lastCheck, fmtClock) : null;
+  const lineOfCheck = s.source && !fetch ? checkLine(s, lastCheck, fmtClock) : null;
   const askSync = (range?: { from: number; to: number }) =>
     guard(async () => {
       const p = await api.previewSync(slug, range);
@@ -381,23 +388,24 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
               { value: counts.fetchFailed, tone: "err", label: "Lỗi tải" },
             ]}
           />
-          {(tocLine || (s.source && counts.fetchFailed > 0)) && (
-            <p className="source-line" role="status">
-              {tocLine}
-              {tocLine && s.source && counts.fetchFailed > 0 && " · "}
-              {s.source && counts.fetchFailed > 0 && (
-                <>
-                  {vn(counts.fetchFailed)} chương lỗi
-                  <button className="sm" aria-label="Thử lại các chương lỗi" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại</button>
-                </>
+          {fetch && (
+            <div className={`fetch-state ${fetch.tone}`} role={fetch.tone === "error" ? "alert" : "status"}>
+              <div className="grow">
+                <p className="source-line">{fetch.text}</p>
+                {fetch.tone === "error" && <p className="source-line muted">{fetchProgress(s)}</p>}
+              </div>
+              {fetch.action === "pause" ? (
+                <button className="sm" onClick={() => guard(() => api.pauseStory(slug))}><Square size={13} />Dừng</button>
+              ) : (
+                <button className="sm" onClick={() => guard(() => api.resumeFetch(slug))}><Play size={13} />Tiếp tục</button>
               )}
-            </p>
-          )}
-          {s.source && s.fetchError && (
-            <div className="fetch-alert" role="alert">
-              <span>{s.fetchError}</span>
-              <button className="sm" onClick={() => guard(async () => (await api.resumeFetch(slug), notify("Đã tải tiếp.")))}>Tải tiếp</button>
             </div>
+          )}
+          {s.source && counts.fetchFailed > 0 && (
+            <p className="source-line">
+              {vn(counts.fetchFailed)} chương lỗi
+              <button className="sm" aria-label="Thử lại các chương lỗi" onClick={() => guard(async () => notify(`Đã đưa ${await api.retryFetchFailed(slug)} chương lỗi vào hàng chờ tải lại.`))}><RotateCw size={13} />Thử lại</button>
+            </p>
           )}
           {s.source && s.tocDone && (
             <div className="source-tools">
@@ -413,21 +421,14 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
                     </>
                   }
                 />
-                <label className="check"><input type="checkbox" checked={s.autoCheck} onChange={(e) => void guard(() => api.setSourceOptions(slug, { autoCheck: e.target.checked }))} />Tự kiểm</label>
+                <label className="check"><input type="checkbox" checked={s.autoCheck} onChange={(e) => void guard(() => api.setSourceOptions(slug, { autoCheck: e.target.checked }))} />Tự kiểm mỗi ngày</label>
                 <label className="check"><input type="checkbox" checked={s.autoAudio} onChange={(e) => void guard(() => api.setSourceOptions(slug, { autoAudio: e.target.checked }))} />Tự tạo audio chương mới</label>
               </div>
-              {work ? (
-                <p className="source-line" role="status">
-                  Đang {work.charAt(0).toLowerCase() + work.slice(1)} …
-                  <button className="sm" onClick={() => guard(() => api.pauseStory(slug))}><Square size={13} />Dừng</button>
+              {lineOfCheck && (
+                <p className={`source-line${s.checkError ? " error" : ""}`}>
+                  {lineOfCheck}
+                  {s.newChapters > 0 && <button className="link" onClick={() => guard(() => api.markNewSeen(slug))}> · Đã xem</button>}
                 </p>
-              ) : (
-                lineOfCheck && (
-                  <p className={`source-line${s.checkError ? " error" : ""}`}>
-                    {lineOfCheck}
-                    {s.newChapters > 0 && <button className="link" onClick={() => guard(() => api.markNewSeen(slug))}> · Đã xem</button>}
-                  </p>
-                )
               )}
             </div>
           )}
@@ -501,6 +502,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
               <span>{vn(selected.size)} chương đã chọn{spread > 1 ? ` · trên ${spread} trang` : ""}</span>
               <span className="grow" />
               <button className="primary sm" onClick={() => void jobFromSelection()}>Tạo audio</button>
+              {sourced && <button className="sm" onClick={() => void downloadSelection()}><Download size={13} />Tải nội dung</button>}
               <button className="ghost sm" onClick={() => setSelected(new Set())}>Bỏ chọn</button>
             </>
           ) : (
@@ -550,7 +552,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
                   }}
                   onDragEnd={() => ((dragId.current = null), setOverId(null))}
                 >
-                  {c.selectable ? (
+                  {canTick(c, sourced) ? (
                     <input type="checkbox" checked={selected.has(c.id)} onChange={(e) => toggle(c.id, (e.nativeEvent as MouseEvent).shiftKey === true)} aria-label={`Chọn chương ${c.position}`} />
                   ) : <span />}
                   <span className="pos">{c.position}</span>
