@@ -415,7 +415,7 @@ try {
     const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
     await toc.waitFor();
     const items = await toc.getByRole("button").allInnerTexts();
-    if (items.length !== 7) throw new Error(`mục lục có ${items.length} mục: ${items.join(", ")}`);
+    if (items.length !== 8) throw new Error(`mục lục có ${items.length} mục: ${items.join(", ")}`);
     await toc.getByRole("button", { name: "Provider" }).click();
     await buttonsInside("Cài đặt");
     const edge = page.locator('[data-provider="edge"]');
@@ -469,7 +469,9 @@ try {
     await ask.getByRole("checkbox", { name: /Truyện thử/ }).uncheck();
     await ask.getByRole("button", { name: "Đổi giọng" }).click();
     await ask.waitFor({ state: "detached" });
+    await toc.getByRole("button", { name: "Đọc mặc định" }).click();
     await page.getByText("Gateway local · alloy").first().waitFor();
+    await toc.getByRole("button", { name: "Provider" }).click();
     const row = page.locator(".provider-row", { hasText: "Gateway local" });
     await row.getByText("Đã cấu hình").waitFor();
     const rowsAfter = await page.locator("[data-provider]").count();

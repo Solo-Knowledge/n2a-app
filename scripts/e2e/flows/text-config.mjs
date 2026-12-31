@@ -64,6 +64,26 @@ const flow = async (h) => {
   const set = page.locator("#set-text");
   await set.getByLabel("Cấp quy tắc").waitFor();
   ok((await set.getByLabel("Cấp quy tắc").inputValue()) === "chung:", "Cài đặt > Chuẩn hoá văn bản mở ở cấp Chung");
+
+  // 1a. The list on the left: everything first, then one section at a time; what is typed stays, the page starts at its top.
+  const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
+  const pick = (name) => toc.getByRole("button", { name, exact: true }).click();
+  const shown = () => page.locator(".settings-section").evaluateAll((els) => els.filter((e) => e.checkVisibility()).map((e) => e.id).join(","));
+  const current = () => toc.locator("[aria-current]").innerText();
+  const scrolled = () => page.locator(".content").evaluate((el) => el.scrollTop);
+  const every = "set-read,set-providers,set-sources,set-text,set-library,set-backup,set-support";
+  ok((await shown()) === every && (await current()) === "Tất cả cài đặt", "mở Cài đặt: 'Tất cả cài đặt' hiện đủ bảy mục");
+  await set.getByLabel("Loại").selectOption({ label: "Thay từ" });
+  await set.getByLabel("Từ cần thay").fill("gõ dở");
+  await page.locator(".content").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  ok((await scrolled()) > 0 && (await current()) === "Tất cả cài đặt", "cuộn xuống cuối: vẫn đánh dấu 'Tất cả cài đặt'");
+  await pick("Nguồn truyện");
+  ok((await shown()) === "set-sources" && (await current()) === "Nguồn truyện" && (await scrolled()) === 0, "chọn 'Nguồn truyện': chỉ hiện mục đó, từ đầu trang");
+  await pick("Chuẩn hoá văn bản");
+  ok((await shown()) === "set-text" && (await set.getByLabel("Từ cần thay").inputValue()) === "gõ dở", "chuyển mục rồi quay lại: chữ gõ dở vẫn còn");
+  await pick("Tất cả cài đặt");
+  ok((await shown()) === every, "về 'Tất cả cài đặt': lại đủ bảy mục");
+
   await set.getByLabel("Loại").selectOption({ label: "Thay từ" });
   await set.getByLabel("Từ cần thay").fill("%");
   await set.getByLabel("Thay bằng").fill(" phần trăm");
@@ -132,16 +152,11 @@ const flow = async (h) => {
   ok((await state(A)) === "co-audio", "B đặt 'Tắt': chỉ B lệch, A vẫn có audio");
   await d.getByRole("button", { name: "Đóng" }).click();
 
-  // 6. "Mở Cài đặt" lands on the section, also once the cards above have loaded.
+  // 6. "Mở Cài đặt" shows only that section.
   d = await openClean("Truyện B");
   await d.getByRole("button", { name: "Mở Cài đặt" }).click();
   await set.getByLabel("Cấp quy tắc").waitFor();
-  await page.locator("#set-sources .set-row").first().waitFor();
-  await page.locator("#set-providers .provider-list li").first().waitFor();
-  await new Promise((r) => setTimeout(r, 500));
-  const top = await set.evaluate((el) => el.getBoundingClientRect().top);
-  const height = await page.evaluate(() => window.innerHeight);
-  ok(top >= -1 && top < height / 3, `'Mở Cài đặt' cuộn tới mục Chuẩn hoá văn bản (cách mép trên ${Math.round(top)}px / ${height}px)`);
+  ok((await shown()) === "set-text" && (await current()) === "Chuẩn hoá văn bản", "'Mở Cài đặt' chỉ hiện mục Chuẩn hoá văn bản");
   if (process.env.N2A_SHOT) await page.screenshot({ path: join(process.env.N2A_SHOT, "text-config-open-settings.png") });
 
   // 7. The text files are byte for byte the same, and no console error.

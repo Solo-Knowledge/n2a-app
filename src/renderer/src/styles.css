@@ -244,7 +244,8 @@ html[data-input="mouse"] .chapters .title:focus-visible { outline: none; }
 .settings-toc button { border: 0; background: none; text-align: left; justify-content: flex-start; color: var(--muted); font-size: 13px; padding: 6px 10px; border-radius: 8px; }
 .settings-toc button[aria-current] { background: var(--sel); color: var(--strong); }
 .settings-cards { min-width: 0; }
-.settings-section { display: grid; gap: 10px; justify-items: start; margin-bottom: 16px; scroll-margin-top: 12px; }
+.settings-section { display: grid; gap: 10px; justify-items: start; margin-bottom: 16px; }
+.settings-section[hidden] { display: none; }
 .settings-section h2 { margin: 0; }
 .settings-section p { margin: 0; overflow-wrap: anywhere; }
 .set-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; width: 100%; padding: 8px 0; border-bottom: 1px solid var(--line); }

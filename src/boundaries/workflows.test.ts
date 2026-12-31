@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { builtinSources } from "../core/sources";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const read = (p: string) => readFileSync(`${root}${p}`, "utf8");
@@ -49,4 +50,14 @@ test("the installer is built with the update feed of this repo", () => {
 
 test("the manual-change note exists and names its status", () => {
   expect(read("docs/ci-workflow-changes.md")).toMatch(/^Trạng thái: (chưa áp dụng|đã áp dụng)\s*$/mu);
+});
+
+test("a plan run blocks every built-in source, the last step before Claude starts", () => {
+  const dir = ".github/actions/plan-runner-setup";
+  const script = read(`${dir}/block-real-sites.sh`);
+  const blocked = new Set(/sites=\(([^)]*)\)/.exec(script)![1]!.split(/\s+/).filter(Boolean));
+  const hosts = builtinSources({}).map((s) => new URL(s.home).hostname);
+  expect(hosts.length).toBeGreaterThan(0);
+  for (const h of hosts) expect(blocked, h).toContain(h);
+  expect(read(`${dir}/action.yml`).trimEnd()).toMatch(/run: sudo bash "\$GITHUB_ACTION_PATH\/block-real-sites\.sh"$/);
 });
