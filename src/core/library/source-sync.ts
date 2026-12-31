@@ -2,7 +2,6 @@ import type { TocEntry } from "../sources/types";
 
 /** Pure rules for checking and syncing a story with its source (phase 6b). */
 
-export const CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 export const DUE_SCAN_MS = 10 * 60 * 1000;
 export const AUTO_AUDIO_CAP = 50;
 export const TRUST_MIN_RATIO = 0.5;

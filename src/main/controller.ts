@@ -564,11 +564,7 @@ export class Controller {
     const now = Date.now();
     if (this.dueScan && this.dueScan.lib === lib && now - this.dueScan.at < DUE_SCAN_MS) return;
     this.dueScan = { lib, at: now };
-    try {
-      lib.flagDueChecks(now, (id) => sourceEnabled(id, this.env));
-    } catch {
-      // the database is busy or closing: the next scan tries again
-    }
+    // Task 7 replaces this with the daily queue; until then nothing is flagged here.
   }
 
   /** One watch step: tell the renderer about outside changes, and start the worker when there is work and the lock is free. */

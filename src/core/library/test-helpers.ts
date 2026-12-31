@@ -132,3 +132,15 @@ export async function makeV15Library(root: string, seed?: (db: Db) => void, o: {
     db.close();
   }
 }
+
+/** A library folder as the AI-proposals release left it: schema 16 (steps 1 to 8 of the migrations), closed. */
+export async function makeV16Library(root: string, seed?: (db: Db) => void, o: { wal?: boolean } = {}): Promise<void> {
+  await mkdir(root, { recursive: true });
+  const db = createDbAtStep(join(root, "library.db"), 8, o.wal ?? false);
+  try {
+    seed?.(db);
+    if (o.wal) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
+}

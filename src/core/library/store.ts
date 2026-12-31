@@ -257,6 +257,26 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (story_id, key)
   );
   `,
+  // Step 8 (16 -> 17): control of the downloads (spec 2026-12-31-dieu-khien-tai-truyen). `stories.paused` = stopped by
+  // the user; `toc_next`/`toc_pages` = where the toc download stands; `check_wanted` 1 = whole toc, 2 = tail only;
+  // `settings.daily_check` = the local day (YYYY-MM-DD) the daily checks were last queued; `source_stops` = sources
+  // the background work must leave alone. Chapters lost to a network error or a 429 (the generic
+  // `SourceTransient` message) go back to `chua-tai`.
+  `
+  ALTER TABLE stories ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE stories ADD COLUMN toc_next INTEGER;
+  ALTER TABLE stories ADD COLUMN toc_pages INTEGER;
+  ALTER TABLE settings ADD COLUMN daily_check TEXT;
+  CREATE TABLE source_stops (
+    source TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    retry_at INTEGER,
+    at INTEGER NOT NULL
+  );
+  UPDATE chapters SET fetch_state = 'chua-tai', fetch_error = NULL, fetched_at = NULL
+    WHERE fetch_state = 'loi-tai' AND instr(fetch_error, 'tạm thời không phản hồi') > 0;
+  `,
 ];
 
 export const SCHEMA_VERSION = BASE_VERSION + MIGRATIONS.length - 1;

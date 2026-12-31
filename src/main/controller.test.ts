@@ -1610,20 +1610,6 @@ describe("discover", () => {
     expect(storyField(slug, "checked_at")).not.toBeNull();
   });
 
-  test("the due scan flags an overdue story on ready", async () => {
-    const slug = await saved();
-    await call("setSourceOptions", slug, { autoCheck: true });
-    ctl.library!.db.run("UPDATE stories SET checked_at = 1 WHERE slug = ?", slug);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(Date.now() + DUE_SCAN_MS + 1000);
-      await ctl.tick();
-      await vi.waitFor(() => expect(storyField(slug, "checked_at")).not.toBe(1), { timeout: 5000 });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   test("stopSourceWork aborts the running check of that story and the next run does not redo it", async () => {
     const slug = await saved();
     let tocCalls = 0;

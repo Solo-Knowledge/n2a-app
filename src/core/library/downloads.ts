@@ -88,9 +88,9 @@ export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
     const source = o.sources.find((s) => s.id === w.source)!;
     skipped.add(`${w.storyId}:${w.kind}`); // a kind of work is taken once per story per run; what is left is for the next run
     try {
-      if (w.kind === "download") await downloadStory(lib, source, w, ctx, o, stopped);
+      if (w.kind === "download" || w.kind === "selected") await downloadStory(lib, source, w, ctx, o, stopped);
       else {
-        if (w.kind === "check") await checkStory(lib, source, w, ctx, o);
+        if (w.kind === "check" || w.kind === "tail") await checkStory(lib, source, w, ctx, o);
         else await syncStory(lib, source, w, ctx, o);
         // A refusal or an untrusted toc is recorded as the story's error: do not hammer this source with the next story.
         if (!o.signal.aborted && storyExists(lib, w.storyId) && lib.storyById(w.storyId).fetch_error) stopped.add(source.id);
@@ -121,7 +121,7 @@ async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceC
   };
   const memo: DrainMemo = { streak: null, transient: 0 }; // the streaks go on across toc pages
   try {
-    if (!w.tocDone) {
+    if (!w.tocDone && w.kind !== "selected") {
       o.onEvent({ type: "story-start", slug, phase: "toc" });
       try {
         const reader = await source.openToc(w.sourceUrl, ctx);

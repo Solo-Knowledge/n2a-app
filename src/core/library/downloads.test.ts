@@ -342,7 +342,7 @@ describe("runDownloads: three kinds of work", () => {
     sync: ctx.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND sync_wanted = 1", id)!.n as number,
   });
 
-  test("download work comes before checks and checks before syncs, across stories", async () => {
+  test("a manual check comes before downloads and downloads before syncs, across stories", async () => {
     c = await makeLibrary();
     const src = fakeSource();
     const a = await save(c, src, "a");
@@ -358,8 +358,9 @@ describe("runDownloads: three kinds of work", () => {
     const ck = at((e) => e.type === "check-start" && e.slug === slugOf(c!, a));
     const sy = at((e) => e.type === "sync-chapter" && e.slug === slugOf(c!, b));
     expect(dl).toBeGreaterThanOrEqual(0);
-    expect(dl).toBeLessThan(ck);
-    expect(ck).toBeLessThan(sy);
+    expect(ck).toBeGreaterThanOrEqual(0);
+    expect(ck).toBeLessThan(dl);
+    expect(dl).toBeLessThan(sy);
     expect(flags(c, a).check).toBe(0);
     expect(flags(c, b).sync).toBe(0);
   });
