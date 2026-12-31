@@ -43,6 +43,5 @@ export async function startTruyenhhServer({ chapterHtml } = {}) {
 export function useTruyenhhEnv(base) {
   process.env.N2A_E2E = "1";
   process.env.N2A_SOURCE_BASE_TRUYENHH_COM = base;
-  process.env.N2A_SOURCE_MIN_GAP_MS = "20";
   delete process.env.N2A_SOURCE_BASE_WEBNOVEL_VN;
 }

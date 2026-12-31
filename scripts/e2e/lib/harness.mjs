@@ -1,14 +1,31 @@
 // Shared setup for the e2e flows (scripts/e2e/flows): temp config + library, userData isolated with --user-data-dir (E2E-02),
 // fake provider, helpers to stub native dialogs and to fast-forward cache time in library.db.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { _electron as electron } from "playwright-core";
 import { libToolsFile, outRoot } from "../../paths.mjs";
-/** Starts the built app on a throw-away config + library. Needs `npm run build:e2e-tools && npm run build:app` and a display. */
-export async function start({ withChapter = true } = {}) {
+/** Every story source of the app: `fastSources` lifts their limit. */
+const SOURCE_IDS = ["webnovel-vn", "truyenhh-com", "metruyenchu-com-vn"];
+/**
+ * Writes `perSecond: 100` for every source into `<cfgDir>/config.json` (other keys kept), so a flow against a local fake
+ * site does not wait for the default 5 calls a second. The minute and hour fields stay empty.
+ */
+export function fastSources(cfgDir) {
+  const file = join(cfgDir, "config.json");
+  const cur = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  const sources = cur.sources ?? {};
+  for (const id of SOURCE_IDS) sources[id] = { ...sources[id], limit: { ...sources[id]?.limit, perSecond: 100 } };
+  mkdirSync(cfgDir, { recursive: true });
+  writeFileSync(file, JSON.stringify({ ...cur, sources }, null, 2), "utf8");
+}
+/**
+ * Starts the built app on a throw-away config + library. Needs `npm run build:e2e-tools && npm run build:app` and a display.
+ * The sources run at `fastSources` speed unless `defaultLimits` (a flow about the limits themselves).
+ */
+export async function start({ withChapter = true, defaultLimits = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "n2a-d-"));
   const cfg = join(dir, "cfg"), lib = join(dir, "lib");
   const env = { ...process.env, N2A_CONFIG_DIR: cfg, N2A_PROVIDER: "fake", N2A_LOOPBACK_ONLY: "1" };
@@ -18,6 +35,7 @@ export async function start({ withChapter = true } = {}) {
   await tools.addStory(lib, { name: "Truyện thử" }, env);
   const chap = (n) => { const f = join(dir, `${n}.txt`); writeFileSync(f, `Chương ${n}: Tên\n\nĐây là chương số ${n}. Trời hôm nay rất đẹp.\n`, "utf8"); return f; };
   if (withChapter) await tools.addChapter(lib, "truyen-thu", chap(1), env);
+  if (!defaultLimits) fastSources(cfg);
   const launch = () => electron.launch({ args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(dir, "ud")}`, resolve(outRoot, "app", "main", "index.js")], env });
   let app = await launch();
   let page = await app.firstWindow();

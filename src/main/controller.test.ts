@@ -21,7 +21,7 @@ import type { Source } from "../core/sources/types";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { MAX_PREVIEW_BYTES, readImageDataUrl, sniffImage } from "./api";
-import { SourceLimited, SourceTransient } from "../core/sources/errors";
+import { SourceLayoutChanged, SourceLimited, SourceTransient } from "../core/sources/errors";
 import { Controller, type StopNotice, type WorkerHandle, WORKER_FAIL_LIMIT } from "./controller";
 import { OpLog } from "./oplog";
 import { Updates, type UpdateBackend } from "./updater";
@@ -2020,6 +2020,45 @@ describe("discover", () => {
     } finally {
       delete ctl.deps.sourceStopped;
     }
+  });
+
+  test("a layout stop carries no suggestion, even with an open block record", async () => {
+    useSites(["a"]);
+    const told: StopNotice[] = [];
+    ctl.deps.sourceStopped = (s) => told.push(s);
+    net.history.setBlock({ source: "a", host: "a.test", ip: HOME_IP, status: 429, at: Date.now(), m: 20, h: 40, suggestion: { kind: "set", field: "perMinute", value: 16, wholeSource: false }, dismissed: false });
+    const [src] = ctl.deps.sources!();
+    src!.chapter = async () => {
+      throw new SourceLayoutChanged("a.test");
+    };
+    try {
+      await call("chooseLibrary", join(dir, "lib"));
+      await call("discoverSave", "a", "https://a.test/x/");
+      await until(() => downloads().some((e) => e.type === "source-stop"));
+      await settle();
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ kind: "layout", suggestion: "" });
+    } finally {
+      delete ctl.deps.sourceStopped;
+    }
+  });
+
+  test.each([
+    ["downloadChapters", (slug: string, id: number) => [slug, [id]]],
+    ["syncSource", (slug: string) => [slug]],
+  ] as const)("%s with nothing to queue still lets the IP go early when it cleared a stop", async (name, args) => {
+    const slug = await saved();
+    const id = ctl.library!.db.get("SELECT id FROM chapters ORDER BY position LIMIT 1")!.id as number;
+    ctl.library!.db.run("UPDATE chapters SET gone_at = 1"); // nothing left to sync
+    ctl.library!.setSourceStop("fake", { kind: "limited", message: "m", retryAt: null });
+    await reopen();
+    await settle();
+    const early = vi.spyOn(net.gate, "resumeEarly");
+    ctl.tick = async () => {}; // a watch step in flight: the tick after the command does nothing
+    const r = await call(name, ...args(slug, id));
+    expect(Object.values(r)[0]).toBe(0); // nothing queued: only the cleared stop asks for the wake
+    expect(await call("sourceStops")).toEqual([]);
+    expect(early).toHaveBeenCalledWith("fake");
   });
 
   test("downloadChapters checks its arguments", async () => {

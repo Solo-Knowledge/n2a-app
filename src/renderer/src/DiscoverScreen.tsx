@@ -65,6 +65,8 @@ export function DiscoverScreen({ openStory }: { openStory: (slug: string) => voi
     return () => void seq.current++;
   }, [loadSuggestions]);
 
+  // "Thử lại": the source's IP may be used again at once (a fault it had ends early), then the call is made again.
+  const retry = (sourceId: string) => api.retrySource(sourceId).catch(() => {});
   const ask = (sourceId: string, q: string, n: number) => {
     const put = (r: SearchResult) => n === seq.current && setResults((m) => (m ? { ...m, [sourceId]: r } : m));
     put({ status: "loading" });
@@ -145,7 +147,7 @@ export function DiscoverScreen({ openStory }: { openStory: (slug: string) => voi
               {g?.status === "loading" && <p className="muted">{s.name} · Đang tải đề xuất…</p>}
               {g?.status === "error" && (
                 <section className="discover-block">
-                  <h2>{s.name}<span className="aside warn-text">{g.error}</span><button className="sm" onClick={() => loadSuggestions([s], true)}>Thử lại</button></h2>
+                  <h2>{s.name}<span className="aside warn-text">{g.error}</span><button className="sm" onClick={() => void retry(s.id).then(() => loadSuggestions([s], true))}>Thử lại</button></h2>
                 </section>
               )}
               {g?.status === "ok" &&

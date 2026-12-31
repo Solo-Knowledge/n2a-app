@@ -1008,8 +1008,11 @@ export function makeApi(c: Controller) {
     },
     previewSync: (slug: unknown, range?: unknown) => lib().previewSync(str(slug, "Truyện"), optRange(range)),
     syncSource: (slug: unknown, range?: unknown) => {
-      const n = lib().requestSync(str(slug, "Truyện"), optRange(range));
-      if (n > 0) c.wakeDownloads();
+      const l = lib();
+      const stops = l.sourceStops().length;
+      const n = l.requestSync(str(slug, "Truyện"), optRange(range));
+      // A cleared stop wakes too: the source's IP may go early even with nothing new to do.
+      if (n > 0 || l.sourceStops().length < stops) c.wakeDownloads();
       return { requested: n };
     },
     /** "Dừng": the story asks for nothing more; its running request is cut at once and the other stories go on. */
@@ -1029,8 +1032,9 @@ export function makeApi(c: Controller) {
         if (e instanceof NotFound) throw new InputError(e.message);
         throw e;
       }
+      const stops = l.sourceStops().length;
       const r = l.selectForDownload(name, list);
-      if (r.queued > 0) c.wakeDownloads();
+      if (r.queued > 0 || l.sourceStops().length < stops) c.wakeDownloads();
       return r;
     },
     /** The sources the background work leaves alone, with their display name and their last block. */
@@ -1038,7 +1042,7 @@ export function makeApi(c: Controller) {
       const names = new Map(c.sources().map((s) => [s.id, s.name]));
       return lib().sourceStops().map((s) => ({ source: s.source, name: names.get(s.source) ?? s.source, kind: s.kind, message: s.message, retryAt: s.retryAt, waitingChecks: s.waitingChecks, block: c.blockView(s.source) }));
     },
-    /** "Tiếp tục kiểm tra" / "Giữ nguyên, tiếp tục": clears the stop of a source, lets its IP go early and wakes the downloads. */
+    /** "Giữ nguyên, tiếp tục" / "Tiếp tục" of a stop notice: clears the stop of a source, lets its IP go early and wakes the downloads. */
     resumeSource: (sourceId: unknown) => {
       lib();
       c.resumeSource(str(sourceId, "Nguồn"));

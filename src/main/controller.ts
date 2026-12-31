@@ -456,7 +456,7 @@ export class Controller {
   private tellStop(e: { source: string; kind: StopKind; message: string }): void {
     if (!this.deps.sourceStopped) return;
     const b = this.blockView(e.source);
-    const suggestion = b && e.kind !== "network" && e.kind !== "broken" ? suggestionText(b, this.limitOf(e.source), this.ipCount(e.source), hhmm) : "";
+    const suggestion = b && (e.kind === "limited" || e.kind === "refused") ? suggestionText(b, this.limitOf(e.source), this.ipCount(e.source), hhmm) : "";
     this.deps.sourceStopped({ source: e.source, name: this.sourceName(e.source), kind: e.kind, message: e.message, suggestion });
   }
 

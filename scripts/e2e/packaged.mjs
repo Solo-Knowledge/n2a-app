@@ -10,6 +10,7 @@ import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
 import { _electron as electron } from "playwright-core";
 import { libToolsFile } from "../paths.mjs";
+import { fastSources } from "./lib/harness.mjs";
 import { startFixtureServer } from "./lib/fixture-server.mjs";
 
 const exe = process.argv[2] ?? resolve("dist/packaged-linux/linux-unpacked/n2a");
@@ -18,12 +19,13 @@ const dir = mkdtempSync(join(tmpdir(), "n2a-pk-"));
 const fixtures = await startFixtureServer(fileURLToPath(new URL("../../src/core/sources/fixtures/webnovel-vn", import.meta.url)));
 const env = {
   ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake", N2A_FFMPEG: ffmpegStatic, N2A_FFPROBE: ffprobeStatic.path,
-  N2A_E2E: "1", N2A_LOOPBACK_ONLY: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: fixtures.base, N2A_SOURCE_MIN_GAP_MS: "20",
+  N2A_E2E: "1", N2A_LOOPBACK_ONLY: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: fixtures.base,
 };
 delete env.N2A_LIBRARY;
 const t = await import(pathToFileURL(resolve(libToolsFile)).href);
 const lib = join(dir, "lib");
 await t.initLibrary(lib, env);
+fastSources(join(dir, "cfg"));
 const story = await t.addStory(lib, { name: "Truyện đóng gói" }, env);
 const chapterFile = join(dir, "1.txt");
 writeFileSync(chapterFile, "Chương 1: Tên\n\nĐây là chương thử. Trời hôm nay rất đẹp.\n", "utf8");

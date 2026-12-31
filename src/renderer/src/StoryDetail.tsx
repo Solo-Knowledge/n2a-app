@@ -29,7 +29,9 @@ export function StoryDetail({ sourceId, sourceName, url, onClose, openStory }: {
       live = false;
     };
   }, [sourceId, url, tries]);
-  const reload = useCallback(() => setTries((n) => n + 1), []);
+  // "Thử lại": the source's IP may be used again at once (a fault it had ends early), then the call is made again.
+  const retrySource = useCallback(() => api.retrySource(sourceId).catch(() => {}), [sourceId]);
+  const reload = useCallback(() => void retrySource().then(() => setTries((n) => n + 1)), [retrySource]);
   const [saving, setSaving] = useState(false);
   const save = async () => {
     setSaving(true);
@@ -82,7 +84,7 @@ export function StoryDetail({ sourceId, sourceName, url, onClose, openStory }: {
           {saveError && (
             <div className="fetch-state error" role="alert">
               <p className="source-line grow">{saveError}</p>
-              <button className="sm" disabled={saving} onClick={() => void save()}>Thử lại</button>
+              <button className="sm" disabled={saving} onClick={() => void retrySource().then(save)}>Thử lại</button>
             </div>
           )}
           {info.notice && <p className="callout">{info.notice}</p>}

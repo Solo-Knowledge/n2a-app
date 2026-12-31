@@ -393,6 +393,23 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .source-tools { display: grid; gap: 4px; margin: 8px 0; }
 .source-tools .check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .source-line .sm { margin-left: 8px; }
+/* Source limits and blocked sources (spec 2026-12-31-proxy-nguon-truyen) */
+.blocked-notice { align-items: flex-start; }
+.blocked-notice .source-line + .source-line { margin-top: 4px; }
+.notice-title { font-weight: 600; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.source-line.small { font-size: 12px; }
+.source-ip-line { margin: 0; }
+.source-limit { display: grid; gap: 8px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+.limit-boxes { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+.limit-box { display: grid; grid-template-columns: auto auto; gap: 2px 6px; align-items: center; font-size: 13px; }
+.limit-box .set-number { width: 120px; }
+.limit-box .error-text { grid-column: 1 / -1; color: var(--err); font-size: 12px; }
+.limit-box input[aria-invalid] { border-color: var(--err); }
+.limit-suggestion { display: grid; gap: 6px; }
+.limit-suggestion .source-line { margin: 0; }
+.limit-suggestion .notice-actions { justify-content: flex-start; }
+.source-settings .set-row { border-bottom: 0; }
 .story-badge.new { left: auto; right: 8px; }
 .new-dot { margin-left: 8px; padding: 0 6px; border-radius: 999px; background: var(--ok); color: #0b1220; font-size: 11px; font-style: normal; font-weight: 600; }
 

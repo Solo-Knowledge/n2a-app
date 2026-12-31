@@ -1,6 +1,8 @@
-import { Download, FolderOpen, Plus, RefreshCw, Star, Trash2, Upload } from "lucide-react";
+import { Check, Download, FolderOpen, Plus, RefreshCw, RotateCcw, Star, Trash2, Upload, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { AppState } from "../../shared/ipc";
+import type { LimitField } from "../../core/sources/limits";
+import type { AppState, SourceLimitView } from "../../shared/ipc";
+import { limitText, suggestionText } from "../../shared/source-text";
 import { api, errorText, useLive } from "./api";
 import { ImageProviderDialog } from "./ImageProviderDialog";
 import { ImportSettingsDialog } from "./ImportSettingsDialog";
@@ -8,10 +10,11 @@ import { FilterTabs, PageHead, StatusDot } from "./kit";
 import { PauseDialog } from "./PauseDialog";
 import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
+import { SourceBlockedNotice } from "./SourceBlockedNotice";
 import { TextRulesSettings } from "./TextRulesSettings";
-import { fmtBytes, useUi } from "./ui";
+import { fmtBytes, fmtClock, useUi } from "./ui";
 import { useUpdate } from "./UpdateBanner";
-import { aiGroupNote, updateNote, aiUse, chapterRuns, providerStatus, voiceLabel } from "./view";
+import { aiGroupNote, updateNote, aiUse, chapterRuns, limitInput, providerStatus, voiceLabel } from "./view";
 
 type Kind = "tts" | "image" | "text";
 const vn = (n: number) => n.toLocaleString("vi-VN");
@@ -73,13 +76,113 @@ function AffectedStories({ stories }: { stories: { slug: string; name: string; p
   );
 }
 
-export function SettingsScreen({ state, onLibraryChange, section }: { state: AppState; onLibraryChange: () => void; section?: string }) {
+const LIMIT_BOXES: { field: LimitField; label: string }[] = [
+  { field: "perSecond", label: "lượt/giây" },
+  { field: "perMinute", label: "lượt/phút" },
+  { field: "perHour", label: "lượt/giờ" },
+];
+type Drafts = Record<LimitField, string>;
+const draftsOf = (v: SourceLimitView): Drafts => ({
+  perSecond: v.limit.perSecond === null ? "" : String(v.limit.perSecond),
+  perMinute: v.limit.perMinute === null ? "" : String(v.limit.perMinute),
+  perHour: v.limit.perHour === null ? "" : String(v.limit.perHour),
+});
+
+/**
+ * The limit of one source per IP (three boxes, empty = no limit) and the suggestion of its last block. A reload (any
+ * app event) refreshes only the boxes the user has not typed in since the last save.
+ */
+function SourceLimitRow({ view, focus }: { view: SourceLimitView; focus: boolean }) {
+  const { notify } = useUi();
+  const [drafts, setDrafts] = useState<Drafts>(() => draftsOf(view));
+  const [typed, setTyped] = useState<Set<LimitField>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const first = useRef<HTMLInputElement>(null);
+  const key = JSON.stringify(view.limit);
+  useEffect(() => {
+    const saved = draftsOf(view);
+    setDrafts((d) => ({ ...saved, ...Object.fromEntries([...typed].map((f) => [f, d[f]])) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    if (!focus) return;
+    first.current?.scrollIntoView({ block: "center" });
+    first.current?.focus();
+  }, [focus]);
+  const parsed = LIMIT_BOXES.map((b) => ({ ...b, r: limitInput(b.field, drafts[b.field]) }));
+  const bad = parsed.some((p) => typed.has(p.field) && "error" in p.r);
+  const run = (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    fn()
+      .then(() => (setTyped(new Set()), notify(done)))
+      .catch((e) => notify(errorText(e), "error"))
+      .finally(() => setBusy(false));
+  };
+  const save = () => {
+    const patch: Partial<Record<LimitField, number | null>> = {};
+    for (const p of parsed) if (typed.has(p.field) && "value" in p.r) patch[p.field] = p.r.value;
+    run(() => api.setSourceLimit(view.source, patch), `Đã lưu giới hạn của ${view.name}.`);
+  };
+  const b = view.block;
+  const sug = b?.suggestion ?? null;
+  return (
+    <div className="source-limit" data-source-limit={view.source}>
+      <div className="limit-boxes">
+        {parsed.map((p, i) => (
+          <label key={p.field} className="limit-box">
+            <input
+              ref={i === 0 ? first : undefined}
+              className="set-number"
+              aria-label={`${view.name} ${p.label}`}
+              aria-invalid={typed.has(p.field) && "error" in p.r ? true : undefined}
+              placeholder="Không giới hạn"
+              inputMode="numeric"
+              value={drafts[p.field]}
+              disabled={busy}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDrafts((d) => ({ ...d, [p.field]: v }));
+                setTyped((t) => new Set(t).add(p.field));
+              }}
+            />
+            <span className="muted">{p.label}</span>
+            {typed.has(p.field) && "error" in p.r && <small className="error-text" role="alert">{p.r.error}</small>}
+          </label>
+        ))}
+        <button className="primary sm" disabled={busy || bad || typed.size === 0} onClick={save}>Lưu</button>
+        <button className="sm" disabled={busy || view.isDefault} onClick={() => run(() => api.resetSourceLimit(view.source), `Đã đưa ${view.name} về giới hạn mặc định.`)}><RotateCcw size={13} />Về mặc định</button>
+      </div>
+      {b && sug && (
+        <div className="callout limit-suggestion">
+          <p className="source-line">{suggestionText(b, view.limit, view.ipCount, fmtClock)}</p>
+          <div className="notice-actions">
+            {sug.kind === "set" && (
+              <>
+                <button className="sm" disabled={busy} onClick={() => run(() => api.applySuggestion(view.source, { field: sug.field, value: sug.value }, false), `Đã đặt ${limitText(sug.field, sug.value)} cho ${view.name}.`)}><Check size={13} />Áp dụng</button>
+                {view.stopped && (
+                  <button className="sm primary" disabled={busy} onClick={() => run(() => api.applySuggestion(view.source, { field: sug.field, value: sug.value }, true), `Đã đặt ${limitText(sug.field, sug.value)} cho ${view.name}, tải tiếp.`)}><Check size={13} />Áp dụng và tiếp tục</button>
+                )}
+              </>
+            )}
+            <button className="sm" disabled={busy} onClick={() => run(() => api.dismissSuggestion(view.source), "Đã bỏ qua đề xuất.")}><X size={13} />Bỏ qua</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SettingsScreen({ state, onLibraryChange, section, source }: { state: AppState; onLibraryChange: () => void; section?: string; source?: string }) {
   const { notify, confirm } = useUi();
   const update = useUpdate();
   const { data: d, reload } = useLive(() => api.settings(), []);
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
   const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
   const { data: perSource } = useLive(() => api.storiesBySource(), []);
+  // Limits per source; config.json that cannot be read shows its error here and nothing else breaks.
+  const { data: limits, error: limitsError } = useLive(() => api.sourceLimits(), []);
+  // The source whose boxes get the focus: opened from a notice's "Tự chỉnh…", or pressed here.
+  const [focusSource, setFocusSource] = useState(source ?? null);
   const { data: cache, reload: reloadCache } = useLive(() => api.cacheInfo(), [], { queue: false });
   // Both number boxes stay disabled until `d` is here: the effects below would overwrite what was typed earlier.
   const [rate, setRate] = useState("");
@@ -280,18 +383,27 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
           </Card>
           <Card id="set-sources" chosen={chosen} title="Nguồn truyện">
             <p className="muted">Các nguồn trong tab Discover. Tắt một nguồn thì không tìm, không đề xuất và không tải chương từ nguồn đó nữa.</p>
-            {sources?.map((s) => (
-              <Row key={s.id} source={s.id} name={s.name} note={perSource && `${vn(perSource[s.id] ?? 0)} truyện trong thư viện`}>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  className="switch"
-                  aria-label={s.name}
-                  checked={s.enabled}
-                  onChange={(e) => guard(async () => (await api.setSourceEnabled(s.id, e.target.checked), reloadSources()))}
-                />
-              </Row>
-            ))}
+            <p className="muted">Giới hạn tải cho mỗi IP: để trống là không giới hạn. Mặc định 5 lượt/giây.</p>
+            <SourceBlockedNotice onEdit={(id) => (setFocusSource(null), setTimeout(() => setFocusSource(id)))} />
+            {limitsError && <p className="error">{limitsError}</p>}
+            {sources?.map((s) => {
+              const view = limits?.find((l) => l.source === s.id);
+              return (
+                <div key={s.id} className="source-settings">
+                  <Row source={s.id} name={s.name} note={perSource && `${vn(perSource[s.id] ?? 0)} truyện trong thư viện`}>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className="switch"
+                      aria-label={s.name}
+                      checked={s.enabled}
+                      onChange={(e) => guard(async () => (await api.setSourceEnabled(s.id, e.target.checked), reloadSources()))}
+                    />
+                  </Row>
+                  {view && <SourceLimitRow view={view} focus={focusSource === s.id} />}
+                </div>
+              );
+            })}
           </Card>
           <Card id="set-text" chosen={chosen} title="Chuẩn hoá văn bản">
             <TextRulesSettings />

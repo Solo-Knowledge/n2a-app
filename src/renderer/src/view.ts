@@ -2,6 +2,8 @@ import type { UpdateStatus } from "../../shared/ipc";
 import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core/text/rules";
 import type { Proposal, StoryChapter, SwitchId } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
+import { LIMIT_MAX } from "../../core/sources/limits";
+import { ipText, suggestionText } from "../../shared/source-text";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
 export type Badge = { tone: Tone; text: string };
@@ -592,7 +594,70 @@ export function stopText(stop: { kind: StopKind; message: string; retryAt: numbe
   if (stop.kind === "limited") return `${sourceName} giới hạn lượt tải${stop.retryAt !== null ? ` · nên thử lại sau ${clock(stop.retryAt)}` : ""}`;
   if (stop.kind === "network") return `Mất kết nối tới ${sourceName}`;
   if (stop.kind === "refused") return `${sourceName} từ chối n2a`;
+  if (stop.kind === "broken") return brokenText(stop.message, sourceName);
   return stop.message;
+}
+
+/** The stop row keeps only the message: the HTTP status is read back from its "(HTTP 503)". */
+function brokenText(message: string, sourceName: string): string {
+  const status = /HTTP (\d{3})/.exec(message)?.[1];
+  return `${sourceName} đang hỏng${status ? ` (HTTP ${status})` : ""}`;
+}
+
+// ---- source limits and blocks (spec 2026-12-31-proxy-nguon-truyen) ----
+type BlockView = import("../../shared/ipc").BlockView;
+type FaultKind = import("../../core/sources/history").FaultKind;
+type LimitField = import("../../core/sources/limits").LimitField;
+type SourceLimit = import("../../core/sources/limits").SourceLimit;
+
+/** One item of `api.sourceStops()`. */
+export type SourceStopView = { source: string; name: string; kind: StopKind; message: string; retryAt: number | null; waitingChecks: number; block: BlockView | null };
+export type NoticeAction = "apply" | "edit" | "keep" | "pick-proxy";
+
+/** The small line of a source that left an IP for another one; the downloads go on. */
+export function switchedText(e: { name: string; from: string; to: string; kind: FaultKind }): string {
+  if (e.kind === "limited" || e.kind === "refused") return `${e.name} chặn ${ipText(e.from)}, chuyển sang ${e.to}`;
+  return `Không kết nối được qua ${e.from === "home" ? "IP nhà" : e.from}, chuyển sang ${e.to}`;
+}
+
+/**
+ * The notice of a stopped source: what stopped it, the last block with its suggestion, when an IP is free again, and
+ * its buttons. `apply` only with a suggestion to set a number, `pick-proxy` only when the source uses a fixed proxy.
+ */
+export function blockedNotice(
+  stop: SourceStopView,
+  o: { limit: SourceLimit; ipCount: number; canPickProxy: boolean },
+  clock: (ms: number) => string,
+): { title: string; lines: string[]; actions: NoticeAction[] } {
+  const again = stop.retryAt !== null ? [`IP sớm nhất dùng lại được lúc ${clock(stop.retryAt)}.`] : [];
+  if (stop.kind === "proxy") return { title: stop.message, lines: again, actions: o.canPickProxy ? ["keep", "pick-proxy"] : ["keep"] };
+  if (stop.kind !== "limited" && stop.kind !== "refused") return { title: stopText(stop, stop.name, clock), lines: [], actions: ["keep"] };
+  const b = stop.block;
+  const who = o.ipCount > 1 ? `cả ${o.ipCount} IP đều bị chặn` : `${ipText(b?.ip ?? "home")} bị chặn`;
+  const lines: string[] = [];
+  if (b) {
+    const hour = b.suggestion?.kind === "set" && b.suggestion.field === "perHour";
+    lines.push(`Gần nhất: ${ipText(b.ip)} (HTTP ${b.status}), sau ${hour ? b.h : b.m} lượt trong 1 ${hour ? "giờ" : "phút"}.`);
+    const text = suggestionText(b, o.limit, o.ipCount, clock);
+    if (text) lines.push(text);
+  }
+  lines.push(...again);
+  const actions: NoticeAction[] = [];
+  if (b?.suggestion?.kind === "set") actions.push("apply");
+  actions.push("edit", "keep");
+  if (o.canPickProxy) actions.push("pick-proxy");
+  return { title: `Đã dừng tải từ ${stop.name}: ${who}`, lines, actions };
+}
+
+const rangeText = (f: LimitField) => `Từ 1 đến ${LIMIT_MAX[f].toLocaleString("vi-VN")}`;
+
+/** A limit box of Settings: empty = no limit; "6.000" is read as 6000; anything else says the range at the box. */
+export function limitInput(field: LimitField, text: string): { value: number | null } | { error: string } {
+  const t = text.trim();
+  if (t === "") return { value: null };
+  if (!/^\d+$|^\d{1,3}(\.\d{3})+$/.test(t)) return { error: rangeText(field) };
+  const n = Number(t.replace(/\./g, ""));
+  return n >= 1 && n <= LIMIT_MAX[field] ? { value: n } : { error: rangeText(field) };
 }
 
 /** "Mục lục 3/12 trang · Nội dung 37/150 chương"; no toc part once it is done, no page count when unknown. */
