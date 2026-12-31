@@ -563,8 +563,93 @@ export const syncAsk = (p: { chapters: number; seconds: number }): string => `Đ
 
 /** What a running check or sync says (Jobs screen and story screen); null for the other phases. */
 export function sourceWorkText(d: { phase: string; page?: number; pages?: number; done?: number; total?: number }): string | null {
-  if (d.phase === "check") return `Kiểm mục lục ${d.page ?? 0}/${d.pages ?? 0}`;
+  if (d.phase === "check") return d.pages ? `Kiểm mục lục ${d.page ?? 0}/${d.pages}` : "Kiểm mục lục";
   if (d.phase === "sync") return `Đồng bộ ${d.done ?? 0}/${d.total ?? 0}`;
+  return null;
+}
+
+type StopKind = import("../../core/library/source-stop").StopKind;
+type DownloadStatus = import("../../shared/ipc").DownloadStatus;
+
+/** What `fetchLine` needs of a story (`storyInfo`). */
+export type FetchLineStory = {
+  paused: boolean;
+  tocDone: boolean;
+  tocNext: number | null;
+  tocPages: number | null;
+  fetchError: string | null;
+  fetchCounts: { total: number; fetched: number; waiting: number };
+  sourceStop: { kind: StopKind; message: string; retryAt: number | null } | null;
+  checkWanted: boolean;
+  selectedPending: number;
+};
+
+/** The status block of a source story: what it does, why it stopped, and its one button. */
+export type FetchLine = { tone: "run" | "wait" | "paused" | "error"; text: string; action: "pause" | "resume" };
+
+/** Why the background work leaves a source alone. */
+export function stopText(stop: { kind: StopKind; message: string; retryAt: number | null }, sourceName: string, clock: (ms: number) => string): string {
+  if (stop.kind === "limited") return `${sourceName} giới hạn lượt tải${stop.retryAt !== null ? ` · nên thử lại sau ${clock(stop.retryAt)}` : ""}`;
+  if (stop.kind === "network") return `Mất kết nối tới ${sourceName}`;
+  if (stop.kind === "refused") return `${sourceName} từ chối n2a`;
+  return stop.message;
+}
+
+/** "Mục lục 3/12 trang · Nội dung 37/150 chương"; no toc part once it is done, no page count when unknown. */
+export function fetchProgress(s: FetchLineStory): string {
+  const c = s.fetchCounts;
+  const text = `Nội dung ${c.fetched}/${c.total} chương`;
+  if (s.tocDone) return text;
+  const toc = s.tocPages === null ? "Mục lục chưa tải xong" : `Mục lục ${Math.max(0, (s.tocNext ?? 1) - 1)}/${s.tocPages} trang`;
+  return `${toc} · ${text}`;
+}
+
+/** null = nothing left to do: the line of the last check is shown instead. */
+export function fetchLine(s: FetchLineStory, d: DownloadStatus | undefined, sourceName: string, clock: (ms: number) => string): FetchLine | null {
+  // The user asked for these after the pause: they run even while the story is paused.
+  const asked = s.checkWanted || s.selectedPending > 0;
+  const work = asked || !s.tocDone || s.fetchCounts.waiting > 0;
+  if (d && !s.fetchError && !s.sourceStop) {
+    if (d.wait) {
+      const when = `thử lại lần ${d.wait.attempt}/2 lúc ${clock(d.wait.until)}`;
+      const text = d.wait.status === 429 ? `${sourceName} giới hạn lượt tải · ${when}` : `Không kết nối được ${sourceName} · ${when}`;
+      return { tone: "wait", text, action: "pause" };
+    }
+    return { tone: "run", text: runningText(s, d), action: "pause" };
+  }
+  if (s.paused) {
+    if (asked && !s.sourceStop && !s.fetchError) return { tone: "wait", text: "Đang chờ tới lượt", action: "pause" };
+    return { tone: "paused", text: `Đã dừng · ${work ? fetchProgress(s) : "không tự kiểm và không tải chương mới"}`, action: "resume" };
+  }
+  if (s.fetchError) return { tone: "error", text: s.fetchError, action: "resume" };
+  if (!work) return null;
+  if (s.sourceStop) return { tone: "error", text: stopText(s.sourceStop, sourceName, clock), action: "resume" };
+  return { tone: "wait", text: "Đang chờ tới lượt", action: "pause" };
+}
+
+function runningText(s: FetchLineStory, d: DownloadStatus): string {
+  const work = sourceWorkText(d);
+  if (work) return `Đang ${work.charAt(0).toLowerCase()}${work.slice(1)}`;
+  if (d.phase === "toc") {
+    const pages = d.pages ?? s.tocPages;
+    return `Đang tải mục lục${pages ? ` ${d.page ?? Math.max(0, (s.tocNext ?? 1) - 1)}/${pages}` : ""}`;
+  }
+  const c = d.counts;
+  return `Đang tải chương ${Math.min(c.total, c.total - c.waiting + 1)}/${c.total}`;
+}
+
+/** A download waiting to try again (Jobs screen): "chờ thử lại lần 1/2 lúc 10:41". */
+export const waitNote = (w: { attempt: number; until: number }, clock: (ms: number) => string): string => `chờ thử lại lần ${w.attempt}/2 lúc ${clock(w.until)}`;
+
+/** What "Tải nội dung" says: how many chapters wait to download, and how many were left out. */
+export function downloadQueuedMessage(r: { queued: number; skipped: number }): string {
+  return `Đã đưa ${r.queued} chương vào hàng chờ tải.${r.skipped > 0 ? ` Bỏ qua ${r.skipped} chương đã có nội dung hoặc không lấy từ nguồn.` : ""}`;
+}
+
+/** The "Đang dừng" badge of a library card: the story is paused by the user or stopped by an error. */
+export function stoppedBadge(line: FetchLine | null): Badge | null {
+  if (line?.tone === "paused") return { tone: "warn", text: "Đang dừng" };
+  if (line?.tone === "error") return { tone: "err", text: "Đang dừng" };
   return null;
 }
 

@@ -93,6 +93,7 @@ function showWindow(): void {
   if (!started) return;
   if (!win) createWindow();
   void updates.autoCheck();
+  controller.dailyChecks();
   win?.show();
   if (win?.isMinimized()) win.restore();
   win?.focus();

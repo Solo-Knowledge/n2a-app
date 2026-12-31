@@ -1,6 +1,6 @@
 # n2a — Roadmap
 
-> Roadmap chính và nơi theo dõi tiến độ. Cập nhật lần cuối: **2026-12-24**.
+> Roadmap chính và nơi theo dõi tiến độ. Cập nhật lần cuối: **2026-12-31**.
 > Thiết kế chi tiết của các giai đoạn 4–7: [định hướng mới 2026-12-13](superpowers/specs/2026-12-13-dinh-huong-moi-design.md).
 
 **Cách dùng tài liệu này**
@@ -13,7 +13,7 @@
 | | |
 |---|---|
 | **Giai đoạn đang làm** | 7b (nghe thử 30 giây, đo và kiểm trên Windows thật): làm xong phần code, chờ kiểm trên Windows |
-| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16), nguồn truyenhh.com (2026-12-28), nguồn metruyenchu.com.vn (2026-12-30) |
+| **Đã xong** | 0, 1a, 1b, 2, 3a, các đợt sửa sau review 1–4, provider custom, ảnh bìa AI, xuất/nhập cài đặt, giữ cache giọng đọc, 4 (bỏ CLI), 3c' (bộ cài, kiểm bằng CI `windows-latest`), 5 (audio theo chương, PR #18), 6a (Discover và nguồn webnovel.vn, 2026-12-14), làm lại giao diện (PR #19, 2026-12-14), 6b (đồng bộ nguồn, PR #20, 2026-12-15), 7a (video ghép, PR #21, 2026-12-16), nguồn truyenhh.com (2026-12-28), nguồn metruyenchu.com.vn (2026-12-30), điều khiển việc tải truyện (2026-12-31) |
 | **Chưa kiểm** | Khay hệ thống, hộp hỏi xoá cấu hình khi gỡ, khởi động lại Windows giữa chừng, SmartScreen, dùng thật nhiều ngày (chấp nhận theo quyết định 2026-12-13; bộ cài có giai đoạn 5 đã có trên CI, dùng thật nên chạy trên bản này). Màn hình truyện của giai đoạn 5 chưa xem bằng mắt trên Electron thật (xem [§5](#5-việc-tồn-đọng-và-chưa-kiểm)) |
 | **Đã bỏ** | 3b — trình phát trong app · CLI và crawler (2026-12-13) |
 | **Chặn bởi người dùng** | Không có |
@@ -120,6 +120,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 | 8.3 | Làm sạch văn bản, đợt 3: AI đề xuất quy tắc cho từng truyện (tên riêng, từ nước ngoài, viết tắt, ký hiệu, chữ che, lỗi chính tả nhìn thấy được, dòng lặp; schema 16) | Xong phần code (2026-12-30); còn mở: thử với model thật trên truyện thật, xem giao diện tab "AI đề xuất" trên Windows |
 | 8.4 | Cấu hình chung cho normalize: cấp Chung, năm công tắc, truyện kế thừa, ghi đè hoặc tắt (schema 15) | Xong phần code (2026-12-29); còn mở: xem giao diện Cài đặt > Chuẩn hoá văn bản và tab Quy tắc trên Windows |
 | 7b | Video ghép: nghe thử 30 giây, đo và kiểm trên Windows thật | Làm xong phần code, chờ kiểm trên Windows |
+| — | Điều khiển việc tải truyện: dừng gọn khi trang giới hạn, Dừng / Tiếp tục, Tải nội dung chương đã chọn, tự kiểm mỗi ngày chỉ đọc phần cuối mục lục (schema 17) | Xong phần code (2026-12-31); còn mở: xem giao diện trên Windows, thử với truyện dài thật trên truyenhh.com |
 
 **Thứ tự:**
 - Bỏ CLI trước, để các việc sau chỉ phải giữ một cửa vào và bộ cài được kiểm ở dạng cuối cùng (đã xong 4 và 3c').
@@ -189,7 +190,7 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-lam-lai-giao-dien-design.md) ·
 ### Giai đoạn 6b — Giữ truyện khớp với nguồn
 Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-6b-dong-bo-nguon-design.md) · plan đã xoá sau PR #20 (xem lịch sử git) · Thiết kế: [định hướng mới §5.4](superpowers/specs/2026-12-13-dinh-huong-moi-design.md) · Phụ thuộc: 6a
 - [x] Viết spec và plan (2026-12-14)
-- [x] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ), nhãn "+N mới", thông báo, tuỳ chọn "tự tạo audio chương mới"; chương trước bị khoá nay miễn phí thì tải (2026-12-14, plan đã xoá sau PR #20, xem lịch sử git)
+- [x] Kiểm tra chương mới (bấm tay, tự kiểm khi mở app và định kỳ; từ 2026-12-31 tự kiểm mỗi ngày một lần, xem mục Điều khiển việc tải truyện), nhãn "+N mới", thông báo, tuỳ chọn "tự tạo audio chương mới"; chương trước bị khoá nay miễn phí thì tải (2026-12-14, plan đã xoá sau PR #20, xem lịch sử git)
 - [x] Đồng bộ nội dung với nguồn (theo bảng ở §5.4, gồm cờ "sửa tay" và nhãn "Khác nguồn"; nguồn đổi thứ tự) (2026-12-14)
 - [x] Trạng thái chương: không còn ở nguồn (2026-12-14)
 - [x] E2e `scripts/e2e/flows/source-check.mjs` (2026-12-14)
@@ -218,11 +219,26 @@ Spec / plan: [spec](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-design.m
 - [ ] Kiểm hiệu năng trên Windows thật (đạt khi ≤ 5 phút), ghi thời gian và CPU vào đây. Nếu không đạt: chia phần tiếng thành nhiều đoạn mã hoá song song rồi ghép (cần plan riêng)
 - [ ] Tua và nhảy mốc chương trên VLC, MPC-HC; nghe ở chỗ nối và chỗ quay vòng
 
+### Điều khiển việc tải truyện (2026-12-31)
+Spec / plan: [spec](superpowers/specs/2026-12-31-dieu-khien-tai-truyen-design.md) · [plan](superpowers/plans/2026-12-31-dieu-khien-tai-truyen.md)
+- [x] `PoliteClient`: mỗi yêu cầu thử lại 2 lần (5/15 giây; 429 chờ đúng `Retry-After` hoặc 30/60 giây, quá 120 giây thì không thử), chờ ngoài lượt của trang web, `SourceLimited` có giờ nên thử lại (2026-12-31)
+- [x] `Source.openToc` / `TocReader`: đọc trang mục lục bất kỳ, ba nguồn đều đổi; truyenhh.com trả văn bản rỗng cho chương rỗng (2026-12-31)
+- [x] Schema 17: `stories.paused/toc_next/toc_pages`, `check_wanted` 1/2, `settings.daily_check`, bảng `source_stops`; chương lỗi tạm thời cũ về `chua-tai` (2026-12-31)
+- [x] Bộ lập lịch một luồng (chương đã chọn → kiểm tay → tải → tự kiểm → đồng bộ), dừng nguồn thay cho đếm 5 chương lỗi, mục lục nhớ trang dở (2026-12-31)
+- [x] Tự kiểm mỗi ngày chỉ đọc phần cuối mục lục (`checkTail`, `planTailApply`); bỏ mốc 12 giờ và lượt quét 10 phút (2026-12-31)
+- [x] Lưu truyện dùng lại thông tin vừa xem, không gọi lại trang (2026-12-31)
+- [x] Lệnh `pauseStory`, `resumeFetch`, `downloadChapters`, `sourceStops`, `resumeSource`, `dailyChecks`; log `source-stop` và `wait` (2026-12-31)
+- [x] Giao diện: dòng trạng thái có Dừng / Tiếp tục và lý do dừng, nút Tải nội dung, "Tải chương này", nhãn "Đang dừng" và nút "Tiếp tục kiểm tra" ở Thư viện, lỗi lưu truyện có Thử lại (2026-12-31)
+- [x] E2e `scripts/e2e/flows/source-stop.mjs` (máy chủ giả `setLimit` trả 429); tài liệu cập nhật (2026-12-31)
+- [ ] Xem giao diện trên Windows; tải một truyện dài thật trên truyenhh.com để xem số lần phải bấm Tiếp tục
+- [ ] Việc kế tiếp: proxy / đổi IP để tải truyện dài không bị chặn (đợt sau, cần spec riêng)
+
 ### Tự cập nhật (2026-12-28)
 - [x] Máy trạng thái `Updates`, nối `electron-updater`, dải báo bản mới và nút kiểm tra trong Cài đặt; `latest.yml` đi cùng bản phát hành; `installer-windows.mjs` thử cập nhật thật qua máy chủ cục bộ (spec `2026-12-28-tu-cap-nhat-design.md`)
 - [x] Đã kiểm trên Windows ở job `installer` của PR #26 (2026-12-28): app cũ tự tải, cài và mở lại bản mới. Chưa thử với GitHub Releases thật. Bản 0.1.0 phải cài tay một lần
 
 ### Sau này
+- Proxy hoặc đổi IP khi tải từ nguồn (việc kế tiếp sau điều khiển việc tải truyện, 2026-12-31).
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).
 - Thêm nguồn truyện khác (đã có truyenhh.com, 2026-12-28; metruyenchu.com.vn, 2026-12-30).
 - Thêm provider TTS (FPT.AI, Vbee, ElevenLabs…).
@@ -277,6 +293,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-29 | 8.4 Cấu hình chung cho normalize xong phần code (schema 15, Cài đặt > Chuẩn hoá văn bản, tab Quy tắc của truyện, e2e `text-config`). Đo lại quét truyện 3.649 chương, mỗi chương khoảng 11.000 ký tự giả (có dòng `...`, dòng `Hắn nói:`, số `%`), cùng máy Linux 4 nhân Xeon 6975P, 15 GB RAM: `main` (`2360080`) quét đầu 10,5 s, chặn dài nhất 7,3 ms; nhánh này mặc định 10,6 s / 7,4 ms, thêm 20 quy tắc "thay" ở Chung 11,6 s / 14,1 ms, tắt `dots` 13,2 s / 5,3 ms; lần quét thứ hai 7–30 ms. Mốc cũ 27 s / 17,8 ms đo với văn bản giả khác nên không so trực tiếp được; so với `main` đo lại thì mặc định không chậm hơn |
 | 2026-12-30 | Thêm nguồn metruyenchu.com.vn (đề xuất, tìm kiếm, mục lục nhiều trang, nội dung chương). Chương mới nhất của mỗi truyện đòi mã nên luôn bị khoá, n2a không lấy mã; chương trang để trống thành lỗi tải và tải tiếp ([spec](superpowers/specs/2026-12-30-nguon-metruyenchu-design.md)) |
 | 2026-12-30 | 8.3 AI đề xuất quy tắc xong phần code ([spec](superpowers/specs/2026-12-30-ai-de-xuat-quy-tac-design.md); schema 16, tab "AI đề xuất" trong hộp Làm sạch, e2e `proposals`). Đo `findCandidates` trên truyện 3.649 chương, mỗi chương khoảng 11.000 ký tự giả (tên nước ngoài, `HP`, `%`, dòng `...`, `Hắn nói:`, một dòng lặp ở mọi chương), máy Linux 4 nhân Xeon 8370C, 15 GB RAM: bản đầu 34,4 s (quá mốc 30 s), sau khi nhớ kết quả kiểm âm tiết và kiểm nhanh chữ ASCII còn 18,1 s; chặn vòng lặp sự kiện dài nhất 22,2 ms (lần đầu, các lần sau 5,6–7,5 ms); bộ nhớ heap tăng tối đa 54 MB. Cùng máy, quét quy tắc (`scanStale`) lần đầu 16,0 s, nên máy này chậm hơn máy đo 8.4 (10,6 s) khoảng 1,5 lần. Chưa đo trên Windows |
+| 2026-12-31 | Điều khiển việc tải truyện xong phần code ([spec](superpowers/specs/2026-12-31-dieu-khien-tai-truyen-design.md), schema 17): trang giới hạn lượt tải (truyenhh.com chặn theo IP, chờ 1–8 phút) thì thử lại 2 lần rồi dừng nguồn, chờ người dùng bấm Tiếp tục; Dừng / Tiếp tục theo truyện, Tải nội dung chương đã chọn, tự kiểm mỗi ngày một lần chỉ đọc phần cuối mục lục. Việc kế tiếp: proxy / đổi IP |
 | 2026-12-31 | Cài đặt: "Tất cả cài đặt" hiện đủ các mục, chọn một mục thì chỉ hiện mục đó ([spec](superpowers/specs/2026-12-31-cai-dat-theo-muc-design.md)) |
 
 ## 7. Tài liệu
@@ -311,6 +328,7 @@ Spec còn giữ:
 - [Khoảng nghỉ](superpowers/specs/2026-12-29-khoang-nghi-design.md): rút khoảng im trong audio, ba mức theo provider TTS (đợt 2).
 - [Bố cục rộng](superpowers/specs/2026-12-29-bo-cuc-rong-design.md): menu ẩn được, trang rộng, so sánh bản đọc thành trang, chú thích lý do.
 - [Cấu hình chung cho normalize](superpowers/specs/2026-12-29-cau-hinh-chung-normalize-design.md): cấp Chung, năm công tắc cách đọc, kế thừa, ghi đè và tắt theo truyện, schema 15 (8.4).
+- [Điều khiển việc tải truyện](superpowers/specs/2026-12-31-dieu-khien-tai-truyen-design.md): dừng gọn khi trang giới hạn, Dừng / Tiếp tục, Tải nội dung, tự kiểm mỗi ngày đọc phần cuối mục lục, schema 17.
 - [AI đề xuất quy tắc](superpowers/specs/2026-12-30-ai-de-xuat-quy-tac-design.md): app gom cụm đáng ngờ trên máy, AI trả lời theo số, người dùng duyệt rồi thêm thành quy tắc riêng của truyện, schema 16 (8.3).
 
 Tài liệu đã xoá ngày 2026-12-13 (vẫn còn trong lịch sử git): roadmap gốc (nội dung còn hiệu lực đã chuyển vào đây), spec MVP Python, các giai đoạn 0, 1a, 3b, spec bỏ trình phát, spec nhiều provider TTS, spec các đợt sửa 1–4, mọi plan đã chạy, review 2026-12-04, `cli-json.md`.

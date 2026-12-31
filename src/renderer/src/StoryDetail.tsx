@@ -13,11 +13,14 @@ export function StoryDetail({ sourceId, sourceName, url, onClose, openStory }: {
   const [info, setInfo] = useState<Info>();
   const [error, setError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
+  // A failed save stays in the pane with "Thử lại" (the stop of a source is no reason to hide it in a toast).
+  const [saveError, setSaveError] = useState<string | null>(null);
   // Loaded once per (source, url) and on "Thử lại": a story from a source must not be refetched on every app event.
   useEffect(() => {
     let live = true;
     setInfo(undefined);
     setError(null);
+    setSaveError(null);
     api.discoverStory(sourceId, url).then(
       (d) => live && setInfo(d),
       (e) => live && setError(errorText(e)),
@@ -30,6 +33,7 @@ export function StoryDetail({ sourceId, sourceName, url, onClose, openStory }: {
   const [saving, setSaving] = useState(false);
   const save = async () => {
     setSaving(true);
+    setSaveError(null);
     try {
       const r = await api.discoverSave(sourceId, url);
       r.warnings.forEach((w) => notify(w, "warn"));
@@ -37,7 +41,7 @@ export function StoryDetail({ sourceId, sourceName, url, onClose, openStory }: {
       onClose();
       openStory(r.slug);
     } catch (e) {
-      notify(errorText(e), "error");
+      setSaveError(errorText(e));
       setSaving(false);
     }
   };
@@ -75,6 +79,12 @@ export function StoryDetail({ sourceId, sourceName, url, onClose, openStory }: {
             <dt>Số chương</dt>
             <dd>{info.chaptersApprox ? "khoảng " : ""}{info.chapters.toLocaleString("vi-VN")}</dd>
           </dl>
+          {saveError && (
+            <div className="fetch-state error" role="alert">
+              <p className="source-line grow">{saveError}</p>
+              <button className="sm" disabled={saving} onClick={() => void save()}>Thử lại</button>
+            </div>
+          )}
           {info.notice && <p className="callout">{info.notice}</p>}
           {info.description && <p className="pre">{info.description}</p>}
         </div>

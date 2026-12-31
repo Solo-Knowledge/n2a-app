@@ -4,6 +4,8 @@
 // `setState({ lastChapter, openUpTo, gone, changed })` changes the "site" between checks (phase 6b): the toc pages are generated
 // (20 chapters per page, titles "Chương giả N", `gone` chapters left out, the last page holds the chapters after 3620 up to
 // `lastChapter`), chapters up to `openUpTo` are open, a `changed` chapter answers another dummy text.
+// `setLimit({ after, retryAfter })` plays a site that limits the requests: after `after` more requests every page but
+// robots.txt answers 429 with `Retry-After: retryAfter` (seconds), until `setLimit(null)`; those answers are listed in `limited`.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -13,9 +15,12 @@ const SLUG = "/huyen-giam-tien-toc/";
 const LAST_PAGE = 182;
 const PER_PAGE = 20;
 
-/** @returns {Promise<{ base: string; requests: string[]; setDelay(ms: number): void; setTocDelay(ms: number): void; setState(s: { lastChapter?: number; openUpTo?: number; gone?: number[]; changed?: number[] }): void; close(): Promise<void> }>} */
+/** @returns {Promise<{ base: string; requests: string[]; limited: string[]; setDelay(ms: number): void; setTocDelay(ms: number): void; setState(s: { lastChapter?: number; openUpTo?: number; gone?: number[]; changed?: number[] }): void; setLimit(o: { after: number; retryAfter: number } | null): void; close(): Promise<void> }>} */
 export async function startFixtureServer(dir) {
   const requests = [];
+  const limited = [];
+  /** @type {{ left: number; retryAfter: number } | null} */
+  let limit = null;
   let delay = 0;
   let tocDelay = 0;
   const state = { lastChapter: 3635, openUpTo: 20, gone: new Set(), changed: new Set() };
@@ -40,6 +45,11 @@ export async function startFixtureServer(dir) {
     const html = (n) => send(200, "text/html; charset=utf-8", rewrite(file(n)));
     const p = u.pathname;
     if (p === "/robots.txt") return send(200, "text/plain; charset=utf-8", file("robots.txt"));
+    if (limit && limit.left-- <= 0) {
+      limited.push(u.pathname + u.search);
+      res.writeHead(429, { "content-type": "text/plain", "retry-after": String(limit.retryAfter) });
+      return void res.end("too many requests");
+    }
     if (p.startsWith("/cdn/")) return send(200, "image/webp", WEBP);
     if (p === "/") return html("home.html");
     if (p === "/tim-kiem/") return html((u.searchParams.get("tukhoa") ?? "").normalize("NFC").toLowerCase().includes("huyền giám") ? "search.html" : "search-empty.html");
@@ -62,6 +72,7 @@ export async function startFixtureServer(dir) {
   return {
     base,
     requests,
+    limited,
     setDelay: (ms) => { delay = ms; },
     setTocDelay: (ms) => { tocDelay = ms; },
     setState: (s) => {
@@ -70,6 +81,7 @@ export async function startFixtureServer(dir) {
       if (s.gone) state.gone = new Set(s.gone);
       if (s.changed) state.changed = new Set(s.changed);
     },
+    setLimit: (o) => { limit = o ? { left: o.after, retryAfter: o.retryAfter } : null; },
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
   };
 }

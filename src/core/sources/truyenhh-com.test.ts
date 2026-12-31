@@ -47,6 +47,15 @@ const withTotal = (html: string, v: string | null) =>
   html.replace(/ data-total="\d+"/, v === null ? "" : ` data-total="${v}"`);
 const src = makeTruyenhhCom();
 
+/** Reads every page in order, handing each on (what the downloader does). */
+async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], page: number, pages: number) => Promise<void>): Promise<void> {
+  const reader = await src.openToc(url, ctx);
+  for (let k = 1; k <= reader.pages; k++) {
+    const p = await reader.read(k, ctx);
+    await onPage(p.entries, p.page, p.pages);
+  }
+}
+
 describe("truyenhh-com", () => {
   test("id, name and home", () => {
     expect(src).toMatchObject({ id: "truyenhh-com", name: "truyenhh.com", home: BASE });
@@ -140,7 +149,7 @@ describe("truyenhh-com", () => {
   test("toc of a short story: one request, one page", async () => {
     const { ctx, requested } = rig(() => fx("story.html"));
     const calls: [TocEntry[], number, number][] = [];
-    await src.toc(S, ctx, async (e, p, n) => void calls.push([e, p, n]));
+    await walk(S, ctx, async (e, p, n) => void calls.push([e, p, n]));
     expect(requested).toEqual(["/truyen/tien-nhiem-deu-la-alpha/"]);
     expect(calls).toHaveLength(1);
     const [entries, page, pages] = calls[0]!;
@@ -153,7 +162,7 @@ describe("truyenhh-com", () => {
     const { ctx, requested } = rig(longToc);
     const seen: number[] = [];
     const all: TocEntry[] = [];
-    await src.toc(L, ctx, async (e, p, n) => {
+    await walk(L, ctx, async (e, p, n) => {
       expect(n).toBe(40);
       seen.push(p);
       all.push(...e);
@@ -168,11 +177,41 @@ describe("truyenhh-com", () => {
     expect(all.find((e) => e.index === 46)!.title).toBe("Rồng kìa");
   });
 
+  test("reads the last page straight after page 1", async () => {
+    const { ctx, requested } = rig(longToc);
+    const reader = await src.openToc(L, ctx);
+    expect(requested).toHaveLength(1);
+    const last = await reader.read(reader.pages, ctx);
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).toBe("/truyen/muc-than-ky/?tc=40");
+    expect(last.entries.at(-1)!.index).toBe(1989);
+  });
+
+  test("read(1) costs no request", async () => {
+    const { ctx, requested } = rig(longToc);
+    const reader = await src.openToc(L, ctx);
+    await reader.read(1, ctx);
+    expect(requested).toHaveLength(1);
+  });
+
+  test("reading the same page again is not a repeat", async () => {
+    const { ctx } = rig(longToc);
+    const reader = await src.openToc(L, ctx);
+    await reader.read(5, ctx);
+    await expect(reader.read(5, ctx)).resolves.toMatchObject({ page: 5 });
+  });
+
+  test("a wrong page number still throws SourceLayoutChanged when pages are read out of order", async () => {
+    const { ctx } = rig(() => fx("story-long.html"));
+    const reader = await src.openToc(L, ctx);
+    await expect(reader.read(7, ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
+  });
+
   test("an aborted signal stops the toc before the next page", async () => {
     const ac = new AbortController();
     const { ctx, requested } = rig(() => fx("story-long.html"), ac.signal);
     await expect(
-      src.toc(L, ctx, async () => {
+      walk(L, ctx, async () => {
         ac.abort();
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
@@ -183,27 +222,27 @@ describe("truyenhh-com", () => {
     const noPager = fx("story-long.html").replace(/<nav class="chuong-pager"[\s\S]*?<\/nav>/, "");
     expect(noPager).not.toContain("chuong-pager");
     let called = false;
-    await expect(src.toc(L, rig(() => noPager).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(L, rig(() => noPager).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(called).toBe(false);
   });
 
   test.each([null, "", " ", "abc", "0", "-3", "12.5"])("a paged toc with data-total %j throws before onPage", async (v) => {
     const html = withTotal(fx("story-long.html"), v);
     let called = false;
-    await expect(src.toc(L, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(L, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(called).toBe(false);
   });
 
   test("a pager that cannot hold data-total chapters throws before onPage", async () => {
     const html = withTotal(fx("story-long.html"), "2001"); // 40 pages * 50 rows = 2000 < 2001
     let called = false;
-    await expect(src.toc(L, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(L, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(called).toBe(false);
   });
 
   test("a site that ignores ?tc= (page 1 every time) throws, page 2 is never handed on", async () => {
     const pages: number[] = [];
-    await expect(src.toc(L, rig(() => fx("story-long.html")).ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(L, rig(() => fx("story-long.html")).ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(pages).toEqual([1]);
   });
 
@@ -214,7 +253,7 @@ describe("truyenhh-com", () => {
       .replace("Trang <b>1</b>", "Trang <b>2</b>");
     const pages: number[] = [];
     const ctx = rig((p) => (p.endsWith("?tc=2") ? fake : longToc(p))).ctx;
-    await expect(src.toc(L, ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(L, ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(pages).toEqual([1]);
   });
 
@@ -222,7 +261,7 @@ describe("truyenhh-com", () => {
     const bare = longPage(2).replace(/<span class="cp-btn current"[^>]*>\d+<\/span>/, "").replace(/Trang <b>\d+<\/b>/, "");
     const pages: number[] = [];
     const ctx = rig((p) => (p.endsWith("?tc=2") ? bare : longToc(p))).ctx;
-    await expect(src.toc(L, ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(L, ctx, async (_e, p) => void pages.push(p))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(pages).toEqual([1]);
   });
 
@@ -233,12 +272,12 @@ describe("truyenhh-com", () => {
   test("a short toc with data-total \"\" throws instead of reading 0", async () => {
     let called = false;
     const html = withTotal(fx("story.html"), "");
-    await expect(src.toc(S, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(S, rig(() => html).ctx, async () => void (called = true))).rejects.toBeInstanceOf(SourceLayoutChanged);
     expect(called).toBe(false);
   });
 
   test("a toc block page throws SourceLayoutChanged", async () => {
-    await expect(src.toc(S, rig(() => BLOCK).ctx, async () => {})).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(S, rig(() => BLOCK).ctx, async () => {})).rejects.toBeInstanceOf(SourceLayoutChanged);
   });
 
   test("an open chapter gives its paragraphs and no title when the heading is only the number", async () => {
@@ -263,10 +302,14 @@ describe("truyenhh-com", () => {
     expect(await src.chapter(`${S}chuong-1/`, rig(() => html).ctx)).toEqual({ kind: "ok", text: "Một & hai\n\nba", title: undefined });
   });
 
-  test("a chapter page without .chuong-content, with an empty one, or a block page throws SourceLayoutChanged", async () => {
+  test("an empty .chuong-content gives empty text", async () => {
+    const html = '<div class="chuong-content"> <div class="th-qc">QC</div> </div>';
+    expect(await src.chapter(`${S}chuong-1/`, rig(() => html).ctx)).toEqual({ kind: "ok", text: "", title: undefined });
+  });
+
+  test("a chapter page without .chuong-content, or a block page throws SourceLayoutChanged", async () => {
     const url = `${S}chuong-1/`;
     await expect(src.chapter(url, rig(() => fx("story.html")).ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
-    await expect(src.chapter(url, rig(() => '<div class="chuong-content"> <div class="th-qc">QC</div> </div>').ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
     await expect(src.chapter(url, rig(() => BLOCK).ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
   });
 

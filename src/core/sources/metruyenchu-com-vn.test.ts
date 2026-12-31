@@ -55,7 +55,7 @@ const longToc = (p: string) => {
 async function collect(url: string, pages: (p: string) => string | undefined) {
   const r = rig(pages);
   const calls: [TocEntry[], number, number][] = [];
-  const run = src.toc(url, r.ctx, async (e, p, n) => void calls.push([e, p, n]));
+  const run = walk(url, r.ctx, async (e, p, n) => void calls.push([e, p, n]));
   return { run, calls, requested: r.requested };
 }
 
@@ -72,6 +72,15 @@ const noPaging = (html: string) => html.replace(/<div class='paging'>[\s\S]*?<\/
 const withCount = (html: string, n: number) => html.replace(/<b>Số chương :<\/b> \d+/, `<b>Số chương :</b> ${n}`);
 
 const src = makeMetruyenchuComVn();
+
+/** Reads every page in order, handing each on (what the downloader does). */
+async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], page: number, pages: number) => Promise<void>): Promise<void> {
+  const reader = await src.openToc(url, ctx);
+  for (let k = 1; k <= reader.pages; k++) {
+    const p = await reader.read(k, ctx);
+    await onPage(p.entries, p.page, p.pages);
+  }
+}
 
 describe("metruyenchu-com-vn", () => {
   test("id, name and home", () => {
@@ -181,6 +190,28 @@ describe("metruyenchu-com-vn", () => {
     expect(all[0]!.url.startsWith(B)).toBe(true);
   });
 
+  test("reads the last page straight after page 1", async () => {
+    const { ctx, requested } = rig(longToc);
+    const reader = await src.openToc(L, ctx);
+    expect(requested).toHaveLength(1);
+    const last = await reader.read(reader.pages, ctx);
+    expect(requested).toHaveLength(2);
+    expect(last.entries.at(-1)!.index).toBe(1856);
+  });
+
+  test("read(1) costs no request", async () => {
+    const { ctx, requested } = rig(longToc);
+    const reader = await src.openToc(L, ctx);
+    await reader.read(1, ctx);
+    expect(requested).toHaveLength(1);
+  });
+
+  test("a wrong page number still throws SourceLayoutChanged when pages are read out of order", async () => {
+    const { ctx } = rig((p) => (p === "/hoa-son-tai-khoi" ? fx("story-long.html") : fx("toc-2.json")));
+    const reader = await src.openToc(L, ctx);
+    await expect(reader.read(7, ctx)).rejects.toBeInstanceOf(SourceLayoutChanged);
+  });
+
   test("titles lose the 'Chương N:' prefix; a chapter with only a number keeps 'Chương N'", async () => {
     const odd = await collect(O, () => fx("story-odd.html"));
     await odd.run;
@@ -276,7 +307,7 @@ describe("metruyenchu-com-vn", () => {
     const ac = new AbortController();
     const { ctx, requested } = rig(longToc, ac.signal);
     await expect(
-      src.toc(L, ctx, async () => {
+      walk(L, ctx, async () => {
         ac.abort();
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
@@ -337,7 +368,7 @@ describe("metruyenchu-com-vn", () => {
     await expect(src.suggestions(ctx())).rejects.toBeInstanceOf(SourceLayoutChanged);
     await expect(src.search("x", ctx())).rejects.toBeInstanceOf(SourceLayoutChanged);
     await expect(src.story(S, ctx())).rejects.toBeInstanceOf(SourceLayoutChanged);
-    await expect(src.toc(S, ctx(), async () => {})).rejects.toBeInstanceOf(SourceLayoutChanged);
+    await expect(walk(S, ctx(), async () => {})).rejects.toBeInstanceOf(SourceLayoutChanged);
     await expect(src.chapter(`${S}/chuong-1-x`, ctx())).rejects.toBeInstanceOf(SourceLayoutChanged);
   });
 

@@ -19,14 +19,15 @@ import {
   scanStale,
   runDownloads,
   type DownloadEvent,
+  type WorkKind,
   writeConfiguredLibrary,
+  type TocCache,
 } from "../core/library/index";
 import type { TTSProvider } from "../core/providers/base";
 import type { CustomImageConfig, CustomTextConfig, CustomTTSConfig } from "../core/providers/config";
 import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
-import { DUE_SCAN_MS } from "../core/library/source-sync";
 import { UiLog } from "./ui-log";
 import { sourceEnabled } from "../core/sources/config";
 import { PoliteClient } from "../core/sources/http";
@@ -88,6 +89,8 @@ const LOCK_STALE_MS = 30_000;
 /** This many failed worker runs in a row pause the queue (reason "loi-worker"): no endless relaunch every poll. */
 export const WORKER_FAIL_LIMIT = 3;
 
+type Progress = Omit<DownloadStatus, "slug" | "name" | "counts">;
+
 export class Controller {
   state: AppState = { kind: "none" };
   library: Library | null = null;
@@ -102,9 +105,12 @@ export class Controller {
   /** True while a library is being closed or replaced: nothing may start downloads on it. */
   private closing = false;
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
-  private progress = new Map<string, { phase: "toc" | "text" | "check" | "sync"; page?: number; pages?: number; done?: number; total?: number }>();
-  /** The library and the time of the last scan for stories whose automatic check is due. */
-  private dueScan: { lib: Library; at: number } | null = null;
+  /** A wake came while a run was going: run again once it ends (it may have missed the new work). */
+  private wakeAgain = false;
+  /** Toc pages of the manual checks stopped part way, per library, kept across the download runs (in memory only). */
+  private tocCaches = new WeakMap<Library, TocCache>();
+  /** Per story, the pieces of work under way; the last one is the one that moved last. */
+  private progress = new Map<string, Map<WorkKind, Progress>>();
   /** Calls that read or save for the renderer (Discover): aborted, then awaited, before the library closes. */
   private io = new AbortController();
   private ioPending = new Set<Promise<unknown>>();
@@ -231,6 +237,7 @@ export class Controller {
             : { kind: "failed", path, message: (e as Error)?.message ?? String(e) };
     }
     this.emit({ type: "state" });
+    this.dailyChecks();
     this.wakeDownloads();
     void this.tick();
   }
@@ -272,6 +279,7 @@ export class Controller {
     this.scheduleAssetPrep(library);
     this.scheduleTextScan(library);
     this.emit({ type: "state" });
+    this.dailyChecks();
     this.wakeDownloads();
     void this.tick();
     return this.state;
@@ -325,10 +333,12 @@ export class Controller {
     const lib = this.library;
     if (!lib) return [];
     const out: DownloadStatus[] = [];
-    for (const [slug, p] of this.progress) {
+    for (const [slug, pieces] of this.progress) {
+      const p = [...pieces.values()].at(-1);
+      if (!p) continue;
       try {
         const s = lib.fetchSummary(slug);
-        out.push({ slug, name: s.name, phase: p.phase, page: p.page, pages: p.pages, done: p.done, total: p.total, counts: s.counts });
+        out.push({ slug, name: s.name, phase: p.phase, page: p.page, pages: p.pages, done: p.done, total: p.total, ...(p.wait ? { wait: p.wait } : {}), counts: s.counts });
       } catch {
         // the story was deleted meanwhile
       }
@@ -339,27 +349,35 @@ export class Controller {
   /** Starts `runDownloads` when the library is open and it is not running yet. Never throws. */
   wakeDownloads(): void {
     const lib = this.library;
-    if (!lib || this.closing || this.downloading || this.state.kind !== "ready") return;
+    if (!lib || this.closing || this.state.kind !== "ready") return;
+    if (this.downloading) {
+      // The run may have read its work list already: start another one when it ends, so this wake is not lost.
+      if (this.downloading.lib === lib) this.wakeAgain = true;
+      return;
+    }
+    this.wakeAgain = false;
     const ac = new AbortController();
     let sawWork = false;
-    const onEvent = (e: DownloadEvent) => {
+    const onEvent = (e: DownloadEvent, work?: WorkKind) => {
       if (this.library !== lib || ac.signal.aborted) return;
       if (e.type === "idle") {
         this.progress.clear();
         if (!sawWork) return;
       } else sawWork = true;
-      if (e.type === "story-start") this.progress.set(e.slug, { phase: e.phase });
-      else if (e.type === "toc-page") this.progress.set(e.slug, { phase: "toc", page: e.page, pages: e.pages });
-      else if (e.type === "check-start") this.progress.set(e.slug, { phase: "check" });
-      else if (e.type === "check-page") this.progress.set(e.slug, { phase: "check", page: e.page, pages: e.pages });
-      else if (e.type === "sync-chapter") this.progress.set(e.slug, { phase: "sync", done: e.done, total: e.total });
-      else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.progress.delete(e.slug);
+      if (e.type === "source-stop") this.dropSourceProgress(lib, e.source);
+      else if (e.type === "story-error") this.progress.delete(e.slug);
+      else if (e.type !== "idle" && work) this.trackProgress(e, work);
       this.emit({ type: "downloads", event: e });
-      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.emit({ type: "changed" });
+      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done" || e.type === "source-stop") this.emit({ type: "changed" });
     };
+    const onWorkEnd = (slug: string, work: WorkKind) => {
+      if (this.library === lib && !ac.signal.aborted) this.endProgress(slug, work);
+    };
+    let tocCache = this.tocCaches.get(lib);
+    if (!tocCache) this.tocCaches.set(lib, (tocCache = new Map()));
     const done = (async () => {
       try {
-        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent });
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, onWorkEnd, tocCache });
       } catch (e) {
         if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }
@@ -367,7 +385,9 @@ export class Controller {
     const rec = { lib, ctl: ac, done };
     this.downloading = rec;
     void done.finally(() => {
-      if (this.downloading === rec) this.downloading = null;
+      if (this.downloading !== rec) return;
+      this.downloading = null;
+      if (this.wakeAgain && !ac.signal.aborted) this.wakeDownloads();
     });
   }
 
@@ -383,6 +403,71 @@ export class Controller {
     await Promise.allSettled([...(d ? [d.done] : []), ...pending]);
     if (d && this.downloading === d) this.downloading = null;
     this.progress.clear();
+  }
+
+  /** One event of a piece of work: only that piece moves, so a chosen chapter that ends leaves the long download shown. */
+  private trackProgress(e: Exclude<DownloadEvent, { type: "idle" }>, work: WorkKind): void {
+    const old = this.progress.get(e.slug)?.get(work);
+    const set = (p: Progress) => {
+      const pieces = this.progress.get(e.slug) ?? new Map<WorkKind, Progress>();
+      pieces.delete(work); // set again below: the piece that moved last comes last
+      pieces.set(work, p);
+      this.progress.set(e.slug, pieces);
+    };
+    if (e.type === "story-start") set({ phase: e.phase });
+    else if (e.type === "toc-page") set({ phase: "toc", page: e.page, pages: e.pages });
+    else if (e.type === "check-start") set({ phase: "check" });
+    else if (e.type === "check-page") set({ phase: "check", page: e.page, pages: e.pages });
+    else if (e.type === "sync-chapter") set({ phase: "sync", done: e.done, total: e.total });
+    else if (e.type === "story-done" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.endProgress(e.slug, work);
+    else if (old) {
+      // A wait is shown until the next event of that piece: the request went on (or ended).
+      const { wait: _, ...rest } = old;
+      set(e.type === "wait" ? { ...rest, wait: { attempt: e.attempt, until: e.until, status: e.status } } : rest);
+    }
+  }
+
+  private endProgress(slug: string, work: WorkKind): void {
+    const pieces = this.progress.get(slug);
+    if (pieces?.delete(work) && pieces.size === 0) this.progress.delete(slug);
+  }
+
+  /** A stopped source runs nothing more: none of its stories is in progress (a story of it left part way included). */
+  private dropSourceProgress(lib: Library, source: string): void {
+    for (const slug of [...this.progress.keys()]) {
+      try {
+        if (lib.storyRow(slug).source === source) this.progress.delete(slug);
+      } catch {
+        this.progress.delete(slug); // the story was deleted meanwhile
+      }
+    }
+  }
+
+  /** "Dừng" on a story: cuts its running request at once, forgets the toc pages of its check; the other stories go on. */
+  async pauseStory(slug: string): Promise<void> {
+    const lib = this.requireLibrary();
+    lib.pauseStory(slug);
+    this.tocCaches.get(lib)?.delete(lib.storyRow(slug).id as number);
+    await this.stopDownloads({ io: false });
+    this.wakeDownloads();
+  }
+
+  /**
+   * The first time the app is opened (or its window shown) on a new local day: queues the tail checks and clears the
+   * stops a new day cures (`Library.queueDailyChecks`). Never called by the poll. Never throws.
+   */
+  dailyChecks(): void {
+    const lib = this.library;
+    if (!lib || this.closing || this.state.kind !== "ready") return;
+    try {
+      const stops = lib.sourceStops().length;
+      const queued = lib.queueDailyChecks(new Date(), (id) => sourceEnabled(id, this.env));
+      if (queued > 0) this.log("info", "downloads.daily-checks", { queued });
+      if (queued > 0 || lib.sourceStops().length !== stops) this.emit({ type: "changed" });
+    } catch (e) {
+      this.warn("Không xếp được lượt tự kiểm mỗi ngày", e);
+    }
+    this.wakeDownloads();
   }
 
   // ---- worker ----
@@ -558,24 +643,10 @@ export class Controller {
     if (this.worker === w) this.worker = null;
   }
 
-  /** On ready and then every `DUE_SCAN_MS`: flags the stories whose automatic check is due. */
-  private scanDueChecks(lib: Library): void {
-    if (this.closing || this.state.kind !== "ready") return;
-    const now = Date.now();
-    if (this.dueScan && this.dueScan.lib === lib && now - this.dueScan.at < DUE_SCAN_MS) return;
-    this.dueScan = { lib, at: now };
-    try {
-      lib.flagDueChecks(now, (id) => sourceEnabled(id, this.env));
-    } catch {
-      // the database is busy or closing: the next scan tries again
-    }
-  }
-
   /** One watch step: tell the renderer about outside changes, and start the worker when there is work and the lock is free. */
   async tick(): Promise<void> {
     const lib = this.library;
     if (!lib || this.busy) return;
-    this.scanDueChecks(lib);
     this.wakeDownloads();
     this.busy = true;
     try {
@@ -641,7 +712,7 @@ export class Controller {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus",
+  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus", "sourceStops",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",

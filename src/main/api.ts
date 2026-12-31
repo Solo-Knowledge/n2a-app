@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
-import { addProposals, BATCH, dismissProposals, findCandidates, proposalsView, resetProposals, reviewCandidates, addAssets, addSharedRule, addTextRule, setGlobalSwitch, setRuleOff, textConfigView, textImpact, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
+import { addProposals, BATCH, dismissProposals, findCandidates, proposalsView, resetProposals, reviewCandidates, addAssets, addSharedRule, addTextRule, setGlobalSwitch, setRuleOff, textConfigView, textImpact, applySettingsImport, cleanView, fixIssueHere, removeTextRule, setStorySwitch, SWITCH_IDS, createVideoJob, dropVideo, listAssets, listVideos, videoPreview, previewMix, type VideoMix, removeAsset, renameAsset, retryAsset, type ChapterFilter, exportSettings, InputError, type Library, NotFound, planSettingsImport, ProcessingError, saveFromSource } from "../core/library/index";
 import { builtinProviders, isBuiltinProvider, ProviderError, ProviderNotConfigured, synthesisSettings, UnknownProviderError, type Voice } from "../core/providers/base";
 import {
   AI_SLOTS,
@@ -32,7 +32,7 @@ import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
 import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
 import { takeFromSource } from "../core/library/source-check";
-import type { Source, SourceCtx, StoryCard } from "../core/sources/types";
+import type { Source, SourceCtx, StoryCard, StoryInfo } from "../core/sources/types";
 import type { Candidate } from "../core/text/candidates";
 import { UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
@@ -45,6 +45,7 @@ const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg"
 
 const SUGGESTIONS_TTL_MS = 60 * 60 * 1000;
 const COVER_CACHE_MAX = 200;
+const VIEWED_MAX = 50;
 const COVER_MAX_BYTES = 2 * 1024 * 1024;
 /** Cover addresses a source returned this session are remembered (bounded) so `discoverCover` may fetch them from any https host. */
 const COVER_URLS_MAX = 5000;
@@ -214,6 +215,7 @@ export function makeApi(c: Controller) {
   const suggestionsCache = new Map<string, { at: number; value: unknown }>();
   const coverCache = new Map<string, string>(); // LRU: oldest first
   const knownCovers = new Set<string>();
+  const viewed = new Map<string, StoryInfo>(); // the last stories the detail pane read, oldest first
   const sourceOf = (id: unknown): Source => {
     const sid = str(id, "Nguồn");
     const s = c.sources().find((x) => x.id === sid);
@@ -338,7 +340,12 @@ export function makeApi(c: Controller) {
         } catch {
           // missing file: no thumbnail
         }
-        withThumb.push({ ...s, thumbnailRev: rev, effectiveProvider: info.effectiveProvider, effectiveVoice: info.effectiveVoice, effectiveRate: info.effectiveRate });
+        // What `fetchLine` needs, so a card can say the story is paused or stopped.
+        const fetch = {
+          paused: info.paused, tocDone: info.tocDone, tocNext: info.tocNext, tocPages: info.tocPages, fetchError: info.fetchError,
+          fetchCounts: info.fetchCounts, sourceStop: info.sourceStop, checkWanted: info.checkWanted, selectedPending: info.selectedPending,
+        };
+        withThumb.push({ ...s, thumbnailRev: rev, effectiveProvider: info.effectiveProvider, effectiveVoice: info.effectiveVoice, effectiveRate: info.effectiveRate, fetch });
       }
       return { stories: withThumb, defaults: l.getDefaults() };
     },
@@ -370,7 +377,10 @@ export function makeApi(c: Controller) {
       const st = await stat(join(l.storyDir(v.slug), v.thumbnail)).catch(() => null);
       return { ...v, thumbnailRev: st ? st.mtimeMs + st.size : 0 };
     },
-    chapterIds: (slug: unknown, filter: unknown) => lib().chapterIds(str(slug, "Truyện"), chapterFilter(filter)),
+    chapterIds: (slug: unknown, filter: unknown, tick?: unknown) => {
+      if (tick !== undefined && typeof tick !== "boolean") throw new InputError("Tuỳ chọn không hợp lệ.");
+      return lib().chapterIds(str(slug, "Truyện"), chapterFilter(filter), { tick: tick === true });
+    },
     chapterPageOf: (slug: unknown, position: unknown, filter: unknown, size: unknown) =>
       lib().chapterPageOf(str(slug, "Truyện"), int(position, "Vị trí"), chapterFilter(filter), int(size, "Cỡ trang")),
     keptChapterIds: (slug: unknown, ids: unknown) => lib().keptChapterIds(str(slug, "Truyện"), ints(ids, "Chương")),
@@ -899,6 +909,10 @@ export function makeApi(c: Controller) {
         const u = ownedUrl(s, url);
         const info = await s.story(u, ctxOf());
         rememberCovers([info]);
+        const key = `${s.id} ${u}`;
+        viewed.delete(key);
+        viewed.set(key, info);
+        if (viewed.size > VIEWED_MAX) viewed.delete(viewed.keys().next().value!);
         return { ...info, notice: s.notice ?? null, savedSlug: c.library?.findSourced(s.id, u)?.slug ?? null };
       }),
     /** A cover as a data URL: from an address a source returned, or one the source owns; images up to 2 MB only. */
@@ -937,7 +951,10 @@ export function makeApi(c: Controller) {
         const s = enabledSource(sourceId);
         const u = ownedUrl(s, url);
         const l = lib();
-        const r = await saveFromSource(l, s, u, ctxOf());
+        const info = viewed.get(`${s.id} ${u}`);
+        const dataUrl = info?.cover ? coverCache.get(info.cover) : undefined;
+        const cover = dataUrl ? new Uint8Array(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64")) : undefined;
+        const r = await saveFromSource(l, s, u, ctxOf(), info ? { info, cover } : undefined);
         c.wakeDownloads();
         return r;
       }),
@@ -979,14 +996,36 @@ export function makeApi(c: Controller) {
       if (n > 0) c.wakeDownloads();
       return { requested: n };
     },
-    /** Clears the check and sync requests; a run that is on this story is aborted and the others go on. */
-    stopSourceWork: async (slug: unknown) => {
+    /** "Dừng": the story asks for nothing more; its running request is cut at once and the other stories go on. */
+    pauseStory: async (slug: unknown) => {
+      await c.pauseStory(str(slug, "Truyện"));
+      return null;
+    },
+    /** "Tải nội dung": the chosen chapters go before any other work and are really opened. Never makes an audio job. */
+    downloadChapters: (slug: unknown, ids: unknown) => {
       const name = str(slug, "Truyện");
-      lib().stopSourceWork(name);
-      if (c.isDownloading(name)) {
-        await c.stopDownloads({ io: false });
-        c.wakeDownloads();
+      const list = ints(ids, "Chương");
+      if (list.length === 0) throw new InputError("Chưa chọn chương nào.");
+      const l = lib();
+      try {
+        l.storyRow(name);
+      } catch (e) {
+        if (e instanceof NotFound) throw new InputError(e.message);
+        throw e;
       }
+      const r = l.selectForDownload(name, list);
+      if (r.queued > 0) c.wakeDownloads();
+      return r;
+    },
+    /** The sources the background work leaves alone, with their display name. */
+    sourceStops: () => {
+      const names = new Map(c.sources().map((s) => [s.id, s.name]));
+      return lib().sourceStops().map((s) => ({ source: s.source, name: names.get(s.source) ?? s.source, kind: s.kind, message: s.message, retryAt: s.retryAt, waitingChecks: s.waitingChecks }));
+    },
+    /** "Tiếp tục kiểm tra": clears the stop of a source and wakes the downloads. */
+    resumeSource: (sourceId: unknown) => {
+      lib().clearSourceStop(str(sourceId, "Nguồn"));
+      c.wakeDownloads();
       return null;
     },
     setSourceOptions: (slug: unknown, opts: unknown) => {

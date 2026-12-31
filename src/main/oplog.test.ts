@@ -136,6 +136,17 @@ test("downloads and assets: failures carry the reason", () => {
   expect(eventLogEntry({ type: "assets", event: { event: "asset-failed", id: 1, error: "e" } })).toEqual(["error", "assets.asset-failed", { id: 1, error: "e" }]);
 });
 
+test("downloads: a source stop and a wait are logged with their status and times", () => {
+  expect(
+    eventLogEntry({ type: "downloads", event: { type: "source-stop", source: "fake", slug: "a", kind: "limited", message: "m", retryAt: 5, status: 429 } }),
+  ).toEqual(["warn", "downloads.source-stop", { slug: "a", source: "fake", kind: "limited", status: 429, retryAt: 5, message: "m" }]);
+  expect(eventLogEntry({ type: "downloads", event: { type: "wait", slug: "a", attempt: 1, until: 9, status: 503 } })).toEqual([
+    "info",
+    "downloads.wait",
+    { slug: "a", attempt: 1, status: 503, until: 9 },
+  ]);
+});
+
 test("start adds the missing newline after a clean quit line cut before its newline", () => {
   mkdirSync(join(dir, "logs"));
   writeFileSync(join(dir, "logs", "n2a.log"), "2026-12-28T01:02:03.004Z INFO app-quit {}");

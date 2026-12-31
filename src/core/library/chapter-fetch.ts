@@ -1,8 +1,9 @@
 // Downloading the chapters of a story one by one: what the download (downloads.ts) and the check (source-check.ts) share.
 // It imports neither of them.
-import { SourceLayoutChanged, SourceRefused, SourceTransient } from "../sources/errors";
+import { SourceLayoutChanged } from "../sources/errors";
 import type { Source, SourceCtx } from "../sources/types";
 import type { Library } from "./library";
+import { type StopKind, sourceStopOf } from "./source-stop";
 import { normalizeStoredText } from "./stored-text";
 
 export type CheckSummary = { added: number; addedLocked: number; unlocked: number; retitled: number; gone: number; back: number; reordered: boolean; queued: number; skippedAudio: number };
@@ -21,14 +22,14 @@ export type DownloadEvent =
   | { type: "check-error"; slug: string; message: string }
   | { type: "sync-chapter"; slug: string; done: number; total: number }
   | { type: "sync-done"; slug: string; summary: SyncSummary }
+  | { type: "source-stop"; source: string; slug: string; kind: StopKind; message: string; retryAt: number | null; status: number | null }
+  | { type: "wait"; slug: string; attempt: 1 | 2; until: number; status: number | null }
   | { type: "idle" };
 
 export type FetchOptions = { signal: AbortSignal; onEvent: (e: DownloadEvent) => void };
 
 /** Consecutive locked chapters after which the rest of the story is taken as locked without opening it. */
 export const LOCKED_STREAK = 5;
-/** Consecutive chapters that fail because the source cannot be reached, after which the story stops for this run. */
-export const TRANSIENT_STREAK = 5;
 /** Fewest non-whitespace characters a downloaded chapter must have. */
 export const MIN_CHAPTER_CHARS = 300;
 
@@ -41,7 +42,6 @@ export function acceptChapterText(text: string): string | null {
 }
 
 export const storyExists = (lib: Library, id: number) => !!lib.db.get("SELECT 1 FROM stories WHERE id = ?", id);
-export const isStop = (e: unknown) => e instanceof SourceRefused || e instanceof SourceLayoutChanged;
 
 /** Locked chapters right before `position`, so a resumed run keeps counting the streak. */
 function lockedBefore(lib: Library, storyId: number, position: number): number {
@@ -53,20 +53,31 @@ function lockedBefore(lib: Library, storyId: number, position: number): number {
   return n;
 }
 
-/** The streaks of one story, kept across the calls of `drainPending` for its toc pages. */
-export type DrainMemo = { streak: number | null; transient: number };
+/** The locked streak of one story, kept across the calls of `drainPending` for its toc pages. */
+export type DrainMemo = { streak: number | null };
 
 /**
- * Downloads the chapters still `chua-tai`, one request at a time, keeping the locked streak. "stopped" when the story
- * must stop (abort, deleted, an outage already recorded). A chapter with `force_open` is always opened: it does not
- * count in the streak, and it is not marked locked without a request. Throws `SourceRefused`/`SourceLayoutChanged`.
+ * Downloads the chapters still `chua-tai` (with `chosenOnly`, only those the user chose), one request at a time,
+ * keeping the locked streak, and yields after each chapter. Returns "stopped" on an abort or when the story is gone.
+ * A chapter with `force_open` is always opened: it does not count in the streak, it is not marked locked without a
+ * request, and it loses the mark once done, locked or failed. A 404, an empty or too short page make the chapter
+ * `loi-tai` and the download goes on. An error that stops the source is thrown: the chapter stays `chua-tai` (and
+ * keeps `force_open`), except for a changed layout, which makes it `loi-tai` first so that resuming goes past it.
  */
-export async function drainPending(lib: Library, source: Source, story: { storyId: number; slug: string }, ctx: SourceCtx, o: FetchOptions, memo: DrainMemo = { streak: null, transient: 0 }): Promise<"done" | "stopped"> {
+export async function* drainPending(
+  lib: Library,
+  source: Source,
+  story: { storyId: number; slug: string },
+  ctx: SourceCtx,
+  o: FetchOptions,
+  memo: DrainMemo = { streak: null },
+  chosenOnly = false,
+): AsyncGenerator<void, "done" | "stopped"> {
   const { storyId, slug } = story;
   const m = memo;
   for (;;) {
     if (o.signal.aborted || !storyExists(lib, storyId)) return "stopped";
-    const ch = lib.nextPendingChapter(storyId);
+    const ch = lib.nextPendingChapter(storyId, chosenOnly);
     if (!ch) return "done";
     if (!ch.forceOpen) {
       m.streak ??= lockedBefore(lib, storyId, ch.position);
@@ -96,34 +107,25 @@ export async function drainPending(lib: Library, source: Source, story: { storyI
         }
       }
     } catch (e) {
-      if (o.signal.aborted) return "stopped";
-      if (isStop(e)) throw e;
+      if (o.signal.aborted || !storyExists(lib, storyId)) return "stopped";
+      const layout = e instanceof SourceLayoutChanged;
+      if (sourceStopOf(e) && !layout) throw e;
       lib.setFetchState(ch.id, "loi-tai", (e as Error).message);
-      result = "loi-tai";
       if (ch.forceOpen) lib.clearForceOpen(ch.id);
-      else if (e instanceof SourceTransient) m.transient++;
-      else m.transient = 0;
-      o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
-      if (m.transient >= TRANSIENT_STREAK) {
-        // A long outage: stop here and leave the rest chua-tai, instead of turning the whole story into loi-tai.
-        const message = `Mất kết nối tới ${source.name}, bấm Tải tiếp để làm tiếp.`;
-        lib.setStoryFetchError(storyId, message);
-        o.onEvent({ type: "story-error", slug, message });
-        return "stopped";
-      }
+      o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result: "loi-tai" });
+      if (layout) throw e;
+      yield;
       continue;
     }
-    if (ch.forceOpen) {
-      lib.clearForceOpen(ch.id);
-      o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
-      continue;
-    }
-    m.transient = 0;
+    if (ch.forceOpen) lib.clearForceOpen(ch.id);
     o.onEvent({ type: "chapter-done", slug, chapterId: ch.id, result });
-    if (result === "bi-khoa") {
-      if (++m.streak! >= LOCKED_STREAK) lib.markRestLocked(storyId, ch.position);
-    } else if (result === "ok") {
-      m.streak = 0;
+    if (!ch.forceOpen) {
+      if (result === "bi-khoa") {
+        if (++m.streak! >= LOCKED_STREAK) lib.markRestLocked(storyId, ch.position);
+      } else if (result === "ok") {
+        m.streak = 0;
+      }
     }
+    yield;
   }
 }

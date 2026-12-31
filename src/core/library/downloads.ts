@@ -3,16 +3,17 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isWebp, webpToPng } from "../media/ffmpeg";
-import { SourceNotFound, SourceTransient } from "../sources/errors";
+import { SourceNotFound } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
-import type { Source, SourceCtx } from "../sources/types";
-import { type DrainMemo, drainPending, type FetchOptions, isStop, storyExists } from "./chapter-fetch";
-import type { Library } from "./library";
-import { checkStory, syncStory } from "./source-check";
+import type { Source, SourceCtx, StoryInfo } from "../sources/types";
+import { type DownloadEvent, type DrainMemo, drainPending, type FetchOptions, storyExists } from "./chapter-fetch";
+import type { Library, WorkKind } from "./library";
+import { checkStory, checkTail, syncStory, type TocCache } from "./source-check";
+import { sourceStopOf } from "./source-stop";
 
 /** Downloads the cover into `.cover-tmp/` as a file `addStory` can read (a WebP becomes PNG). Throws when it cannot be had. */
-async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[]): Promise<string> {
-  const { bytes } = await ctx.http.getBytes(url, { signal: ctx.signal, priority: ctx.priority });
+async function fetchCover(lib: Library, url: string, ctx: SourceCtx, written: string[], have?: Uint8Array): Promise<string> {
+  const bytes = have ?? (await ctx.http.getBytes(url, { signal: ctx.signal, priority: ctx.priority })).bytes;
   const dir = lib.coverTmpDir();
   await mkdir(dir, { recursive: true });
   const base = join(dir, randomUUID());
@@ -32,16 +33,18 @@ export async function saveFromSource(
   source: Source,
   url: string,
   ctx: SourceCtx,
+  seen?: { info: StoryInfo; cover?: Uint8Array },
 ): Promise<{ slug: string; created: boolean; warnings: string[] }> {
   const existing = lib.findSourced(source.id, url);
   if (existing) return { slug: existing.slug, created: false, warnings: [] };
-  const info = await source.story(url, ctx);
+  // Without the page the user just viewed, read it in the background lane (more retries than an interactive request).
+  const info = seen?.info ?? (await source.story(url, { ...ctx, priority: "background" }));
   const warnings: string[] = [];
   const written: string[] = [];
   let thumbnail: string | undefined;
   if (info.cover) {
     try {
-      thumbnail = await fetchCover(lib, info.cover, ctx, written);
+      thumbnail = await fetchCover(lib, info.cover, ctx, written, seen?.cover);
     } catch (e) {
       if (ctx.signal?.aborted) throw e;
       warnings.push(`Không tải được ảnh bìa, dùng ảnh tự vẽ: ${(e as Error).message}`);
@@ -63,106 +66,185 @@ export async function saveFromSource(
   }
 }
 
-export type RunOptions = FetchOptions & {
+export type RunOptions = Omit<FetchOptions, "onEvent"> & {
+  /** `work` names the piece of work the event comes from: several pieces of one story may be under way at once. */
+  onEvent: (e: DownloadEvent, work?: WorkKind) => void;
+  /** A piece of work ended, for whatever reason (done, error, dropped). */
+  onWorkEnd?: (slug: string, work: WorkKind) => void;
   sources: Source[];
   http: PoliteClient;
   enabled: (sourceId: string) => boolean;
+  /** Toc pages of the manual checks stopped part way; kept by the caller across runs. */
+  tocCache: TocCache;
 };
 type Work = ReturnType<Library["sourceWork"]>[number];
+type Step = AsyncGenerator<void, void>;
 
-/**
- * Downloads, oldest story first, the contents and the text of the stories saved from a source, until nothing is left
- * to do; then emits `idle`. Never creates a job. A story deleted meanwhile is skipped; an abort leaves the chapter in
- * hand `chua-tai` and writes nothing.
- */
-export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
-  const ctx: SourceCtx = { http: o.http, signal: o.signal, priority: "background" };
-  const stopped = new Set<string>(); // sources that refused this run
-  const skipped = new Set<string>(); // `${storyId}:${kind}` taken this run
-  for (;;) {
-    if (o.signal.aborted) return;
-    const w = lib
-      .sourceWork() // chosen again after every story turn: a story downloaded now may be checked now
-      .find((x) => !stopped.has(x.source) && !skipped.has(`${x.storyId}:${x.kind}`) && o.enabled(x.source) && o.sources.some((s) => s.id === x.source));
-    if (!w) break;
-    const source = o.sources.find((s) => s.id === w.source)!;
-    skipped.add(`${w.storyId}:${w.kind}`); // a kind of work is taken once per story per run; what is left is for the next run
-    try {
-      if (w.kind === "download") await downloadStory(lib, source, w, ctx, o, stopped);
-      else {
-        if (w.kind === "check") await checkStory(lib, source, w, ctx, o);
-        else await syncStory(lib, source, w, ctx, o);
-        // A refusal or an untrusted toc is recorded as the story's error: do not hammer this source with the next story.
-        if (!o.signal.aborted && storyExists(lib, w.storyId) && lib.storyById(w.storyId).fetch_error) stopped.add(source.id);
-      }
-    } catch (e) {
-      if (o.signal.aborted) return;
-      if (!storyExists(lib, w.storyId)) continue;
-      o.onEvent({ type: "story-error", slug: w.slug, message: (e as Error).message });
-    }
-  }
-  if (!o.signal.aborted) o.onEvent({ type: "idle" });
+/** Lower goes first: the chapters the user chose, a manual check, downloads, daily checks, then content syncs. */
+const RANK: Record<WorkKind, number> = { selected: 0, check: 1, download: 2, tail: 3, sync: 4 };
+
+/** Whether a started piece of work may go on: its story is there, not in error, its source not stopped, a paused story keeps only what the user asked for, and a daily check gives way to a full one. */
+function mayGoOn(lib: Library, w: Work): boolean {
+  const r = lib.db.get("SELECT paused, fetch_error, check_wanted, EXISTS (SELECT 1 FROM source_stops WHERE source = stories.source) AS stopped FROM stories WHERE id = ?", w.storyId);
+  if (!r || r.fetch_error !== null || r.stopped) return false;
+  // A full check was asked (by the user, or by the tail itself falling back): it runs as its own piece, with the toc cache.
+  if (w.kind === "tail" && r.check_wanted === 1) return false;
+  return !(r.paused && (w.kind === "download" || w.kind === "tail"));
 }
 
-/** Thrown inside a toc page callback to end the story quietly: its error, if any, is already recorded. */
-class StoryStopped extends Error {}
+function startWork(lib: Library, source: Source, w: Work, ctx: SourceCtx, run: RunOptions): Step {
+  const o = { signal: run.signal, tocCache: run.tocCache, onEvent: (e: DownloadEvent) => run.onEvent(e, w.kind) };
+  if (w.kind === "download" || w.kind === "selected") return downloadStory(lib, source, w, ctx, o);
+  if (w.kind === "check") return checkStory(lib, source, w, ctx, o);
+  if (w.kind === "tail") return checkTail(lib, source, w, ctx, o);
+  return syncStory(lib, source, w, ctx, o);
+}
+
+/**
+ * The one download lane of the library: every piece of work (download, check, sync of a story) is a generator that
+ * yields after each toc page and each chapter; after each step the most urgent piece is picked again, so a chapter the
+ * user chose runs between two chapters of a long download, which then goes on where it was. Ends with `idle` when
+ * nothing is left. An error that stops a source writes its stop and ends every piece of work of that source; the
+ * others go on. Never creates a job. An abort returns at once and writes nothing.
+ */
+export async function runDownloads(lib: Library, o: RunOptions): Promise<void> {
+  const base: SourceCtx = { http: o.http, signal: o.signal, priority: "background" };
+  const active = new Map<string, { w: Work; gen: Step; yielded: boolean }>();
+  const idle = new Set<string>(); // pieces of work that did nothing or failed this run: left for the next run
+  const keyOf = (w: Work) => `${w.storyId}:${w.kind}`;
+  const sourceOf = (w: Work) => (o.enabled(w.source) ? o.sources.find((s) => s.id === w.source) : undefined);
+  const drop = async (which: (w: Work) => boolean) => {
+    for (const [k, a] of [...active]) {
+      if (!which(a.w)) continue;
+      active.delete(k);
+      await a.gen.return(undefined).catch(() => {});
+      o.onWorkEnd?.(a.w.slug, a.w.kind);
+    }
+  };
+  try {
+    for (;;) {
+      if (o.signal.aborted) return;
+      await drop((w) => !sourceOf(w) || !mayGoOn(lib, w));
+      const work = lib.sourceWork();
+      const order = new Map(work.map((w, i) => [keyOf(w), i]));
+      let best: { key: string; w: Work; rank: number; at: number } | null = null;
+      const consider = (key: string, w: Work, at: number) => {
+        const rank = RANK[w.kind];
+        if (!best || rank < best.rank || (rank === best.rank && at < best.at)) best = { key, w, rank, at };
+      };
+      // A piece already started goes on before a new one of the same rank.
+      for (const [key, a] of active) consider(key, a.w, -1);
+      for (const w of work) {
+        const key = keyOf(w);
+        if (!active.has(key) && !idle.has(key) && sourceOf(w)) consider(key, w, order.get(key)!);
+      }
+      const pick = best as { key: string; w: Work } | null;
+      if (!pick) {
+        o.onEvent({ type: "idle" });
+        return;
+      }
+      let a = active.get(pick.key);
+      if (!a) {
+        const w = pick.w;
+        const ctx: SourceCtx = { ...base, onWait: (x) => o.onEvent({ type: "wait", slug: w.slug, attempt: x.attempt, until: x.until, status: x.status }, w.kind) };
+        a = { w, gen: startWork(lib, sourceOf(w)!, w, ctx, o), yielded: false };
+        active.set(pick.key, a);
+      }
+      try {
+        const step = await a.gen.next();
+        if (!step.done) a.yielded = true;
+        else {
+          active.delete(pick.key);
+          o.onWorkEnd?.(a.w.slug, a.w.kind);
+          if (!a.yielded) idle.add(pick.key); // it found nothing to do: do not start it again this run
+        }
+      } catch (e) {
+        active.delete(pick.key);
+        if (o.signal.aborted) return;
+        const w = a.w;
+        o.onWorkEnd?.(w.slug, w.kind);
+        const exists = storyExists(lib, w.storyId);
+        const storyError = (message: string) => {
+          if (!exists) return;
+          lib.setStoryFetchError(w.storyId, message);
+          o.onEvent({ type: "story-error", slug: w.slug, message });
+        };
+        const stop = sourceStopOf(e);
+        if (e instanceof SourceNotFound) {
+          // Only a toc page lets a 404 out (a chapter becomes loi-tai): the story is gone from the source, the rest goes on.
+          storyError(e.message);
+          await drop((x) => x.storyId === w.storyId);
+        } else if (stop) {
+          lib.setSourceStop(w.source, { kind: stop.kind, message: stop.message, retryAt: stop.retryAt });
+          o.onEvent({ type: "source-stop", source: w.source, slug: w.slug, kind: stop.kind, message: stop.message, retryAt: stop.retryAt, status: stop.status });
+          if (stop.kind === "layout") storyError(stop.message);
+          await drop((x) => x.source === w.source);
+        } else {
+          // Not an error of the source (a bug, a local write error): kept on the story, or every later run would meet it
+          // again. The user goes on with "Tiếp tục"; the other stories go on now.
+          storyError(`Lỗi không mong đợi: ${(e as Error).message}`);
+          idle.add(pick.key);
+        }
+      }
+    }
+  } finally {
+    await drop(() => true);
+  }
+}
 
 /**
  * One story: the table of contents page by page, and right after each page the text of its chapters still `chua-tai`
  * (one request at a time, so a toc page and its chapters alternate). After `LOCKED_STREAK` locked chapters in a row no
  * chapter page is opened any more: the chapters after them, and those later toc pages add, are inferred `bi-khoa`.
+ * The toc remembers its next page (`toc_next`): resuming first downloads the pending chapters, opens the toc again
+ * (page 1, for the page count) and reads on from there. A `selected` piece only downloads the chapters the user chose.
  */
-async function downloadStory(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: RunOptions, stopped: Set<string>): Promise<void> {
+async function* downloadStory(lib: Library, source: Source, w: Work, ctx: SourceCtx, o: FetchOptions): Step {
   const { slug, storyId } = w;
-  const fail = (e: unknown) => {
-    lib.setStoryFetchError(storyId, (e as Error).message);
-    stopped.add(source.id);
-    o.onEvent({ type: "story-error", slug, message: (e as Error).message });
-  };
-  const memo: DrainMemo = { streak: null, transient: 0 }; // the streaks go on across toc pages
-  try {
-    if (!w.tocDone) {
-      o.onEvent({ type: "story-start", slug, phase: "toc" });
-      try {
-        await source.toc(w.sourceUrl, ctx, async (entries, page, pages) => {
-          if (o.signal.aborted) return;
-          if (!storyExists(lib, storyId)) throw new Error("Truyện đã bị xoá.");
-          lib.appendTocEntries(storyId, entries);
-          o.onEvent({ type: "toc-page", slug, page, pages });
-          if ((await drainPending(lib, source, w, ctx, o, memo)) === "stopped") throw new StoryStopped();
-        });
-      } catch (e) {
-        if (e instanceof StoryStopped) {
-          if (storyExists(lib, storyId) && lib.storyById(storyId).fetch_error) stopped.add(source.id);
-          return;
-        }
-        // The client has already retried. Without a persisted error the next tick would restart the toc from page 1 for ever;
-        // "Tải tiếp" clears it. Only this story stops: the next one may be fine.
-        if (!o.signal.aborted && (e instanceof SourceTransient || e instanceof SourceNotFound) && storyExists(lib, storyId)) {
-          lib.setStoryFetchError(storyId, e.message);
-          o.onEvent({ type: "story-error", slug, message: e.message });
-          return;
-        }
-        throw e;
-      }
-      if (o.signal.aborted || !storyExists(lib, storyId)) return;
-      lib.markTocDone(storyId);
-    }
-    if (lib.nextPendingChapter(storyId)) {
-      o.onEvent({ type: "story-start", slug, phase: "text" });
-      if ((await drainPending(lib, source, w, ctx, o, memo)) === "stopped") {
-        // A long outage ended the story for this source: do not hammer it with the next story.
-        if (storyExists(lib, storyId) && lib.storyById(storyId).fetch_error) stopped.add(source.id);
-        return;
-      }
-    }
+  const memo: DrainMemo = { streak: null }; // the streak goes on across toc pages
+  const gone = () => o.signal.aborted || !storyExists(lib, storyId);
+  if (w.kind === "selected") {
+    if (!lib.nextPendingChapter(storyId, true)) return;
+    o.onEvent({ type: "story-start", slug, phase: "text" });
+    if ((yield* drainPending(lib, source, w, ctx, o, memo, true)) === "stopped") return;
     o.onEvent({ type: "story-done", slug });
-  } catch (e) {
-    if (o.signal.aborted) return;
-    if (isStop(e)) {
-      if (storyExists(lib, storyId)) fail(e);
-      return;
-    }
-    throw e;
+    return;
   }
+  const s = lib.storyById(storyId);
+  if (!s.toc_done) {
+    o.onEvent({ type: "story-start", slug, phase: "toc" });
+    const next = (s.toc_next ?? 1) as number;
+    const last = (s.toc_pages ?? null) as number | null;
+    if (next > 1 && (yield* drainPending(lib, source, w, ctx, o, memo)) === "stopped") return;
+    const reader = await source.openToc(w.sourceUrl, ctx);
+    if (gone()) return;
+    // The old last page was read whole: read it again, the toc may have grown inside it. Past the end: from page 1.
+    let k = last !== null && next === last + 1 ? last : next;
+    if (k > reader.pages) k = 1;
+    let first = k > 1 && k === next;
+    for (; k <= reader.pages; k++) {
+      const { entries, pages } = await reader.read(k, ctx);
+      if (gone()) return;
+      const added = lib.appendTocEntries(storyId, entries);
+      lib.setTocProgress(storyId, k + 1, pages);
+      o.onEvent({ type: "toc-page", slug, page: k, pages });
+      if (first && added === 0 && k < pages) {
+        // A middle page with nothing new: the remembered page is not where the toc stands now. Read it all again.
+        first = false;
+        k = 0;
+        yield;
+        continue;
+      }
+      first = false;
+      yield;
+      if ((yield* drainPending(lib, source, w, ctx, o, memo)) === "stopped") return;
+    }
+    if (gone()) return;
+    lib.markTocDone(storyId);
+  }
+  if (lib.nextPendingChapter(storyId)) {
+    o.onEvent({ type: "story-start", slug, phase: "text" });
+    if ((yield* drainPending(lib, source, w, ctx, o, memo)) === "stopped") return;
+  }
+  o.onEvent({ type: "story-done", slug });
 }
