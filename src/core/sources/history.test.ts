@@ -17,6 +17,16 @@ const block = (o: Partial<BlockRecord>): BlockRecord => ({
 });
 
 describe("SourceHistory", () => {
+  it("a fault ending more than 24 h ahead counts as ended (the clock went back)", () => {
+    const { clock, h } = mk();
+    h.addFault({ ip: "p1", host: H, source: "s", kind: "refused", at: T0, until: T0 + 24 * HOUR });
+    h.addFault({ ip: "p2", host: null, source: "s", kind: "auth", at: T0, until: null });
+    expect(h.faults().map((f) => f.ip)).toEqual(["p1", "p2"]);
+    clock.t = T0 - 2 * HOUR;
+    expect(h.faults().map((f) => f.ip)).toEqual(["p2"]);
+    expect(h.faultOf("p1", H)).toBeNull();
+  });
+
   it("calls keeps 60 minutes, in order, apart per host and IP", () => {
     const { clock, h } = mk();
     h.recordCall(H, "p1", T0 - 2 * HOUR, true);

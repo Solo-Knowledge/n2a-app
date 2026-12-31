@@ -45,6 +45,19 @@ describe("FaultRules", () => {
     expect(rules.apply(q(), proxy, T0, { status: 429, retryAt: null }, 1)).toMatchObject({ until: T0 + 10 * MIN });
   });
 
+  test("a Retry-After over 24 h is cut to 24 h (a fault never lasts longer)", () => {
+    const { rules } = mk();
+    for (let i = 0; i < 2; i++) rules.apply(q(), proxy, T0, { status: 429, retryAt: null }, 1);
+    expect(rules.apply(q(), proxy, T0, { status: 429, retryAt: T0 + 48 * 60 * MIN }, 1)).toMatchObject({ until: T0 + 24 * 60 * MIN });
+  });
+
+  test("a 407 is counted under the line (lineKey), not the exit IP it shares with other lines", () => {
+    const { rules, history } = mk();
+    const line: Exit = { ...proxy, lineKey: "http://a.proxy.test:8000" };
+    expect(rules.apply(q(), line, T0, { failed: "auth" }, 1)).toMatchObject({ ip: "http://a.proxy.test:8000", kind: "auth" });
+    expect(history.faultOf("1.2.3.4", H)).toBeNull();
+  });
+
   test("a retryAt already past counts as absent: 10 minutes", () => {
     const { rules } = mk();
     for (let i = 0; i < 2; i++) rules.apply(q(), proxy, T0, { status: 429, retryAt: T0 }, 1);

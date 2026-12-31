@@ -19,6 +19,9 @@ const MIN = 60_000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const EARLY_H = 3; // a block with at most this many calls in the hour before counts as "early"
+/** No fault lasts longer: one ending further ahead was made before the clock went back, and counts as ended. */
+export const FAULT_MAX_MS = DAY;
+const running = (f: Fault, now: number) => f.until === null || (f.until > now && f.until - now <= FAULT_MAX_MS);
 const key = (host: string, ip: string) => `${host}|${ip}`;
 const minuteOf = (t: number) => Math.floor(t / MIN);
 
@@ -158,12 +161,12 @@ export class SourceHistory {
   /** A running fault of this IP for this host or for every host. */
   faultOf(ip: string, host: string): Fault | null {
     const now = this.now();
-    return this.d.faults.find((f) => f.ip === ip && (f.host === null || f.host === host) && (f.until === null || f.until > now)) ?? null;
+    return this.d.faults.find((f) => f.ip === ip && (f.host === null || f.host === host) && running(f, now)) ?? null;
   }
 
   faults(): Fault[] {
     const now = this.now();
-    return this.d.faults.filter((f) => f.until === null || f.until > now).map((f) => ({ ...f }));
+    return this.d.faults.filter((f) => running(f, now)).map((f) => ({ ...f }));
   }
 
   removeFault(f: Fault): void {
@@ -275,7 +278,7 @@ function serialize(d: Data, now: number) {
     calls,
     buckets,
     blocked,
-    faults: d.faults.filter((f) => f.until === null || f.until > now),
+    faults: d.faults.filter((f) => running(f, now)),
     events: d.events,
     blocks: Object.fromEntries(d.blocks),
     bound: Object.fromEntries(d.bound),

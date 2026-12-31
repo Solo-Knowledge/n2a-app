@@ -24,7 +24,7 @@ function setField(field: LimitField, raw: number, cur: number | null, wholeSourc
 
 /** Rows of the spec table "Cách tính đề xuất", first match wins. */
 export function suggest(i: SuggestInput): Suggestion {
-  if (i.status === 403) return { kind: "keep", reason: "refused" };
+  if (i.status === 401 || i.status === 403) return { kind: "keep", reason: "refused" };
   if (i.crowd.blockedEarly >= 3) return setField("perMinute", (0.8 * i.crowd.lastMinute) / Math.max(1, i.usableIps), i.limit.perMinute, true);
   if (i.h < 4) return { kind: "keep", reason: "few-calls" };
   if (i.otherBestHour >= 1.5 * i.h) return { kind: "keep", reason: "shared-ip" };

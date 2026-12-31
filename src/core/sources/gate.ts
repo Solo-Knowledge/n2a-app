@@ -2,15 +2,18 @@
 // 2026-12-31-proxy-nguon-truyen, "Proxy trong một lượt gọi"). `FaultRules` is the table "Kết quả", shared by every gate;
 // `HomeGate` sends everything from this machine. A pool of proxies (later) is another `SourceGate`.
 import { SourceLimited, SourceRefused, SourceTransient } from "./errors";
-import { type Fault, type FaultKind, HOME_IP, type SourceHistory } from "./history";
+import { FAULT_MAX_MS, type Fault, type FaultKind, HOME_IP, type SourceHistory } from "./history";
 import { nextCallAt, type SourceLimit } from "./limits";
 import { guardedFetch } from "./net-guard";
 import { suggest } from "./suggest";
 
 /** `tried`: the IPs this request already used. */
 export type GateQuery = { source: string; host: string; tried: ReadonlySet<string> };
-/** `faultKey` = `ip`, except for a `{session}` line: its id, so the whole line takes the fault. */
-export type Exit = { ip: string; faultKey: string; fetch: typeof fetch };
+/**
+ * `faultKey` = `ip`, except for a `{session}` line: its id, so the whole line takes the fault. `lineKey`: the proxy
+ * line's id; a 407 (its login) is counted there, never under an exit IP other lines may share.
+ */
+export type Exit = { ip: string; faultKey: string; lineKey?: string; fetch: typeof fetch };
 export type GateStep =
   | { kind: "go"; exit: Exit }
   | { kind: "wait"; why: "limit" | "checking"; until: number | null }
@@ -60,7 +63,7 @@ export class FaultRules {
       // The home IP is never marked for a network error: it is this machine's own connection.
       if (exit.faultKey === HOME_IP) return null;
       const n = this.bump(k);
-      if (r.failed === "auth") return this.fault(k, { ip: exit.faultKey, host: null, source: q.source, kind: "auth", at: now, until: null });
+      if (r.failed === "auth") return this.fault(k, { ip: exit.lineKey ?? exit.faultKey, host: null, source: q.source, kind: "auth", at: now, until: null });
       if (r.failed === "cert" || n >= FAILS_IN_A_ROW) return this.fault(k, { ip: exit.faultKey, host: null, source: q.source, kind: r.failed, at: now, until: now + NETWORK_MS });
       return null;
     }
@@ -74,7 +77,7 @@ export class FaultRules {
       // A retryAt already past (Retry-After: 0, an old date) would make a fault that ends at once: the default applies.
       const n = this.bump(k);
       if (n === 1) this.block(q, exit, startedAt, s, usableIps);
-      if (n >= FAILS_IN_A_ROW) return this.fault(k, { ip: exit.faultKey, host: q.host, source: q.source, kind: "limited", at: now, until: r.retryAt !== null && r.retryAt > now ? r.retryAt : now + LIMITED_MS });
+      if (n >= FAILS_IN_A_ROW) return this.fault(k, { ip: exit.faultKey, host: q.host, source: q.source, kind: "limited", at: now, until: r.retryAt !== null && r.retryAt > now ? Math.min(r.retryAt, now + FAULT_MAX_MS) : now + LIMITED_MS });
       return null;
     }
     this.counts.delete(k);

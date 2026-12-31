@@ -18,6 +18,7 @@ describe("suggest", () => {
     ["second not lower", { m: 28, h: 28, last10: 28, limit: lim(2, 60) }, { kind: "keep", reason: "lowest" }],
     ["few calls", { m: 2, h: 2 }, { kind: "keep", reason: "few-calls" }],
     ["403", { m: 20, h: 20, status: 403 }, { kind: "keep", reason: "refused" }],
+    ["401", { m: 20, h: 20, status: 401 }, { kind: "keep", reason: "refused" }],
     ["shared 30", { m: 20, h: 20, otherBestHour: 30 }, { kind: "keep", reason: "shared-ip" }],
     ["shared 29", { m: 20, h: 20, otherBestHour: 29 }, { kind: "set", field: "perMinute", value: 16, wholeSource: false }],
     ["whole source", { m: 1, h: 1, crowd: { blockedEarly: 3, lastMinute: 40 }, usableIps: 4 }, { kind: "set", field: "perMinute", value: 8, wholeSource: true }],

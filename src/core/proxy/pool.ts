@@ -50,6 +50,8 @@ type Line = {
 type Use = { s: Line; held: Held; code: string | null };
 type ChainLink = { id: string; key: string; fault: Fault | null };
 
+/** A deadline set `span` ahead that is still more than `span` away was set before the clock went back: passed. */
+const ahead = (at: number, now: number, span: number) => at > now && at - now <= span;
 const sessionIp = (code: string) => `phiên ${code}`;
 const isAbort = (e: unknown) => e instanceof Error && e.name === "AbortError";
 
@@ -136,13 +138,12 @@ export class ProxyPool implements SourceGate {
     const faults = this.o.history.faults();
     const bound = mode === "sequential" ? this.o.history.boundAll() : [];
     return this.order.map((s) => {
-      const key = this.keyOf(s);
       return {
         id: s.line.id,
         shown: shownOf(s.line),
         session: s.line.session,
         check: typeof s.check === "string" ? s.check : { ...s.check },
-        faults: faults.filter((f) => f.ip === key || f.ip === s.line.id).map((f) => ({ source: f.source, kind: f.kind, until: f.until })),
+        faults: faults.filter((f) => this.owns(s, f)).map((f) => ({ source: f.source, kind: f.kind, until: f.until })),
         sources: bound.filter(([, id]) => id === s.line.id).map(([source]) => source),
       };
     });
@@ -290,7 +291,7 @@ export class ProxyPool implements SourceGate {
         const from = prev === null ? undefined : this.byId.get(prev);
         if (from) {
           // A failed check has no fault of its own: the line could not be reached.
-          const kind = this.o.history.faultOf(this.keyOf(from), q.host)?.kind ?? "connect";
+          const kind = this.faultAt(from, q.host)?.kind ?? "connect";
           this.o.onEvent({ type: "switched", source: q.source, from: this.ipOf(from), to: this.ipOf(s, mode), kind });
         }
         this.o.onEvent({ type: "changed" });
@@ -326,7 +327,7 @@ export class ProxyPool implements SourceGate {
     this.chain.push({ id: use.s.line.id, key: exit.faultKey, fault });
     const distinct = new Set(this.chain.map((c) => c.id)).size;
     const lastOut = fault !== null && this.usableIps(q) === 0;
-    if ((distinct < 2 && !lastOut) || this.onlineUntil > this.now()) return;
+    if ((distinct < 2 && !lastOut) || ahead(this.onlineUntil, this.now(), ONLINE_TRUST_MS)) return;
     let ip: string | null;
     try {
       ip = await this.homeFn({ signal: this.stop.signal });
@@ -394,7 +395,7 @@ export class ProxyPool implements SourceGate {
 
   /** Checked, but not passed and still kept out for it. */
   private checkOut(s: Line, now: number): boolean {
-    return this.checkFailed(s) && (s.checkEnds === null || s.checkEnds > now);
+    return this.checkFailed(s) && (s.checkEnds === null || ahead(s.checkEnds, now, CHECK_FAULT_MS));
   }
 
   private needsCheck(s: Line, now: number): boolean {
@@ -403,25 +404,31 @@ export class ProxyPool implements SourceGate {
     return s.stale && this.o.history.faults().every((f) => f.ip !== this.keyOf(s) || !NETWORK_KINDS.has(f.kind));
   }
 
+  /** A fault of this line: under its exit key, or under the line itself (a 407, a fault made before its first check). */
+  private owns(s: Line, f: Fault): boolean {
+    return f.ip === this.keyOf(s) || f.ip === s.line.id;
+  }
+
+  private faultAt(s: Line, host: string): Fault | null {
+    return this.o.history.faultOf(this.keyOf(s), host) ?? this.o.history.faultOf(s.line.id, host);
+  }
+
   /** Out for every source: a failed check, or a running fault of every site. */
   private dead(s: Line): boolean {
-    const key = this.keyOf(s);
-    return this.checkOut(s, this.now()) || this.o.history.faults().some((f) => f.ip === key && f.host === null);
+    return this.checkOut(s, this.now()) || this.o.history.faults().some((f) => this.owns(s, f) && f.host === null);
   }
 
   private blockedFor(s: Line, source: string): boolean {
-    const key = this.keyOf(s);
-    return this.o.history.faults().some((f) => f.ip === key && f.host !== null && f.source === source);
+    return this.o.history.faults().some((f) => this.owns(s, f) && f.host !== null && f.source === source);
   }
 
   /** The running faults that keep `s` from `source`. */
   private faultsFor(s: Line, source: string): Fault[] {
-    const key = this.keyOf(s);
-    return this.o.history.faults().filter((f) => f.ip === key && (f.host === null || f.source === source));
+    return this.o.history.faults().filter((f) => this.owns(s, f) && (f.host === null || f.source === source));
   }
 
   private stateFor(s: Line, host: string, now: number): ModeLine["state"] {
-    if (this.o.history.faultOf(this.keyOf(s), host)) return "fault";
+    if (this.faultAt(s, host)) return "fault";
     if (this.checkOut(s, now)) return "fault";
     return this.needsCheck(s, now) ? "unchecked" : "ok";
   }
@@ -445,7 +452,7 @@ export class ProxyPool implements SourceGate {
 
   /** Starts a check of the lines that need one, unless one runs or the network was just found down. */
   private autoCheck(now: number): void {
-    if (this.auto || this.autoCheckAfter > now || this.stop.signal.aborted) return;
+    if (this.auto || ahead(this.autoCheckAfter, now, ONLINE_TRUST_MS) || this.stop.signal.aborted) return;
     const ids = this.order.filter((s) => s.check !== "checking" && this.needsCheck(s, now)).map((s) => s.line.id);
     if (ids.length === 0) return;
     this.auto = this.check(ids).then(
@@ -503,7 +510,7 @@ export class ProxyPool implements SourceGate {
       }
     }) as typeof fetch;
     const ip = s.line.session ? sessionIp(s.code!) : (s.lastIp ?? s.line.id);
-    const exit: Exit = { ip, faultKey: this.keyOf(s), fetch: fetchFn };
+    const exit: Exit = { ip, faultKey: this.keyOf(s), lineKey: s.line.id, fetch: fetchFn };
     this.uses.set(exit, { s, held, code: s.code });
     return exit;
   }

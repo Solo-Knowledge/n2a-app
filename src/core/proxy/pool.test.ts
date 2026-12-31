@@ -385,6 +385,33 @@ describe("407", () => {
   });
 });
 
+describe("407 keyed by line", () => {
+  test("a wrong login on one line never marks another line that goes out through the same IP", async () => {
+    const auth = () => new TypeError("fetch failed", { cause: new TunnelError("auth", "Proxy đòi đăng nhập") });
+    const r = track(rig({ lines: ["A", "B"], ip: () => "7.7.7.7", site: (w) => (w === "A" ? auth() : status(200)()) }));
+    expect((await r.get("https://a.test/1")).status).toBe(200);
+    expect(r.who()).toBe("A B");
+    const rows = r.pool.rows();
+    expect(rows.find((x) => x.id === idOf("A"))!.faults).toEqual([{ source: "a", kind: "auth", until: null }]);
+    expect(rows.find((x) => x.id === idOf("B"))!.faults).toEqual([]);
+    expect(r.history.faults()[0]!.ip).toBe(idOf("A"));
+    expect((await r.get("https://a.test/2")).status).toBe(200);
+    expect(r.who()).toBe("A B B");
+  });
+});
+
+describe("clock set back", () => {
+  test("onlineUntil and autoCheckAfter far ahead of now count as passed", async () => {
+    const r = track(rig({ lines: ["A", "B"], checkOffline: true }));
+    // A check finds the network down: no automatic check for 30 s.
+    await r.pool.check();
+    const n = r.checks.length;
+    r.clock.t -= 10 * MIN; // the clock goes back 10 minutes: the 30 s pause must not become 10 min 30 s
+    await r.fail();
+    expect(r.checks.length).toBeGreaterThan(n);
+  });
+});
+
 describe("{session}", () => {
   test("sequential keeps one code while it works; each try after a failure takes a new one; 3 failing codes fault the line", async () => {
     const r = track(rig({ mode: "sequential", lines: [SESSION_LINE] }));
