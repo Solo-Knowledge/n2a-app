@@ -1,4 +1,0 @@
-# Task 3 report
-Schema 17 migration (store.ts), source-stop.ts (sourceStopOf), Library methods per brief (setSourceStop, clearSourceStop, sourceStops, reopenStory, pauseStory, resumeFetch, selectForDownload, setTocProgress, queueDailyChecks, sourceWork with kind/tocNext, storyInfo fields). Removed flagDueChecks/CHECK_INTERVAL_MS and the controller's due-scan call + its test. downloads.ts: tail=check, selected=download (selected skips toc).
-Decisions: download work excludes chua-tai chapters with force_open=1 (those are "selected"), so a story is not listed twice; manual check now runs before downloads (spec order) so the old downloads.test ordering test was updated. makeV16Library helper added; migration tests use SCHEMA_VERSION.
-RED shown first (missing functions); final: typecheck clean, vitest src/core src/main 83 files / 1359 pass.
