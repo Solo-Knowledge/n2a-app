@@ -91,3 +91,26 @@ export async function setSourceUsesProxy(id: string, on: boolean, env: Env = pro
     return { ...cur, sources };
   }, env);
 }
+
+export type ProxyMode = "fixed" | "sequential" | "perRequest";
+const MODES: ProxyMode[] = ["fixed", "sequential", "perRequest"];
+const isMode = (v: unknown): v is ProxyMode => typeof v === "string" && (MODES as string[]).includes(v);
+// `fixed` is a line id (host:port); anything that looks like it carries a login is never stored or returned.
+const safeId = (v: unknown): v is string => typeof v === "string" && v !== "" && !v.includes("@");
+
+/** The proxy group of config.json: `proxy.mode` (default `perRequest`) and `proxy.fixed` (the line chosen for `fixed`). */
+export function proxySettings(env: Env = process.env): { mode: ProxyMode; fixed: string | null } {
+  const raw = readUserConfig(env).proxy;
+  const o = isObject(raw) ? raw : {};
+  return { mode: isMode(o.mode) ? o.mode : "perRequest", fixed: safeId(o.fixed) ? o.fixed : null };
+}
+
+export async function setProxySettings(patch: Partial<{ mode: ProxyMode; fixed: string | null }>, env: Env = process.env): Promise<void> {
+  if (patch.mode !== undefined && !isMode(patch.mode)) throw new InputError("Chế độ proxy không hợp lệ.");
+  if (patch.fixed !== undefined && patch.fixed !== null && !safeId(patch.fixed)) throw new InputError("Dòng proxy cố định không hợp lệ.");
+  await updateUserConfig((cur) => {
+    const now = proxySettings(env);
+    const next = { mode: patch.mode ?? now.mode, fixed: patch.fixed === undefined ? now.fixed : patch.fixed };
+    return { ...cur, proxy: next };
+  }, env);
+}

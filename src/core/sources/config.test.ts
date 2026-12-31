@@ -68,3 +68,23 @@ test("limit: bad values in the file fall back per field; bad writes are refused"
   }
   expect(JSON.stringify(readUserConfig(env))).toBe(before);
 });
+
+test("proxy settings: default perRequest, bad mode falls back, fixed never holds a password", async () => {
+  const { proxySettings, setProxySettings } = await import("./config");
+  const env = cfgEnv();
+  expect(proxySettings(env)).toEqual({ mode: "perRequest", fixed: null });
+  await updateUserConfig((cur) => ({ ...cur, proxy: { mode: "bogus", fixed: 5 } }), env);
+  expect(proxySettings(env)).toEqual({ mode: "perRequest", fixed: null });
+  await updateUserConfig((cur) => ({ ...cur, library: "/x" }), env);
+  await setProxySettings({ mode: "fixed", fixed: "1.2.3.4:80" }, env);
+  expect(proxySettings(env)).toEqual({ mode: "fixed", fixed: "1.2.3.4:80" });
+  await setProxySettings({ mode: "sequential" }, env);
+  expect(proxySettings(env)).toEqual({ mode: "sequential", fixed: "1.2.3.4:80" });
+  await setProxySettings({ fixed: null }, env);
+  expect(proxySettings(env).fixed).toBeNull();
+  expect(readUserConfig(env).library).toBe("/x");
+  await expect(setProxySettings({ fixed: "user:secret@1.2.3.4:80" }, env)).rejects.toThrow();
+  await expect(setProxySettings({ mode: "x" as never }, env)).rejects.toThrow();
+  await updateUserConfig((cur) => ({ ...cur, proxy: { mode: "fixed", fixed: "u:p@h:1" } }), env);
+  expect(proxySettings(env).fixed).toBeNull();
+});
