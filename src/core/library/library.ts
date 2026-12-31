@@ -1558,8 +1558,12 @@ export class Library {
     });
   }
 
-  nextPendingChapter(storyId: number): { id: number; position: number; sourceUrl: string; forceOpen: boolean } | null {
-    const r = this.db.get("SELECT id, position, source_url, force_open FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' AND gone_at IS NULL ORDER BY position LIMIT 1", storyId);
+  /** The first chapter still to download; with `chosenOnly`, the first one the user chose (`force_open`). */
+  nextPendingChapter(storyId: number, chosenOnly = false): { id: number; position: number; sourceUrl: string; forceOpen: boolean } | null {
+    const r = this.db.get(
+      `SELECT id, position, source_url, force_open FROM chapters WHERE story_id = ? AND fetch_state = 'chua-tai' AND gone_at IS NULL${chosenOnly ? " AND force_open = 1" : ""} ORDER BY position LIMIT 1`,
+      storyId,
+    );
     return r ? { id: r.id as number, position: r.position as number, sourceUrl: r.source_url as string, forceOpen: r.force_open === 1 } : null;
   }
 
@@ -1585,10 +1589,6 @@ export class Library {
   }
 
   /** A check that could not finish: the reason is shown, the request is cleared and the next one waits for the interval. */
-  setCheckError(storyId: number, message: string): void {
-    this.db.run("UPDATE stories SET check_error = ?, checked_at = ?, check_wanted = 0 WHERE id = ?", message, this.now(), storyId);
-  }
-
   /** Rows in auto jobs, to count what a check queued. */
   autoItemCount(): number {
     return this.db.get("SELECT COUNT(*) AS n FROM job_items ji JOIN jobs j ON j.id = ji.job_id WHERE j.kind = 'auto'")!.n as number;

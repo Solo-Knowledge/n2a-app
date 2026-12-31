@@ -20,6 +20,7 @@ import {
   runDownloads,
   type DownloadEvent,
   writeConfiguredLibrary,
+  type TocCache,
 } from "../core/library/index";
 import type { TTSProvider } from "../core/providers/base";
 import type { CustomImageConfig, CustomTextConfig, CustomTTSConfig } from "../core/providers/config";
@@ -102,6 +103,8 @@ export class Controller {
   /** True while a library is being closed or replaced: nothing may start downloads on it. */
   private closing = false;
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
+  /** Toc pages of the manual checks stopped part way, per library, kept across the download runs (in memory only). */
+  private tocCaches = new WeakMap<Library, TocCache>();
   private progress = new Map<string, { phase: "toc" | "text" | "check" | "sync"; page?: number; pages?: number; done?: number; total?: number }>();
   /** The library and the time of the last scan for stories whose automatic check is due. */
   private dueScan: { lib: Library; at: number } | null = null;
@@ -353,13 +356,15 @@ export class Controller {
       else if (e.type === "check-start") this.progress.set(e.slug, { phase: "check" });
       else if (e.type === "check-page") this.progress.set(e.slug, { phase: "check", page: e.page, pages: e.pages });
       else if (e.type === "sync-chapter") this.progress.set(e.slug, { phase: "sync", done: e.done, total: e.total });
-      else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.progress.delete(e.slug);
+      else if (e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done" || e.type === "source-stop") this.progress.delete(e.slug);
       this.emit({ type: "downloads", event: e });
-      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done") this.emit({ type: "changed" });
+      if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done" || e.type === "source-stop") this.emit({ type: "changed" });
     };
+    let tocCache = this.tocCaches.get(lib);
+    if (!tocCache) this.tocCaches.set(lib, (tocCache = new Map()));
     const done = (async () => {
       try {
-        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent });
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, tocCache });
       } catch (e) {
         if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }

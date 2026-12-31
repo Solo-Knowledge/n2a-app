@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
+import { SourceLimited, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
 import type { PoliteClient } from "../sources/http";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
-import { type CheckSummary, type DownloadEvent, type SyncSummary, TRANSIENT_STREAK } from "./chapter-fetch";
+import { type CheckSummary, type DownloadEvent, type SyncSummary } from "./chapter-fetch";
 import { runDownloads } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { AUTO_AUDIO_CAP } from "./source-sync";
-import { checkStory, syncStory, takeFromSource } from "./source-check";
+import { checkStory, syncStory, takeFromSource, TOC_CACHE_MS, type TocCache } from "./source-check";
 import { type Ctx, makeLibrary } from "./test-helpers";
 
 let c: Ctx | undefined;
@@ -22,15 +22,27 @@ afterEach(async () => {
 const http = {} as PoliteClient;
 const entriesTo = (n: number): TocEntry[] => Array.from({ length: n }, (_, i) => ({ url: chUrl(i + 1), title: `Hồi ${i + 1}`, index: i + 1 }));
 
+let clock = 1000;
+const drive = async (g: AsyncGenerator<void, void>) => {
+  for await (const _ of g);
+};
+/** Runs the whole scheduler, as the app does. */
+async function runAll(src: Source, cache: TocCache = new Map()) {
+  const events: DownloadEvent[] = [];
+  await runDownloads(c!.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: (e) => events.push(e), tocCache: cache });
+  return events;
+}
+
 /** A story saved and fully downloaded with runDownloads (12 chapters by default: 1-6 open, the rest locked). */
 async function setup(o: { pages?: number; autoAudio?: boolean; open?: boolean } = {}) {
-  c = await makeLibrary({ now: () => 1000 });
+  clock = 1000;
+  c = await makeLibrary({ now: () => clock });
   const src = fakeSource();
   if (o.pages) src.pages = o.pages;
   if (o.open) src.chapterFn = async () => ({ kind: "ok", text: LONG });
   const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
   const id = c.lib.storyRow(added.slug).id as number;
-  await runDownloads(c.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+  await runDownloads(c.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
   if (o.autoAudio) c.lib.db.run("UPDATE stories SET auto_audio = 1 WHERE id = ?", id);
   src.calls.chapter.length = 0;
   src.order.length = 0;
@@ -40,7 +52,7 @@ async function check(src: Source, id: number, slug: string, signal = new AbortCo
   const events: DownloadEvent[] = [];
   const ctx: SourceCtx = { http, signal, priority: "background" };
   c!.lib.db.run("UPDATE stories SET check_wanted = 1 WHERE id = ?", id);
-  await checkStory(c!.lib, src, { storyId: id, slug, sourceUrl: "https://example.test/a" }, ctx, { signal, onEvent: (e) => events.push(e) });
+  await drive(checkStory(c!.lib, src, { storyId: id, slug, sourceUrl: "https://example.test/a" }, ctx, { signal, onEvent: (e) => events.push(e), tocCache: new Map() }));
   return events;
 }
 const story = (id: number) => c!.lib.storyById(id);
@@ -103,7 +115,7 @@ describe("checkStory", () => {
     expect(events.some((e) => e.type === "check-done")).toBe(false);
     // The normal download picks the new chapters up, and the toc is not applied twice.
     src.chapterFn = async () => ({ kind: "ok", text: LONG });
-    await runDownloads(c!.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    await runAll(src);
     expect(rows(id).slice(12).every((x) => x.f === null)).toBe(true);
     expect(rows(id)).toHaveLength(16);
   });
@@ -119,30 +131,102 @@ describe("checkStory", () => {
     expect(events.some((e) => e.type === "check-done")).toBe(false);
   });
 
-  test("a transient toc error writes check_error and checked_at, clears check_wanted, and leaves fetch_error null", async () => {
+  test("a transient toc error stops the source, keeps check_wanted, writes no check_error and leaves checked_at", async () => {
     const { src, id, slug } = await setup();
-    c!.lib.db.run("UPDATE stories SET checked_at = NULL WHERE id = ?", id);
+    clock = 5000;
     src.tocFn = () => {
       throw new SourceTransient("Fake", "mạng đứt");
     };
-    const events = await check(src, id, slug);
+    c!.lib.requestCheck(slug);
+    const events = await runAll(src);
     const s = story(id);
-    expect(s.check_error).toMatch(/Fake|mạng/);
+    expect(s.check_error).toBeNull();
     expect(s.checked_at).toBe(1000);
-    expect(s.check_wanted).toBe(0);
+    expect(s.check_wanted).toBe(1);
     expect(s.fetch_error).toBeNull();
-    expect(events.some((e) => e.type === "check-error")).toBe(true);
+    expect(c!.lib.sourceStops()).toMatchObject([{ kind: "network" }]);
+    expect(events.some((e) => e.type === "check-error" || e.type === "check-done")).toBe(false);
   });
 
-  test("SourceRefused while opening the lock wall stops the story with fetch_error", async () => {
+  test("SourceRefused while opening the lock wall stops the source; the wall is left for the next check", async () => {
     const { src, id, slug } = await setup();
     src.chapterFn = async () => {
       throw new SourceRefused("Fake", "403");
     };
-    const events = await check(src, id, slug);
-    expect(story(id).fetch_error).toMatch(/từ chối/);
-    expect(events.some((e) => e.type === "story-error")).toBe(true);
+    c!.lib.requestCheck(slug);
+    const events = await runAll(src);
+    expect(src.calls.chapter).toEqual([7]);
+    expect(story(id)).toMatchObject({ fetch_error: null, check_wanted: 0 });
+    expect(c!.lib.sourceStops()).toMatchObject([{ kind: "refused" }]);
+    expect(rows(id)[6]!.f).toBe("bi-khoa");
     expect(events.some((e) => e.type === "check-done")).toBe(false);
+  });
+
+  test("a limit while reading the toc keeps check_wanted and the pages read; the next run reads only the rest", async () => {
+    const { src, id, slug } = await setup({ pages: 5 });
+    const cache: TocCache = new Map();
+    let fail = true;
+    src.tocFn = (p) => {
+      if (fail && p === 4) throw new SourceLimited("Fake", null);
+    };
+    c!.lib.requestCheck(slug);
+    await runAll(src, cache);
+    expect(src.order).toEqual(["toc:1", "toc:2", "toc:3"]); // page 4 failed before it was read
+    expect(story(id).check_wanted).toBe(1);
+    expect(c!.lib.sourceStops()).toMatchObject([{ kind: "limited" }]);
+    expect([...cache.get(id)!.read.keys()].sort()).toEqual([1, 2, 3]);
+    fail = false;
+    src.order.length = 0;
+    c!.lib.resumeFetch(slug);
+    const events = await runAll(src, cache);
+    expect(src.order.filter((x) => x.startsWith("toc:"))).toEqual(["toc:1", "toc:4", "toc:5"]);
+    expect(done(events)).toMatchObject({ added: 0, gone: 0, retitled: 0 });
+    expect(story(id).check_wanted).toBe(0);
+    expect(cache.has(id)).toBe(false);
+  });
+
+  test("cached pages older than 24 h, or a new page count, are handled", async () => {
+    const { src, id, slug } = await setup({ pages: 3 });
+    const page = (p: number) => entriesTo(12).slice((p - 1) * 4, p * 4);
+    // Older than 24 h: everything is read again.
+    const cache: TocCache = new Map([[id, { at: clock - TOC_CACHE_MS - 1, pages: 3, read: new Map([[2, page(2)], [3, page(3)]]) }]]);
+    c!.lib.requestCheck(slug);
+    await runAll(src, cache);
+    expect(src.order.filter((x) => x.startsWith("toc:"))).toEqual(["toc:1", "toc:2", "toc:3"]);
+    // A new page count: the old last page is read again, the pages in between are used again.
+    src.order.length = 0;
+    src.entries = entriesTo(14);
+    cache.set(id, { at: clock, pages: 3, read: new Map([[2, page(2)], [3, page(3)]]) });
+    c!.lib.requestCheck(slug);
+    const events = await runAll(src, cache);
+    expect(src.order.filter((x) => x.startsWith("toc:"))).toEqual(["toc:1", "toc:3", "toc:4"]);
+    expect(done(events)).toMatchObject({ added: 2, gone: 0 });
+  });
+
+  test("404 on the toc of a check sets fetch_error", async () => {
+    const { src, id, slug } = await setup();
+    src.tocFn = () => {
+      throw new SourceNotFound("Fake", "404");
+    };
+    c!.lib.requestCheck(slug);
+    const events = await runAll(src);
+    expect(story(id).fetch_error).toMatch(/không có trang này/);
+    expect(c!.lib.sourceStops()).toEqual([]);
+    expect(events.some((e) => e.type === "story-error")).toBe(true);
+  });
+
+  test("a manual check of a paused story adds the new chapters and leaves them chua-tai", async () => {
+    const { src, id, slug } = await setup();
+    src.chapterFn = async () => ({ kind: "ok", text: LONG });
+    src.entries = entriesTo(14);
+    c!.lib.pauseStory(slug);
+    c!.lib.requestCheck(slug);
+    const events = await runAll(src);
+    expect(src.calls.chapter).toEqual([]);
+    expect(rows(id).slice(12).map((x) => x.f)).toEqual(["chua-tai", "chua-tai"]);
+    expect(rows(id).slice(6, 12).every((x) => x.f === "bi-khoa")).toBe(true);
+    expect(done(events)).toMatchObject({ added: 2, addedLocked: 0, unlocked: 0 });
+    expect(story(id)).toMatchObject({ paused: 1, check_wanted: 0 });
   });
 
   test("auto_audio on: new and unlocked chapters with text are queued, at most 50 per check", async () => {
@@ -202,7 +286,7 @@ describe("checkStory", () => {
     c!.lib.setSourceOptions(slug, { autoAudio: false });
     src.chapterFn = async () => ({ kind: "ok", text: LONG });
     c!.lib.retryLocked(c!.lib.db.get("SELECT id FROM chapters WHERE story_id = ? AND position = 13", id)!.id as number);
-    await runDownloads(c!.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    await runAll(src);
     expect(rows(id)[12]!.f).toBeNull();
     expect(autoItems()).toBe(0);
   });
@@ -258,7 +342,7 @@ describe("syncStory", () => {
     const events: DownloadEvent[] = [];
     const ctx: SourceCtx = { http, signal, priority: "background" };
     c!.lib.requestSync(slug, range);
-    await syncStory(c!.lib, src, { storyId: id, slug }, ctx, { signal, onEvent: (e) => events.push(e) });
+    await drive(syncStory(c!.lib, src, { storyId: id, slug }, ctx, { signal, onEvent: (e) => events.push(e) }));
     return events;
   }
   const summary = (ev: DownloadEvent[]) => (ev.find((e) => e.type === "sync-done") as { summary: SyncSummary } | undefined)?.summary;
@@ -326,7 +410,7 @@ describe("syncStory", () => {
     src.chapterFn = async (n) => ({ kind: "ok", text: A(n) });
     const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
     const id = c.lib.storyRow(added.slug).id as number;
-    await runDownloads(c.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    await runDownloads(c.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     src.chapterFn = async (n) => ({ kind: "ok", text: B(n) });
     src.calls.chapter.length = 0;
     blocked = String(row(id, 2).id);
@@ -337,14 +421,20 @@ describe("syncStory", () => {
     expect(await fileOf(added.slug, row(id, 2))).toBe(A(2));
   });
 
-  test("a long outage stops the sync and keeps the flags of the chapters not done", async () => {
+  test("a limit while syncing keeps sync_wanted of the chapters not done, including the one in hand", async () => {
     const { src, id, slug } = await open();
-    src.chapterFn = async () => { throw new SourceTransient("Fake", "mạng"); };
-    const ev = await sync(src, id, slug);
+    src.chapterFn = async (n) => {
+      if (n === 4) throw new SourceLimited("Fake", null);
+      return { kind: "ok", text: A(n) };
+    };
+    c!.lib.requestSync(slug);
+    const ev = await runAll(src);
     expect(summary(ev)).toBeUndefined();
-    expect(ev.some((e) => e.type === "story-error")).toBe(true);
-    expect(c!.lib.storyById(id).fetch_error).toBeTruthy();
-    expect(c!.lib.db.get("SELECT COUNT(*) AS n FROM chapters WHERE story_id = ? AND sync_wanted = 1", id)!.n).toBe(12 - (TRANSIENT_STREAK - 1));
+    expect(ev.some((e) => e.type === "story-error")).toBe(false);
+    expect(c!.lib.storyById(id).fetch_error).toBeNull();
+    expect(c!.lib.sourceStops()).toMatchObject([{ kind: "limited" }]);
+    const left = c!.lib.db.all("SELECT position FROM chapters WHERE story_id = ? AND sync_wanted = 1 ORDER BY position", id).map((r) => r.position);
+    expect(left).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 
   test("abort mid-sync keeps sync_wanted on the rest", async () => {

@@ -422,7 +422,7 @@ describe("source story commands", () => {
     c = await makeLibrary();
     const src = fakeSource();
     const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
-    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     const id = c.lib.storyRow(added.slug).id as number;
     const wall = c.lib.lockWall(id);
     expect(wall.length).toBeGreaterThan(LOCKED_STREAK);
@@ -431,7 +431,7 @@ describe("source story commands", () => {
     src.chapterFn = async () => ({ kind: "ok", text: LONG });
     c.lib.retryLocked(last.id);
     expect(c.lib.chapterRow(last.id)).toMatchObject({ fetch_state: "chua-tai", force_open: 1 });
-    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    await runDownloads(c.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     expect(src.calls.chapter).toEqual([12]);
     expect(c.lib.chapterRow(last.id)).toMatchObject({ fetch_state: null, force_open: 0 });
   });
@@ -440,7 +440,7 @@ describe("source story commands", () => {
     c = await makeLibrary();
     const src = fakeSource();
     const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
-    const run = () => runDownloads(c!.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {} });
+    const run = () => runDownloads(c!.lib, { sources: [src], http: {} as PoliteClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     await run();
     const id = c.lib.storyRow(added.slug).id as number;
     const second = c.lib.db.get("SELECT id FROM chapters WHERE story_id = ? AND position = 2", id)!.id as number;
