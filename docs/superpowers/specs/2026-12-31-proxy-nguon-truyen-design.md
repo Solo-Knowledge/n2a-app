@@ -12,11 +12,13 @@ Người dùng muốn lưu một truyện rồi để n2a tự tải hết. Các
 **Mục tiêu**
 
 - Mỗi nguồn có **giới hạn tải** do người dùng đặt, theo giây, phút và giờ. n2a không bao giờ tự sửa giới hạn này.
-- Nguồn được bật proxy thì mọi lượt gọi của n2a tới nguồn đó đi qua proxy; IP chạm giới hạn thì đổi sang IP khác.
-- Khi một IP bị nguồn chặn (429 hoặc 403): **dừng nguồn**, báo IP nào bị chặn ở nguồn nào, đề xuất giới hạn mới. Người dùng quyết định xong thì tải tiếp bằng IP khác.
+- Nguồn được bật proxy thì mọi lượt gọi của n2a tới nguồn đó đi qua proxy; các IP được dùng luân phiên, IP chạm giới hạn thì tạm bỏ qua.
+- Khi một IP bị nguồn chặn (429 hoặc 403): **dừng nguồn**, báo IP nào bị chặn ở nguồn nào, đề xuất giới hạn mới ở thông báo và trong Cài đặt. Người dùng quyết định xong thì tải tiếp bằng IP khác.
 - Người dùng tự nạp danh sách proxy, bằng tay hoặc nhờ agent soạn. n2a kiểm và quản lý các proxy đó.
 
-**Giữ nguyên:** mỗi trang một lượt một lúc, cách nhau ít nhất 1 giây **dù đổi IP**; user-agent `n2a/<phiên bản>`; `robots.txt`; không vượt chương khoá.
+**Thay đổi so với trước:** `PoliteClient` bỏ khoảng cách cứng 1 giây, theo giới hạn của nguồn. Mặc định 100 lượt/giây (người dùng quyết định 2026-12-31).
+
+**Giữ nguyên:** mỗi trang một lượt một lúc, xong lượt này mới gọi lượt kế; user-agent `n2a/<phiên bản>`; `robots.txt`; không vượt chương khoá.
 
 **Không làm:** tự thu thập proxy từ các trang danh sách (người dùng quyết định 2026-12-31, có thể làm sau); proxy cho TTS, AI, cập nhật app; giải CAPTCHA; giả trình duyệt; tự đổi IP để thử lại khi bị 401/403/429; tự học hay tự sửa giới hạn (người dùng quyết định 2026-12-31); API đổi IP riêng của từng nhà bán; SOCKS4 (thư viện không hỗ trợ).
 
@@ -98,8 +100,8 @@ try {
 
 Thứ tự một lượt gọi:
 
-1. Chờ tới lượt trong hàng chờ của trang và đủ **khoảng cách giây** từ lượt trước.
-2. Mượn IP còn trong giới hạn phút và giờ (xem Chọn IP). Phải chờ thì trả lại lượt, chờ xong mới xếp hàng lại, để tìm kiếm không kẹt sau việc nền. Trạng thái chờ đi qua `onWait` của tài liệu kia, và nút Dừng cắt được nó.
+1. Chờ tới lượt trong hàng chờ của trang.
+2. Đọc giới hạn hiện tại của nguồn, mượn IP còn trong cả ba giới hạn (xem Chọn IP). Phải chờ thì trả lại lượt, chờ xong mới xếp hàng lại, để tìm kiếm không kẹt sau việc nền. Trạng thái chờ đi qua `onWait` của tài liệu kia, và nút Dừng cắt được nó.
 3. Gọi trang. Mỗi lượt, kể cả `robots.txt` và bước chuyển hướng, được ghi vào lịch sử của IP đó. `robots.txt` vẫn nhớ theo trang, không tải lại khi đổi IP.
 4. Xử lý theo bảng dưới.
 
@@ -120,26 +122,20 @@ Mỗi lượt gọi mang theo mã nguồn để biết giới hạn và có dùn
 
 ## Giới hạn tải của mỗi nguồn
 
-Ba giới hạn có hiệu lực cùng lúc, lưu trong cấu hình của nguồn. Người dùng viết "2 kiểu" nhưng kể giây, phút và giờ; làm cả ba.
+Ba giới hạn có hiệu lực cùng lúc, lưu trong cấu hình của nguồn, đều tính cho **từng IP**. Ô trống là không giới hạn.
 
-| Giới hạn | Nghĩa | Tính cho | Nhận |
+| Giới hạn | Nghĩa | Nhận | Mặc định, mọi nguồn |
 |---|---|---|---|
-| Giây | Cách nhau ít nhất N giây | Cả nguồn, dù đổi IP | 1–300 |
-| Phút | Tối đa N lượt trong 60 giây bất kỳ | Từng IP | 1–60, hoặc trống |
-| Giờ | Tối đa N lượt trong 60 phút bất kỳ | Từng IP | 1–3.600, hoặc trống |
+| Giây | Tối đa N lượt trong 1 giây bất kỳ | 1–100, hoặc trống | **100** |
+| Phút | Tối đa N lượt trong 60 giây bất kỳ | 1–6.000, hoặc trống | trống |
+| Giờ | Tối đa N lượt trong 60 phút bất kỳ | 1–360.000, hoặc trống | trống |
 
-Giới hạn giây viết theo khoảng cách *(quyết định của Claude)*: n2a không gọi một trang quá 1 lượt mỗi giây, nên "N lượt mỗi giây" sẽ chỉ có một giá trị.
-
-| Nguồn | Mặc định *(quyết định của Claude)* |
-|---|---|
-| truyenhh.com | 1 giây · 15 lượt/phút · 90 lượt/giờ |
-| Nguồn khác | 1 giây, phút và giờ để trống, tức như hiện nay |
-
-- Nguồn bật proxy phải có giới hạn phút hoặc giờ, nếu không sẽ không bao giờ đổi IP. Bật proxy khi cả hai đang trống thì n2a điền sẵn 15 lượt/phút và cho người dùng thấy trước khi lưu.
-- Chỉ người dùng sửa giới hạn, trong Cài đặt hoặc qua thông báo IP bị chặn. Pool chỉ đọc.
-- Đổi giới hạn có hiệu lực từ lượt gọi kế tiếp; lịch sử đã có được tính lại theo giới hạn mới.
+- **Mặc định là một hằng số trong `limits.ts`**, để người dùng sửa ở bản build sau. `config.json` chỉ lưu giới hạn người dùng đã tự đặt, không chép mặc định vào; nhờ vậy ai chưa chỉnh thì tự nhận mặc định mới khi cập nhật app.
+- **Tốc độ thật với mặc định.** Mỗi trang chỉ có một lượt gọi tại một thời điểm *(quyết định của Claude)*, nên 100 lượt/giây nghĩa là "nhanh bằng tốc độ trang trả lời". truyenhh.com trả lời trong khoảng 0,3 giây, tức khoảng 3 lượt/giây.
+- Muốn chậm hơn 1 lượt/giây thì dùng giới hạn phút, ví dụ 20 lượt/phút.
+- Chỉ người dùng sửa giới hạn, trong Cài đặt hoặc qua thông báo IP bị chặn. Pool và `PoliteClient` chỉ đọc.
+- Đổi giới hạn có hiệu lực từ lượt gọi kế tiếp, không cần mở lại app; lịch sử đã có được tính lại theo giới hạn mới.
 - Chạm giới hạn **không phải lỗi**: đổi IP, hoặc chờ và hiện giờ tải tiếp. Chờ bao lâu cũng không dừng nguồn, vì đó là mức người dùng đặt.
-- 15 IP × 90 lượt là 1.350 lượt mỗi giờ. Nếu không IP nào bị chặn, 3.000 chương mất khoảng 2 giờ. Mức 90 lượt/giờ của truyenhh.com chưa được kiểm chứng.
 
 ## Khi một IP bị chặn
 
@@ -161,7 +157,7 @@ IP bị 429/403
 ```
 ⚠ truyenhh.com đã chặn IP 1.2.3.4 (HTTP 429)
   IP này vừa gọi 20 lượt trong 1 phút, 20 lượt trong 1 giờ.
-  Đề xuất: giảm giới hạn phút từ 25 xuống 16 lượt.
+  Đề xuất: đặt giới hạn 16 lượt/phút (đang để trống).
   Còn 14 IP dùng được.
   [Áp dụng và tiếp tục]  [Tự chỉnh…]  [Giữ nguyên, tiếp tục]
 ```
@@ -175,7 +171,10 @@ IP bị 429/403
 | `h` dưới 4, hoặc trong 24 giờ qua có IP khác gọi nhiều hơn `h` lượt trong một giờ mà không bị chặn | **Giữ nguyên.** Có thể IP này đã bị trang chặn từ trước hoặc có người dùng chung |
 | 403 | **Giữ nguyên**, nói rõ 403 thường do trang từ chối IP hoặc nhận ra bot, giảm tốc có thể không giúp |
 
-- Đề xuất làm tròn xuống, ít nhất 1, và luôn thấp hơn giới hạn đang đặt. Không thấp hơn được nữa thì đề xuất tăng khoảng cách giây lên gấp đôi.
+- Đề xuất làm tròn xuống, ít nhất 1, và luôn thấp hơn giới hạn đang đặt (ô trống coi như không giới hạn). Không thấp hơn được nữa thì đề xuất giữ nguyên và nạp thêm proxy. Chỉ đề xuất cho ô phút và giờ; ô giây do người dùng tự chỉnh.
+- **Đề xuất nằm ở một chỗ duy nhất** (bản ghi IP bị chặn gần nhất của nguồn). Thông báo và Cài đặt cùng đọc chỗ đó, nên luôn giống nhau.
+- **Trong Cài đặt**, đề xuất hiện ngay dưới ô giới hạn của nguồn và tự cập nhật khi có IP bị chặn, kể cả khi màn hình đang mở. **Áp dụng** lưu ngay số đề xuất. Nguồn đang dừng thì có thêm **Áp dụng và tiếp tục**.
+- Đề xuất ở Cài đặt còn lại sau khi người dùng chọn "Giữ nguyên, tiếp tục". Nó mất khi được áp dụng, khi bấm Bỏ qua, khi giới hạn đang đặt đã bằng hoặc thấp hơn, hoặc khi có đề xuất mới thay thế.
 - Thông báo không tự mất khi sang ngày mới, khác với dấu dừng 429 của tài liệu kia. Nút **Tiếp tục** ở màn hình truyện và các nút tải khác tương đương "Giữ nguyên, tiếp tục".
 - Nhiều truyện cùng nguồn chỉ có một thông báo. Nguồn khác vẫn tải bình thường.
 - Không còn IP nào: ẩn chữ "bằng IP khác", hiện giờ IP sớm nhất được dùng lại và nhắc nạp thêm proxy.
@@ -214,7 +213,7 @@ http://user-session-{session}:pass@gate.example.com:7000
 - **Ba cách nạp:** dán vào Cài đặt; chọn file `.txt` để thêm vào; hoặc sửa thẳng `proxies.txt`, bằng tay hay nhờ agent. n2a đọc lại file khi nó thay đổi, không cần mở lại app.
 - Dòng không ghi giao thức được hiểu là `http`. Dòng sai hoặc SOCKS4 bị bỏ qua và được liệt kê kèm số dòng. Dòng trùng chỉ tính một. Tối đa 500 proxy.
 - Khi thêm hay xoá trong app, các dòng khác và ghi chú trong file giữ nguyên.
-- Dòng có `{session}` là cổng của dịch vụ trả phí: chạm giới hạn, hoặc khi tiếp tục sau khi bị chặn, thì n2a thay bằng mã ngẫu nhiên mới (8 chữ và số) để lấy IP khác. Dòng này luôn sẵn sàng. Mỗi mã được coi là một IP; chỉ kiểm khi nạp hoặc bấm Kiểm tra, không kiểm từng mã.
+- Dòng có `{session}` là cổng của dịch vụ trả phí: đủ 15 lượt *(quyết định của Claude)*, chạm giới hạn, hoặc khi tiếp tục sau khi bị chặn, thì n2a thay bằng mã ngẫu nhiên mới (8 chữ và số) để lấy IP khác. Dòng này luôn sẵn sàng. Mỗi mã được coi là một IP; chỉ kiểm khi nạp hoặc bấm Kiểm tra, không kiểm từng mã.
 - Sai tài khoản (407): báo ở dòng đó trong Cài đặt, không thử lại đến khi dòng đó được sửa.
 
 ### Kiểm proxy
@@ -226,12 +225,11 @@ http://user-session-{session}:pass@gate.example.com:7000
 
 ### Chọn IP
 
-1. Dùng tiếp IP hiện tại đến khi nó chạm giới hạn phút hoặc giờ, hoặc bị chặn, hoặc hỏng.
-2. Khi đổi: trong số còn trong giới hạn, lấy IP gọi ít nhất trong một giờ qua; bằng nhau thì lấy IP có độ trễ thấp.
+Mỗi lượt gọi lấy một IP: trong số còn trong cả ba giới hạn, không bị chặn và không bị loại, lấy IP **gọi trang này ít nhất trong một giờ qua**; bằng nhau thì lấy IP có độ trễ thấp.
 
-Không còn mốc "15 lượt đổi một lần": giới hạn phút làm việc đó. Đặt 15 lượt/phút thì cứ 15 lượt đổi một IP.
+Như vậy các IP được dùng luân phiên và gánh đều nhau, kể cả khi ô phút và giờ để trống. Với 15 IP, mỗi IP chỉ nhận khoảng 1/15 số lượt. Kết nối tới từng proxy được giữ lại để không phải nối lại mỗi lần.
 
-Lịch sử (trang, IP ra, thời điểm, mã HTTP) lưu ở `source-history.json` trong thư mục cấu hình, giữ 24 giờ, cùng giờ hết chặn của từng IP. Nhờ vậy tắt mở app không làm n2a quên một IP đã gần chạm giới hạn giờ. File hỏng hay thiếu thì coi như chưa có lịch sử.
+Lịch sử (trang, IP ra, thời điểm, mã HTTP) lưu ở `source-history.json` trong thư mục cấu hình, giữ 24 giờ, cùng giờ hết chặn của từng IP và bản ghi bị chặn gần nhất của mỗi nguồn (IP, mã HTTP, `m`, `h`, đề xuất, đã xử lý chưa). Nhờ vậy tắt mở app không làm n2a quên một IP đã gần chạm giới hạn giờ. File hỏng hay thiếu thì coi như chưa có lịch sử.
 
 ### Khi không còn IP
 
@@ -251,9 +249,10 @@ Cài đặt, mục **Nguồn truyện** (đã có) thêm giới hạn và proxy 
 
 ```
 truyenhh.com                                      [x] Bật nguồn
-  Cách nhau ít nhất [1] giây
-  Mỗi IP tối đa [15] lượt/phút, [90] lượt/giờ     (để trống = không giới hạn)
-  [x] Dùng proxy
+  Mỗi IP tối đa  [100] lượt/giây  [    ] lượt/phút  [    ] lượt/giờ
+  ⚠ Đề xuất: 16 lượt/phút. IP 1.2.3.4 bị chặn lúc 10:36 sau 20 lượt.
+    [Áp dụng]  [Áp dụng và tiếp tục]  [Bỏ qua]
+  [x] Dùng proxy                                  [Về mặc định]
 
 Danh sách proxy                      24 sẵn sàng · 3 bị chặn · 11 hỏng
   http://user:•••@1.2.3.4:8000     sống · VN · 0,4 giây      [Xoá]
@@ -272,25 +271,25 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 ## Dữ liệu
 
-- Danh sách proxy ở `proxies.txt`. `config.json` thêm `sources.<id>.limit` (`gapSeconds`, `perMinute`, `perHour`) và `sources.<id>.proxy`. Giá trị sai hay thiếu thì dùng mặc định của nguồn.
-- Schema 18 (sau 17 của tài liệu kia): `source_stops` thêm cột `detail` (JSON: IP, mã HTTP, `m`, `h`, đề xuất), để thông báo còn nguyên sau khi mở lại app.
+- Danh sách proxy ở `proxies.txt`. `config.json` thêm `sources.<id>.limit` (`perSecond`, `perMinute`, `perHour`; chỉ có khi người dùng đã đặt) và `sources.<id>.proxy`. Giá trị sai hay thiếu thì dùng mặc định của nguồn.
+- Không đổi schema thư viện: dấu dừng dùng bảng `source_stops` của tài liệu kia; chi tiết IP bị chặn và đề xuất nằm trong `source-history.json`.
 - Mật khẩu proxy nằm dạng chữ trong `proxies.txt`, như key của provider trong `config.json` hiện nay. Giao diện chỉ nhận bản đã che. File xuất cài đặt giữ nguyên định dạng, không mang theo giới hạn hay cài đặt proxy.
 - Log ghi: IP ra, nước, mã HTTP, lý do đổi IP, kết quả mỗi đợt kiểm. Không ghi tài khoản hay mật khẩu.
 - Ảnh bìa của nguồn bật proxy cũng đi qua proxy, kể cả khi nằm ở tên miền khác. Nút mở trang nguồn dùng trình duyệt nên vẫn là IP nhà.
 
 ## Kiểm thử
 
-- Giới hạn với đồng hồ giả: cửa sổ 60 giây và 60 phút, khoảng cách giây dù đổi IP, đổi giới hạn giữa chừng, lịch sử còn sau khi mở lại, nguồn không proxy, ô trống.
-- Đề xuất: từng dòng của bảng, làm tròn, giới hạn đã ở mức thấp nhất. **Không đường nào ghi giới hạn mà không qua lệnh của người dùng.**
+- Giới hạn với đồng hồ giả: cửa sổ 1 giây, 60 giây và 60 phút, mặc định 100 lượt/giây, config không chứa mặc định, đổi giới hạn giữa chừng, lịch sử còn sau khi mở lại, nguồn không proxy, ô trống.
+- Đề xuất: từng dòng của bảng, làm tròn, giới hạn đã ở mức thấp nhất. Đề xuất ở Cài đặt cập nhật khi IP bị chặn, và mất đúng lúc. **Không đường nào ghi giới hạn mà không qua lệnh của người dùng.**
 - Pool: hai proxy chung IP ra đếm chung, chọn IP, bị chặn theo từng trang, loại sau 2 lần hỏng, pool cạn, `{session}`.
 - Dừng khi bị chặn: đúng một lượt gọi bị 429 rồi không gọi thêm; ba nút; thông báo còn sau khi mở lại app; chương vẫn `chua-tai`.
 - Danh sách: các dạng dòng, dòng sai, trùng, ghi chú được giữ, file đổi khi app đang chạy, file không có.
 - Client: mỗi dòng của bảng kết quả; tối đa 5 proxy hỏng; **nguồn bật proxy không bao giờ gọi thẳng**, kể cả khi pool rỗng, ảnh bìa và `robots.txt`.
 - Vận chuyển: proxy giả chạy tại máy cho HTTP và SOCKS5, có mật khẩu, 407, đứt giữa chừng, chứng chỉ sai bị từ chối.
 - Mật khẩu không có trong API trả về giao diện, log, file xuất.
-- E2e: máy chủ giả trả 429 sau 20 lượt theo từng IP ra. Giới hạn 15 lượt/phút thì 60 chương xong, không bị dừng. Giới hạn 25 lượt/phút thì dừng, hiện đề xuất 16, bấm áp dụng thì tải xong bằng IP khác.
+- E2e: máy chủ giả trả 429 sau 20 lượt theo từng IP ra. Một IP với giới hạn mặc định thì bị dừng, thông báo và Cài đặt cùng hiện đề xuất 16 lượt/phút; bấm áp dụng thì tải xong bằng IP khác. Năm IP luân phiên thì 60 chương xong, không bị dừng.
 - Không test nào gọi proxy hay trang thật.
-- **Mốc phải qua trước khi làm màn hình proxy:** xong phần lõi (`src/core/proxy` và client) thì dừng, chạy tay một script dùng chính phần lõi đó, tải tối đa 60 chương truyenhh.com qua danh sách proxy người dùng nạp, không lưu nội dung, dừng ngay khi gặp 429 hoặc 403. Chỉ chạy khi người dùng đồng ý. Không qua được thì báo lại và xét đổi loại proxy; màn hình proxy chờ quyết định đó.
+- **Mốc phải qua trước khi làm màn hình proxy:** xong phần lõi (`src/core/proxy` và client) thì dừng, chạy tay một script dùng chính phần lõi đó, tải tối đa 60 chương truyenhh.com qua danh sách proxy người dùng nạp, đặt 15 lượt/phút, không lưu nội dung, dừng ngay khi gặp 429 hoặc 403. Chỉ chạy khi người dùng đồng ý. Không qua được thì báo lại và xét đổi loại proxy; màn hình proxy chờ quyết định đó.
 
 ## Thành phần
 
@@ -298,8 +297,8 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 | Thành phần | Việc |
 |---|---|
-| `src/core/sources/limits.ts` | Kiểu giới hạn, mặc định từng nguồn, tính một IP còn được gọi không và đến khi nào |
-| `src/core/sources/history.ts` | Lịch sử gọi theo trang và IP, giờ hết chặn, đọc ghi `source-history.json` |
+| `src/core/sources/limits.ts` | Kiểu giới hạn, hằng số mặc định, tính một IP còn được gọi không và đến khi nào |
+| `src/core/sources/history.ts` | Lịch sử gọi theo trang và IP, giờ hết chặn, bản ghi bị chặn và đề xuất, đọc ghi `source-history.json` |
 | `src/core/sources/suggest.ts` | Tính đề xuất từ lịch sử. Hàm thuần, không ghi gì |
 | `src/core/proxy/*` | `parse`, `store`, `check`, `pool`, `transport` (mục Kiến trúc) |
 | `src/renderer/src/SourceBlockedNotice.tsx` | Thông báo IP bị chặn, đề xuất và ba nút; dùng ở ba màn hình |
@@ -311,15 +310,16 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 | Thành phần | Sửa gì |
 |---|---|
-| `src/core/sources/http.ts` | Khoảng cách theo nguồn thay cho 1 giây cố định; mượn IP; ghi lịch sử; 429 qua proxy không thử lại |
+| `src/core/sources/http.ts` | **Bỏ `minGapMs` và khoảng cách 1 giây**; trước mỗi lượt đọc giới hạn của nguồn từ cấu hình; mượn IP; ghi lịch sử; 429 qua proxy không thử lại |
 | `src/core/sources/errors.ts` | `SourceLimited`, `SourceRefused` mang theo IP và đề xuất |
 | `src/core/sources/types.ts`, ba file nguồn, `downloads.ts` (ảnh bìa) | Truyền mã nguồn theo mỗi lượt gọi; `SourceWait` thêm loại chờ giới hạn và chờ kiểm proxy |
 | `src/core/sources/config.ts` | Đọc, ghi giới hạn và ô dùng proxy |
-| `src/core/library/source-stop.ts`, `store.ts` | Cột `detail`, schema 18, không tự bỏ dấu này khi sang ngày mới |
-| `src/main/controller.ts`, `api.ts`, `src/renderer/src/api.ts` | Tạo pool; lệnh lưu giới hạn, tiếp tục kèm giới hạn mới, quản lý danh sách proxy |
+| `src/core/library/source-stop.ts` | Không tự bỏ dấu dừng khi sang ngày mới nếu IP bị chặn chưa được xử lý |
+| `src/main/controller.ts`, `api.ts`, `src/renderer/src/api.ts` | Truyền hàm đọc giới hạn vào `PoliteClient`, bỏ biến `N2A_SOURCE_MIN_GAP_MS`; tạo pool; lệnh lưu giới hạn, áp dụng và bỏ qua đề xuất, tiếp tục kèm giới hạn mới, quản lý danh sách proxy |
 | `src/main/queue-notify.ts`, `index.ts`, `oplog.ts` | Thông báo hệ thống khi IP bị chặn; log |
-| `SettingsScreen.tsx`, `StoryScreen.tsx`, `LibraryScreen.tsx`, `DiscoverScreen.tsx`, `view.ts` | Ô giới hạn, chỗ hiện thông báo, câu trạng thái |
+| `SettingsScreen.tsx`, `StoryScreen.tsx`, `LibraryScreen.tsx`, `DiscoverScreen.tsx`, `view.ts` | Ô giới hạn và đề xuất trong Cài đặt, chỗ hiện thông báo, câu trạng thái |
 | `package.json` | `undici` thành dependency chính |
+| `scripts/e2e/` | Bỏ `N2A_SOURCE_MIN_GAP_MS` ở các máy chủ giả và luồng đang dùng |
 
 **Không đụng tới:** TTS, AI, cập nhật app, hàng chờ audio, cách phân tích trang của từng nguồn, định dạng file xuất cài đặt.
 
@@ -327,7 +327,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 ## Tài liệu cần sửa kèm
 
-`docs/ROADMAP.md` (§3 và dòng "Tải dồn dập"), `docs/nghiep-vu.md` (BR-11), `docs/thiet-ke-he-thong.md`, `AGENTS.md`, và câu "vượt chặn bot, giả mạo để lách giới hạn của nguồn" ở mục Không làm của [spec định hướng](2026-12-13-dinh-huong-moi-design.md): đổi thành "Vượt khoá, giả mạo user-agent hay trình duyệt. Được đổi IP qua proxy khi người dùng bật cho nguồn đó."
+`docs/ROADMAP.md` (§3 và dòng "Tải dồn dập"), `docs/nghiep-vu.md` (BR-11: bỏ "cách nhau tối thiểu 1 giây"), `docs/thiet-ke-he-thong.md`, `AGENTS.md`, và câu "vượt chặn bot, giả mạo để lách giới hạn của nguồn" ở mục Không làm của [spec định hướng](2026-12-13-dinh-huong-moi-design.md): đổi thành "Vượt khoá, giả mạo user-agent hay trình duyệt. Được đổi IP qua proxy khi người dùng bật cho nguồn đó."
 
 ## Để người làm tự quyết
 
@@ -338,6 +338,7 @@ Tên hàm và kiểu, cách `PoliteClient` biết lượt gọi thuộc nguồn 
 - **Trang có thể đã chặn sẵn IP miễn phí.** Khi đó 403 sẽ dừng nguồn thường xuyên và phải bấm Tiếp tục. Lần thử tay cho biết trước điều này.
 - Trang có thể tính giới hạn theo cách khác (phạt dài dần, giới hạn cả ngày). Khi đó đề xuất kém chính xác và có thể phải chỉnh vài lần.
 - Mỗi lần IP bị chặn là dừng hẳn đến khi người dùng bấm, kể cả lúc nửa đêm. Đặt giới hạn thấp hơn mức cần thì ít gặp hơn.
+- **Mặc định 100 lượt/giây nhanh hơn hiện nay khoảng 4 lần với truyenhh.com**, trang đã từng chặn sau khoảng 20 chương ở nhịp 1 giây. Người chưa có proxy và chưa đặt giới hạn sẽ gần như chắc chắn bị chặn ở lần tải đầu, rồi thấy đề xuất.
 - Proxy miễn phí có thể thuộc máy của người không biết mình đang cho dùng nhờ; chính ProxyScrape cảnh báo proxy có thể bị nhiễm.
 - Proxy miễn phí chết nhanh và app không tự bổ sung, nên danh sách miễn phí phải được nạp lại thường xuyên.
 - Với xtruyen.vn, trang có thể nhận ra bot chứ không chỉ IP; proxy có thể không đủ.
