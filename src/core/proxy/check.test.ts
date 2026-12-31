@@ -143,6 +143,20 @@ describe("checkProxies", () => {
     expect([...results.values()].every((r) => r.ok)).toBe(true);
   });
 
+  test("a home re-check made before a line failed is not reused for it", async () => {
+    // Home answers the start and the re-check of the fast failure, then the machine loses its connection.
+    const home = await page((n) => (n <= 2 ? trace(HOME) : null));
+    const dead = parseProxies(`http://127.0.0.1:${await closedPort()}`).lines[0]!;
+    const exit = (await page(trace("203.0.113.14"))).port;
+    const slow = [];
+    for (let i = 0; i < 3; i++) slow.push((await proxyTo(exit, { delayMs: 2000 })).line());
+    const { out, results } = await run([dead, ...slow], { url: home.url, timeoutMs: 400 });
+    expect(out).toEqual({ offline: true });
+    expect(results.get(dead.id)).toMatchObject({ ok: false, kind: "connect" });
+    for (const l of slow) expect(results.has(l.id)).toBe(false);
+    expect(home.hits()).toBeGreaterThanOrEqual(3); // start, the fast failure's re-check, at least one fresh one
+  });
+
   test("a stop before the end reports nothing more", async () => {
     const home = await page(trace(HOME));
     const slow = await proxyTo((await page(trace("203.0.113.13"))).port, { delayMs: 2000 });

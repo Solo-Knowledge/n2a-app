@@ -44,7 +44,7 @@ export async function homeIp(o: { url?: string; fetch?: typeof fetch; signal?: A
 }
 
 /** Results a dead home network would also give: confirmed only once home still answers. */
-const NETWORK_LIKE: ReadonlySet<string> = new Set(["connect", "timeout", "bad-answer"]);
+const NETWORK_LIKE: ReadonlySet<string> = new Set(["connect", "timeout", "cert", "bad-answer"]);
 
 /**
  * Checks every line, `onResult` as each ends. `offline`: the home check failed, at the start (nothing was tested) or
@@ -63,34 +63,39 @@ export async function checkProxies(
   const stop = new AbortController();
   const signal = o.signal ? AbortSignal.any([o.signal, stop.signal]) : stop.signal;
   let offline = false;
-  // The last home re-check; a failure reuses it only if it started after that line's own check did.
+  // The last home re-check (monotonic start time). A failure reuses it only if it started at or after that failure:
+  // an older answer says nothing about the network at the moment the line failed.
   let recheck: { startedAt: number; online: Promise<boolean> } | null = null;
-  const stillOnline = (since: number): Promise<boolean> => {
-    if (!recheck || recheck.startedAt < since) {
-      recheck = { startedAt: Date.now(), online: homeIp({ url, signal, timeoutMs }).then((ip) => ip !== null, () => false) };
+  const stillOnline = (failedAt: number): Promise<boolean> => {
+    if (!recheck || recheck.startedAt < failedAt) {
+      recheck = { startedAt: performance.now(), online: homeIp({ url, signal, timeoutMs }).then((ip) => ip !== null, () => false) };
     }
     return recheck.online;
   };
 
   const checkOne = async (line: ProxyLine): Promise<void> => {
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const tunnel = openTunnel(line);
     let r: CheckResult;
+    let endedAt = 0; // when the answer or the failure came, before the tunnel is closed
     try {
       const res = await tunnel.fetch(url, { signal: limit(timeoutMs, signal), redirect: "manual" });
       const text = await res.text();
       const seen = res.status === 200 ? readTrace(text) : null;
       const at = Date.now();
+      endedAt = performance.now();
+      const ms = Math.round(endedAt - startedAt);
       if (!seen) r = { ok: false, kind: "bad-answer", at };
       else if (seen.ip === home) r = { ok: false, kind: "same-ip", at };
-      else r = { ok: true, ip: seen.ip, country: seen.country, ms: at - startedAt, at };
+      else r = { ok: true, ip: seen.ip, country: seen.country, ms, at };
     } catch (e) {
       if (signal.aborted) return;
+      endedAt = performance.now();
       r = { ok: false, kind: faultKindOf(e), at: Date.now() };
     } finally {
       await tunnel.close();
     }
-    if (!r.ok && NETWORK_LIKE.has(r.kind) && !(await stillOnline(startedAt))) {
+    if (!r.ok && NETWORK_LIKE.has(r.kind) && !(await stillOnline(endedAt))) {
       offline = true;
       stop.abort();
       return;
