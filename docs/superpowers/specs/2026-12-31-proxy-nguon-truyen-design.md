@@ -121,7 +121,7 @@ Mỗi lượt gọi mang theo mã nguồn để biết giới hạn và có dùn
 | `robots.txt` cấm, đòi đăng nhập | Trang không cho đọc | Không | Không tính là IP lỗi. **Dừng nguồn ngay**, ở mọi chế độ |
 
 - **"Ngay"** nghĩa là theo đúng nhịp của giới hạn giây: 5 lượt/giây thì cách nhau 0,2 giây. **Không chờ `Retry-After`, không có thời gian lùi.** `Retry-After` chỉ dùng để biết khi nào IP lỗi được dùng lại.
-- "Thử lại 2 lần" là tổng 3 lần gọi. Gọi thành công thì đếm lại từ đầu. Lần thử lại không bị giới hạn phút và giờ giữ lại, nhưng vẫn được đếm.
+- "Thử lại 2 lần" là tổng 3 lần gọi. **Đếm theo IP và trang, không theo yêu cầu:** 3 lần gọi lỗi liên tiếp trên một IP thì IP đó lỗi, kể cả khi 3 lần đó thuộc các yêu cầu khác nhau. Một lần thành công trên IP đó thì đếm lại từ đầu. Nếu không, ở Mỗi lượt gọi một IP bị chặn sẽ bị gọi mãi vì yêu cầu nào cũng xong nhờ IP khác. Lần thử lại không bị giới hạn phút và giờ giữ lại, nhưng vẫn được đếm.
 - Yêu cầu sau chỉ gửi khi yêu cầu trước đã có trả lời, nên thời gian phát hiện là 3 × thời gian trả lời: khoảng 1 giây với truyenhh.com (0,3 giây mỗi lần).
 - **Mất mạng ở máy người dùng:** khi 2 proxy liên tiếp không kết nối được, n2a thử trang kiểm tra IP bằng đường thẳng. Cũng không được thì là mất mạng: dừng nguồn, báo "Mất kết nối mạng", và không đánh dấu proxy nào lỗi *(quyết định của Claude)*. Nếu không, một lần rớt Wi-Fi sẽ làm cả danh sách bị loại 30 phút.
 - IP lỗi rồi thì đi đâu tiếp là do chế độ quyết định (xem Khi nào dừng).
@@ -234,7 +234,7 @@ Xét lần lượt, dừng ở dòng đầu tiên đúng:
            kiểm đạt               được chọn
   mới ───────────────► sẵn sàng ───────────► đang dùng
    │                      ▲  ▲                │  │  │
-   │ kiểm hỏng            │  └─ chạm giới hạn ┘  │  │ hỏng 2 lần
+   │ kiểm hỏng            │  └─ chạm giới hạn ┘  │  │ hỏng 3 lần liền
    ▼                      │     (chờ có lượt)    │  ▼
   loại 30 phút            │                      │  loại 30 phút
                           └── hết giờ ── bị chặn ◄┘ 429/403
@@ -361,10 +361,10 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 - Đề xuất: từng dòng của bảng, làm tròn, giới hạn đã ở mức thấp nhất. Đề xuất ở Cài đặt cập nhật khi IP bị chặn, và mất đúng lúc. **Không đường nào ghi giới hạn mà không qua lệnh của người dùng.**
 - Chế độ: từng ô của bảng ba chế độ; gán nguồn khi đang tải; nhãn chuyển khi nhảy IP; quay vòng cuối danh sách; đổi chế độ giữa chừng rồi đổi lại; xoá dòng đang được dùng (nguồn nhảy sang dòng kế; Cố định thì báo chưa chọn proxy).
 - Đếm theo chế độ: cùng lịch sử của một IP thì ra cùng đề xuất ở mọi chế độ (một IP gọi chậm hơn vì chia lượt với IP khác thì `m` nhỏ hơn, nên đề xuất có thể thấp hơn, đó là đúng); IP khác gọi nhiều hơn vài lượt không làm mất đề xuất; trang giới hạn cả nguồn.
-- Pool: hai proxy chung IP ra đếm chung, bị chặn theo từng trang, loại sau 2 lần hỏng, pool cạn, `{session}`.
+- Pool: hai proxy chung IP ra đếm chung, bị chặn theo từng trang, lỗi sau 3 lần gọi hỏng liền, kể cả thuộc các yêu cầu khác nhau, pool cạn, `{session}`.
 - Khi nào dừng: đếm đúng số lần gọi trên từng IP ở mỗi chế độ, với danh sách 1, 2 và 3 IP; vòng lại gặp IP đã lỗi; IP hết giờ lỗi được dùng lại; 3 lần gọi cách nhau đúng nhịp giới hạn giây, không chờ `Retry-After`; mất mạng không làm proxy nào bị đánh dấu; 403 không thử lại; 5xx và `robots.txt` dừng ngay; dừng rồi thì không gọi thêm; áp dụng đề xuất khi đang tải; ba nút; thông báo còn sau khi mở lại app; chương vẫn `chua-tai`.
 - Danh sách: các dạng dòng, dòng sai, trùng, ghi chú được giữ, file đổi khi app đang chạy, file không có.
-- Client: mỗi dòng của bảng kết quả;  **nguồn bật proxy không bao giờ gọi thẳng**, kể cả khi pool rỗng, ảnh bìa và `robots.txt`.
+- Client: mỗi dòng của bảng kết quả; **nguồn bật proxy không bao giờ gọi thẳng**, kể cả khi pool rỗng, ảnh bìa và `robots.txt`.
 - Vận chuyển: proxy giả chạy tại máy cho HTTP và SOCKS5, có mật khẩu, 407, đứt giữa chừng, chứng chỉ sai bị từ chối.
 - Mật khẩu không có trong API trả về giao diện, log, file xuất.
 - E2e: máy chủ giả trả 429 sau 20 lượt theo từng IP ra. Chế độ Cố định với giới hạn mặc định thì bị dừng, thông báo và Cài đặt cùng hiện đề xuất 16 lượt/phút; bấm áp dụng thì tải tiếp được. Năm IP ở chế độ Mỗi lượt gọi thì 60 chương xong, không bị dừng. Chế độ Lần lượt: gán nguồn sang IP khác và nhãn chuyển đúng.
@@ -416,7 +416,7 @@ Tên hàm và kiểu, cách `PoliteClient` biết lượt gọi thuộc nguồn 
 
 ## Rủi ro
 
-- **Trang có thể đã chặn sẵn IP miễn phí.** Khi đó 403 sẽ dừng nguồn thường xuyên và phải bấm Tiếp tục. Lần thử tay cho biết trước điều này.
+- **Trang có thể đã chặn sẵn IP miễn phí.** Khi đó 403 làm hết danh sách rất nhanh rồi dừng nguồn. Lần thử tay cho biết trước điều này.
 - Trang có thể tính giới hạn theo cách khác (phạt dài dần, giới hạn cả ngày). Khi đó đề xuất kém chính xác và có thể phải chỉnh vài lần.
 - Giới hạn đặt quá cao thì Lần lượt và Mỗi lượt gọi có thể làm cả danh sách bị chặn trước khi dừng. Dòng báo nhỏ và đề xuất cập nhật ngay từ IP đầu tiên để người dùng kịp chỉnh.
 - Danh sách dài mà proxy hỏng nhiều thì một yêu cầu có thể mất vài phút mới đi tới kết luận dừng.
