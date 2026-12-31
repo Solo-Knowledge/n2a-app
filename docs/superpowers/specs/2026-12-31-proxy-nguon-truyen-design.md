@@ -80,10 +80,10 @@ PoliteClient: hàng chờ, giới hạn tải của nguồn, robots.txt
 | `src/core/proxy/store.ts` | Đọc và ghi `proxies.txt` |
 | `src/core/proxy/check.ts` | Thử một proxy, trả IP ra, nước, độ trễ |
 | `src/core/proxy/pool.ts` | Trạng thái, chọn IP, đánh dấu IP bị chặn. Đồng hồ và mạng truyền vào để test |
-| `src/core/proxy/transport.ts` | `fetch` qua `undici.ProxyAgent` (HTTP và SOCKS5) |
+| `src/core/proxy/transport.ts` | `fetch` của `undici` qua đường hầm tự mở (HTTP và SOCKS5) |
 | `src/core/sources/http.ts` | Mượn IP trước mỗi lượt gọi, báo kết quả sau đó |
 
-`undici` thành dependency chính. Lượt qua proxy dùng `fetch` của chính `undici`, vì `fetch` có sẵn của Node có thể không khớp phiên bản với `ProxyAgent`. Lượt gọi thẳng vẫn dùng `fetch` có sẵn, chỉ khác là theo giới hạn tải của nguồn.
+`undici` thành dependency chính. Lượt qua proxy dùng `fetch` của chính `undici`, vì `fetch` có sẵn của Node có thể không khớp phiên bản với `Agent` của gói `undici`. Không dùng `ProxyAgent`: đo ngày 2026-12-31 (undici 7.30.2), proxy cắt kết nối thì nó tự gọi lại 4.952 lần trong 3 giây. Lượt gọi thẳng vẫn dùng `fetch` có sẵn, chỉ khác là theo giới hạn tải của nguồn.
 
 ## Proxy trong một lượt gọi
 
