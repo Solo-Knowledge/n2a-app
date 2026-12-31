@@ -23,6 +23,7 @@ export type GateEvent =
 
 export interface SourceGate {
   next(q: GateQuery): GateStep;
+  /** Called exactly once for every `go` exit, whatever happened to the call (a proxy pool releases its tunnel here). */
   report(q: GateQuery, exit: Exit, startedAt: number, r: CallResult): Promise<void>;
   /** The user pressed continue: with no usable IP left, drop the fault that ends soonest. */
   resumeEarly(source: string): void;

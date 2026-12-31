@@ -28,7 +28,7 @@ const SESSION_ID = "http://u-{session}@gate.test:7000";
 const whoOf = (l: ProxyLine) => (l.session ? "S" : l.host.split(".")[0]!.toUpperCase());
 
 type Reply = Response | Error;
-type Site = (who: string, url: string, line: ProxyLine) => Reply | Promise<Reply>;
+type Site = (who: string, url: string, line: ProxyLine, init?: RequestInit) => Reply | Promise<Reply>;
 type Call = { who: string; url: string; user: string; at: number };
 type Deferred = { promise: Promise<void>; resolve: () => void };
 const deferred = (): Deferred => {
@@ -73,11 +73,11 @@ function rig(o: RigOptions = {}) {
   let onEvent = (e: GateEvent) => void events.push(e);
   const rules = new FaultRules({ history, limitOf, now, onEvent: (e) => onEvent(e) });
   const fakeTunnel = ((line: ProxyLine) => ({
-    fetch: (async (input: string | URL | Request, _init?: RequestInit) => {
+    fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const who = whoOf(line);
       calls.push({ who, url: String(input), user: line.user, at: clock.t });
       clock.t += 10;
-      const r = await state.site(who, String(input), line);
+      const r = await state.site(who, String(input), line, init);
       if (r instanceof Error) throw r;
       return r;
     }) as typeof fetch,
@@ -439,6 +439,45 @@ describe("network down", () => {
     expect(e!.message).toMatch(/mất kết nối mạng/i);
     expect(r.who()).toBe("A A A");
     expect(r.history.faults()).toEqual([]);
+  });
+});
+
+describe("calls cut by n2a", () => {
+  test("a call aborted by the user (Stop) leaves no fault, no chain entry, no count, and frees its tunnel", async () => {
+    const r = track(rig({ lines: ["A", "B"], site: (w) => (w === "A" ? connectFail() : status(200)()) }));
+    await r.get("https://a.test/1"); // A: connect failure (chain: A), then B answers (chain cleared)
+    r.state.site = (w, _u, _l, init) =>
+      w === "B"
+        ? new Promise<Reply>((_res, rej) => init!.signal!.addEventListener("abort", () => rej(Object.assign(new Error("x"), { name: "AbortError" }))))
+        : connectFail();
+    // A fails once more (chain: A), then B hangs until the user stops it.
+    const ctl = new AbortController();
+    const running = r.a.getText("https://a.test/2", { ...bg, signal: ctl.signal }).catch((e: Error) => e);
+    await vi.waitFor(() => expect(r.who()).toBe("A B A B"));
+    ctl.abort();
+    expect((await running as Error).name).toBe("AbortError");
+    expect(r.homeAsked).toEqual([]); // B's cut call joined no chain
+    expect(r.history.faults()).toEqual([]);
+    // A cut call frees its tunnel at once.
+    r.setLines(["A", "C"]);
+    expect(r.closed).toEqual(["B"]);
+    r.setLines(["A", "B"]);
+    // The cut call counted as no failure: B takes two 429s (not three) and still answers.
+    let n = 0;
+    r.state.site = (w) => (w === "B" ? (++n <= 2 ? status(429)() : status(200)()) : connectFail());
+    expect((await r.get("https://a.test/3")).status).toBe(200);
+    expect(r.who().split(" ").slice(-4).join(" ")).toBe("A B B B");
+    expect(r.history.faults().map((f) => f.ip)).toEqual([IP.A]); // A's third connect failure, a real one
+    r.setLines(["C"]);
+    expect(r.closed).toEqual(["B", "A", "B"]);
+  });
+
+  test("a body refused for its size (over maxBytes) frees the tunnel", async () => {
+    const r = track(rig({ lines: ["A"], site: () => new Response("x".repeat(100)) }));
+    await expect(r.a.getBytes("https://a.test/big", { ...bg, maxBytes: 10 })).rejects.toThrow(/quá lớn/);
+    expect(r.history.faults()).toEqual([]);
+    r.setLines(["B"]);
+    expect(r.closed).toEqual(["A"]);
   });
 });
 

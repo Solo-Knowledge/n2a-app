@@ -178,9 +178,10 @@ export class ProxyPool implements SourceGate {
     if (!s || s.check !== "checking") return;
     s.check = r;
     if (r.ok) {
-      const keys = new Set([this.keyOf(s), s.line.id]);
+      const oldKey = this.keyOf(s);
       if (!s.line.session) s.lastIp = r.ip;
-      keys.add(this.keyOf(s));
+      // The exit IP may have changed: clear the marks under the old key and the new one.
+      const keys = new Set([oldKey, this.keyOf(s), s.line.id]);
       s.stale = false;
       s.checkEnds = null;
       // The proxy works again; a site's own block (429, 403) is not something a check can see.

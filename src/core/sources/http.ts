@@ -255,6 +255,9 @@ export class PoliteClient {
     let checkingSince: number | null = null;
     for (;;) {
       await this.hold(req);
+      // Aborted before the call went out: nothing reached the site, so nothing goes to the history. Checked before
+      // asking the gate, so every exit it gives out is reported.
+      if (req.o.signal?.aborted) throw abortError();
       const step = this.gate.next(q);
       if (step.kind === "stop") throw step.error;
       if (step.kind === "wait") {
@@ -266,8 +269,6 @@ export class PoliteClient {
       checkingSince = null;
       const exit = step.exit;
       tried.add(exit.ip);
-      // Aborted before the call went out: nothing reached the site, so nothing goes to the history.
-      if (req.o.signal?.aborted) throw abortError();
       const startedAt = this.now();
       let out: Exchange<T>;
       try {
@@ -281,6 +282,8 @@ export class PoliteClient {
           await this.gate.report(q, exit, startedAt, { aborted: true });
           throw abortError();
         }
+        // Refused by us while reading (a body over the limit): every exit given out is reported, never a fault.
+        await this.gate.report(q, exit, startedAt, { aborted: true });
         throw e;
       }
       const s = out.res.status;
