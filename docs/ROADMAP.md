@@ -50,7 +50,7 @@ Sản phẩm chỉ phục vụ một người, trên một máy. Không chia s�
 - **Âm thầm nhận chương thiếu nội dung từ nguồn:** chương khoá, trang lỗi, trang chặn hay trang đăng nhập bị lưu như văn bản rồi đem đọc.
 - **Mất công đã làm:** lỗi mạng, tắt app hay tắt máy giữa chừng thì lần sau làm tiếp, không làm lại từ đầu.
 - Lưu một truyện từ Discover mà tự sinh hàng chờ TTS hàng nghìn chương.
-- Tải dồn dập làm nguồn chặn.
+- Tải dồn dập làm nguồn chặn, rồi cứ gọi tiếp sau khi đã bị chặn. n2a tự đổi giới hạn tải của người dùng, hay gọi thẳng bằng IP nhà khi nguồn đã bật proxy.
 - Đồng bộ ghi đè chương người dùng đã sửa tay mà không hỏi.
 - Phụ đề lệch thời gian so với giọng đọc đến mức không dùng được.
 - Thư viện chỉ đọc được qua app: file audio, video, phụ đề phải nằm trong thư mục có tên dễ hiểu.
@@ -72,6 +72,7 @@ Các quyết định từ roadmap gốc (2026-11-30) vẫn còn hiệu lực, k�
 - **Một worker chuyển thể tại một thời điểm** trên toàn thư viện (khoá trong DB), vì edge-tts dễ bị chặn.
 - **Provider TTS:** Edge (mặc định `vi-VN-HoaiMyNeural`) cùng các provider custom tương thích OpenAI do người dùng khai báo (đọc, tạo ảnh, văn bản). Gọi REST bằng `fetch`, không dùng SDK. Key nằm trong `config.json` của người dùng, không nằm trong thư viện.
 - **Nguồn truyện:** mỗi nguồn là một module TypeScript trong `src/core/sources/`. Trang có HTML mẫu để test. User-agent trung thực `n2a/<phiên bản>`, tôn trọng `robots.txt`; nguồn từ chối thì báo rõ. Được vượt rào kỹ thuật (chữ mã hoá, trang cần JavaScript, chặn DevTools) với nội dung trang vốn hiện cho mọi khách không cần tài khoản (người dùng quyết định 2026-12-30). Ngoại lệ: tìm kiếm truyenhh.com (`/?s=`) bỏ qua `robots.txt`, chỉ khi người dùng bấm Tìm; người dùng chấp nhận rủi ro vì dùng cá nhân (2026-12-28). Ngoại lệ thứ hai: mục lục xtruyen.vn (`/api/web/chapters`), chạy cả ở nền; người dùng đồng ý 2026-12-30. Bật/tắt nguồn lưu trong `config.json`.
+- **Giới hạn tải và proxy** ([spec](superpowers/specs/2026-12-31-proxy-nguon-truyen-design.md), người dùng quyết định 2026-12-31): không còn khoảng cách cứng 1 giây giữa hai lượt. Mỗi nguồn có giới hạn tải theo giây, phút, giờ, tính cho từng IP; mặc định 5 lượt/giây (một hằng số của app, `config.json` chỉ lưu số người dùng đặt). **Chỉ người dùng sửa giới hạn**; n2a chỉ đề xuất khi IP bị chặn. Mỗi trang vẫn một lượt một lúc. Lỗi thì thử lại ngay 2 lần, không chờ `Retry-After`; hết cách thì dừng nguồn, báo và chờ người dùng bấm, không tự chạy lại. Nguồn có thể bật **Dùng proxy** (mặc định tắt): mọi lượt của nguồn đó đi qua danh sách `proxies.txt` do người dùng nạp, theo một trong ba chế độ (Cố định, Lần lượt, Mỗi lượt gọi), không bao giờ gọi thẳng, không bao giờ tắt kiểm tra chứng chỉ. Không tự thu thập proxy, không giả trình duyệt; proxy chỉ cho nguồn truyện (không cho TTS, AI, cập nhật app).
 - **Video ghép:** video nguồn được chuẩn hoá một lần khi thêm vào kho, rồi lặp bằng chép thẳng luồng. Chỉ phần âm thanh được trộn và mã hoá lại.
 - `ffmpeg.exe` và `ffprobe.exe` đóng gói kèm app.
 
@@ -231,14 +232,28 @@ Spec / plan: [spec](superpowers/specs/2026-12-31-dieu-khien-tai-truyen-design.md
 - [x] Giao diện: dòng trạng thái có Dừng / Tiếp tục và lý do dừng, nút Tải nội dung, "Tải chương này", nhãn "Đang dừng" và nút "Tiếp tục kiểm tra" ở Thư viện, lỗi lưu truyện có Thử lại (2026-12-31)
 - [x] E2e `scripts/e2e/flows/source-stop.mjs` (máy chủ giả `setLimit` trả 429); tài liệu cập nhật (2026-12-31)
 - [ ] Xem giao diện trên Windows; tải một truyện dài thật trên truyenhh.com để xem số lần phải bấm Tiếp tục
-- [ ] Việc kế tiếp: proxy / đổi IP để tải truyện dài không bị chặn (đợt sau, cần spec riêng)
+- [x] Việc kế tiếp: proxy / đổi IP để tải truyện dài không bị chặn: xem mục dưới (2026-12-31)
+
+### Giới hạn tải và proxy cho nguồn truyện (2026-12-31)
+Spec / plan: [spec](superpowers/specs/2026-12-31-proxy-nguon-truyen-design.md) · [plan](superpowers/plans/2026-12-31-proxy-nguon-truyen.md) · [kế hoạch chạy thật](superpowers/plans/2026-12-31-proxy-nguon-truyen-chay-that.md)
+- [x] Khoá mạng ngoài (`net-guard.ts`, `N2A_LOOPBACK_ONLY`): test và CI chỉ nối được loopback (2026-12-31)
+- [x] Giới hạn tải mỗi nguồn (giây, phút, giờ, theo IP; mặc định 5 lượt/giây), lịch sử `source-history.json`, đề xuất khi bị chặn; `PoliteClient` hỏi `SourceGate` trước mỗi lượt, bỏ khoảng cách 1 giây và bảng chờ 5/15/30/60 giây (2026-12-31)
+- [x] Dừng nguồn với loại mới (`broken`, `proxy`), lệnh giới hạn và đề xuất, thông báo hệ thống, log (2026-12-31)
+- [x] Giao diện: thông báo dừng có đề xuất và ba nút, ô giới hạn trong Cài đặt, e2e IP nhà (2026-12-31)
+- [x] `proxies.txt`, đường hầm HTTP/SOCKS5 qua `undici` (không dùng `ProxyAgent`), kiểm proxy, ba chế độ, pool, nối vào app (2026-12-31)
+- [x] Mô phỏng tải hàng nghìn chương với trang và proxy giả (2026-12-31)
+- [x] Cài đặt > Proxy: chế độ, danh sách, nhãn nguồn, Chọn proxy khác (2026-12-31)
+- [x] E2e qua proxy giả (`source-limit.mjs`, `proxy-server.mjs`; bản đóng gói tải một chương qua proxy) và tài liệu (2026-12-31)
+- [ ] Script chạy thử `scripts/try-proxy-source.mjs`, chỉ thử với đồ giả
+- [ ] [Kế hoạch chạy thật](superpowers/plans/2026-12-31-proxy-nguon-truyen-chay-that.md) trên máy người dùng (proxy thật, truyenhh.com, tối đa 60 chương). **Chưa thử gì với proxy hay trang thật; không merge trước khi có kết quả này**
+- [ ] Xem bằng mắt thông báo dừng, ô giới hạn và mục Proxy; kiểm trên Windows
 
 ### Tự cập nhật (2026-12-28)
 - [x] Máy trạng thái `Updates`, nối `electron-updater`, dải báo bản mới và nút kiểm tra trong Cài đặt; `latest.yml` đi cùng bản phát hành; `installer-windows.mjs` thử cập nhật thật qua máy chủ cục bộ (spec `2026-12-28-tu-cap-nhat-design.md`)
 - [x] Đã kiểm trên Windows ở job `installer` của PR #26 (2026-12-28): app cũ tự tải, cài và mở lại bản mới. Chưa thử với GitHub Releases thật. Bản 0.1.0 phải cài tay một lần
 
 ### Sau này
-- Proxy hoặc đổi IP khi tải từ nguồn (việc kế tiếp sau điều khiển việc tải truyện, 2026-12-31).
+- Tự thu thập proxy từ các trang danh sách (spec giới hạn tải và proxy để ngỏ, 2026-12-31).
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).
 - Thêm nguồn truyện khác (đã có truyenhh.com, 2026-12-28; metruyenchu.com.vn, 2026-12-30).
 - Thêm provider TTS (FPT.AI, Vbee, ElevenLabs…).
@@ -295,6 +310,7 @@ Còn lại sau review 2026-12-04 (các đợt sửa 1–4 đã xử lý phần c
 | 2026-12-30 | 8.3 AI đề xuất quy tắc xong phần code ([spec](superpowers/specs/2026-12-30-ai-de-xuat-quy-tac-design.md); schema 16, tab "AI đề xuất" trong hộp Làm sạch, e2e `proposals`). Đo `findCandidates` trên truyện 3.649 chương, mỗi chương khoảng 11.000 ký tự giả (tên nước ngoài, `HP`, `%`, dòng `...`, `Hắn nói:`, một dòng lặp ở mọi chương), máy Linux 4 nhân Xeon 8370C, 15 GB RAM: bản đầu 34,4 s (quá mốc 30 s), sau khi nhớ kết quả kiểm âm tiết và kiểm nhanh chữ ASCII còn 18,1 s; chặn vòng lặp sự kiện dài nhất 22,2 ms (lần đầu, các lần sau 5,6–7,5 ms); bộ nhớ heap tăng tối đa 54 MB. Cùng máy, quét quy tắc (`scanStale`) lần đầu 16,0 s, nên máy này chậm hơn máy đo 8.4 (10,6 s) khoảng 1,5 lần. Chưa đo trên Windows |
 | 2026-12-31 | Cài đặt: "Tất cả cài đặt" hiện đủ các mục, chọn một mục thì chỉ hiện mục đó ([spec](superpowers/specs/2026-12-31-cai-dat-theo-muc-design.md)) |
 | 2026-12-31 | Điều khiển việc tải truyện xong phần code ([spec](superpowers/specs/2026-12-31-dieu-khien-tai-truyen-design.md), schema 17): trang giới hạn lượt tải (truyenhh.com chặn theo IP, chờ 1–8 phút) thì thử lại 2 lần rồi dừng nguồn, chờ người dùng bấm Tiếp tục; Dừng / Tiếp tục theo truyện, Tải nội dung chương đã chọn, tự kiểm mỗi ngày một lần chỉ đọc phần cuối mục lục. Việc kế tiếp: proxy / đổi IP |
+| 2026-12-31 | Giới hạn tải và proxy cho nguồn truyện xong phần code chạy với trang và proxy giả ([spec](superpowers/specs/2026-12-31-proxy-nguon-truyen-design.md)): bỏ khoảng cách cứng 1 giây, mỗi nguồn có giới hạn theo giây/phút/giờ do người dùng đặt (mặc định 5 lượt/giây), lỗi thì thử lại ngay rồi dừng và đề xuất, nguồn có thể đi qua `proxies.txt` theo ba chế độ. Spec định hướng đổi mục Không làm: được đổi IP qua proxy khi người dùng bật cho nguồn đó. Chưa thử với proxy hay trang thật |
 
 ## 7. Tài liệu
 

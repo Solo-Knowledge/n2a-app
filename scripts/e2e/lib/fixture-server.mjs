@@ -9,6 +9,7 @@
 // `setLimitPerIp({ calls, retryAfter })` plays a site that counts per client address (`req.socket.remoteAddress`): the
 // `calls`-th request (robots.txt left out) of one address within a minute blocks it for `retryAfter` seconds (429 with
 // Retry-After), until `setLimitPerIp(null)`. `setState({ lastPage })` shortens the toc (default 182 pages).
+// `from[i]` is the client address of `requests[i]` (a proxy flow checks which IP each request came from).
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -17,9 +18,10 @@ const WEBP = Buffer.from("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "ba
 const SLUG = "/huyen-giam-tien-toc/";
 const PER_PAGE = 20;
 
-/** @returns {Promise<{ base: string; requests: string[]; limited: string[]; setDelay(ms: number): void; setTocDelay(ms: number): void; setState(s: { lastChapter?: number; openUpTo?: number; gone?: number[]; changed?: number[]; lastPage?: number }): void; setLimit(o: { after: number; retryAfter: number } | null): void; setLimitPerIp(o: { calls: number; retryAfter: number } | null): void; close(): Promise<void> }>} */
+/** @returns {Promise<{ base: string; requests: string[]; from: string[]; limited: string[]; setDelay(ms: number): void; setTocDelay(ms: number): void; setState(s: { lastChapter?: number; openUpTo?: number; gone?: number[]; changed?: number[]; lastPage?: number }): void; setLimit(o: { after: number; retryAfter: number } | null): void; setLimitPerIp(o: { calls: number; retryAfter: number } | null): void; close(): Promise<void> }>} */
 export async function startFixtureServer(dir) {
   const requests = [];
+  const from = [];
   const limited = [];
   /** @type {{ left: number; retryAfter: number } | null} */
   let limit = null;
@@ -62,6 +64,7 @@ export async function startFixtureServer(dir) {
   const server = createServer((req, res) => {
     const u = new URL(req.url ?? "/", "http://x");
     requests.push(u.pathname + u.search);
+    from.push(req.socket.remoteAddress ?? "");
     const send = (status, type, body) => { res.writeHead(status, { "content-type": type }); res.end(body); };
     const html = (n) => send(200, "text/html; charset=utf-8", rewrite(file(n)));
     const p = u.pathname;
@@ -93,6 +96,7 @@ export async function startFixtureServer(dir) {
   return {
     base,
     requests,
+    from,
     limited,
     setDelay: (ms) => { delay = ms; },
     setTocDelay: (ms) => { tocDelay = ms; },
