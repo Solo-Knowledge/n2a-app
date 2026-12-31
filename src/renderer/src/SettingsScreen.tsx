@@ -152,7 +152,7 @@ export function SettingsScreen({ state, onLibraryChange, section }: { state: App
       const p = { rate: r };
       const pre = await api.previewDefaults(p);
       if (pre.affectedChapters > 0) {
-        const text = `Đổi tốc độ mặc định${d ? ` từ ${d.rate}` : ""} thành ${r}: ${vn(pre.affectedChapters)} chương ở ${vn(pre.affectedStories)} truyện sẽ bị đánh dấu cũ (lệch). Tiếp tục?`;
+        const text = `Đổi tốc độ mặc định${d ? ` từ ${d.rate}` : ""} thành ${pre.rate}: ${vn(pre.affectedChapters)} chương ở ${vn(pre.affectedStories)} truyện sẽ bị đánh dấu cũ (lệch). Tiếp tục?`;
         if (!(await confirm(text, "Lưu", <AffectedStories stories={pre.stories} />))) return;
       }
       const res = await api.setDefaults(p);

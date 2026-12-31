@@ -69,7 +69,7 @@ const flow = async (h) => {
   await ask.getByText("4 chương ở 1 truyện", { exact: false }).waitFor({ timeout: 5000 });
   const row = await ask.locator(".affected li").innerText();
   ok(row.includes("Truyện thử") && row.includes("Chương 1–4"), `cảnh báo đổi tốc độ ghi truyện và khoảng chương: ${row.replaceAll("\n", " | ")}`);
-  if (process.env.N2A_SHOT) await page.screenshot({ path: process.env.N2A_SHOT });
+  if (process.env.N2A_SHOT) await page.screenshot({ path: join(process.env.N2A_SHOT, "range-job.png") });
   await ask.getByRole("button", { name: "Huỷ" }).click();
   await ask.waitFor({ state: "detached" });
   ok(savedRate() === rateBefore, "Huỷ thì tốc độ đã lưu không đổi");

@@ -458,11 +458,11 @@ export class Library {
     return { affectedChapters: fresh.length, affectedStories: stories.size, stories: [...stories.values()] };
   }
 
-  /** What `setDefaults` would newly mark out of date (which chapters of which stories), without changing anything (the app warns before saving). */
+  /** What `setDefaults` would newly mark out of date (which chapters of which stories), without changing anything (the app warns before saving). `rate` = as it would be saved. */
   previewDefaults(p: { provider?: string; voice?: string; rate?: number }) {
     const cur = this.settingsRow();
     const next: Row = { ...cur, provider: p.provider ?? cur.provider, voice: p.voice ?? cur.voice, rate: p.rate === undefined ? cur.rate : normalizeRate(p.rate) };
-    return this.newlyOutdated(this.outdatedChapters(cur), this.outdatedChapters(next));
+    return { rate: next.rate as number, ...this.newlyOutdated(this.outdatedChapters(cur), this.outdatedChapters(next)) };
   }
 
   /**

@@ -66,6 +66,6 @@
 
 ### Task 3: Kiểm tra toàn bộ và PR
 
-- [ ] `npm run check`, rồi `xvfb-run -a npm run test:e2e:flows`. Expected: không lỗi.
-- [ ] Review cả nhánh bằng một reviewer mới, sửa lỗi quan trọng.
-- [ ] Push, mở PR, chờ và đọc kết quả CI.
+- [x] `npm run check`, rồi `xvfb-run -a npm run test:e2e:flows`. Expected: không lỗi.
+- [x] Review cả nhánh bằng một reviewer mới, sửa lỗi quan trọng.
+- [x] Push, mở PR, chờ và đọc kết quả CI.

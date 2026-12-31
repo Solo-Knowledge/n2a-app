@@ -219,12 +219,13 @@ describe("outdated detection", () => {
     await addChapters(own.slug, 1);
     await run(c.lib);
     await c.lib.updateChapter(ids[1]!, await textFile(c.dir, "n2.txt", chapterText(2, "Lại thêm câu nữa. ")));
-    expect(c.lib.previewDefaults({ rate: 1.5 })).toEqual({
+    expect(c.lib.previewDefaults({ rate: 1.496 })).toEqual({
+      rate: 1.5, // as it would be saved
       affectedChapters: 2,
       affectedStories: 1,
       stories: [{ slug: s.slug, name: s.name, positions: [1, 3] }],
     });
-    expect(c.lib.previewDefaults({ rate: 1 })).toEqual({ affectedChapters: 0, affectedStories: 0, stories: [] });
+    expect(c.lib.previewDefaults({ rate: 1 })).toEqual({ rate: 1, affectedChapters: 0, affectedStories: 0, stories: [] });
   });
 
   test("chapters that become current again do not hide the ones that go out of date", async () => {
