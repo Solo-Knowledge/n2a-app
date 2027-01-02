@@ -37,6 +37,10 @@ const ps = (cmd) => execFileSync("powershell", ["-NoProfile", "-NonInteractive",
 const userPath = () => ps("[Environment]::GetEnvironmentVariable('Path', 'User')");
 const displayVersion = () =>
   ps("Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'n2a*' } | ForEach-Object { $_.DisplayVersion }");
+const RUN_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const APPROVED_KEY = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+/** The command Windows runs at login for n2a, "" when there is none. */
+const startupCommand = () => ps(`(Get-ItemProperty '${RUN_KEY}' -ErrorAction SilentlyContinue).n2a`);
 const running = () => ps("@(Get-Process -Name n2a -ErrorAction SilentlyContinue).Count") !== "0";
 const killApp = async () => {
   try {
@@ -168,6 +172,15 @@ try {
     ok(!!page, "nối được vào app cũ qua CDP và có trang");
     let clickedAt = Date.now();
     if (browser && page) {
+      // "Khởi động n2a khi mở máy" (spec 2027-01-02-cai-dat-chung): the real registry entry, and Task Manager turning it off.
+      const invoke = (name, ...args) => page.evaluate(([n, a]) => window.n2a.invoke(n, a), [name, args]);
+      const atLogin = async () => (await invoke("generalSettings")).value?.openAtLogin;
+      ok((await atLogin()) === false && startupCommand() === "", "mặc định không khởi động cùng Windows");
+      ok((await invoke("setOpenAtLogin", true)).ok && (await atLogin()) === true, "bật khởi động khi mở máy");
+      ok(startupCommand().replaceAll('"', "").toLowerCase() === `${exe} --hidden`.toLowerCase(), `mục khởi động: ${startupCommand()}`);
+      ps(`if (-not (Test-Path '${APPROVED_KEY}')) { New-Item -Force '${APPROVED_KEY}' | Out-Null }; Set-ItemProperty '${APPROVED_KEY}' -Name n2a -Type Binary -Value ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0))`);
+      ok((await atLogin()) === false, "tắt trong Task Manager thì app cũng thấy là tắt");
+      ok((await invoke("setOpenAtLogin", true)).ok && (await atLogin()) === true, "bật lại từ app");
       const button = page.getByRole("button", { name: "Cập nhật", exact: true });
       await button.waitFor({ timeout: 120_000 }).catch(() => undefined);
       ok((await button.count()) > 0, "app cũ báo có bản mới và có nút \"Cập nhật\"");
@@ -187,6 +200,7 @@ try {
     ok(displayVersion() === newVersion, `cập nhật trong app: số phiên bản đã cài ${displayVersion()} (mong ${newVersion})`);
     ok(started, `log có app-start của bản ${newVersion} sau khi bấm nút`);
     ok(running(), "app chạy lại sau khi cập nhật");
+    ok(startupCommand() !== "", "cập nhật giữ mục khởi động cùng Windows");
     ok(existsSync(configJson) && existsSync(join(lib, "library.db")), "cập nhật giữ nguyên cấu hình và thư viện");
     ok((await chapterState()) === "co-audio", "cập nhật giữ nguyên chương đã chuyển");
   } finally {
@@ -201,6 +215,7 @@ try {
   for (let i = 0; i < 120 && (existsSync(exe) || existsSync(startMenu)); i++) await sleep(500);
   ok(!existsSync(exe), "gỡ cài đặt xoá app");
   ok(!existsSync(startMenu), "gỡ cài đặt xoá shortcut Start menu");
+  ok(startupCommand() === "", "gỡ cài đặt xoá mục khởi động cùng Windows");
   ok(existsSync(join(lib, "library.db")) && (await chapterState()) === "co-audio", "gỡ cài đặt giữ thư viện");
   ok(existsSync(configJson), "gỡ cài đặt im lặng giữ %APPDATA%\\n2a");
   ok(userPath() === pathBefore, "PATH của người dùng không đổi sau khi gỡ");

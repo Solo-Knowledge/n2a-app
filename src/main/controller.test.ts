@@ -2710,6 +2710,22 @@ test("openLogFolder creates and opens the log folder without a library", async (
   expect(r.ok).toBe(false);
 });
 
+test("general settings: no library needed, and a startup entry Windows refuses is an error", async () => {
+  expect(await call("generalSettings")).toEqual({ openAtLogin: null, closeToTray: true });
+  await expect(call("setOpenAtLogin", true)).rejects.toThrow("Chỉ dùng được trên bản n2a đóng gói cho Windows.");
+  let on = false;
+  let refuse = false;
+  ctl.deps.loginItem = { get: () => on, set: (v) => void (refuse || (on = v)) };
+  await call("setOpenAtLogin", true);
+  await call("setCloseToTray", false);
+  expect(await call("generalSettings")).toEqual({ openAtLogin: true, closeToTray: false });
+  refuse = true;
+  await expect(call("setOpenAtLogin", false)).rejects.toThrow("Windows không cho tắt");
+  expect(await call("generalSettings")).toMatchObject({ openAtLogin: true });
+  await expect(call("setOpenAtLogin", "yes")).rejects.toThrow("không hợp lệ");
+  await expect(call("setCloseToTray", 1)).rejects.toThrow("không hợp lệ");
+});
+
 describe("update commands", () => {
   function makeUpdating(backend: UpdateBackend | null) {
     const updates = new Updates({

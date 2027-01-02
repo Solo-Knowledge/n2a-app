@@ -71,8 +71,8 @@ const flow = async (h) => {
   const shown = () => page.locator(".settings-section").evaluateAll((els) => els.filter((e) => e.checkVisibility()).map((e) => e.id).join(","));
   const current = () => toc.locator("[aria-current]").innerText();
   const scrolled = () => page.locator(".content").evaluate((el) => el.scrollTop);
-  const every = "set-read,set-providers,set-sources,set-proxy,set-text,set-library,set-backup,set-support";
-  ok((await shown()) === every && (await current()) === "Tất cả cài đặt", "mở Cài đặt: 'Tất cả cài đặt' hiện đủ tám mục");
+  const every = "set-general,set-read,set-providers,set-sources,set-proxy,set-text,set-library,set-backup,set-support";
+  ok((await shown()) === every && (await current()) === "Tất cả cài đặt", "mở Cài đặt: 'Tất cả cài đặt' hiện đủ chín mục");
   await set.getByLabel("Loại").selectOption({ label: "Thay từ" });
   await set.getByLabel("Từ cần thay").fill("gõ dở");
   await page.locator(".content").evaluate((el) => el.scrollTo(0, el.scrollHeight));
@@ -82,7 +82,7 @@ const flow = async (h) => {
   await pick("Chuẩn hoá văn bản");
   ok((await shown()) === "set-text" && (await set.getByLabel("Từ cần thay").inputValue()) === "gõ dở", "chuyển mục rồi quay lại: chữ gõ dở vẫn còn");
   await pick("Tất cả cài đặt");
-  ok((await shown()) === every, "về 'Tất cả cài đặt': lại đủ tám mục");
+  ok((await shown()) === every, "về 'Tất cả cài đặt': lại đủ chín mục");
 
   await set.getByLabel("Loại").selectOption({ label: "Thay từ" });
   await set.getByLabel("Từ cần thay").fill("%");

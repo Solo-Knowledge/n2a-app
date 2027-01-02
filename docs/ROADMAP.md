@@ -252,6 +252,10 @@ Spec / plan: [spec](superpowers/specs/2026-12-31-proxy-nguon-truyen-design.md) �
 - [x] Máy trạng thái `Updates`, nối `electron-updater`, dải báo bản mới và nút kiểm tra trong Cài đặt; `latest.yml` đi cùng bản phát hành; `installer-windows.mjs` thử cập nhật thật qua máy chủ cục bộ (spec `2026-12-28-tu-cap-nhat-design.md`)
 - [x] Đã kiểm trên Windows ở job `installer` của PR #26 (2026-12-28): app cũ tự tải, cài và mở lại bản mới. Chưa thử với GitHub Releases thật. Bản 0.1.0 phải cài tay một lần
 
+### Cài đặt chung (2027-01-02)
+- [x] Khởi động n2a khi mở máy, thu nhỏ xuống khay khi đóng cửa sổ ([spec](superpowers/specs/2027-01-02-cai-dat-chung-design.md)); `installer-windows.mjs` kiểm mục khởi động khi cập nhật và khi gỡ
+- [ ] Đăng nhập lại Windows thật: n2a chỉ hiện ở khay
+
 ### Sau này
 - Tự thu thập proxy từ các trang danh sách (spec giới hạn tải và proxy để ngỏ, 2026-12-31).
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).

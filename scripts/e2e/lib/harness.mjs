@@ -36,7 +36,7 @@ export async function start({ withChapter = true, defaultLimits = false } = {}) 
   const chap = (n) => { const f = join(dir, `${n}.txt`); writeFileSync(f, `Chương ${n}: Tên\n\nĐây là chương số ${n}. Trời hôm nay rất đẹp.\n`, "utf8"); return f; };
   if (withChapter) await tools.addChapter(lib, "truyen-thu", chap(1), env);
   if (!defaultLimits) fastSources(cfg);
-  const launch = () => electron.launch({ args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(dir, "ud")}`, resolve(outRoot, "app", "main", "index.js")], env });
+  const launch = (extra = []) => electron.launch({ args: [...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${join(dir, "ud")}`, resolve(outRoot, "app", "main", "index.js"), ...extra], env });
   let app = await launch();
   let page = await app.firstWindow();
   const db = (fn) => { const d = new DatabaseSync(join(lib, "library.db")); try { d.exec("PRAGMA busy_timeout = 5000"); return fn(d); } finally { d.close(); } };
@@ -45,7 +45,7 @@ export async function start({ withChapter = true, defaultLimits = false } = {}) 
   const stubSave = (path) => app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => (p ? { canceled: false, filePath: p } : { canceled: true }); }, path);
   const h = {};
   // Opens the app again on the same config, library and user data (after the old one was closed or killed).
-  const relaunch = async () => { app = await launch(); page = await app.firstWindow(); h.app = app; h.page = page; return page; };
+  const relaunch = async (extra) => { app = await launch(extra); page = await app.firstWindow(); h.app = app; h.page = page; return page; };
   const close = async () => { await app.close().catch(() => {}); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
   return Object.assign(h, { dir, cfg, lib, env, tools, app, page, db, stubOpen, stubSave, chap, close, relaunch, existsSync });
 }

@@ -37,6 +37,7 @@ import type { Source, SourceCtx, StoryCard, StoryInfo } from "../core/sources/ty
 import type { Candidate } from "../core/text/candidates";
 import { configDir, UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
+import { type GeneralSettings, readCloseToTray, saveCloseToTray } from "./general";
 
 /** The sentence every voice sample reads. */
 export const PREVIEW_TEXT = "Xin chào, đây là giọng đọc thử của n2a.";
@@ -658,6 +659,23 @@ export function makeApi(c: Controller) {
     /** What the renderer reports: the screen it shows and its errors. Needs no library; writes only to the log. */
     logScreen: (v: unknown) => c.uiLog.screen(v),
     logUiError: (v: unknown) => c.uiLog.error(v),
+
+    // ---- "Cài đặt chung" (no library needed) ----
+    generalSettings: (): GeneralSettings => ({ openAtLogin: c.deps.loginItem?.get() ?? null, closeToTray: readCloseToTray(c.env) }),
+    setOpenAtLogin: (on: unknown) => {
+      if (typeof on !== "boolean") throw new InputError("Giá trị bật/tắt không hợp lệ.");
+      const item = c.deps.loginItem;
+      if (!item) throw new InputError("Chỉ dùng được trên bản n2a đóng gói cho Windows.");
+      item.set(on);
+      // Electron does not report a refused registry write: read it back.
+      if (item.get() !== on) throw new ProcessingError(`Windows không cho ${on ? "bật" : "tắt"} khởi động n2a khi mở máy. Hãy thử trong Task Manager, mục Startup apps.`);
+      return null;
+    },
+    setCloseToTray: async (on: unknown) => {
+      if (typeof on !== "boolean") throw new InputError("Giá trị bật/tắt không hợp lệ.");
+      await providerCall(() => saveCloseToTray(on, c.env));
+      return null;
+    },
 
     // ---- self-update (no library needed) ----
     updateStatus: () => c.updates.status(),
