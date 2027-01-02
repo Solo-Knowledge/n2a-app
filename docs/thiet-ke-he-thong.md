@@ -46,6 +46,10 @@ Hướng phụ thuộc: `core/library` → `core/pipeline` → (`core/text`, `co
 | `src/core/text/explain.ts` | Lý do từng dòng của bản tự động (`traceSpeech`) và các đoạn bị bỏ; dùng lại đúng các hàm thật, rơi về `autoSpeech` nếu hai bên lệch; thuần, renderer dùng chung |
 | `src/core/media/pauses.ts` | Tìm và rút khoảng im trong PCM của một lượt đọc, trả bảng dời mốc cho phụ đề; thuần ([spec](superpowers/specs/2026-12-29-khoang-nghi-design.md)) |
 | `src/core/providers/pauses.ts` | Mức nghỉ theo provider trong khoá `pauses` của `config.json`: mặc định, đọc, ghi |
+| `src/core/providers/limits.ts` | Kiểu `TtsLimit`, mặc định (2 đoạn cùng lúc, còn lại trống) và `maxParallel` (Edge 8, còn lại 32); thuần, renderer dùng được ([spec](superpowers/specs/2027-01-02-gioi-han-tts-design.md)) |
+| `src/core/providers/limits-config.ts` | Giới hạn theo provider trong khoá `ttsLimits` của `config.json`: đọc, ghi (chỉ lưu số người dùng đặt; đặt về mặc định thì xoá khoá) |
+| `src/core/providers/rate-gate.ts` | `TtsGate`: chờ tới lượt gửi theo ba ô giây/phút/giờ, nhớ 60 phút gần nhất của mỗi provider trong `tts-history.json` (thư mục cấu hình) |
+| `src/renderer/src/TtsLimitRow.tsx` | Hàng bốn ô giới hạn dưới mỗi provider TTS trong Cài đặt |
 | `src/renderer/src/PauseDialog.tsx` | Hộp thoại "Khoảng nghỉ" trong Cài đặt |
 | `src/core/text/rules.ts` | Quy tắc làm sạch (cắt, chữ che, thay) ở bốn cấp Chung → Nguồn → Giọng đọc → Truyện, thay từ trong một lượt, công tắc cách đọc `RuleSet.reading`, `applyRules`, `findIssues`; thuần, renderer dùng chung ([spec](superpowers/specs/2026-12-29-lam-sach-van-ban-design.md), [cấu hình chung](superpowers/specs/2026-12-29-cau-hinh-chung-normalize-design.md)) |
 | `src/renderer/src/speech-notes.ts` | Chú thích của màn hình so sánh bản đọc (`speechNotes`: tự động, sửa tay, không đọc); thuần, có test. Vẽ trong `speech-merge.ts`, giữ hai cột thẳng hàng bằng `PadWidget` ở cột trái |
@@ -180,7 +184,7 @@ Chỉ đọc/ghi qua `core/user-config.ts` (`readUserConfig`, `updateUserConfig`
 
 ### 3.4 Pipeline (`core/pipeline.ts`)
 
-`convert(input, output, provider, settings, options)` là hàm async. Tuỳ chọn: `tools`, `cwd`, `workRoot`, `keepWork`, `concurrency` (2), `maxRetries` (3), `backoffMs` (1000), `sleep`, `onProgress`, `signal`.
+`convert(input, output, provider, settings, options)` là hàm async. Tuỳ chọn: `tools`, `cwd`, `workRoot`, `keepWork`, `concurrency` (2; số hoặc hàm, đọc lại mỗi khi một đoạn xong nên đổi được khi đang chạy), `beforeCall` (chạy trước mỗi lượt gửi kể cả thử lại, nơi `TtsGate` giữ giới hạn; chờ ở đó không tính vào 4 lần thử), `maxRetries` (3), `backoffMs` (1000), `sleep`, `onProgress`, `signal`.
 
 ```
 loadText → cleanText → splitParagraphs → chunkParagraphs
@@ -420,3 +424,7 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 - **Tên file**: `Chương <from>–<to>` (số đệm 5 chữ số, gạch en dash), trùng thì thêm ` (2)`, ` (3)`…
 - **Dọn**: `.work/video-<job>/` bị xoá khi job kết thúc; `sweepWork` xoá thư mục `video-*` của job không còn chạy.
 - **E2e**: flow `scripts/e2e/flows/video.mjs` (file media tạo lúc chạy bằng `makeMedia` của `lib-tools.ts`, không commit file media).
+
+### Giới hạn tốc độ TTS
+
+Worker đọc `ttsLimits.<providerId>` của `config.json` ở mỗi lần bộ giới hạn quyết định và mỗi lần cổng kiểm tra (`worker.ts`, `rate-gate.ts`), đưa `concurrency` và `beforeCall` cho pipeline; số mới có hiệu lực ngay khi đang chạy. Khi phải chờ hơn 1 giây worker gửi sự kiện `limit-wait` (`provider`, `until`; `until = null` là hết chờ), controller giữ lại thành `queueStatus().limitWait` và xoá khi chương xong, lỗi hay hàng chờ dừng; thanh bên hiện dòng chờ từ đó. Lịch sử lượt gửi nằm ở `tts-history.json`, không đổi schema.

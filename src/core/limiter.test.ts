@@ -55,3 +55,52 @@ test("a failing task frees its slot", async () => {
   await expect(limit(async () => Promise.reject(new Error("x")))).rejects.toThrow("x");
   await expect(limit(async () => 42)).resolves.toBe(42);
 });
+
+function gated(limit: ReturnType<typeof limiter>, count: number) {
+  const started: number[] = [];
+  const open: (() => void)[] = [];
+  const all = Array.from({ length: count }, (_, i) =>
+    limit(async () => {
+      started.push(i);
+      await new Promise<void>((r) => (open[i] = r));
+    }),
+  );
+  return { started, open, all };
+}
+
+test("a raised size lets more in when a task ends", async () => {
+  let n = 1;
+  const g = gated(limiter(() => n), 4);
+  await ticks(10);
+  expect(g.started).toEqual([0]);
+  n = 3;
+  g.open[0]!();
+  await ticks(10);
+  expect(g.started).toEqual([0, 1, 2, 3]); // task 0 ended, 1..3 run
+  for (const o of g.open) o?.();
+  await Promise.all(g.all);
+});
+
+test("a lowered size lets the running ones end and starts no new one", async () => {
+  let n = 3;
+  const g = gated(limiter(() => n), 5);
+  await ticks(10);
+  expect(g.started).toEqual([0, 1, 2]);
+  n = 1;
+  g.open[0]!();
+  g.open[1]!();
+  await ticks(10);
+  expect(g.started).toEqual([0, 1, 2]);
+  g.open[2]!();
+  await ticks(10);
+  expect(g.started).toEqual([0, 1, 2, 3]);
+  g.open[3]!();
+  await ticks(10);
+  g.open[4]!();
+  await Promise.all(g.all);
+});
+
+test("a size below 1 counts as 1", async () => {
+  const limit = limiter(() => 0);
+  await expect(Promise.all([limit(async () => 1), limit(async () => 2)])).resolves.toEqual([1, 2]);
+});

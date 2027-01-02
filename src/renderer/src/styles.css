@@ -262,7 +262,10 @@ input.switch:checked::after { background: var(--on-accent); transform: translate
 /* ---- provider và giọng ---- */
 .provider-list { list-style: none; margin: 0; padding: 0; width: 100%; }
 .provider-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.provider-row:last-child { border-bottom: 0; }
+.provider-row:has(+ .provider-limit) { border-bottom: 0; padding-bottom: 0; }
+.provider-limit { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.provider-limit .source-limit { border-bottom: 0; padding: 0; }
+.provider-row:last-child, .provider-limit:last-child { border-bottom: 0; }
 .ai-use { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-text); font-size: 13px; }
 .provider-name { flex: 1 1 180px; min-width: 0; font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
 .provider-actions { display: flex; gap: 8px; justify-content: flex-end; margin-left: auto; opacity: 0; }
@@ -406,6 +409,7 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .limit-boxes { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
 .limit-box { display: grid; grid-template-columns: auto auto; gap: 2px 6px; align-items: center; font-size: 13px; }
 .limit-box .set-number { width: 120px; }
+.limit-actions { display: flex; gap: 8px; align-items: center; min-height: 36px; }
 .limit-box .error-text { grid-column: 1 / -1; color: var(--err); font-size: 12px; }
 .limit-box input[aria-invalid] { border-color: var(--err); }
 .limit-suggestion { display: grid; gap: 6px; }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { BlockView, DownloadStatus, UpdateState, UpdateStatus } from "../../shared/ipc";
 import type { StopKind } from "../../core/library/source-stop";
 import { SWITCH_IDS } from "../../core/library/text-rules";
-import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText, sendQuestion, proposalPlaces, providerIssueNote, mergeDrafts, addedNote } from "./view";
+import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText, sendQuestion, proposalPlaces, providerIssueNote, mergeDrafts, addedNote, parallelInput } from "./view";
 import type { Proposal } from "../../core/library/index";
 import { updateBanner, updateNote, assetHint,
   skippedText,
@@ -966,4 +966,18 @@ describe("proxy list (spec 2026-12-31-proxy-nguon-truyen, Màn hình)", () => {
     expect(canPickProxy(true, "sequential")).toBe(false);
     expect(canPickProxy(true, undefined)).toBe(false);
   });
+});
+
+test("parallelInput: a whole number in range, never empty", () => {
+  expect(parallelInput(" 4 ", 8)).toEqual({ value: 4 });
+  for (const bad of ["", "0", "9", "1,5", "abc"]) expect(parallelInput(bad, 8)).toEqual({ error: "Từ 1 đến 8" });
+  expect(parallelInput("32", 32)).toEqual({ value: 32 });
+});
+
+test("queueView: the wait for a provider's limit", () => {
+  const cur = { jobId: 7, story: "kiem-lai", chapter: "Chương 43", done: 12, total: 31 };
+  const q = { ...base, current: cur, limitWait: { provider: "edge", until: 1 } } as any;
+  expect(queueView(q, names, () => "14:03", { edge: "Edge" }).wait).toBe("Đã đạt giới hạn của Edge, tiếp tục lúc 14:03.");
+  expect(queueView({ ...q, paused: true, pauseReason: "tay" }, names, () => "14:03").wait).toBeUndefined();
+  expect("wait" in queueView({ ...q, limitWait: null }, names, () => "14:03")).toBe(false);
 });

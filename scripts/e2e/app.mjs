@@ -65,6 +65,8 @@ try {
   if (unnamed) throw new Error(`${unnamed} nút không có chữ và không có aria-label`);
   // Cửa sổ tối thiểu: không cuộn ngang ở Truyện, Thư viện, Job.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 600));
+  // The resize reaches the page a moment later: without this wait goTo may pick a menu item that is about to hide.
+  await page.getByRole("button", { name: /^Hiện menu/ }).waitFor();
   const noHScroll = async (where) => {
     const over = await page.evaluate(() => {
       const c = document.querySelector(".content");

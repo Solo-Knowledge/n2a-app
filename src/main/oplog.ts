@@ -175,6 +175,7 @@ export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null
     switch (q.event) {
       case "progress":
       case "video-progress":
+      case "limit-wait":
         return null;
       case "job-started":
         return ["info", name, { jobId: q.jobId, chapters: q.chapters }];

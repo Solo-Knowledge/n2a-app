@@ -256,6 +256,9 @@ Spec / plan: [spec](superpowers/specs/2026-12-31-proxy-nguon-truyen-design.md) �
 - [x] Khởi động n2a khi mở máy, thu nhỏ xuống khay khi đóng cửa sổ ([spec](superpowers/specs/2027-01-02-cai-dat-chung-design.md)); `installer-windows.mjs` kiểm mục khởi động khi cập nhật và khi gỡ
 - [ ] Đăng nhập lại Windows thật: n2a chỉ hiện ở khay
 
+### Giới hạn tốc độ TTS (2027-01-02)
+- [x] Giới hạn số lượt gửi và số đoạn chạy cùng lúc theo từng provider TTS, chỉnh trong Cài đặt, hàng chờ tuân theo và báo trạng thái chờ ([spec](superpowers/specs/2027-01-02-gioi-han-tts-design.md)); e2e `scripts/e2e/flows/tts-limit.mjs`
+
 ### Sau này
 - Tự thu thập proxy từ các trang danh sách (spec giới hạn tải và proxy để ngỏ, 2026-12-31).
 - Đăng nhập tài khoản nguồn để đọc chương đã mua (không bao giờ tự tiêu xu).

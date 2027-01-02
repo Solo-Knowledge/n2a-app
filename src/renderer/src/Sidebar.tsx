@@ -65,6 +65,7 @@ export function Sidebar({ tab, go, openJob }: { tab: Tab; go: (t: Tab) => void; 
           </div>
           {v.ratio !== null && <Progress ratio={v.ratio} />}
           {v.progress && <span className="muted queue-progress">{v.progress}</span>}
+          {v.wait && <span className="muted queue-progress">{v.wait}</span>}
           {q.paused ? (
             <button className="sm" onClick={() => act(() => api.resumeQueue())}><Play size={13} />Tiếp tục</button>
           ) : (

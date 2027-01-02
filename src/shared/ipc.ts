@@ -4,6 +4,7 @@ import type { BadLine } from "../core/proxy/parse";
 import type { ProxyRow } from "../core/proxy/pool";
 import type { ProxySettings, ProxyUses } from "../core/sources/config";
 import type { FaultKind } from "../core/sources/history";
+import type { TtsLimit } from "../core/providers/limits";
 import type { SourceLimit } from "../core/sources/limits";
 import type { Suggestion } from "../core/sources/suggest";
 
@@ -31,6 +32,9 @@ export type AppEvent =
 export type BlockView = { ip: string; status: number; at: number; m: number; h: number; suggestion: Suggestion | null };
 /** One source in Settings: its limit per IP (`isDefault` = nothing set by the user), proxy switch, IPs it may use, stop and block. */
 export type SourceLimitView = { source: string; name: string; limit: SourceLimit; isDefault: boolean; proxy: boolean; proxyUse: ProxyUses; ipCount: number; stopped: boolean; block: BlockView | null };
+
+/** One TTS provider in Settings: its saved limits (`isDefault` = nothing set), and the largest `parallel` it may have. */
+export type TtsLimitView = { provider: string; limit: TtsLimit; isDefault: boolean; maxParallel: number };
 
 /** The proxy list in Settings: no field holds a password (`rows[].shown` and `bad[].shown` are masked). */
 export type ProxyStateView = ProxySettings & { rows: ProxyRow[]; bad: BadLine[]; counts: { ready: number; blocked: number; dead: number } };
