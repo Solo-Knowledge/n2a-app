@@ -168,6 +168,9 @@ export type RenderInput = {
   output: string;
 };
 
+/** One `file '...'` line of a concat-demuxer list, path escaped. */
+export const concatFileLine = (path: string): string => `file '${path.replace(/'/g, "'\\''")}'\n`;
+
 /** Text of a concat-demuxer list that repeats `items` in order until their total length reaches `totalS`. */
 export function loopList(items: { path: string; durationS: number }[], totalS: number): string {
   let out = "ffconcat version 1.0\n";
@@ -175,7 +178,7 @@ export function loopList(items: { path: string; durationS: number }[], totalS: n
   let sum = 0;
   for (let i = 0; sum < totalS; i = (i + 1) % items.length) {
     const it = items[i]!;
-    out += `file '${it.path.replace(/'/g, "'\\''")}'\n`;
+    out += concatFileLine(it.path);
     sum += it.durationS;
   }
   return out;
