@@ -84,6 +84,13 @@ describe("PoliteClient", () => {
     expect(calls.map((c) => c.url).filter((u) => !u.endsWith("robots.txt"))).toEqual([`${A}1`, `${A}9`, `${A}2`, `${A}3`]);
   });
 
+  test("covers come last: a search and a download go before the covers already waiting", async () => {
+    const { http, calls } = rig(page);
+    const cover = (n: number) => http.getText(`${A}cover${n}`, { priority: "cover" });
+    await Promise.all([cover(1), cover(2), cover(3), http.getText(`${A}dl`, bg), http.getText(`${A}search`, ia)]);
+    expect(calls.map((c) => c.url.slice(A.length)).filter((u) => !calls[0]!.url.endsWith(u))).toEqual(["cover1", "search", "dl", "cover2", "cover3"]);
+  });
+
   describe("results", () => {
     test("429 three times: calls 200 ms apart, Retry-After not waited, then SourceLimited", async () => {
       const r = rig(robotsOk(() => limited("60")));

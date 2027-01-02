@@ -236,6 +236,8 @@ export function makeApi(c: Controller) {
   // ---- Discover (phase 6a) ----
   const suggestionsCache = new Map<string, { at: number; value: unknown }>();
   const coverCache = new Map<string, string>(); // LRU: oldest first
+  /** Covers being fetched or waiting for their turn: how many views want each one, and how to stop it. */
+  const coverJobs = new Map<string, { wanted: number; ctl: AbortController; job: Promise<string> }>();
   const knownCovers = new Map<string, string>(); // cover address -> the source that gave it
   const viewed = new Map<string, StoryInfo>(); // the last stories the detail pane read, oldest first
   const sourceOf = (id: unknown): Source => {
@@ -962,14 +964,40 @@ export function makeApi(c: Controller) {
         const known = parsed?.protocol === "https:" ? knownCovers.get(u) : undefined;
         if (!parsed || !(known || owner)) throw new InputError("Địa chỉ ảnh không hợp lệ.");
         if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new InputError("Địa chỉ ảnh không hợp lệ.");
-        // Counted under the limit of the source that gave the address (or owns it).
-        const { bytes, contentType } = await c.http().forSource(known ?? owner!.id).getBytes(u, { signal: c.ioSignal, priority: "interactive", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
-        const type = contentType.split(";")[0]!.trim();
-        const dataUrl = `data:${type.toLowerCase()};base64,${Buffer.from(bytes).toString("base64")}`;
-        coverCache.set(u, dataUrl);
-        if (coverCache.size > COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value!);
-        return dataUrl;
+        const running = coverJobs.get(u);
+        if (running) {
+          running.wanted++;
+          return running.job;
+        }
+        const ctl = new AbortController();
+        // Counted under the limit of the source that gave the address (or owns it). Covers come after everything else.
+        const http = c.http().forSource(known ?? owner!.id);
+        const job = (async () => {
+          const { bytes, contentType } = await http.getBytes(u, { signal: AbortSignal.any([c.ioSignal, ctl.signal]), priority: "cover", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
+          const type = contentType.split(";")[0]!.trim();
+          const dataUrl = `data:${type.toLowerCase()};base64,${Buffer.from(bytes).toString("base64")}`;
+          coverCache.set(u, dataUrl);
+          if (coverCache.size > COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value!);
+          return dataUrl;
+        })();
+        const rec = { wanted: 1, ctl, job };
+        coverJobs.set(u, rec);
+        try {
+          return await job;
+        } finally {
+          if (coverJobs.get(u) === rec) coverJobs.delete(u);
+        }
       }),
+    /** A view no longer shows this cover: once nobody wants it, it leaves the queue (or stops), and the next request goes. */
+    discoverCoverDrop: (url: unknown) => {
+      const u = str(url, "Địa chỉ ảnh");
+      const rec = coverJobs.get(u);
+      if (rec && --rec.wanted <= 0) {
+        coverJobs.delete(u);
+        rec.ctl.abort();
+      }
+      return null;
+    },
     /** Saves a story from a source into the library and wakes the downloads. Never makes an audio job. */
     discoverSave: (sourceId: unknown, url: unknown) =>
       c.tracked(async () => {

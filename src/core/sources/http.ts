@@ -44,6 +44,7 @@ const HOLD_LANE_MS = 1000;
 const INTERACTIVE_MAX_WAIT_MS = 10_000;
 const SERVER_ERRORS_MAX = 3;
 const MAX_REDIRECTS = 5;
+const ORDER: readonly Priority[] = ["interactive", "background", "cover"];
 const LIMITED_DEFAULT_MS = 10 * 60 * 1000;
 const LOGIN_PATH = /dang-nhap|login/i;
 const CERT_CODES = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|ERR_TLS/i;
@@ -189,8 +190,9 @@ export class PoliteClient {
     if (!req.held) return;
     req.held = false;
     const { lane } = req;
-    const i = lane.queue.findIndex((w) => w.priority === "interactive");
-    const next = lane.queue.splice(i >= 0 ? i : 0, 1)[0];
+    // The first waiter of the most urgent kind.
+    const i = ORDER.map((p) => lane.queue.findIndex((w) => w.priority === p)).find((x) => x >= 0) ?? 0;
+    const next = lane.queue.splice(i, 1)[0];
     if (next) next.go();
     else lane.busy = false;
   }
@@ -300,7 +302,7 @@ export class PoliteClient {
 
   /**
    * The gate says not yet. Up to 1 s: sleep holding the lane. Longer: give the lane back, tell `onWait`, and sleep
-   * until then or until the gate changes (a raised limit). An interactive request never waits over 10 s: SourceBusy.
+   * until then or until the gate changes (a raised limit). An interactive request or a cover never waits over 10 s: SourceBusy.
    */
   private async waitStep(req: Req, why: "limit" | "checking", until: number | null, checkingSince: number | null): Promise<void> {
     const { o } = req;
@@ -313,7 +315,7 @@ export class PoliteClient {
     this.release(req);
     const name = this.nameOf(req.source);
     let budget = Infinity;
-    if (o.priority === "interactive") {
+    if (o.priority !== "background") {
       if (why === "limit" && left > INTERACTIVE_MAX_WAIT_MS) throw new SourceBusy(name, until);
       if (why === "checking") {
         budget = INTERACTIVE_MAX_WAIT_MS - (now - (checkingSince ?? now));

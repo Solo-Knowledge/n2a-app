@@ -1091,7 +1091,7 @@ function rowState(r: ProxyRow): "ready" | "blocked" | "dead" | "other" {
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus", "sourceStops", "sourceLimits",
+  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "discoverCoverDrop", "downloadsStatus", "sourceStops", "sourceLimits",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",

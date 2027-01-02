@@ -1525,6 +1525,32 @@ describe("discover", () => {
     expect((await call("story", r.slug)).fetchError).toBeNull();
   });
 
+  test("covers no longer shown leave the queue, so a search does not wait for them; one still shown elsewhere stays", async () => {
+    const held: (() => void)[] = [];
+    useNet((async (u: string | URL | Request, init?: RequestInit) => {
+      const url = String(u);
+      if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+      fetched.push(url);
+      await new Promise<void>((res, rej) => {
+        held.push(res);
+        init?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("x"), { name: "AbortError" })));
+      });
+      return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
+    }) as typeof fetch);
+    const url = (n: number) => `https://cdn.test/w${n}.png`;
+    src.suggestions = async () => [{ title: "t", items: [1, 2, 3].map((n) => ({ url: `${ROOT}${n}/`, name: `${n}`, cover: url(n) })) }];
+    await call("discoverSuggestions", "fake", true);
+    const got = [1, 2, 3, 3].map((n) => ctl.invoke("discoverCover", [url(n)]));
+    await until(() => fetched.length === 1);
+    for (const n of [1, 2, 3]) await call("discoverCoverDrop", url(n)); // 3 was asked for twice: still wanted once
+    expect((await got[0]!).ok).toBe(false);
+    expect((await got[1]!).ok).toBe(false);
+    await until(() => fetched.length === 2);
+    expect(fetched).toEqual([url(1), url(3)]);
+    held.at(-1)!();
+    expect((await got[3]!).ok).toBe(true);
+  });
+
   test("discoverCover refuses non-https, a non-image, and a body over 2 MB; the cache keeps at most 200", async () => {
     useNet((async (u: string | URL | Request) => {
       const url = String(u);

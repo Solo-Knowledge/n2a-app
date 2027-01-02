@@ -12,7 +12,8 @@ export interface TocReader {
   read(page: number, ctx: SourceCtx): Promise<TocPage>;
 }
 export type ChapterResult = { kind: "ok"; text: string; title?: string } | { kind: "locked" };
-export type Priority = "interactive" | "background";
+/** Who goes first when a host is free: what the user waits for, the downloads, then the covers of Discover. */
+export type Priority = "interactive" | "background" | "cover";
 /** The client waits: for the source's limit until `until` (epoch ms), or for the proxy check. */
 export type SourceWait = { why: "limit"; until: number } | { why: "checking" };
 export type SourceCtx = { http: SourceHttp; signal?: AbortSignal; priority: Priority; onWait?: (w: SourceWait) => void };
