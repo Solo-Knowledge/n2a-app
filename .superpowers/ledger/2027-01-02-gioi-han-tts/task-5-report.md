@@ -1,0 +1,2 @@
+# Task 5 report
+Added ttsLimits (in READS), setTtsLimit, resetTtsLimit, queueStatus.limitWait; TtsLimitView in shared/ipc.ts; ttsId takes an error message; Controller.limitWait set in startWorker and cleared on chapter-done/failed, queue-paused, stopped and worker exit. Also worker.ts finally: gate.flush() now in its own try/finally. Tests added in controller.test.ts. Typecheck + full vitest pass (1869).
