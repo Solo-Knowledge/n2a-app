@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { type FfmpegTools, resolveFfmpeg } from "./ffmpeg";
+import { FfmpegError, type FfmpegTools, resolveFfmpeg } from "./ffmpeg";
 import { makeMedia } from "./test-media";
 import { chapterSpans, ffmetadata } from "./timeline";
 import { audioGraph, CHAPTER_GAP_MS, loopList, normalizeSound, normalizeVideo, OUT_AAC_ARGS, PREVIEW_S, renderMixPreview, renderVideo } from "./video";
@@ -159,6 +159,95 @@ test("abort removes the output", async () => {
   ac.abort();
   await expect(run).rejects.toBeDefined();
   expect(existsSync(output)).toBe(false);
+});
+
+describe("parallel parts", () => {
+  type Mix = "voice" | "sound" | "original";
+  const render = async (s: Awaited<ReturnType<typeof setup>>, sounds: { path: string; durationS: number }[], volume: typeof vol, partMs: number, name: string) => {
+    const output = join(s.work, name);
+    await renderVideo(
+      tools,
+      {
+        workDir: s.work,
+        chapters: s.names.map((file, i) => ({ file, durationMs: s.durations[i]! })),
+        videos: s.videos,
+        sounds,
+        volume,
+        ffmeta: ffmetadata(s.spans),
+        totalMs: s.totalMs,
+        output,
+      },
+      { partMs, parallel: 3 },
+    );
+    const pcm = execFileSync(tools.ffmpeg, ["-v", "error", "-i", output, "-map", "0:a", "-ac", "1", "-f", "f32le", "-"], { maxBuffer: 1 << 28 });
+    return new Float32Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 4);
+  };
+  const maxAbsDiff = (a: Float32Array, b: Float32Array, from: number, to: number) => {
+    let m = 0;
+    for (let i = Math.max(0, from); i < Math.min(to, a.length, b.length); i++) m = Math.max(m, Math.abs(a[i]! - b[i]!));
+    return m;
+  };
+
+  test.each<Mix>(["voice", "sound", "original"])("joins match one part (%s)", async (mix) => {
+    // chapters 3.1 s, 9 s, 3.3 s: joins fall inside the long chapter as well as near the gaps
+    const s = await setup(dir, [3.1, 9, 3.3]);
+    let sounds: { path: string; durationS: number }[] = [];
+    if (mix === "sound") {
+      const src = join(dir, "bg-src.wav");
+      await makeMedia(tools, src, { seconds: 2, video: false, tone: 220 });
+      const out = join(dir, "bg.m4a");
+      sounds = [{ path: out, durationS: (await normalizeSound(tools, { input: src, output: out })).durationS }];
+    }
+    const volume = { voice: 100, sound: mix === "sound" ? 60 : 0, original: mix === "original" ? 60 : 0 };
+    const one = await render(s, sounds, volume, 64_000_000, "one.mp4");
+    const many = await render(s, sounds, volume, 3_200, "many.mp4");
+    const totalMs = s.totalMs;
+    expect(many.length).toBe(one.length);
+    for (let b = 3_200; b < totalMs; b += 3_200) expect(maxAbsDiff(one, many, b * 48 - 2048, b * 48 + 2048)).toBeLessThan(0.02);
+  }, 60_000);
+
+  test("a broken chapter fails the render with FfmpegError and leaves no output", async () => {
+    const s = await setup(dir, [3.1, 3.2, 3.3]);
+    writeFileSync(join(s.work, s.names[1]!), "x");
+    const output = join(s.work, "out.part.mp4");
+    const run = renderVideo(
+      tools,
+      {
+        workDir: s.work,
+        chapters: s.names.map((file, i) => ({ file, durationMs: s.durations[i]! })),
+        videos: s.videos,
+        sounds: s.sounds,
+        volume: vol,
+        ffmeta: ffmetadata(s.spans),
+        totalMs: s.totalMs,
+        output,
+      },
+      { partMs: 3_200 },
+    );
+    await expect(run).rejects.toBeInstanceOf(FfmpegError);
+    expect(existsSync(output)).toBe(false);
+  });
+
+  test("progress never goes back and ends at totalMs", async () => {
+    const s = await setup(dir, [3.1, 9, 3.3]);
+    const progress: number[] = [];
+    await renderVideo(
+      tools,
+      {
+        workDir: s.work,
+        chapters: s.names.map((file, i) => ({ file, durationMs: s.durations[i]! })),
+        videos: s.videos,
+        sounds: s.sounds,
+        volume: vol,
+        ffmeta: ffmetadata(s.spans),
+        totalMs: s.totalMs,
+        output: join(s.work, "out.part.mp4"),
+      },
+      { partMs: 3_200, onProgress: (ms) => progress.push(ms) },
+    );
+    for (let i = 1; i < progress.length; i++) expect(progress[i]!).toBeGreaterThanOrEqual(progress[i - 1]!);
+    expect(progress.at(-1)).toBe(s.totalMs);
+  }, 60_000);
 });
 
 test("the mix is encoded with the default AAC coder", () => {

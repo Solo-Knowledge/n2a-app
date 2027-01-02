@@ -1,4 +1,5 @@
-import { concatFileLine } from "./video.js";
+/** One `file '...'` line of a concat-demuxer list, path escaped. */
+export const concatFileLine = (path: string): string => `file '${path.replace(/'/g, "'\\''")}'\n`;
 
 export const PART_MS = 600_000;
 export const PART_PRE_MS = 1024;

@@ -1,8 +1,13 @@
 // Normalizes source videos and background sounds so every asset has the same format and can be joined with `-c copy`.
 // Never imports core/library. Children run through `runTool` (argument arrays, no shell).
+import { createReadStream, createWriteStream } from "node:fs";
 import { rm, stat, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { concatFileLine, loopWindow, PART_MS, partChapters, planParts } from "./audio-parts";
 import { FfmpegError, type FfmpegTools, runTool } from "./ffmpeg";
+import { runPool } from "./pool";
 
 export const VIDEO_W = 1280;
 export const VIDEO_H = 720;
@@ -168,9 +173,6 @@ export type RenderInput = {
   output: string;
 };
 
-/** One `file '...'` line of a concat-demuxer list, path escaped. */
-export const concatFileLine = (path: string): string => `file '${path.replace(/'/g, "'\\''")}'\n`;
-
 /** Text of a concat-demuxer list that repeats `items` in order until their total length reaches `totalS`. */
 export function loopList(items: { path: string; durationS: number }[], totalS: number): string {
   let out = "ffconcat version 1.0\n";
@@ -268,61 +270,139 @@ async function probeGraphOption(tools: FfmpegTools, signal?: AbortSignal): Promi
   return graphFileOption(version, help);
 }
 
-/** Joins the chapters' voice with looped source video (copied, not re-encoded) into `input.output`. */
-export async function renderVideo(
-  tools: FfmpegTools,
-  input: RenderInput,
-  o: { onProgress?: (doneMs: number) => void },
-  signal?: AbortSignal,
-): Promise<{ durationS: number; chapters: number }> {
-  const { workDir, chapters } = input;
-  const totalS = input.totalMs / 1000;
-  const graphOption = await graphOptionOf(tools, signal);
-  const hasSound = input.sounds.length > 0;
-  const graph = audioGraph({
-    lengthsMs: chapters.map((c, i) => c.durationMs + (i === chapters.length - 1 ? 0 : CHAPTER_GAP_MS)),
-    inputs: { original: 0, sound: hasSound ? 1 : null, firstChapter: hasSound ? 2 : 1 },
-    volume: input.volume,
-  });
-  await writeFile(join(workDir, "video.list"), loopList(input.videos, totalS));
-  if (hasSound) await writeFile(join(workDir, "sound.list"), loopList(input.sounds, totalS));
-  await writeFile(join(workDir, "chapters.ffmeta"), input.ffmeta);
-  await writeFile(join(workDir, "graph.txt"), graph);
+/** How many audio parts are encoded at once: half the cores, 1 to 8, so the machine stays usable. */
+export function encodeParallelism(cpus: number = availableParallelism()): number {
+  return Math.min(8, Math.max(1, Math.floor(cpus / 2)));
+}
 
-  const args = ["-v", "error", "-y", "-nostdin", "-f", "concat", "-safe", "0", "-i", "video.list"];
-  if (hasSound) args.push("-f", "concat", "-safe", "0", "-i", "sound.list");
-  for (const c of chapters) args.push("-i", c.file);
-  args.push("-i", "chapters.ffmeta");
-  const metaIndex = (hasSound ? 2 : 1) + chapters.length;
-  // `:g` only: a bare `-map_metadata -1` also wipes the titles of the chapter marks.
-  args.push(
-    graphOption, "graph.txt",
-    "-map", "0:v", "-map", "[mix]", "-c:v", "copy",
-    ...OUT_AAC_ARGS,
-    "-map_chapters", String(metaIndex), "-map_metadata:g", "-1",
-    "-t", totalS.toFixed(3), "-f", "mp4",
-    "-progress", "pipe:1", "-nostats", input.output,
-  );
+/** The encoder's first frame (1024 samples) is priming; the joined stream keeps it, so the audio is moved back by one frame. */
+const PRIMING_S = "-0.021333";
+
+/** Calls `onMs` with each `out_time_us` value, in ms, of an ffmpeg `-progress pipe:1` stream. */
+function outTimeReader(onMs: (ms: number) => void): (b: Buffer) => void {
   let pending = "";
-  const onStdout = (b: Buffer) => {
+  return (b) => {
     pending += b.toString("utf8");
     const lines = pending.split("\n");
     pending = lines.pop() ?? "";
     for (const line of lines) {
       const m = /^out_time_us=(\d+)$/.exec(line.trim());
-      if (m) o.onProgress?.(Math.min(Number(m[1]) / 1000, input.totalMs));
+      if (m) onMs(Number(m[1]) / 1000);
     }
   };
+}
+
+/**
+ * Joins the chapters' voice with looped source video (copied, not re-encoded) into `input.output`. The audio is mixed
+ * and encoded in parts (audio-parts.ts) that run in parallel, joined as ADTS, then muxed with the video in one copy run.
+ */
+export async function renderVideo(
+  tools: FfmpegTools,
+  input: RenderInput,
+  o: { onProgress?: (doneMs: number) => void; partMs?: number; parallel?: number },
+  signal?: AbortSignal,
+): Promise<{ durationS: number; chapters: number }> {
+  const { workDir, chapters } = input;
+  const totalS = input.totalMs / 1000;
+  const graphOption = await graphOptionOf(tools, signal);
+  const lengthsMs = chapters.map((c, i) => c.durationMs + (i === chapters.length - 1 ? 0 : CHAPTER_GAP_MS));
+  const useOriginal = input.volume.original > 0 && input.videos.length > 0;
+  const useSound = input.volume.sound > 0 && input.sounds.length > 0;
+  const parts = planParts(input.totalMs, o.partMs ?? PART_MS);
+  const partFile = (k: number) => `part-${String(k).padStart(4, "0")}.aac`;
+
+  // Progress: encoding is 75%, the final copy 25%; never goes back.
+  let shown = 0;
+  const report = (ms: number) => {
+    const v = Math.min(input.totalMs, ms);
+    if (v <= shown) return;
+    shown = v;
+    o.onProgress?.(v);
+  };
+  const partDone = parts.map(() => 0);
+  const encodedMs = () => partDone.reduce((a, b) => a + b, 0);
+
+  const encodePart = async (k: number, partSignal: AbortSignal) => {
+    const part = parts[k]!;
+    const name = String(k).padStart(4, "0");
+    const lengthMs = part.endMs - part.startMs;
+    const voice = partChapters(lengthsMs, part.fromMs, part.toMs);
+    const args = ["-v", "error", "-y", "-nostdin"];
+    let next = 0;
+    const layer = async (items: { path: string; durationS: number }[], kind: string): Promise<number> => {
+      const w = loopWindow(items, part.fromMs, part.toMs);
+      await writeFile(join(workDir, `${kind}-${name}.list`), w.list);
+      if (w.seekS > 0) args.push("-ss", w.seekS.toFixed(6));
+      args.push("-f", "concat", "-safe", "0", "-i", `${kind}-${name}.list`);
+      return next++;
+    };
+    const original = useOriginal ? await layer(input.videos, "original") : null;
+    const sound = useSound ? await layer(input.sounds, "sound") : null;
+    const firstChapter = next;
+    for (let i = 0; i < voice.count; i++) args.push("-i", chapters[voice.first + i]!.file);
+    await writeFile(
+      join(workDir, `graph-${name}.txt`),
+      audioGraph({
+        lengthsMs: lengthsMs.slice(voice.first, voice.first + voice.count),
+        inputs: { original, sound, firstChapter },
+        volume: input.volume,
+        window: { offsetMs: voice.offsetMs, lengthMs: part.toMs - part.fromMs },
+      }),
+    );
+    // Drop the pre-roll packets (the priming frame stays in the kept range of every part alike) and the post-roll.
+    const drop = part.keepFrames === null ? `lt(n\\,${part.dropFrames})` : `lt(n\\,${part.dropFrames})+gte(n\\,${part.dropFrames + part.keepFrames})`;
+    args.push(
+      graphOption, `graph-${name}.txt`,
+      "-map", "[mix]", ...OUT_AAC_ARGS,
+      "-bsf:a", `noise=drop=${drop}`,
+      "-f", "adts", "-progress", "pipe:1", "-nostats", partFile(k),
+    );
+    const onStdout = outTimeReader((ms) => {
+      partDone[k] = Math.min(ms, lengthMs);
+      report(0.75 * encodedMs());
+    });
+    await runTool("ffmpeg", tools.ffmpeg, args, partSignal, onStdout, workDir);
+    partDone[k] = lengthMs;
+    report(0.75 * encodedMs());
+  };
+
+  const audioFile = join(workDir, "audio.aac");
+  const cleanAudio = () => Promise.all([audioFile, ...parts.map((_, k) => join(workDir, partFile(k)))].map((f) => rm(f, { force: true })));
   const fail = async (reason: string): Promise<never> => {
     await rm(input.output, { force: true });
     throw new FfmpegError(reason);
   };
   try {
+    await runPool(parts.length, o.parallel ?? encodeParallelism(), encodePart, signal);
+
+    // ADTS frames carry their own headers, so the parts join by plain byte concatenation; each part goes once joined.
+    for (let k = 0; k < parts.length; k++) {
+      const file = join(workDir, partFile(k));
+      await pipeline(createReadStream(file), createWriteStream(audioFile, { flags: k === 0 ? "w" : "a" }), { signal });
+      await rm(file, { force: true });
+    }
+
+    await writeFile(join(workDir, "video.list"), loopList(input.videos, totalS));
+    await writeFile(join(workDir, "chapters.ffmeta"), input.ffmeta);
+    // `:g` only: a bare `-map_metadata -1` also wipes the titles of the chapter marks.
+    const args = [
+      "-v", "error", "-y", "-nostdin",
+      "-f", "concat", "-safe", "0", "-i", "video.list",
+      "-itsoffset", PRIMING_S, "-f", "aac", "-i", "audio.aac",
+      "-i", "chapters.ffmeta",
+      "-map", "0:v", "-map", "1:a", "-c", "copy",
+      "-map_chapters", "2", "-map_metadata:g", "-1",
+      "-t", totalS.toFixed(3), "-f", "mp4",
+      "-progress", "pipe:1", "-nostats", input.output,
+    ];
+    const onStdout = outTimeReader((ms) => report(0.75 * input.totalMs + 0.25 * Math.min(ms, input.totalMs)));
     await runTool("ffmpeg", tools.ffmpeg, args, signal, onStdout, workDir);
   } catch (e) {
     await rm(input.output, { force: true });
+    await cleanAudio();
     throw e;
   }
+  await cleanAudio();
   let json: { streams?: { codec_type?: string }[]; chapters?: unknown[]; format?: { duration?: string } };
   try {
     const out = await runTool("ffprobe", tools.ffprobe, ["-v", "error", "-show_streams", "-show_chapters", "-show_format", "-of", "json", input.output], signal);
@@ -341,6 +421,7 @@ export async function renderVideo(
   if (kinds.filter((k) => k === "video").length !== 1 || kinds.filter((k) => k === "audio").length !== 1) {
     return fail("Video dựng ra phải có đúng một luồng hình và một luồng tiếng.");
   }
+  report(input.totalMs);
   return { durationS, chapters: found };
 }
 
