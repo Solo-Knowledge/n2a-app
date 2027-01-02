@@ -2934,6 +2934,57 @@ test("pauses and savePauses: three fields, no changed event, TTS providers only,
   expect((await call("pauses", id)).default).toBeNull();
 });
 
+const D = { parallel: 2, perSecond: null, perMinute: null, perHour: null };
+
+test("ttsLimits: Edge and TTS providers only, saved, reset and refused", async () => {
+  events.length = 0;
+  expect(await call("ttsLimits")).toEqual([{ provider: "edge", limit: D, isDefault: true, maxParallel: 8 }]);
+  const { id } = await call("createProvider", "tts", ttsForm());
+  const img = await call("createProvider", "image", imageForm());
+  const all = await call("ttsLimits");
+  expect(all.map((x: { provider: string }) => x.provider)).toEqual(["edge", id]);
+  expect(all[1].maxParallel).toBe(32);
+  events.length = 0;
+  await call("ttsLimits");
+  expect(events.filter((e) => e.type === "changed").length).toBe(0);
+  await call("setTtsLimit", "edge", { parallel: 4, perMinute: 40 });
+  expect(events.some((e) => e.type === "changed")).toBe(true);
+  expect((await call("ttsLimits"))[0]).toEqual({ provider: "edge", limit: { ...D, parallel: 4, perMinute: 40 }, isDefault: false, maxParallel: 8 });
+  await call("resetTtsLimit", "edge");
+  expect((await call("ttsLimits"))[0].isDefault).toBe(true);
+  const only = "Chỉ provider đọc giọng mới có giới hạn tốc độ.";
+  await expect(call("setTtsLimit", "c-nothere", {})).rejects.toThrow(only);
+  await expect(call("setTtsLimit", img.id, {})).rejects.toThrow(only);
+  await expect(call("resetTtsLimit", img.id)).rejects.toThrow(only);
+  for (const bad of ["x", { la: 1 }, { parallel: null }, { perMinute: "5" }]) await expect(call("setTtsLimit", "edge", bad)).rejects.toThrow("Giới hạn không hợp lệ.");
+  await expect(call("setTtsLimit", "edge", { parallel: 9 })).rejects.toThrow("Số đoạn cùng lúc phải là số nguyên từ 1 đến 8.");
+});
+
+test("queueStatus limitWait follows the worker's limit-wait events", async () => {
+  await libraryWithCaches();
+  let emit!: (e: QueueEvent) => void;
+  let exit!: () => void;
+  const exited = new Promise<void>((r) => (exit = r));
+  ctl.deps.launchWorker = (_p, onEvent) => {
+    emit = onEvent;
+    return { stop: () => exit(), exited };
+  };
+  ctl.requireLibrary().db.run("UPDATE settings SET queue_paused = 0");
+  ctl.requireLibrary().db.run("INSERT INTO jobs(status, queue_order, kind, created_at) VALUES ('cho', 1, 'audio', 0)");
+  await ctl.tick();
+  await vi.waitFor(() => expect(ctl.workerRunning).toBe(true));
+  expect((await call("queueStatus")).limitWait).toBeNull();
+  const until = Date.now() + 60_000;
+  emit({ event: "limit-wait", jobId: 1, chapterId: 1, provider: "edge", until });
+  expect((await call("queueStatus")).limitWait).toEqual({ provider: "edge", until });
+  emit({ event: "limit-wait", jobId: 1, chapterId: 1, provider: "edge", until: null });
+  expect((await call("queueStatus")).limitWait).toBeNull();
+  emit({ event: "limit-wait", jobId: 1, chapterId: 1, provider: "edge", until });
+  exit();
+  await vi.waitFor(() => expect(ctl.workerRunning).toBe(false));
+  expect((await call("queueStatus")).limitWait).toBeNull();
+});
+
 // ---- spec 2026-12-30-ai-de-xuat-quy-tac: AI proposes story rules ----
 
 /** "Arthur" three times (first in the list) and `n - 1` other unknown words: `n` phrases in all. */

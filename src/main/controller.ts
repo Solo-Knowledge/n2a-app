@@ -143,6 +143,8 @@ export class Controller {
   private dataVersion = -1;
   private busy = false;
   private workerFailures = 0;
+  /** Set by the worker's `limit-wait` event while a chunk waits for the provider's rate limit. */
+  limitWait: { provider: string; until: number } | null = null;
   /** True while a library is being closed or replaced: nothing may start downloads on it. */
   private closing = false;
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
@@ -987,7 +989,11 @@ export class Controller {
     this.log("info", "worker-start");
     const handle = this.deps.launchWorker(
       path,
-      (e) => this.emit({ type: "queue", event: e }),
+      (e) => {
+        if (e.event === "limit-wait") this.limitWait = e.until === null ? null : { provider: e.provider, until: e.until };
+        else if (e.event === "chapter-done" || e.event === "chapter-failed" || e.event === "queue-paused" || e.event === "stopped") this.limitWait = null;
+        this.emit({ type: "queue", event: e });
+      },
       (message, stack) => {
         failed = true;
         this.onWorkerFail(message, lib, stack);
@@ -997,7 +1003,10 @@ export class Controller {
     void handle.exited.finally(() => {
       if (!failed) this.log("info", "worker-exit");
       if (!failed) this.workerFailures = 0;
-      if (this.worker === handle) this.worker = null;
+      if (this.worker === handle) {
+        this.worker = null;
+        this.limitWait = null;
+      }
       this.emit({ type: "changed" });
       // The queue is done: sweep, unless the library was closed or replaced meanwhile.
       try {
@@ -1110,7 +1119,7 @@ function rowState(r: ProxyRow): "ready" | "blocked" | "dead" | "other" {
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo", "generalSettings",
   "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "discoverCoverDrop", "downloadsStatus", "sourceStops", "sourceLimits",
-  "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
+  "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "ttsLimits", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
   "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError", "proxyState", "checkProxies", "openProxyFolder",

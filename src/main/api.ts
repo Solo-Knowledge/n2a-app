@@ -26,7 +26,10 @@ import {
   validateCustomProvider,
   withoutKey,
 } from "../core/providers/config";
+import type { TtsLimitView } from "../shared/ipc";
 import type { Pauses } from "../core/media/pauses";
+import { maxParallel, type TtsLimitPatch } from "../core/providers/limits";
+import { readTtsLimit, saveTtsLimit, ttsLimitIsDefault } from "../core/providers/limits-config";
 import { defaultPauses, readPauses, savePauses, SHORT_PAUSES } from "../core/providers/pauses";
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
@@ -42,6 +45,8 @@ import { type GeneralSettings, readCloseToTray, saveCloseToTray } from "./genera
 /** The sentence every voice sample reads. */
 export const PREVIEW_TEXT = "Xin chào, đây là giọng đọc thử của n2a.";
 
+const LIMIT_ONLY_TTS = "Chỉ provider đọc giọng mới có giới hạn tốc độ.";
+const BAD_LIMIT = "Giới hạn không hợp lệ.";
 const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif" };
 
@@ -284,10 +289,10 @@ export function makeApi(c: Controller) {
     return saved;
   };
   /** Pause levels belong to a TTS provider: edge or a saved custom one of kind tts. */
-  const ttsId = (id: string): string => {
+  const ttsId = (id: string, message = "Chỉ provider đọc giọng mới có khoảng nghỉ."): string => {
     if (id === "edge") return id;
     const saved = readCustomProvider(id, c.env);
-    if (saved?.kind !== "tts") throw new InputError("Chỉ provider đọc giọng mới có khoảng nghỉ.");
+    if (saved?.kind !== "tts") throw new InputError(message);
     return id;
   };
   const removable = (id: string): string => {
@@ -732,6 +737,7 @@ export function makeApi(c: Controller) {
         pendingJobs: q.pendingJobs,
         runner: q.worker && Date.now() - q.worker.heartbeat < 30_000 ? { name: q.worker.name, since: q.worker.since } : null,
         current,
+        limitWait: c.limitWait,
       };
     },
     pauseQueue: () => c.pause(),
@@ -886,6 +892,31 @@ export function makeApi(c: Controller) {
         const n = ttsId(str(id, "Provider"));
         if (value !== null && (typeof value !== "object" || Array.isArray(value))) throw new InputError("Mỗi mức nghỉ phải từ 0,1 đến 3 giây.");
         await savePauses(n, value as Pauses | null, c.env);
+        return null;
+      }),
+    /** The rate limits of Edge and of every custom TTS provider. */
+    ttsLimits: (): TtsLimitView[] =>
+      ["edge", ...readCustomProviders(c.env, "tts").map((p) => p.id)].map((provider) => ({
+        provider,
+        limit: readTtsLimit(provider, c.env),
+        isDefault: ttsLimitIsDefault(provider, c.env),
+        maxParallel: maxParallel(provider),
+      })),
+    setTtsLimit: (id: unknown, patch: unknown) =>
+      providerCall(async () => {
+        const n = ttsId(str(id, "Provider"), LIMIT_ONLY_TTS);
+        if (typeof patch !== "object" || patch === null || Array.isArray(patch)) throw new InputError(BAD_LIMIT);
+        const keys = ["parallel", "perSecond", "perMinute", "perHour"];
+        const p = patch as Record<string, unknown>;
+        for (const k of Object.keys(p)) if (!keys.includes(k)) throw new InputError(BAD_LIMIT);
+        if (p.parallel === null || (p.parallel !== undefined && typeof p.parallel !== "number")) throw new InputError(BAD_LIMIT);
+        for (const k of keys.slice(1)) if (p[k] !== undefined && p[k] !== null && typeof p[k] !== "number") throw new InputError(BAD_LIMIT);
+        await saveTtsLimit(n, p as TtsLimitPatch, c.env);
+        return null;
+      }),
+    resetTtsLimit: (id: unknown) =>
+      providerCall(async () => {
+        await saveTtsLimit(ttsId(str(id, "Provider"), LIMIT_ONLY_TTS), null, c.env);
         return null;
       }),
     providerVoices: (id: unknown) => providerCall(() => c.ttsProvider(str(id, "Provider")).listVoices("vi")),

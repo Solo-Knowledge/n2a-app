@@ -224,8 +224,11 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     }
     return finish();
   } finally {
-    if (owns()) db.run("DELETE FROM worker WHERE id = 1 AND token = ?", token);
-    await gate.flush();
+    try {
+      if (owns()) db.run("DELETE FROM worker WHERE id = 1 AND token = ?", token);
+    } finally {
+      await gate.flush();
+    }
   }
 
   /** The job goes back to the head of the queue, as if it had not started. */
