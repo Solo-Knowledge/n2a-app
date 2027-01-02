@@ -1,6 +1,6 @@
 # Giới hạn tốc độ của provider TTS
 
-> 2027-01-02. Chờ người dùng duyệt.
+> 2027-01-02. Người dùng đã duyệt.
 
 ## Vì sao
 
@@ -73,13 +73,13 @@ Tăng "đoạn cùng lúc" để đọc nhanh hơn, nhưng dễ bị dịch vụ
 ```
 
 - Ô thiếu, sai kiểu hoặc ngoài khoảng thì dùng mặc định của ô đó, không làm hỏng việc tạo audio. Ghi giá trị sai thì báo `InputError` và không ghi gì.
-- Xoá provider thì xoá cả mục của nó ở đây và trong lịch sử.
+- Xoá provider thì xoá mục của nó trong `ttsLimits` (cùng một lần ghi). Lịch sử của nó tự hết sau 60 phút, vì chỉ worker ghi file đó.
 - Lịch sử: `tts-history.json` trong thư mục cấu hình, giữ **thời điểm** bắt đầu các lượt trong 60 phút gần nhất theo id provider, không có nội dung. Cần file này vì tiến trình worker kết thúc khi hết hàng chờ. Ghi tối đa mỗi giây một lần và khi worker dừng. File hỏng hoặc thiếu thì coi như chưa gọi lượt nào. Thời điểm ở tương lai (đồng hồ bị chỉnh lùi) bị bỏ qua.
 
 ## Cách làm
 
-- `core/providers/limits.ts` (mới): đọc, kiểm và ghi `ttsLimits`, theo mẫu `providers/pauses.ts`. Kiểu dữ liệu, trị số tối đa và hàm tính `nextCallAt` dùng lại của `core/sources/limits.ts`.
-- `core/providers/rate-gate.ts` (mới): cổng chung cho mọi lượt của worker. `wait(providerId, signal)` cho qua theo thứ tự đến, ghi lượt ngay lúc cho qua, và đọc lại cấu hình mỗi giây khi đang chờ. Đồng hồ và hàm ngủ truyền vào được để test.
+- `core/providers/limits.ts` (mới, thuần, giao diện dùng được) giữ kiểu và hằng số; `core/providers/limits-config.ts` (mới) đọc, kiểm và ghi `ttsLimits`, theo mẫu `providers/pauses.ts`. Kiểu dữ liệu, trị số tối đa và hàm tính `nextCallAt` dùng lại của `core/sources/limits.ts`.
+- `core/providers/rate-gate.ts` (mới): cổng chung cho mọi lượt của worker. `wait(providerId, signal, onWait)` cho qua theo thứ tự đến, ghi lượt ngay lúc cho qua, và đọc lại cấu hình mỗi giây khi đang chờ. Đồng hồ và hàm ngủ truyền vào được để test.
 - `core/limiter.ts`: nhận thêm hàm trả về số lượt; khi một việc xong thì cho chạy thêm tới đủ số hiện tại. Cách dùng với số cố định giữ nguyên.
 - `core/pipeline.ts`: `concurrency` nhận số hoặc hàm; thêm tuỳ chọn `beforeCall(signal)`, gọi trước **mỗi** lần `synthesize`, sau khoảng chờ thử lại.
 - `core/library/worker.ts`: nối hai phần trên theo `eff.provider`, và phát sự kiện chờ giới hạn.
