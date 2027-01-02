@@ -1,1 +1,0 @@
-Task 2 done. audioGraph takes lengthsMs/inputs/window; looped layers use async resample; OUT_AAC_ARGS has no -aac_coder fast. Callers and tests updated. media+library vitest pass (612), typecheck clean.

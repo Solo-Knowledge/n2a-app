@@ -1,1 +1,0 @@
-Task 4: done. npm run check green (111 files, 1890 passed, 1 skipped; smoke OK). Video e2e flow (xvfb) OK. Perf: 129.6 s, 4 threads Linux (<=300 s). Windows/listening still open in ROADMAP 7b. Also fixed stale comments/AGENTS text and broken-chapter test (parallel: 3, no part/audio.aac left).
