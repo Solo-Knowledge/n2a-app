@@ -30,17 +30,27 @@ test("loopList quotes a single quote", () => {
 });
 
 test("audioGraph leaves out layers with volume 0 or missing", () => {
-  const base = { chapters: 2, durationsMs: [1000, 2000], gapMs: 1500 };
-  const g = audioGraph({ ...base, volume: vol, hasSound: false });
+  const base = { lengthsMs: [2500, 2000] };
+  const g = audioGraph({ ...base, inputs: { original: 0, sound: null, firstChapter: 1 }, volume: vol });
   expect(g).not.toContain("[0:a]");
   expect(g).toContain("amix=inputs=1:normalize=0:duration=first");
   expect(g).toContain("alimiter");
-  const g2 = audioGraph({ ...base, volume: { voice: 100, sound: 25, original: 50 }, hasSound: true });
+  const g2 = audioGraph({ ...base, inputs: { original: 0, sound: 1, firstChapter: 2 }, volume: { voice: 100, sound: 25, original: 50 } });
   expect(g2).toContain("amix=inputs=3:normalize=0:duration=first");
   expect(g2).toContain("[0:a]");
   expect(g2).toContain("[1:a]");
   expect(g2).toContain("apad=whole_dur=2.500,atrim=0:2.500");
   expect(g2).toContain("apad=whole_dur=2.000,atrim=0:2.000");
+});
+
+test("audioGraph cuts the joined voice to the window, sample exact", () => {
+  const g = audioGraph({ lengthsMs: [2500, 2000], inputs: { original: null, sound: null, firstChapter: 0 }, volume: vol, window: { offsetMs: 64, lengthMs: 1000 } });
+  expect(g).toContain("atrim=start_sample=3072:end_sample=51072,asetpts=PTS-STARTPTS");
+});
+
+test("looped layers follow timestamps so they do not drift on every loop", () => {
+  const g = audioGraph({ lengthsMs: [2000], inputs: { original: 0, sound: 1, firstChapter: 2 }, volume: { voice: 100, sound: 25, original: 50 } });
+  expect(g.match(/aresample=48000:async=1:min_hard_comp=0\.001:first_pts=0/g)).toHaveLength(2);
 });
 
 async function setup(root: string, secs: number[]) {
@@ -151,8 +161,8 @@ test("abort removes the output", async () => {
   expect(existsSync(output)).toBe(false);
 });
 
-test("the mix is encoded with the fast AAC coder", () => {
-  expect(OUT_AAC_ARGS.join(" ")).toBe("-c:a aac -aac_coder fast -b:a 160k -ar 48000 -ac 2");
+test("the mix is encoded with the default AAC coder", () => {
+  expect(OUT_AAC_ARGS.join(" ")).toBe("-c:a aac -b:a 160k -ar 48000 -ac 2");
 });
 
 // A pure tone is far slower to encode than real sound, so the timing uses a voice-like source (syllables, pauses) and noise as rain.

@@ -14,11 +14,11 @@ export const MIX_RATE = 48000;
 export const ASSET_AUDIO_KBPS = 128;
 export const OUT_AUDIO_KBPS = 160;
 /**
- * AAC encoding takes nearly all of a render (the video stream is copied), and the `fast` coder is
- * almost twice as quick as the default at the same bitrate.
+ * The default AAC coder: on real speech `-aac_coder fast` measured about 20% slower, not quicker. The speed comes from
+ * encoding the voice in parallel parts (see audio-parts.ts), not from the coder.
  */
 export const OUT_AAC_ARGS: readonly string[] = [
-  "-c:a", "aac", "-aac_coder", "fast", "-b:a", `${OUT_AUDIO_KBPS}k`, "-ar", String(MIX_RATE), "-ac", "2",
+  "-c:a", "aac", "-b:a", `${OUT_AUDIO_KBPS}k`, "-ar", String(MIX_RATE), "-ac", "2",
 ];
 export const ASSET_MIN_S = 2;
 export const CHAPTER_GAP_MS = 1500;
@@ -187,29 +187,40 @@ export function loopList(items: { path: string; durationS: number }[], totalS: n
 const sec = (ms: number) => (ms / 1000).toFixed(3);
 const vol = (v: number) => (v / 100).toFixed(4);
 
-/** `filter_complex` text: voice chapters joined with gaps, mixed with the optional layers, output label `[mix]`. */
+/** Looped layers follow their timestamps, so a loop seam does not make them drift. */
+const LOOPED = `aresample=${MIX_RATE}:async=1:min_hard_comp=0.001:first_pts=0,aformat=channel_layouts=stereo`;
+
+/**
+ * `filter_complex` text: voice chapters joined (`lengthsMs` already hold each gap), optionally cut to `window`
+ * (sample exact), mixed with the optional layers, output label `[mix]`. A layer with a null input or volume 0 is left out.
+ */
 export function audioGraph(o: {
-  chapters: number;
-  durationsMs: number[];
-  gapMs: number;
+  lengthsMs: number[];
+  inputs: { original: number | null; sound: number | null; firstChapter: number };
   volume: RenderInput["volume"];
-  hasSound: boolean;
+  window?: { offsetMs: number; lengthMs: number };
 }): string {
-  const first = o.hasSound ? 2 : 1;
+  const n = o.lengthsMs.length;
   const lines: string[] = [];
-  for (let i = 0; i < o.chapters; i++) {
-    const len = sec(o.durationsMs[i]! + (i === o.chapters - 1 ? 0 : o.gapMs));
-    lines.push(`[${first + i}:a]aresample=${MIX_RATE},aformat=channel_layouts=stereo,apad=whole_dur=${len},atrim=0:${len}[c${i}]`);
+  for (let i = 0; i < n; i++) {
+    const len = sec(o.lengthsMs[i]!);
+    lines.push(`[${o.inputs.firstChapter + i}:a]aresample=${MIX_RATE},aformat=channel_layouts=stereo,apad=whole_dur=${len},atrim=0:${len}[c${i}]`);
   }
-  const names = Array.from({ length: o.chapters }, (_, i) => `[c${i}]`).join("");
-  lines.push(`${names}concat=n=${o.chapters}:v=0:a=1,volume=${vol(o.volume.voice)}[voice]`);
+  const names = Array.from({ length: n }, (_, i) => `[c${i}]`).join("");
+  let cut = "";
+  if (o.window) {
+    const start = Math.round((o.window.offsetMs * MIX_RATE) / 1000);
+    const end = start + Math.round((o.window.lengthMs * MIX_RATE) / 1000);
+    cut = `,atrim=start_sample=${start}:end_sample=${end},asetpts=PTS-STARTPTS`;
+  }
+  lines.push(`${names}concat=n=${n}:v=0:a=1${cut},volume=${vol(o.volume.voice)}[voice]`);
   const layers = ["[voice]"];
-  if (o.hasSound && o.volume.sound > 0) {
-    lines.push(`[1:a]aresample=${MIX_RATE},aformat=channel_layouts=stereo,volume=${vol(o.volume.sound)}[bg]`);
+  if (o.inputs.sound !== null && o.volume.sound > 0) {
+    lines.push(`[${o.inputs.sound}:a]${LOOPED},volume=${vol(o.volume.sound)}[bg]`);
     layers.push("[bg]");
   }
-  if (o.volume.original > 0) {
-    lines.push(`[0:a]aresample=${MIX_RATE},aformat=channel_layouts=stereo,volume=${vol(o.volume.original)}[orig]`);
+  if (o.inputs.original !== null && o.volume.original > 0) {
+    lines.push(`[${o.inputs.original}:a]${LOOPED},volume=${vol(o.volume.original)}[orig]`);
     layers.push("[orig]");
   }
   lines.push(`${layers.join("")}amix=inputs=${layers.length}:normalize=0:duration=first,alimiter=limit=0.95[mix]`);
@@ -269,11 +280,9 @@ export async function renderVideo(
   const graphOption = await graphOptionOf(tools, signal);
   const hasSound = input.sounds.length > 0;
   const graph = audioGraph({
-    chapters: chapters.length,
-    durationsMs: chapters.map((c) => c.durationMs),
-    gapMs: CHAPTER_GAP_MS,
+    lengthsMs: chapters.map((c, i) => c.durationMs + (i === chapters.length - 1 ? 0 : CHAPTER_GAP_MS)),
+    inputs: { original: 0, sound: hasSound ? 1 : null, firstChapter: hasSound ? 2 : 1 },
     volume: input.volume,
-    hasSound,
   });
   await writeFile(join(workDir, "video.list"), loopList(input.videos, totalS));
   if (hasSound) await writeFile(join(workDir, "sound.list"), loopList(input.sounds, totalS));
@@ -355,7 +364,11 @@ export async function renderMixPreview(
   // Input 0 is the source video's own sound, or silence when there is none to use.
   const useOriginal = o.videos.length > 0 && o.volume.original > 0;
   const volume = { ...o.volume, original: useOriginal ? o.volume.original : 0 };
-  const graph = audioGraph({ chapters: 1, durationsMs: [ms], gapMs: 0, volume, hasSound });
+  const graph = audioGraph({
+    lengthsMs: [ms],
+    inputs: { original: useOriginal ? 0 : null, sound: hasSound ? 1 : null, firstChapter: hasSound ? 2 : 1 },
+    volume,
+  });
   const args = ["-v", "error", "-nostdin"];
   if (useOriginal) {
     await writeFile(join(o.workDir, "video.list"), loopList(o.videos, ms / 1000));
