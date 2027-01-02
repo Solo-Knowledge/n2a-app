@@ -5,7 +5,7 @@ import { rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { concatFileLine, loopWindow, PART_MS, partChapters, planParts } from "./audio-parts";
+import { type AudioPart, concatFileLine, loopWindow, PART_MS, partChapters, planParts } from "./audio-parts";
 import { FfmpegError, type FfmpegTools, runTool } from "./ffmpeg";
 import { runPool } from "./pool";
 
@@ -253,7 +253,7 @@ export function graphFileOption(versionText: string, helpText?: string): string 
 /** Probe results by binary: path + size + mtime, so a binary replaced at the same path is asked again. */
 const graphOptions = new Map<string, string>();
 
-async function graphOptionOf(tools: FfmpegTools, signal?: AbortSignal): Promise<string> {
+export async function graphOptionOf(tools: FfmpegTools, signal?: AbortSignal): Promise<string> {
   const st = await stat(tools.ffmpeg);
   const key = `${tools.ffmpeg}|${st.size}|${st.mtimeMs}`;
   const known = graphOptions.get(key);
@@ -293,6 +293,44 @@ function outTimeReader(onMs: (ms: number) => void): (b: Buffer) => void {
 }
 
 /**
+ * Writes the list and graph files of one audio part into `workDir` and returns the ffmpeg arguments that mix
+ * [fromMs, toMs) of the timeline, up to and including `-map [mix]`. The caller adds the encoder and the output.
+ */
+export async function partMixArgs(
+  input: Pick<RenderInput, "workDir" | "chapters" | "videos" | "sounds" | "volume">,
+  part: Pick<AudioPart, "fromMs" | "toMs">,
+  name: string,
+  graphOption: string,
+): Promise<string[]> {
+  const { workDir, chapters, volume } = input;
+  const lengthsMs = chapters.map((c, i) => c.durationMs + (i === chapters.length - 1 ? 0 : CHAPTER_GAP_MS));
+  const voice = partChapters(lengthsMs, part.fromMs, part.toMs);
+  const args = ["-v", "error", "-y", "-nostdin"];
+  let next = 0;
+  const layer = async (items: { path: string; durationS: number }[], kind: string): Promise<number> => {
+    const w = loopWindow(items, part.fromMs, part.toMs);
+    await writeFile(join(workDir, `${kind}-${name}.list`), w.list);
+    if (w.seekS > 0) args.push("-ss", w.seekS.toFixed(6));
+    args.push("-f", "concat", "-safe", "0", "-i", `${kind}-${name}.list`);
+    return next++;
+  };
+  const original = volume.original > 0 && input.videos.length > 0 ? await layer(input.videos, "original") : null;
+  const sound = volume.sound > 0 && input.sounds.length > 0 ? await layer(input.sounds, "sound") : null;
+  const firstChapter = next;
+  for (let i = 0; i < voice.count; i++) args.push("-i", chapters[voice.first + i]!.file);
+  await writeFile(
+    join(workDir, `graph-${name}.txt`),
+    audioGraph({
+      lengthsMs: lengthsMs.slice(voice.first, voice.first + voice.count),
+      inputs: { original, sound, firstChapter },
+      volume,
+      window: { offsetMs: voice.offsetMs, lengthMs: part.toMs - part.fromMs },
+    }),
+  );
+  return [...args, graphOption, `graph-${name}.txt`, "-map", "[mix]"];
+}
+
+/**
  * Joins the chapters' voice with looped source video (copied, not re-encoded) into `input.output`. The audio is mixed
  * and encoded in parts (audio-parts.ts) that run in parallel, joined as ADTS, then muxed with the video in one copy run.
  */
@@ -305,9 +343,6 @@ export async function renderVideo(
   const { workDir, chapters } = input;
   const totalS = input.totalMs / 1000;
   const graphOption = await graphOptionOf(tools, signal);
-  const lengthsMs = chapters.map((c, i) => c.durationMs + (i === chapters.length - 1 ? 0 : CHAPTER_GAP_MS));
-  const useOriginal = input.volume.original > 0 && input.videos.length > 0;
-  const useSound = input.volume.sound > 0 && input.sounds.length > 0;
   const parts = planParts(input.totalMs, o.partMs ?? PART_MS);
   const partFile = (k: number) => `part-${String(k).padStart(4, "0")}.aac`;
 
@@ -326,34 +361,11 @@ export async function renderVideo(
     const part = parts[k]!;
     const name = String(k).padStart(4, "0");
     const lengthMs = part.endMs - part.startMs;
-    const voice = partChapters(lengthsMs, part.fromMs, part.toMs);
-    const args = ["-v", "error", "-y", "-nostdin"];
-    let next = 0;
-    const layer = async (items: { path: string; durationS: number }[], kind: string): Promise<number> => {
-      const w = loopWindow(items, part.fromMs, part.toMs);
-      await writeFile(join(workDir, `${kind}-${name}.list`), w.list);
-      if (w.seekS > 0) args.push("-ss", w.seekS.toFixed(6));
-      args.push("-f", "concat", "-safe", "0", "-i", `${kind}-${name}.list`);
-      return next++;
-    };
-    const original = useOriginal ? await layer(input.videos, "original") : null;
-    const sound = useSound ? await layer(input.sounds, "sound") : null;
-    const firstChapter = next;
-    for (let i = 0; i < voice.count; i++) args.push("-i", chapters[voice.first + i]!.file);
-    await writeFile(
-      join(workDir, `graph-${name}.txt`),
-      audioGraph({
-        lengthsMs: lengthsMs.slice(voice.first, voice.first + voice.count),
-        inputs: { original, sound, firstChapter },
-        volume: input.volume,
-        window: { offsetMs: voice.offsetMs, lengthMs: part.toMs - part.fromMs },
-      }),
-    );
+    const args = await partMixArgs(input, part, name, graphOption);
     // Drop the pre-roll packets (the priming frame stays in the kept range of every part alike) and the post-roll.
     const drop = part.keepFrames === null ? `lt(n\\,${part.dropFrames})` : `lt(n\\,${part.dropFrames})+gte(n\\,${part.dropFrames + part.keepFrames})`;
     args.push(
-      graphOption, `graph-${name}.txt`,
-      "-map", "[mix]", ...OUT_AAC_ARGS,
+      ...OUT_AAC_ARGS,
       "-bsf:a", `noise=drop=${drop}`,
       "-f", "adts", "-progress", "pipe:1", "-nostats", partFile(k),
     );

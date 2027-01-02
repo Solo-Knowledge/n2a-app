@@ -3,10 +3,11 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { planParts } from "./audio-parts";
 import { FfmpegError, type FfmpegTools, resolveFfmpeg } from "./ffmpeg";
 import { makeMedia } from "./test-media";
 import { chapterSpans, ffmetadata } from "./timeline";
-import { audioGraph, CHAPTER_GAP_MS, loopList, normalizeSound, normalizeVideo, OUT_AAC_ARGS, PREVIEW_S, renderMixPreview, renderVideo } from "./video";
+import { audioGraph, CHAPTER_GAP_MS, graphOptionOf, loopList, normalizeSound, normalizeVideo, OUT_AAC_ARGS, partMixArgs, PREVIEW_S, renderMixPreview, renderVideo } from "./video";
 
 let tools: FfmpegTools;
 let dir: string;
@@ -188,8 +189,14 @@ describe("parallel parts", () => {
     return m;
   };
 
-  test.each<Mix>(["voice", "sound", "original"])("joins match one part (%s)", async (mix) => {
-    // chapters 3.1 s, 9 s, 3.3 s: joins fall inside the long chapter as well as near the gaps
+  const rmsDiff = (a: Float32Array, b: Float32Array, from: number, to: number) => {
+    let sum = 0;
+    for (let i = from; i < to; i++) sum += (a[i]! - b[i]!) ** 2;
+    return Math.sqrt(sum / (to - from));
+  };
+
+  /** Chapters 3.1 s, 9 s, 3.3 s: joins every 3.2 s fall inside the long chapter as well as near the gaps. */
+  const mixSetup = async (mix: Mix) => {
     const s = await setup(dir, [3.1, 9, 3.3]);
     let sounds: { path: string; durationS: number }[] = [];
     if (mix === "sound") {
@@ -198,12 +205,39 @@ describe("parallel parts", () => {
       const out = join(dir, "bg.m4a");
       sounds = [{ path: out, durationS: (await normalizeSound(tools, { input: src, output: out })).durationS }];
     }
-    const volume = { voice: 100, sound: mix === "sound" ? 60 : 0, original: mix === "original" ? 60 : 0 };
+    return { s, sounds, volume: { voice: 100, sound: mix === "sound" ? 60 : 0, original: mix === "original" ? 60 : 0 } };
+  };
+
+  // Compared before encoding, so the limit can be tight: it catches a layer that drifts or a window off by one sample.
+  test.each<Mix>(["voice", "sound", "original"])("every part mixes the same samples as one long mix (%s)", async (mix) => {
+    const { s, sounds, volume } = await mixSetup(mix);
+    const graphOption = await graphOptionOf(tools);
+    const input = { workDir: s.work, chapters: s.names.map((file, i) => ({ file, durationMs: s.durations[i]! })), videos: s.videos, sounds, volume };
+    const pcm = async (part: { fromMs: number; toMs: number }, name: string) => {
+      const args = await partMixArgs(input, part, name, graphOption);
+      const b = execFileSync(tools.ffmpeg, [...args, "-ac", "1", "-f", "f32le", "-"], { cwd: s.work, maxBuffer: 1 << 28 });
+      return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+    };
+    const whole = await pcm({ fromMs: 0, toMs: s.totalMs }, "whole");
+    const parts = planParts(s.totalMs, 3_200);
+    expect(parts.length).toBeGreaterThan(4);
+    for (const [k, p] of parts.entries()) {
+      const got = await pcm(p, String(k));
+      expect(got.length).toBe((p.toMs - p.fromMs) * 48);
+      const from = (p.startMs - p.fromMs) * 48;
+      const len = (p.endMs - p.startMs) * 48;
+      expect(maxAbsDiff(whole.subarray(p.startMs * 48, p.endMs * 48), got.subarray(from, from + len), 0, len)).toBeLessThan(0.005);
+    }
+  }, 60_000);
+
+  // The AAC encoder now and then leaves a glitch of a few ms (peak about 0.1) at any place, in one long encode as well,
+  // so the encoded joins are compared by their mean level, not by the peak.
+  test.each<Mix>(["voice", "sound", "original"])("encoded joins match one part (%s)", async (mix) => {
+    const { s, sounds, volume } = await mixSetup(mix);
     const one = await render(s, sounds, volume, 64_000_000, "one.mp4");
     const many = await render(s, sounds, volume, 3_200, "many.mp4");
-    const totalMs = s.totalMs;
     expect(many.length).toBe(one.length);
-    for (let b = 3_200; b < totalMs; b += 3_200) expect(maxAbsDiff(one, many, b * 48 - 2048, b * 48 + 2048)).toBeLessThan(0.02);
+    for (let b = 3_200; b < s.totalMs; b += 3_200) expect(rmsDiff(one, many, b * 48 - 2048, b * 48 + 2048)).toBeLessThan(0.03);
   }, 60_000);
 
   test("a broken chapter fails the render with FfmpegError and leaves no output", async () => {
