@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
@@ -222,10 +222,11 @@ describe("parallel parts", () => {
         totalMs: s.totalMs,
         output,
       },
-      { partMs: 3_200 },
+      { partMs: 3_200, parallel: 3 },
     );
     await expect(run).rejects.toBeInstanceOf(FfmpegError);
     expect(existsSync(output)).toBe(false);
+    expect(readdirSync(s.work).filter((f) => /^part-.*\.aac$|^audio\.aac$/.test(f))).toEqual([]);
   });
 
   test("progress never goes back and ends at totalMs", async () => {
