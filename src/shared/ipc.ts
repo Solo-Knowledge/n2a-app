@@ -1,5 +1,11 @@
 // The contract between main, preload and renderer. Only plain data crosses the IPC boundary.
 import type { AssetEvent, DownloadEvent, QueueEvent } from "../core/library/index";
+import type { BadLine } from "../core/proxy/parse";
+import type { ProxyRow } from "../core/proxy/pool";
+import type { ProxySettings, ProxyUses } from "../core/sources/config";
+import type { FaultKind } from "../core/sources/history";
+import type { SourceLimit } from "../core/sources/limits";
+import type { Suggestion } from "../core/sources/suggest";
 
 export type Envelope<T = unknown> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 
@@ -15,7 +21,19 @@ export type AppEvent =
   // The background process failed (`failures` in a row); `paused` = the queue stopped itself with reason "loi-worker"
   | { type: "worker-error"; message: string; failures: number; paused: boolean }
   // The state of the self-update changed
-  | { type: "update"; status: UpdateStatus };
+  | { type: "update"; status: UpdateStatus }
+  // A source left an IP that failed for another one (proxy modes); the downloads go on
+  | { type: "source-ip"; source: string; name: string; from: string; to: string; kind: FaultKind }
+  // Limits, faults or the block record of a source changed: Settings and the notices reload
+  | { type: "sources-changed" };
+
+/** The last block of a source; `suggestion` is null once dismissed or once the limit is at or below it. */
+export type BlockView = { ip: string; status: number; at: number; m: number; h: number; suggestion: Suggestion | null };
+/** One source in Settings: its limit per IP (`isDefault` = nothing set by the user), proxy switch, IPs it may use, stop and block. */
+export type SourceLimitView = { source: string; name: string; limit: SourceLimit; isDefault: boolean; proxy: boolean; proxyUse: ProxyUses; ipCount: number; stopped: boolean; block: BlockView | null };
+
+/** The proxy list in Settings: no field holds a password (`rows[].shown` and `bad[].shown` are masked). */
+export type ProxyStateView = ProxySettings & { rows: ProxyRow[]; bad: BadLine[]; counts: { ready: number; blocked: number; dead: number } };
 
 export type UpdateState =
   | { kind: "unsupported" }
@@ -39,8 +57,8 @@ export type DownloadStatus = {
   pages?: number;
   done?: number;
   total?: number;
-  /** A request of this story is waiting to try again (attempt 1 or 2 of 2) until `until` (epoch ms); gone at its next event. */
-  wait?: { attempt: 1 | 2; until: number; status: number | null };
+  /** A request of this story waits: for the source's limit until `until` (epoch ms), or for the proxy check; gone at its next event. */
+  wait?: { why: "limit"; until: number } | { why: "checking" };
   counts: { total: number; fetched: number; locked: number; failed: number; pending: number; waiting: number };
 };
 

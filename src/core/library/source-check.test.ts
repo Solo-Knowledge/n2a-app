@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { SourceLimited, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
-import type { PoliteClient } from "../sources/http";
+import type { SourceHttp } from "../sources/http";
+import { unusedClient } from "../sources/test-http";
 import type { Source, SourceCtx, TocEntry } from "../sources/types";
 import { type CheckSummary, type DownloadEvent, type SyncSummary } from "./chapter-fetch";
 import { runDownloads } from "./downloads";
@@ -19,7 +20,7 @@ afterEach(async () => {
   c = undefined;
 });
 
-const http = {} as PoliteClient;
+const http = {} as SourceHttp;
 const entriesTo = (n: number): TocEntry[] => Array.from({ length: n }, (_, i) => ({ url: chUrl(i + 1), title: `Hồi ${i + 1}`, index: i + 1 }));
 
 let clock = 1000;
@@ -29,7 +30,7 @@ const drive = async (g: AsyncGenerator<void, void>) => {
 /** Runs the whole scheduler, as the app does. */
 async function runAll(src: Source, cache: TocCache = new Map()) {
   const events: DownloadEvent[] = [];
-  await runDownloads(c!.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: (e) => events.push(e), tocCache: cache });
+  await runDownloads(c!.lib, { sources: [src], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: (e) => events.push(e), tocCache: cache });
   return events;
 }
 
@@ -42,7 +43,7 @@ async function setup(o: { pages?: number; autoAudio?: boolean; open?: boolean } 
   if (o.open) src.chapterFn = async () => ({ kind: "ok", text: LONG });
   const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
   const id = c.lib.storyRow(added.slug).id as number;
-  await runDownloads(c.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
+  await runDownloads(c.lib, { sources: [src], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
   if (o.autoAudio) c.lib.db.run("UPDATE stories SET auto_audio = 1 WHERE id = ?", id);
   src.calls.chapter.length = 0;
   src.order.length = 0;
@@ -410,7 +411,7 @@ describe("syncStory", () => {
     src.chapterFn = async (n) => ({ kind: "ok", text: A(n) });
     const added = await c.lib.addStory({ name: "a", sourceUrl: "https://example.test/a", source: src.id });
     const id = c.lib.storyRow(added.slug).id as number;
-    await runDownloads(c.lib, { sources: [src], http, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
+    await runDownloads(c.lib, { sources: [src], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: () => {}, tocCache: new Map() });
     src.chapterFn = async (n) => ({ kind: "ok", text: B(n) });
     src.calls.chapter.length = 0;
     blocked = String(row(id, 2).id);

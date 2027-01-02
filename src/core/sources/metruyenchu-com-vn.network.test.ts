@@ -1,7 +1,8 @@
 // Real metruyenchu.com.vn, one polite request at a time. Run with `npm run test:network -- metruyenchu`.
 // Its job: notice that the site changed its layout before a user does. The site is slow (6-13 s a page), hence the timeouts.
 import { describe, expect, test } from "vitest";
-import { PoliteClient } from "./http";
+import { networkTestHttp } from "./test-http";
+import { outsideAllowed } from "./net-guard";
 import { makeMetruyenchuComVn } from "./metruyenchu-com-vn";
 import type { SourceCtx, TocEntry } from "./types";
 
@@ -15,7 +16,7 @@ async function walk(url: string, ctx: SourceCtx, onPage: (entries: TocEntry[], p
     await onPage(p.entries, p.page, p.pages);
   }
 }
-const ctx: SourceCtx = { http: new PoliteClient({ userAgent: "n2a/network-test" }), priority: "interactive" };
+const ctx: SourceCtx = { http: networkTestHttp("metruyenchu-com-vn"), priority: "interactive" };
 const STORY = "https://metruyenchu.com.vn/tuyet-dau-mua";
 const SLOW = 60_000;
 
@@ -29,7 +30,7 @@ async function tocOf(): Promise<TocEntry[]> {
   return all;
 }
 
-describe("metruyenchu.com.vn (network)", () => {
+describe.skipIf(!outsideAllowed())("metruyenchu.com.vn (network)", () => {
   test("suggestions has a non-empty row", async () => {
     const rows = await src.suggestions(ctx);
     expect(rows.some((r) => r.items.length > 0)).toBe(true);

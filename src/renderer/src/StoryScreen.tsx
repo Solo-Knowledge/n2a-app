@@ -6,6 +6,7 @@ import { SpeechEditor } from "./SpeechEditor";
 import { CleanDialog } from "./CleanDialog";
 import { FilterTabs, MenuButton, Pager, SegmentBar, StatusDot } from "./kit";
 import { MenuToggle } from "./menu";
+import { SourceBlockedNotice } from "./SourceBlockedNotice";
 import { StoryDialog } from "./StoryDialog";
 import { Empty, fmtClock, fmtTime, leave, Thumb, useUi } from "./ui";
 import { VideoDialog } from "./VideoDialog";
@@ -80,13 +81,14 @@ function RangeForm({ slug, total, onMake }: { slug: string; total: number; onMak
   );
 }
 
-export function StoryScreen({ slug, view, setView, back, openJob, openTextSettings }: {
+export function StoryScreen({ slug, view, setView, back, openJob, openTextSettings, openSourceSettings }: {
   slug: string;
   view: StoryViewState;
   setView: (v: StoryViewState) => void;
   back: () => void;
   openJob: (id: number) => void;
   openTextSettings: (section?: string) => void;
+  openSourceSettings: (source: string, section?: "set-sources" | "set-proxy") => void;
 }) {
   const { notify, confirm } = useUi();
   const { filter, page, size } = view;
@@ -401,6 +403,7 @@ export function StoryScreen({ slug, view, setView, back, openJob, openTextSettin
               )}
             </div>
           )}
+          {s.source && <SourceBlockedNotice source={s.source} onEdit={openSourceSettings} />}
           {s.source && counts.fetchFailed > 0 && (
             <p className="source-line">
               {vn(counts.fetchFailed)} chương lỗi

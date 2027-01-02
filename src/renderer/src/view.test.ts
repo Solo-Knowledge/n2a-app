@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { DownloadStatus, UpdateState, UpdateStatus } from "../../shared/ipc";
+import type { BlockView, DownloadStatus, UpdateState, UpdateStatus } from "../../shared/ipc";
 import type { StopKind } from "../../core/library/source-stop";
 import { SWITCH_IDS } from "../../core/library/text-rules";
 import { switchOptions, impactQuestion, SWITCH_LABELS, fixRequest, menuMode, parseSeconds, placesLabel, secondsText, sendQuestion, proposalPlaces, providerIssueNote, mergeDrafts, addedNote } from "./view";
@@ -68,6 +68,17 @@ import { updateBanner, updateNote, assetHint,
   fetchLine,
   fetchProgress,
   stopText,
+  blockedNotice,
+  switchedText,
+  limitInput,
+  type SourceStopView,
+  proxyRowText,
+  proxyCountText,
+  proxyBadText,
+  nextFaultEnd,
+  canPickProxy,
+  sourceProxyText,
+  type ProxyRowView,
   downloadQueuedMessage,
   waitNote,
   stoppedBadge,
@@ -317,6 +328,9 @@ test("liveDelay: queue events wait 500 ms or are skipped, others 100 ms", () => 
   expect(liveDelay({ type: "queue" }, { queue: false })).toBeNull();
   expect(liveDelay({ type: "changed" }, { queue: false })).toBe(100);
   expect(liveDelay({ type: "state" })).toBe(100);
+  expect(liveDelay({ type: "sources-changed" }, { queue: false, every: 500 })).toBe(500);
+  expect(liveDelay({ type: "queue" }, { queue: false, every: 500 })).toBeNull();
+  expect(liveDelay({ type: "update" }, { every: 500 })).toBeNull();
 });
 
 describe("storyPatch and previewArgs", () => {
@@ -739,10 +753,9 @@ describe("fetchLine, fetchProgress, stopText", () => {
     expect(line(done, dl({ phase: "sync", done: 12, total: 20 }))).toEqual({ tone: "run", text: "Đang đồng bộ 12/20", action: "pause" });
   });
 
-  test("waiting to try again", () => {
-    expect(line(story(), dl({ wait: { attempt: 1, until: 1, status: 429 } }))).toEqual({ tone: "wait", text: "truyenhh.com giới hạn lượt tải · thử lại lần 1/2 lúc 10:41", action: "pause" });
-    expect(line(story(), dl({ wait: { attempt: 2, until: 1, status: null } }))).toEqual({ tone: "wait", text: "Không kết nối được truyenhh.com · thử lại lần 2/2 lúc 10:41", action: "pause" });
-    expect(line(story(), dl({ wait: { attempt: 2, until: 1, status: 503 } }))).toEqual({ tone: "wait", text: "Không kết nối được truyenhh.com · thử lại lần 2/2 lúc 10:41", action: "pause" });
+  test("waiting for the limit or the proxy check", () => {
+    expect(line(story(), dl({ wait: { why: "limit", until: 1 } }))).toEqual({ tone: "wait", text: "Đã đạt giới hạn tải, tiếp tục lúc 10:41", action: "pause" });
+    expect(line(story(), dl({ wait: { why: "checking" } }))).toEqual({ tone: "wait", text: "Đang kiểm proxy…", action: "pause" });
   });
 
   test("work left, not its turn yet", () => {
@@ -806,7 +819,10 @@ test("stoppedBadge: the library card marks a paused or stopped story", () => {
   expect(stoppedBadge(null)).toBeNull();
 });
 
-test("waitNote", () => expect(waitNote({ attempt: 2, until: 5 }, () => "10:41")).toBe("chờ thử lại lần 2/2 lúc 10:41"));
+test("waitNote", () => {
+  expect(waitNote({ why: "limit", until: 5 }, () => "10:41")).toBe("đã đạt giới hạn tải, tiếp tục lúc 10:41");
+  expect(waitNote({ why: "checking" }, () => "10:41")).toBe("đang kiểm proxy…");
+});
 
 test("fetchLine: chapters gone from the source never keep a story waiting", () => {
   const s: FetchLineStory = { paused: false, tocDone: true, tocNext: null, tocPages: 3, fetchError: null, fetchCounts: { total: 5, fetched: 3, waiting: 0 }, sourceStop: null, checkWanted: false, selectedPending: 0 };
@@ -814,4 +830,140 @@ test("fetchLine: chapters gone from the source never keep a story waiting", () =
   expect(fetchLine({ ...s, fetchCounts: { total: 5, fetched: 3, waiting: 1 } }, undefined, "x", () => "")?.text).toBe("Đang chờ tới lượt");
   const d: DownloadStatus = { slug: "a", name: "A", phase: "text", counts: { total: 5, fetched: 3, locked: 0, failed: 0, pending: 2, waiting: 1 } };
   expect(fetchLine({ ...s, fetchCounts: d.counts }, d, "x", () => "")?.text).toBe("Đang tải chương 5/5");
+});
+
+describe("source limits and blocks (spec 2026-12-31-proxy-nguon-truyen)", () => {
+  const clock = (ms: number) => (ms === 1 ? "10:36" : ms === 2 ? "10:38" : "??");
+  const block = (o: Partial<BlockView> = {}): BlockView => ({ ip: "1.2.3.4", status: 429, at: 1, m: 20, h: 40, suggestion: { kind: "set", field: "perMinute", value: 16, wholeSource: false }, ...o });
+  const stop = (o: Partial<SourceStopView> = {}): SourceStopView => ({ source: "truyenhh-com", name: "truyenhh.com", kind: "limited", message: "Trang giới hạn", retryAt: 2, waitingChecks: 0, block: block(), ...o });
+  const limit = { perSecond: 5, perMinute: null, perHour: null };
+  const one = { limit, ipCount: 1, canPickProxy: false };
+
+  test("switchedText: a block and a connection fault", () => {
+    expect(switchedText({ name: "truyenhh.com", from: "1.2.3.4", to: "5.6.7.8", kind: "limited" })).toBe("truyenhh.com chặn IP 1.2.3.4, chuyển sang 5.6.7.8");
+    expect(switchedText({ name: "truyenhh.com", from: "1.2.3.4", to: "5.6.7.8", kind: "refused" })).toBe("truyenhh.com chặn IP 1.2.3.4, chuyển sang 5.6.7.8");
+    for (const kind of ["connect", "timeout", "cert", "auth"] as const) {
+      expect(switchedText({ name: "truyenhh.com", from: "1.2.3.4", to: "5.6.7.8", kind })).toBe("Không kết nối được qua 1.2.3.4, chuyển sang 5.6.7.8");
+    }
+    expect(switchedText({ name: "truyenhh.com", from: "home", to: "5.6.7.8", kind: "limited" })).toBe("truyenhh.com chặn IP nhà, chuyển sang 5.6.7.8");
+  });
+
+  test("blockedNotice: title for one IP and for many", () => {
+    expect(blockedNotice(stop({ block: block({ ip: "home" }) }), one, clock).title).toBe("Đã dừng tải từ truyenhh.com: IP nhà bị chặn");
+    expect(blockedNotice(stop(), { ...one, ipCount: 15 }, clock).title).toBe("Đã dừng tải từ truyenhh.com: cả 15 IP đều bị chặn");
+    // the chapters have proxies, but the block was at home (a table of contents): no proxy to pick, no total of 15 IPs
+    const home = blockedNotice(stop({ block: block({ ip: "home" }) }), { ...one, ipCount: 15, canPickProxy: true }, clock);
+    expect(home.title).toBe("Đã dừng tải từ truyenhh.com: IP nhà bị chặn");
+    expect(home.actions).toEqual(["apply", "edit", "keep"]);
+    expect(home.lines.join()).not.toContain("15 IP");
+    expect(blockedNotice(stop({ kind: "refused", block: null }), one, clock).title).toBe("Đã dừng tải từ truyenhh.com: IP nhà bị chặn");
+  });
+
+  test("blockedNotice: the lines", () => {
+    const n = blockedNotice(stop(), one, clock);
+    expect(n.lines).toEqual([
+      "Gần nhất: IP 1.2.3.4 (HTTP 429), sau 20 lượt trong 1 phút.",
+      "Đề xuất: 16 lượt/phút cho mỗi IP (đang để trống). IP 1.2.3.4 bị chặn lúc 10:36 sau 20 lượt.",
+      "IP sớm nhất dùng lại được lúc 10:38.",
+    ]);
+    const hour = blockedNotice(stop({ retryAt: null, block: block({ suggestion: { kind: "set", field: "perHour", value: 30, wholeSource: false } }) }), one, clock);
+    expect(hour.lines[0]).toBe("Gần nhất: IP 1.2.3.4 (HTTP 429), sau 40 lượt trong 1 giờ.");
+    expect(hour.lines).toHaveLength(2);
+    expect(blockedNotice(stop({ block: block({ suggestion: null }) }), one, clock).lines).toEqual(["Gần nhất: IP 1.2.3.4 (HTTP 429), sau 20 lượt trong 1 phút.", "IP sớm nhất dùng lại được lúc 10:38."]);
+    expect(blockedNotice(stop({ block: null, retryAt: null }), one, clock).lines).toEqual([]);
+  });
+
+  test("blockedNotice: actions", () => {
+    expect(blockedNotice(stop(), one, clock).actions).toEqual(["apply", "edit", "keep"]);
+    expect(blockedNotice(stop({ block: block({ suggestion: { kind: "keep", reason: "few-calls" } }) }), one, clock).actions).toEqual(["edit", "keep"]);
+    expect(blockedNotice(stop({ block: null }), one, clock).actions).toEqual(["edit", "keep"]);
+    expect(blockedNotice(stop(), { ...one, canPickProxy: true }, clock).actions).toEqual(["apply", "edit", "keep", "pick-proxy"]);
+  });
+
+  test("blockedNotice in Settings: no suggestion and no limit buttons, the row below has them", () => {
+    const n = blockedNotice(stop(), { ...one, inSettings: true }, clock);
+    expect(n.lines).toEqual(["Gần nhất: IP 1.2.3.4 (HTTP 429), sau 20 lượt trong 1 phút.", "IP sớm nhất dùng lại được lúc 10:38."]);
+    expect(n.actions).toEqual(["keep"]);
+    expect(blockedNotice(stop(), { ...one, canPickProxy: true, inSettings: true }, clock).actions).toEqual(["keep", "pick-proxy"]);
+  });
+
+  test("blockedNotice: a broken site, a proxy stop, the network and the layout", () => {
+    expect(blockedNotice(stop({ kind: "broken", message: "truyenhh.com tạm thời không phản hồi (HTTP 503).", retryAt: null, block: null }), one, clock)).toEqual({ title: "truyenhh.com đang hỏng (HTTP 503)", lines: [], actions: ["keep"] });
+    expect(blockedNotice(stop({ kind: "proxy", message: "Không còn proxy nào dùng được cho truyenhh.com.", retryAt: null }), one, clock)).toEqual({ title: "Không còn proxy nào dùng được cho truyenhh.com.", lines: [], actions: ["keep"] });
+    expect(blockedNotice(stop({ kind: "network", retryAt: null }), one, clock).title).toBe("Mất kết nối tới truyenhh.com");
+    expect(blockedNotice(stop({ kind: "layout", message: "Trang đổi cấu trúc", retryAt: null }), one, clock).title).toBe("Trang đổi cấu trúc");
+  });
+
+  test("stopText of the new kinds", () => {
+    expect(stopText({ kind: "broken", message: "x tạm thời không phản hồi (HTTP 502).", retryAt: null }, "truyenhh.com", clock)).toBe("truyenhh.com đang hỏng (HTTP 502)");
+    expect(stopText({ kind: "proxy", message: "Hết proxy", retryAt: null }, "truyenhh.com", clock)).toBe("Hết proxy");
+  });
+
+  test("limitInput: empty is no limit, a bad number says why at the box", () => {
+    expect(limitInput("perMinute", "")).toEqual({ value: null });
+    expect(limitInput("perMinute", " 16 ")).toEqual({ value: 16 });
+    expect(limitInput("perMinute", "6.000")).toEqual({ value: 6000 });
+    expect(limitInput("perSecond", "0")).toEqual({ error: "Từ 1 đến 100" });
+    expect(limitInput("perSecond", "101")).toEqual({ error: "Từ 1 đến 100" });
+    expect(limitInput("perHour", "1,5")).toEqual({ error: "Từ 1 đến 360.000" });
+    expect(limitInput("perMinute", "abc")).toEqual({ error: "Từ 1 đến 6.000" });
+  });
+});
+
+describe("proxy list (spec 2026-12-31-proxy-nguon-truyen, Màn hình)", () => {
+  const clock = (ms: number) => (ms === 1 ? "10:21" : ms === 2 ? "10:38" : "??");
+  const names = { "truyenhh-com": "truyenhh.com", "webnovel-vn": "webnovel.vn" };
+  const row = (o: Partial<ProxyRowView> = {}): ProxyRowView => ({ id: "http://1.2.3.4:8000", shown: "http://1.2.3.4:8000", session: false, check: "unchecked", faults: [], sources: [], ...o });
+
+  test("proxyRowText: the check of a line", () => {
+    expect(proxyRowText(row({ check: { ok: true, ip: "1.2.3.4", country: "VN", ms: 412, at: 1 } }), clock, names)).toEqual({ tone: "ok", text: "khả dụng · VN · 0,4 giây", faults: [] });
+    expect(proxyRowText(row({ check: { ok: false, kind: "timeout", at: 1 } }), clock, names)).toEqual({ tone: "off", text: "không khả dụng · Quá giờ · 10:21", faults: [] });
+    expect(proxyRowText(row({ check: "checking" }), clock, names)).toEqual({ tone: "busy", text: "đang kiểm…", faults: [] });
+    expect(proxyRowText(row(), clock, names)).toEqual({ tone: "off", text: "chưa kiểm", faults: [] });
+    expect(proxyRowText(row({ check: { ok: false, kind: "same-ip", at: 1 } }), clock, names).text).toMatch(/^không khả dụng · Không đổi được IP/);
+    expect(proxyRowText(row({ check: { ok: false, kind: "bad-answer", at: 1 } }), clock, names).text).toMatch(/^không khả dụng · Trả lời lạ/);
+    expect(proxyRowText(row({ check: { ok: true, ip: "1.2.3.4", country: "", ms: 1250, at: 1 } }), clock, names).text).toBe("khả dụng · 1,3 giây");
+  });
+
+  test("proxyRowText: one fault line per source, a 407 once", () => {
+    const r = row({
+      check: { ok: true, ip: "1.2.3.4", country: "VN", ms: 400, at: 1 },
+      faults: [
+        { source: "truyenhh-com", kind: "limited", until: 2 },
+        { source: "webnovel-vn", kind: "refused", until: null },
+        { source: "truyenhh-com", kind: "auth", until: null },
+        { source: "webnovel-vn", kind: "auth", until: null },
+        { source: "la-nguon", kind: "timeout", until: 2 },
+      ],
+    });
+    expect(proxyRowText(r, clock, names).faults).toEqual([
+      "truyenhh.com: Gọi quá nhanh (429), dùng lại lúc 10:38",
+      "webnovel.vn: Trang từ chối IP (403)",
+      "Sai tài khoản proxy (407), sửa dòng này để dùng lại",
+      "la-nguon: Quá giờ, dùng lại lúc 10:38",
+    ]);
+  });
+
+  test("proxyCountText, proxyBadText, nextFaultEnd", () => {
+    expect(proxyCountText({ ready: 24, blocked: 3, dead: 11 })).toBe("24 sẵn sàng · 3 bị chặn · 11 hỏng");
+    expect(proxyBadText({ lineNo: 3, shown: "abc", why: "Thiếu cổng" })).toBe("Dòng 3: abc (Thiếu cổng)");
+    expect(nextFaultEnd([row({ faults: [{ source: "a", kind: "limited", until: 50 }, { source: "a", kind: "auth", until: null }] }), row({ faults: [{ source: "b", kind: "limited", until: 30 }] })], 10)).toBe(30);
+    expect(nextFaultEnd([row({ faults: [{ source: "a", kind: "limited", until: 5 }] })], 10)).toBeNull();
+    expect(nextFaultEnd([], 10)).toBeNull();
+  });
+
+  test("sourceProxyText: what goes through the list and what leaves from home", () => {
+    const use = { discover: false, toc: false, chapters: true };
+    expect(sourceProxyText(false, use)).toBe("Gọi thẳng từ IP của bạn.");
+    expect(sourceProxyText(true, use)).toBe("Qua proxy: tải chương. Gọi thẳng: Discover, tải mục lục.");
+    expect(sourceProxyText(true, { discover: true, toc: true, chapters: true })).toBe("Qua proxy: Discover, tải mục lục, tải chương.");
+    expect(sourceProxyText(true, { ...use, chapters: false })).toBe("Chưa việc nào đi qua proxy (chọn trong mục Proxy), đang gọi thẳng từ IP của bạn.");
+  });
+
+  test("canPickProxy: only a source with its proxy on, in Cố định", () => {
+    expect(canPickProxy(true, "fixed")).toBe(true);
+    expect(canPickProxy(false, "fixed")).toBe(false);
+    expect(canPickProxy(true, "sequential")).toBe(false);
+    expect(canPickProxy(true, undefined)).toBe(false);
+  });
 });

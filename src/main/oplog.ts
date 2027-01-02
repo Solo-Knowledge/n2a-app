@@ -7,6 +7,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { redactSecrets } from "../core/providers/http";
 import type { AppEvent } from "../shared/ipc";
+import type { GateEvent } from "../core/sources/gate";
+import { ProxyStore } from "../core/proxy/store";
 
 export type LogLevel = "info" | "warn" | "error";
 export type LogFields = Record<string, unknown>;
@@ -114,10 +116,34 @@ export class OpLog {
     return JSON.stringify(fields, (_k, v: unknown) => {
       if (typeof v !== "string") return v;
       // Redact first, cut after: a key split by the cut would otherwise survive as its first half.
-      let s = redactSecrets(v, secrets);
+      let s = hideShort(redactSecrets(v, secrets), secrets);
       if (home.length > 1) s = s.split(home).join("~");
       return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s;
     });
+  }
+}
+
+/**
+ * `redactSecrets` leaves secrets under 4 characters alone, as they are found inside ordinary words. The log may lose a
+ * word but never keep a password: here they are hidden wherever they stand as a word of their own.
+ */
+function hideShort(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const s of secrets) {
+    if (s === "" || s.length >= 4) continue;
+    const word = s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "gu"), "***");
+  }
+  return out;
+}
+
+/** The passwords of `proxies.txt` in `dir` (for `secrets`); none when it cannot be read. */
+export function proxySecrets(dir: string): string[] {
+  try {
+    // A `{session}` password goes out with a code in its place: its fixed parts are hidden instead.
+    return new ProxyStore(dir).read().lines.flatMap((l) => l.pass.split("{session}").filter((x) => x !== ""));
+  } catch {
+    return [];
   }
 }
 
@@ -126,6 +152,16 @@ export function errorFields(e: unknown): LogFields {
   if (!(e instanceof Error)) return { message: String(e) };
   const cause = e.cause === undefined ? undefined : e.cause instanceof Error ? e.cause.message : String(e.cause);
   return { error: e.name, message: e.message, stack: e.stack, ...(cause === undefined ? {} : { cause }) };
+}
+
+/** The log entry of a source gate event: an IP that failed, a source that left one IP for another. */
+export function gateLogEntry(e: GateEvent): [LogLevel, string, LogFields] | null {
+  if (e.type === "ip-fault") {
+    const f = e.fault;
+    return ["warn", "source.ip-fault", { source: f.source, host: f.host, ip: f.ip, kind: f.kind, until: f.until }];
+  }
+  if (e.type === "switched") return ["info", "source.switched", { source: e.source, from: e.from, to: e.to, kind: e.kind }];
+  return null;
 }
 
 /**
@@ -180,7 +216,7 @@ export function eventLogEntry(e: AppEvent): [LogLevel, string, LogFields] | null
       case "source-stop":
         return ["warn", name, { slug: d.slug, source: d.source, kind: d.kind, status: d.status, retryAt: d.retryAt, message: d.message }];
       case "wait":
-        return ["info", name, { slug: d.slug, attempt: d.attempt, status: d.status, until: d.until }];
+        return ["info", name, { slug: d.slug, why: d.wait.why, until: d.wait.why === "limit" ? d.wait.until : null }];
       case "chapter-done":
         return d.result === "ok" ? null : ["warn", name, { slug: d.slug, chapterId: d.chapterId, result: d.result }];
       default:

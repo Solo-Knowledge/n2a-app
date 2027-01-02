@@ -34,7 +34,7 @@ Roadmap cũ đặt CLI làm cửa vào cho một crawler (dự án riêng) để
 **Không làm (bổ sung)**
 - Crawler quét cả website, hay tự nạp truyện người dùng chưa chọn.
 - Đăng nhập tài khoản nguồn, đọc chương bị khoá, tiêu xu/mua chương. (Có thể làm sau, xem mục 7.)
-- Vượt khoá, vượt chặn bot, giả mạo để lách giới hạn của nguồn.
+- Vượt khoá, giả mạo user-agent hay trình duyệt. Được đổi IP qua proxy khi người dùng bật cho nguồn đó.
 - Nguồn truyện khai báo bằng cấu hình hay plugin nạp lúc chạy (xem mục 4.1).
 
 **Phản mục tiêu (bổ sung)** — chạy được vẫn tính là thất bại

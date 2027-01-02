@@ -1,7 +1,7 @@
 // The calls the renderer may make. Each one validates its input, calls one operation of core/library
 // and returns plain data; errors with a code become Vietnamese messages in Controller.invoke.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { coverPrompt } from "../core/ai/index";
@@ -30,11 +30,12 @@ import type { Pauses } from "../core/media/pauses";
 import { defaultPauses, readPauses, savePauses, SHORT_PAUSES } from "../core/providers/pauses";
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
-import { readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
+import { PROXY_USES, type ProxyMode, type ProxyUse, readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
+import type { LimitField, SourceLimit } from "../core/sources/limits";
 import { takeFromSource } from "../core/library/source-check";
 import type { Source, SourceCtx, StoryCard, StoryInfo } from "../core/sources/types";
 import type { Candidate } from "../core/text/candidates";
-import { UserConfigError } from "../core/user-config";
+import { configDir, UserConfigError } from "../core/user-config";
 import type { Controller } from "./controller";
 
 /** The sentence every voice sample reads. */
@@ -146,6 +147,27 @@ export type ProviderValues = {
 const optStr = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
 const optRate = (v: unknown) => (typeof v === "number" ? v : undefined);
 
+const PROXY_MODES: readonly ProxyMode[] = ["fixed", "sequential", "perRequest"];
+/** The biggest proxy text taken at once (pasted or from a file): 500 lines fit many times over. */
+const PROXY_TEXT_MAX = 1024 * 1024;
+const proxyText = (v: unknown): string => {
+  const t = str(v, "Danh sách proxy");
+  if (t.length > PROXY_TEXT_MAX) throw new InputError("Danh sách proxy quá dài.");
+  return t;
+};
+
+const LIMIT_FIELDS: LimitField[] = ["perSecond", "perMinute", "perHour"];
+/** A limit patch from the renderer: only the three fields, each a number or null (no limit); the range is checked when saved. */
+function limitPatch(v: unknown): Partial<SourceLimit> {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new InputError("Giới hạn không hợp lệ.");
+  const out: Partial<SourceLimit> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (!LIMIT_FIELDS.includes(k as LimitField) || (x !== null && typeof x !== "number")) throw new InputError("Giới hạn không hợp lệ.");
+    out[k as LimitField] = x as number | null;
+  }
+  return out;
+}
+
 /** A provider that is unknown or has no key is the user's to fix (InputError); any other provider error, or a config file n2a will not overwrite, keeps its Vietnamese reason. */
 async function providerCall<T>(fn: () => Promise<T> | T): Promise<T> {
   try {
@@ -214,7 +236,9 @@ export function makeApi(c: Controller) {
   // ---- Discover (phase 6a) ----
   const suggestionsCache = new Map<string, { at: number; value: unknown }>();
   const coverCache = new Map<string, string>(); // LRU: oldest first
-  const knownCovers = new Set<string>();
+  /** Covers being fetched or waiting for their turn: how many views want each one, and how to stop it. */
+  const coverJobs = new Map<string, { wanted: number; ctl: AbortController; job: Promise<string> }>();
+  const knownCovers = new Map<string, string>(); // cover address -> the source that gave it
   const viewed = new Map<string, StoryInfo>(); // the last stories the detail pane read, oldest first
   const sourceOf = (id: unknown): Source => {
     const sid = str(id, "Nguồn");
@@ -233,12 +257,13 @@ export function makeApi(c: Controller) {
     if (u.length > 2048 || !s.owns(u)) throw new InputError(`Địa chỉ không thuộc ${s.name}.`);
     return u;
   };
-  const ctxOf = (): SourceCtx => ({ http: c.http(), signal: c.ioSignal, priority: "interactive" });
-  const rememberCovers = (cards: StoryCard[]) => {
+  const ctxOf = (s: Source): SourceCtx => ({ http: c.http().forSource(s.id), signal: c.ioSignal, priority: "interactive" });
+  const rememberCovers = (s: Source, cards: StoryCard[]) => {
     for (const k of cards) {
       if (!k.cover) continue;
-      if (knownCovers.size >= COVER_URLS_MAX) knownCovers.delete(knownCovers.values().next().value!);
-      knownCovers.add(k.cover);
+      knownCovers.delete(k.cover);
+      if (knownCovers.size >= COVER_URLS_MAX) knownCovers.delete(knownCovers.keys().next().value!);
+      knownCovers.set(k.cover, s.id);
     }
   };
 
@@ -888,8 +913,8 @@ export function makeApi(c: Controller) {
           const s = enabledSource(sourceId);
           const hit = suggestionsCache.get(s.id);
           if (hit && refresh !== true && Date.now() - hit.at < SUGGESTIONS_TTL_MS) return hit.value as Awaited<ReturnType<Source["suggestions"]>>;
-          const rows = await s.suggestions(ctxOf());
-          for (const r of rows) rememberCovers(r.items);
+          const rows = await s.suggestions(ctxOf(s));
+          for (const r of rows) rememberCovers(s, r.items);
           suggestionsCache.set(s.id, { at: Date.now(), value: rows });
           return rows;
         }),
@@ -899,16 +924,16 @@ export function makeApi(c: Controller) {
         const s = enabledSource(sourceId);
         const q = str(query, "Từ khoá");
         if (q.length > 200) throw new InputError("Từ khoá quá dài.");
-        const cards = await s.search(q, ctxOf());
-        rememberCovers(cards);
+        const cards = await s.search(q, ctxOf(s));
+        rememberCovers(s, cards);
         return cards;
       }),
     discoverStory: (sourceId: unknown, url: unknown) =>
       c.tracked(async () => {
         const s = enabledSource(sourceId);
         const u = ownedUrl(s, url);
-        const info = await s.story(u, ctxOf());
-        rememberCovers([info]);
+        const info = await s.story(u, ctxOf(s));
+        rememberCovers(s, [info]);
         const key = `${s.id} ${u}`;
         viewed.delete(key);
         viewed.set(key, info);
@@ -935,16 +960,44 @@ export function makeApi(c: Controller) {
           parsed = null;
         }
         // https only, except an address a source owns itself (a local test server answers over http in the e2e).
-        const owned = c.sources().some((s) => s.owns(u));
-        if (!parsed || !((parsed.protocol === "https:" && knownCovers.has(u)) || owned)) throw new InputError("Địa chỉ ảnh không hợp lệ.");
+        const owner = c.sources().find((s) => s.owns(u));
+        const known = parsed?.protocol === "https:" ? knownCovers.get(u) : undefined;
+        if (!parsed || !(known || owner)) throw new InputError("Địa chỉ ảnh không hợp lệ.");
         if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new InputError("Địa chỉ ảnh không hợp lệ.");
-        const { bytes, contentType } = await c.http().getBytes(u, { signal: c.ioSignal, priority: "interactive", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
-        const type = contentType.split(";")[0]!.trim();
-        const dataUrl = `data:${type.toLowerCase()};base64,${Buffer.from(bytes).toString("base64")}`;
-        coverCache.set(u, dataUrl);
-        if (coverCache.size > COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value!);
-        return dataUrl;
+        const running = coverJobs.get(u);
+        if (running) {
+          running.wanted++;
+          return running.job;
+        }
+        const ctl = new AbortController();
+        // Counted under the limit of the source that gave the address (or owns it). Covers come after everything else.
+        const http = c.http().forSource(known ?? owner!.id);
+        const job = (async () => {
+          const { bytes, contentType } = await http.getBytes(u, { signal: AbortSignal.any([c.ioSignal, ctl.signal]), priority: "cover", maxBytes: COVER_MAX_BYTES, accept: (t) => COVER_TYPES.test(t.split(";")[0]!.trim()) });
+          const type = contentType.split(";")[0]!.trim();
+          const dataUrl = `data:${type.toLowerCase()};base64,${Buffer.from(bytes).toString("base64")}`;
+          coverCache.set(u, dataUrl);
+          if (coverCache.size > COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value!);
+          return dataUrl;
+        })();
+        const rec = { wanted: 1, ctl, job };
+        coverJobs.set(u, rec);
+        try {
+          return await job;
+        } finally {
+          if (coverJobs.get(u) === rec) coverJobs.delete(u);
+        }
       }),
+    /** A view no longer shows this cover: once nobody wants it, it leaves the queue (or stops), and the next request goes. */
+    discoverCoverDrop: (url: unknown) => {
+      const u = str(url, "Địa chỉ ảnh");
+      const rec = coverJobs.get(u);
+      if (rec && --rec.wanted <= 0) {
+        coverJobs.delete(u);
+        rec.ctl.abort();
+      }
+      return null;
+    },
     /** Saves a story from a source into the library and wakes the downloads. Never makes an audio job. */
     discoverSave: (sourceId: unknown, url: unknown) =>
       c.tracked(async () => {
@@ -954,7 +1007,7 @@ export function makeApi(c: Controller) {
         const info = viewed.get(`${s.id} ${u}`);
         const dataUrl = info?.cover ? coverCache.get(info.cover) : undefined;
         const cover = dataUrl ? new Uint8Array(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64")) : undefined;
-        const r = await saveFromSource(l, s, u, ctxOf(), info ? { info, cover } : undefined);
+        const r = await saveFromSource(l, s, u, ctxOf(s), info ? { info, cover } : undefined);
         c.wakeDownloads();
         return r;
       }),
@@ -992,8 +1045,11 @@ export function makeApi(c: Controller) {
     },
     previewSync: (slug: unknown, range?: unknown) => lib().previewSync(str(slug, "Truyện"), optRange(range)),
     syncSource: (slug: unknown, range?: unknown) => {
-      const n = lib().requestSync(str(slug, "Truyện"), optRange(range));
-      if (n > 0) c.wakeDownloads();
+      const l = lib();
+      const stops = l.sourceStops().length;
+      const n = l.requestSync(str(slug, "Truyện"), optRange(range));
+      // A cleared stop wakes too: the source's IP may go early even with nothing new to do.
+      if (n > 0 || l.sourceStops().length < stops) c.wakeDownloads();
       return { requested: n };
     },
     /** "Dừng": the story asks for nothing more; its running request is cut at once and the other stories go on. */
@@ -1013,19 +1069,114 @@ export function makeApi(c: Controller) {
         if (e instanceof NotFound) throw new InputError(e.message);
         throw e;
       }
+      const stops = l.sourceStops().length;
       const r = l.selectForDownload(name, list);
-      if (r.queued > 0) c.wakeDownloads();
+      if (r.queued > 0 || l.sourceStops().length < stops) c.wakeDownloads();
       return r;
     },
-    /** The sources the background work leaves alone, with their display name. */
+    /** The sources the background work leaves alone, with their display name and their last block. */
     sourceStops: () => {
       const names = new Map(c.sources().map((s) => [s.id, s.name]));
-      return lib().sourceStops().map((s) => ({ source: s.source, name: names.get(s.source) ?? s.source, kind: s.kind, message: s.message, retryAt: s.retryAt, waitingChecks: s.waitingChecks }));
+      return lib().sourceStops().map((s) => ({ source: s.source, name: names.get(s.source) ?? s.source, kind: s.kind, message: s.message, retryAt: s.retryAt, waitingChecks: s.waitingChecks, block: c.blockView(s.source) }));
     },
-    /** "Tiếp tục kiểm tra": clears the stop of a source and wakes the downloads. */
+    /** "Giữ nguyên, tiếp tục" / "Tiếp tục" of a stop notice: clears the stop of a source, lets its IP go early and wakes the downloads. */
     resumeSource: (sourceId: unknown) => {
-      lib().clearSourceStop(str(sourceId, "Nguồn"));
-      c.wakeDownloads();
+      lib();
+      c.resumeSource(str(sourceId, "Nguồn"));
+      return null;
+    },
+    // ---- limits and suggestions (spec 2026-12-31-proxy-nguon-truyen) ----
+    sourceLimits: () => providerCall(() => c.sourceLimits()),
+    setSourceLimit: async (sourceId: unknown, patch: unknown) => {
+      const s = sourceOf(sourceId);
+      await providerCall(() => c.saveSourceLimit(s.id, limitPatch(patch)));
+      return null;
+    },
+    /** "Về mặc định": drops the user's limit of the source. */
+    resetSourceLimit: async (sourceId: unknown) => {
+      const s = sourceOf(sourceId);
+      await providerCall(() => c.saveSourceLimit(s.id, null));
+      return null;
+    },
+    /** `seen` = the field and value the screen showed: a suggestion that changed since is refused. */
+    applySuggestion: async (sourceId: unknown, seen: unknown, resume: unknown) => {
+      const s = sourceOf(sourceId);
+      if (!isObj(seen) || !LIMIT_FIELDS.includes(seen.field as LimitField) || typeof seen.value !== "number") throw new InputError("Đề xuất không hợp lệ.");
+      if (typeof resume !== "boolean") throw new InputError("Giá trị tiếp tục không hợp lệ.");
+      await providerCall(() => c.applySuggestion(s.id, { field: seen.field as LimitField, value: seen.value as number }, resume));
+      return null;
+    },
+    dismissSuggestion: (sourceId: unknown) => {
+      c.dismissSuggestion(sourceOf(sourceId).id);
+      return null;
+    },
+    // ---- proxies (spec 2026-12-31-proxy-nguon-truyen); a change never restarts a stopped source ----
+    proxyState: () => providerCall(() => c.proxyState()),
+    /** "Dùng proxy" of a source: from its next call. */
+    setSourceProxy: async (sourceId: unknown, on: unknown) => {
+      const s = sourceOf(sourceId);
+      if (typeof on !== "boolean") throw new InputError("Giá trị bật/tắt không hợp lệ.");
+      await providerCall(() => c.setSourceProxy(s.id, on));
+      return null;
+    },
+    setProxyMode: async (mode: unknown) => {
+      if (!PROXY_MODES.includes(mode as ProxyMode)) throw new InputError("Chế độ proxy không hợp lệ.");
+      await providerCall(() => c.setProxyMode(mode as ProxyMode));
+      return null;
+    },
+    /** Which calls of the sources with "Dùng proxy" on go through the list; the others leave from home. */
+    setProxyUse: async (use: unknown, on: unknown) => {
+      if (!PROXY_USES.includes(use as ProxyUse)) throw new InputError("Việc dùng proxy không hợp lệ.");
+      if (typeof on !== "boolean") throw new InputError("Giá trị bật/tắt không hợp lệ.");
+      await providerCall(() => c.setProxyUse(use as ProxyUse, on));
+      return null;
+    },
+    setFixedProxy: async (id: unknown) => {
+      await providerCall(() => c.setFixedProxy(str(id, "Proxy")));
+      return null;
+    },
+    /** Lần lượt: the source uses this line from its next call. */
+    assignSource: (sourceId: unknown, id: unknown) => {
+      c.assignSource(sourceOf(sourceId).id, str(id, "Proxy"));
+      return null;
+    },
+    /** The × of a source's label: it moves to the next line. */
+    moveSource: (sourceId: unknown) => {
+      c.moveSource(sourceOf(sourceId).id);
+      return null;
+    },
+    addProxies: (text: unknown) => c.addProxies(proxyText(text)),
+    /** Adds the lines of a .txt the user picks in a dialog (main); null = cancelled. */
+    importProxyFile: async () => {
+      const path = await c.deps.dialogs.pickProxyFile();
+      if (path === null) return null;
+      let st;
+      try {
+        st = await stat(path);
+      } catch {
+        throw new InputError("Không đọc được file.");
+      }
+      if (!st.isFile() || st.size > PROXY_TEXT_MAX) throw new InputError("File không đọc được hoặc quá lớn.");
+      return c.addProxies(proxyText(await readFile(path, "utf8")));
+    },
+    /** Opens the folder of proxies.txt (the config folder). */
+    async openProxyFolder() {
+      const dir = configDir(c.env);
+      await mkdir(dir, { recursive: true });
+      const err = await c.deps.dialogs.openFolder(dir);
+      if (err) throw new ProcessingError(`Không mở được thư mục: ${err}`);
+      return dir;
+    },
+    removeProxies: async (ids: unknown) => {
+      await c.removeProxies(strs(ids, "Proxy"));
+      return null;
+    },
+    removeDeadProxies: () => c.removeDeadProxies(),
+    checkProxies: (ids?: unknown) => c.checkProxies(ids === undefined || ids === null ? undefined : strs(ids, "Proxy")),
+
+    /** Discover's "Thử lại": the IP of the source may be used early; no stop is cleared. */
+    retrySource: (sourceId: unknown) => {
+      c.net().gate.resumeEarly(sourceOf(sourceId).id, "discover");
       return null;
     },
     setSourceOptions: (slug: unknown, opts: unknown) => {
@@ -1051,7 +1202,7 @@ export function makeApi(c: Controller) {
         const sid = l.storyById(l.chapterRow(id).story_id as number).source as string | null;
         const s = sid ? c.sources().find((x) => x.id === sid) : undefined;
         if (!s) throw new InputError("Không tìm thấy nguồn của truyện này.");
-        await takeFromSource(l, s, id, ctxOf());
+        await takeFromSource(l, s, id, ctxOf(s));
         return null;
       });
     },

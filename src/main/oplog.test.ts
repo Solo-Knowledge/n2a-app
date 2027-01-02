@@ -16,7 +16,7 @@ vi.mock("node:fs", async (real) => {
   };
 });
 
-import { errorFields, eventLogEntry, OpLog } from "./oplog";
+import { errorFields, eventLogEntry, gateLogEntry, OpLog, proxySecrets } from "./oplog";
 
 let dir: string;
 beforeEach(() => {
@@ -140,10 +140,15 @@ test("downloads: a source stop and a wait are logged with their status and times
   expect(
     eventLogEntry({ type: "downloads", event: { type: "source-stop", source: "fake", slug: "a", kind: "limited", message: "m", retryAt: 5, status: 429 } }),
   ).toEqual(["warn", "downloads.source-stop", { slug: "a", source: "fake", kind: "limited", status: 429, retryAt: 5, message: "m" }]);
-  expect(eventLogEntry({ type: "downloads", event: { type: "wait", slug: "a", attempt: 1, until: 9, status: 503 } })).toEqual([
+  expect(eventLogEntry({ type: "downloads", event: { type: "wait", slug: "a", wait: { why: "limit", until: 9 } } })).toEqual([
     "info",
     "downloads.wait",
-    { slug: "a", attempt: 1, status: 503, until: 9 },
+    { slug: "a", why: "limit", until: 9 },
+  ]);
+  expect(eventLogEntry({ type: "downloads", event: { type: "wait", slug: "a", wait: { why: "checking" } } })).toEqual([
+    "info",
+    "downloads.wait",
+    { slug: "a", why: "checking", until: null },
   ]);
 });
 
@@ -176,4 +181,35 @@ test("a log file held by another program loses no new line and no older file, an
   log.write("info", "after", { pad });
   expect(text()).toContain("after");
   expect(text()).not.toContain("held-5");
+});
+
+test("source gate: an IP fault and a switch of IP, with no password; a plain change is not logged", () => {
+  expect(gateLogEntry({ type: "ip-fault", fault: { ip: "home", host: "truyenhh.com", source: "truyenhh-com", kind: "limited", at: 1, until: 600_001 } })).toEqual([
+    "warn", "source.ip-fault", { source: "truyenhh-com", host: "truyenhh.com", ip: "home", kind: "limited", until: 600_001 },
+  ]);
+  expect(gateLogEntry({ type: "switched", source: "truyenhh-com", from: "1.2.3.4", to: "5.6.7.8", kind: "refused" })).toEqual([
+    "info", "source.switched", { source: "truyenhh-com", from: "1.2.3.4", to: "5.6.7.8", kind: "refused" },
+  ]);
+  expect(gateLogEntry({ type: "changed" })).toBeNull();
+  // the controller logs the gate event itself: the app events it sends are not logged again
+  expect(eventLogEntry({ type: "source-ip", source: "s", name: "S", from: "a", to: "b", kind: "limited" })).toBeNull();
+  expect(eventLogEntry({ type: "sources-changed" })).toBeNull();
+});
+
+test("proxy passwords from proxies.txt are hidden, a {session} password by its fixed parts; no file, no secret", () => {
+  expect(proxySecrets(join(dir, "none"))).toEqual([]);
+  writeFileSync(join(dir, "proxies.txt"), "http://u:s3cret-pw@1.2.3.4:8000\nhttp://g-{session}:fixd-{session}-tail@gate.test:7000\n1.2.3.5:80\n");
+  expect(proxySecrets(dir)).toEqual(["s3cret-pw", "fixd-", "-tail"]);
+  const log = new OpLog(join(dir, "logs"), { secrets: () => proxySecrets(dir) });
+  log.write("warn", "x", { message: "lỗi s3cret-pw và fixd-ab12cd34-tail", ip: "http://u@1.2.3.4:8000" });
+  expect(text()).not.toMatch(/s3cret-pw|fixd-|-tail|u@/);
+});
+
+test("a proxy password under 4 characters is hidden too, but only as a word of its own", () => {
+  writeFileSync(join(dir, "proxies.txt"), "http://u:ab@1.2.3.4:8000\nhttp://u:x+@1.2.3.5:8000\nhttp://u:-/@1.2.3.6:8000\n");
+  const log = new OpLog(join(dir, "logs"), { secrets: () => proxySecrets(dir) });
+  log.write("warn", "x", { message: "đăng nhập u:ab lỗi, mật khẩu 'ab', x+ và u:ab", dash: "u:-/ lỗi", other: "tab abc cab về" });
+  expect(text()).toContain("đăng nhập u:*** lỗi, mật khẩu '***', *** và u:***");
+  expect(text()).toContain("u:*** lỗi\"");
+  expect(text()).toContain("tab abc cab về");
 });

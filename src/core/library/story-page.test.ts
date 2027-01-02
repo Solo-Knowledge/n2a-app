@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import type { PoliteClient } from "../sources/http";
+import type { SourceHttp } from "../sources/http";
 import type { Source, SourceCtx } from "../sources/types";
 import { saveFromSource } from "./downloads";
 import { InputError, NotFound } from "./errors";
@@ -134,7 +134,7 @@ describe("Library.storyPage", () => {
 
   const URL1 = "https://example.test/truyen/kiem-lai";
   const source = { id: "fake-src", name: "Fake", home: "https://example.test", owns: () => true, story: async () => ({ url: URL1, name: "Kiếm Lai", description: "", genres: [], chapters: 3, chaptersApprox: false }) } as unknown as Source;
-  const noHttp = { http: {} as PoliteClient, priority: "interactive" } as SourceCtx;
+  const noHttp = { http: {} as SourceHttp, priority: "interactive" } as SourceCtx;
 
   async function addNormal(ctx: Ctx, slug: string, from: number, to: number) {
     for (let n = from; n <= to; n++) await ctx.lib.addChapter(slug, { input: await textFile(ctx.dir, `${n}.txt`, chapterText(n)) });

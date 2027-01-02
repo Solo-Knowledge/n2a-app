@@ -1539,8 +1539,8 @@ export class Library {
 
   /**
    * Once per local day: queues a tail check (`check_wanted = 2`) for every story that is checked automatically, and
-   * clears the stops that a new day cures (network, 429 without a time still ahead). The day is saved in the same
-   * transaction. Returns the number of stories queued.
+   * clears the stops that a new day cures (network, 5xx). A blocked IP (429, 403), a proxy stop or a changed layout
+   * waits for the user. The day is saved in the same transaction. Returns the number of stories queued.
    */
   queueDailyChecks(now: Date, enabled: (sourceId: string) => boolean): number {
     const pad = (n: number) => String(n).padStart(2, "0");
@@ -1549,7 +1549,7 @@ export class Library {
     return this.db.tx(() => {
       if (this.settingsRow().daily_check === today) return 0;
       this.db.run("UPDATE settings SET daily_check = ? WHERE id = 1", today);
-      this.db.run("DELETE FROM source_stops WHERE kind IN ('limited', 'network') AND (retry_at IS NULL OR retry_at <= ?)", now.getTime());
+      this.db.run("DELETE FROM source_stops WHERE kind IN ('network', 'broken')");
       const due = this.db
         .all("SELECT id, source FROM stories WHERE source IS NOT NULL AND auto_check = 1 AND toc_done = 1 AND paused = 0 AND fetch_error IS NULL AND check_wanted = 0 AND (checked_at IS NULL OR checked_at < ?)", midnight)
         .filter((r) => enabled(r.source as string));

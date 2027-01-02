@@ -2,6 +2,8 @@ import type { UpdateStatus } from "../../shared/ipc";
 import { cutPattern, fitsExact, type IssueKind, type RuleKind } from "../../core/text/rules";
 import type { Proposal, StoryChapter, SwitchId } from "../../core/library/index";
 import type { StoryCard, StoryInfo } from "../../core/sources/types";
+import { LIMIT_MAX } from "../../core/sources/limits";
+import { FAULT_NAME, ipText, suggestionText } from "../../shared/source-text";
 // Pure view helpers (no React, no IPC): labels, tones and ratios for the renderer. Tested in view.test.ts.
 export type Tone = "ok" | "warn" | "err" | "run" | "none";
 export type Badge = { tone: Tone; text: string };
@@ -324,12 +326,15 @@ export function updateNote(s: UpdateStatus): string {
   }
 }
 
-/** How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be skipped by a screen that does not show them. */
-export function liveDelay(e: { type: string }, o: { queue?: boolean } = {}): number | null {
+/**
+ * How long `useLive` waits before reloading after an event (ms), or null to ignore it. `queue` events (progress) can be
+ * skipped by a screen that does not show them; `every` makes a screen reload at most that often (a proxy check sends
+ * one event per line).
+ */
+export function liveDelay(e: { type: string }, o: { queue?: boolean; every?: number } = {}): number | null {
   if (e.type === "update") return null; // shown by the banner only
-  if (e.type === "assets") return 500; // progress of a normalizing run
-  if (e.type !== "queue") return 100;
-  return o.queue === false ? null : 500;
+  const wait = e.type === "assets" ? 500 : e.type !== "queue" ? 100 : o.queue === false ? null : 500;
+  return wait === null ? null : Math.max(wait, o.every ?? 0);
 }
 
 /** Why the chapters in the save confirmation go out of date. */
@@ -592,7 +597,136 @@ export function stopText(stop: { kind: StopKind; message: string; retryAt: numbe
   if (stop.kind === "limited") return `${sourceName} giới hạn lượt tải${stop.retryAt !== null ? ` · nên thử lại sau ${clock(stop.retryAt)}` : ""}`;
   if (stop.kind === "network") return `Mất kết nối tới ${sourceName}`;
   if (stop.kind === "refused") return `${sourceName} từ chối n2a`;
+  if (stop.kind === "broken") return brokenText(stop.message, sourceName);
   return stop.message;
+}
+
+/** The stop row keeps only the message: the HTTP status is read back from its "(HTTP 503)". */
+function brokenText(message: string, sourceName: string): string {
+  const status = /HTTP (\d{3})/.exec(message)?.[1];
+  return `${sourceName} đang hỏng${status ? ` (HTTP ${status})` : ""}`;
+}
+
+// ---- source limits and blocks (spec 2026-12-31-proxy-nguon-truyen) ----
+type BlockView = import("../../shared/ipc").BlockView;
+type FaultKind = import("../../core/sources/history").FaultKind;
+type LimitField = import("../../core/sources/limits").LimitField;
+type SourceLimit = import("../../core/sources/limits").SourceLimit;
+
+/** One item of `api.sourceStops()`. */
+export type SourceStopView = { source: string; name: string; kind: StopKind; message: string; retryAt: number | null; waitingChecks: number; block: BlockView | null };
+export type NoticeAction = "apply" | "edit" | "keep" | "pick-proxy";
+
+/** The small line of a source that left an IP for another one; the downloads go on. */
+export function switchedText(e: { name: string; from: string; to: string; kind: FaultKind }): string {
+  if (e.kind === "limited" || e.kind === "refused") return `${e.name} chặn ${ipText(e.from)}, chuyển sang ${e.to}`;
+  return `Không kết nối được qua ${e.from === "home" ? "IP nhà" : e.from}, chuyển sang ${e.to}`;
+}
+
+/**
+ * The notice of a stopped source: what stopped it, the last block with its suggestion, when an IP is free again, and
+ * its buttons. `apply` only with a suggestion to set a number, `pick-proxy` only when the source uses a fixed proxy.
+ */
+export function blockedNotice(
+  stop: SourceStopView,
+  /** `inSettings`: the source's own row there already shows its suggestion and limits, so the notice leaves them out. */
+  o: { limit: SourceLimit; ipCount: number; canPickProxy: boolean; inSettings?: boolean },
+  clock: (ms: number) => string,
+): { title: string; lines: string[]; actions: NoticeAction[] } {
+  const again = stop.retryAt !== null ? [`IP sớm nhất dùng lại được lúc ${clock(stop.retryAt)}.`] : [];
+  if (stop.kind === "proxy") return { title: stop.message, lines: again, actions: o.canPickProxy ? ["keep", "pick-proxy"] : ["keep"] };
+  if (stop.kind !== "limited" && stop.kind !== "refused") return { title: stopText(stop, stop.name, clock), lines: [], actions: ["keep"] };
+  const b = stop.block;
+  // Blocked at home (a table of contents, Discover): the proxies are not what stopped it.
+  const home = b?.ip === "home";
+  const who = o.ipCount > 1 && !home ? `cả ${o.ipCount} IP đều bị chặn` : `${ipText(b?.ip ?? "home")} bị chặn`;
+  const lines: string[] = [];
+  if (b) {
+    const hour = b.suggestion?.kind === "set" && b.suggestion.field === "perHour";
+    lines.push(`Gần nhất: ${ipText(b.ip)} (HTTP ${b.status}), sau ${hour ? b.h : b.m} lượt trong 1 ${hour ? "giờ" : "phút"}.`);
+    const text = suggestionText(b, o.limit, o.ipCount, clock);
+    if (text && !o.inSettings) lines.push(text);
+  }
+  lines.push(...again);
+  const actions: NoticeAction[] = [];
+  if (!o.inSettings) {
+    if (b?.suggestion?.kind === "set") actions.push("apply");
+    actions.push("edit");
+  }
+  actions.push("keep");
+  if (o.canPickProxy && !home) actions.push("pick-proxy");
+  return { title: `Đã dừng tải từ ${stop.name}: ${who}`, lines, actions };
+}
+
+// ---- the proxy list in Settings (spec 2026-12-31-proxy-nguon-truyen, "Màn hình") ----
+export type ProxyRowView = import("../../core/proxy/pool").ProxyRow;
+type ProxyMode = import("../../core/sources/config").ProxyMode;
+type ProxyUse = import("../../core/sources/config").ProxyUse;
+type BadLine = import("../../core/proxy/parse").BadLine;
+
+const CHECK_FAIL: Record<"same-ip" | "bad-answer", string> = { "same-ip": "Không đổi được IP", "bad-answer": "Trả lời lạ" };
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1).replace(".", ",")} giây`;
+
+/**
+ * One line of the list: its last check (`ok` = passed, `off` = failed or never checked, `busy` = checking now) and one
+ * fault line per source that cannot use it now (a 407 once: it holds for every source until the line is edited).
+ */
+export function proxyRowText(r: ProxyRowView, clock: (ms: number) => string, names: Record<string, string> = {}): { tone: "ok" | "off" | "busy"; text: string; faults: string[] } {
+  const faults: string[] = [];
+  for (const f of r.faults) {
+    const line = f.kind === "auth"
+      ? `${FAULT_NAME.auth}, sửa dòng này để dùng lại`
+      : `${names[f.source] ?? f.source}: ${FAULT_NAME[f.kind]}${f.until === null ? "" : `, dùng lại lúc ${clock(f.until)}`}`;
+    if (!faults.includes(line)) faults.push(line);
+  }
+  const c = r.check;
+  if (c === "checking") return { tone: "busy", text: "đang kiểm…", faults };
+  if (c === "unchecked") return { tone: "off", text: "chưa kiểm", faults };
+  if (c.ok) return { tone: "ok", text: ["khả dụng", c.country, seconds(c.ms)].filter(Boolean).join(" · "), faults };
+  const why = c.kind === "same-ip" || c.kind === "bad-answer" ? CHECK_FAIL[c.kind] : FAULT_NAME[c.kind];
+  return { tone: "off", text: `không khả dụng · ${why} · ${clock(c.at)}`, faults };
+}
+
+/** "24 sẵn sàng · 3 bị chặn · 11 hỏng" */
+export const proxyCountText = (c: { ready: number; blocked: number; dead: number }): string => `${c.ready} sẵn sàng · ${c.blocked} bị chặn · ${c.dead} hỏng`;
+
+/** A refused line of the list or of a paste, by its line number. */
+export const proxyBadText = (b: BadLine): string => `Dòng ${b.lineNo}: ${b.shown} (${b.why})`;
+
+/** When the first fault still shown ends (the screen reloads then, so the line goes away), or null. */
+export function nextFaultEnd(rows: ProxyRowView[], now: number): number | null {
+  let next: number | null = null;
+  for (const r of rows) for (const f of r.faults) if (f.until !== null && f.until > now && (next === null || f.until < next)) next = f.until;
+  return next;
+}
+
+/** The uses a source with "Dùng proxy" on may send through the list, in the order of Settings > Proxy. */
+export const PROXY_USE_ROWS: { id: ProxyUse; label: string; note: string }[] = [
+  { id: "discover", label: "Discover", note: "Tìm kiếm, đề xuất, trang truyện và ảnh bìa." },
+  { id: "toc", label: "Tải mục lục", note: "Cả khi kiểm chương mới." },
+  { id: "chapters", label: "Tải chương", note: "Cả khi đồng bộ nội dung." },
+];
+
+/** The line under "Dùng proxy" of a source: what goes through the list and what leaves from home. */
+export function sourceProxyText(on: boolean, use: Record<ProxyUse, boolean>): string {
+  const names = (want: boolean) => PROXY_USE_ROWS.filter((r) => use[r.id] === want).map((r) => (r.id === "discover" ? r.label : r.label.toLowerCase())).join(", ");
+  if (!on) return "Gọi thẳng từ IP của bạn.";
+  if (names(true) === "") return "Chưa việc nào đi qua proxy (chọn trong mục Proxy), đang gọi thẳng từ IP của bạn.";
+  return `Qua proxy: ${names(true)}.${names(false) ? ` Gọi thẳng: ${names(false)}.` : ""}`;
+}
+
+/** "Chọn proxy khác" of a stopped source: only when it goes through the proxy list in Cố định. */
+export const canPickProxy = (proxyOn: boolean, mode: ProxyMode | undefined): boolean => proxyOn && mode === "fixed";
+
+const rangeText = (f: LimitField) => `Từ 1 đến ${LIMIT_MAX[f].toLocaleString("vi-VN")}`;
+
+/** A limit box of Settings: empty = no limit; "6.000" is read as 6000; anything else says the range at the box. */
+export function limitInput(field: LimitField, text: string): { value: number | null } | { error: string } {
+  const t = text.trim();
+  if (t === "") return { value: null };
+  if (!/^\d+$|^\d{1,3}(\.\d{3})+$/.test(t)) return { error: rangeText(field) };
+  const n = Number(t.replace(/\./g, ""));
+  return n >= 1 && n <= LIMIT_MAX[field] ? { value: n } : { error: rangeText(field) };
 }
 
 /** "Mục lục 3/12 trang · Nội dung 37/150 chương"; no toc part once it is done, no page count when unknown. */
@@ -610,11 +744,7 @@ export function fetchLine(s: FetchLineStory, d: DownloadStatus | undefined, sour
   const asked = s.checkWanted || s.selectedPending > 0;
   const work = asked || !s.tocDone || s.fetchCounts.waiting > 0;
   if (d && !s.fetchError && !s.sourceStop) {
-    if (d.wait) {
-      const when = `thử lại lần ${d.wait.attempt}/2 lúc ${clock(d.wait.until)}`;
-      const text = d.wait.status === 429 ? `${sourceName} giới hạn lượt tải · ${when}` : `Không kết nối được ${sourceName} · ${when}`;
-      return { tone: "wait", text, action: "pause" };
-    }
+    if (d.wait) return { tone: "wait", text: waitText(d.wait, clock), action: "pause" };
     return { tone: "run", text: runningText(s, d), action: "pause" };
   }
   if (s.paused) {
@@ -638,8 +768,17 @@ function runningText(s: FetchLineStory, d: DownloadStatus): string {
   return `Đang tải chương ${Math.min(c.total, c.total - c.waiting + 1)}/${c.total}`;
 }
 
-/** A download waiting to try again (Jobs screen): "chờ thử lại lần 1/2 lúc 10:41". */
-export const waitNote = (w: { attempt: number; until: number }, clock: (ms: number) => string): string => `chờ thử lại lần ${w.attempt}/2 lúc ${clock(w.until)}`;
+type Wait = NonNullable<DownloadStatus["wait"]>;
+
+/** A download held by the source's limit, or by the proxy check: "Đã đạt giới hạn tải, tiếp tục lúc 10:52". */
+export const waitText = (w: Wait, clock: (ms: number) => string): string =>
+  w.why === "limit" ? `Đã đạt giới hạn tải, tiếp tục lúc ${clock(w.until)}` : "Đang kiểm proxy…";
+
+/** The same, inside a line of the Jobs screen. */
+export const waitNote = (w: Wait, clock: (ms: number) => string): string => {
+  const t = waitText(w, clock);
+  return t.charAt(0).toLowerCase() + t.slice(1);
+};
 
 /** What "Tải nội dung" says: how many chapters wait to download, and how many were left out. */
 export function downloadQueuedMessage(r: { queued: number; skipped: number }): string {

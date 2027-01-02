@@ -1,5 +1,5 @@
 // Contract of a story source (spec phase 6a). Sources only read pages; they never touch the library.
-import type { PoliteClient } from "./http";
+import type { SourceHttp } from "./http";
 
 export type StoryCard = { url: string; name: string; cover?: string; author?: string; chapters?: number };
 export type StoryInfo = StoryCard & { description?: string; genres: string[]; chapters: number; chaptersApprox: boolean };
@@ -12,10 +12,11 @@ export interface TocReader {
   read(page: number, ctx: SourceCtx): Promise<TocPage>;
 }
 export type ChapterResult = { kind: "ok"; text: string; title?: string } | { kind: "locked" };
-export type Priority = "interactive" | "background";
-/** The client is waiting before trying again (`attempt` 1 or 2); `until` is epoch ms. */
-export type SourceWait = { attempt: 1 | 2; until: number; status: number | null };
-export type SourceCtx = { http: PoliteClient; signal?: AbortSignal; priority: Priority; onWait?: (w: SourceWait) => void };
+/** Who goes first when a host is free: what the user waits for, the downloads, then the covers of Discover. */
+export type Priority = "interactive" | "background" | "cover";
+/** The client waits: for the source's limit until `until` (epoch ms), or for the proxy check. */
+export type SourceWait = { why: "limit"; until: number } | { why: "checking" };
+export type SourceCtx = { http: SourceHttp; signal?: AbortSignal; priority: Priority; onWait?: (w: SourceWait) => void };
 
 export interface Source {
   id: string;

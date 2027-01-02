@@ -20,6 +20,7 @@ import {
   runDownloads,
   type DownloadEvent,
   type WorkKind,
+  WakeSignal,
   writeConfiguredLibrary,
   type TocCache,
 } from "../core/library/index";
@@ -29,13 +30,27 @@ import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import { UiLog } from "./ui-log";
-import { sourceEnabled } from "../core/sources/config";
+import { PROXY_USES, type ProxyMode, type ProxySettings, type ProxyUse, proxySettings, setProxySettings, setSourceLimit, setSourceUsesProxy, sourceEnabled, sourceLimit, sourceLimitIsDefault, sourceUsesProxy } from "../core/sources/config";
+import { FaultRules, type GateEvent, HomeGate, RoutingGate, type SourceGate } from "../core/sources/gate";
+import { checkProxies, homeIp } from "../core/proxy/check";
+import type { BadLine } from "../core/proxy/parse";
+import { ProxyPool, type ProxyRow } from "../core/proxy/pool";
+import { ProxyStore } from "../core/proxy/store";
+import type { openTunnel } from "../core/proxy/transport";
+import { SourceHistory } from "../core/sources/history";
+import { DEFAULT_LIMIT, type LimitField, type SourceLimit } from "../core/sources/limits";
+import { openSuggestion } from "../core/sources/suggest";
 import { PoliteClient } from "../core/sources/http";
+import { configDir } from "../core/user-config";
+import { guardedFetch } from "../core/sources/net-guard";
 import { builtinSources } from "../core/sources/index";
+import { withUses } from "../core/sources/uses";
 import type { Source } from "../core/sources/types";
-import type { AppEvent, AppState, DownloadStatus, Envelope } from "../shared/ipc";
+import type { StopKind } from "../core/library/source-stop";
+import type { AppEvent, AppState, BlockView, DownloadStatus, Envelope, ProxyStateView, SourceLimitView } from "../shared/ipc";
+import { suggestionText } from "../shared/source-text";
 import { makeApi } from "./api";
-import { errorFields, eventLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
+import { errorFields, eventLogEntry, gateLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
 import { Updates } from "./updater";
 import { VERSION } from "./version";
 
@@ -55,6 +70,8 @@ export type Dialogs = {
   openFolder(path: string): Promise<string>;
   /** Opens a web page in the system browser. */
   openUrl(url: string): Promise<void>;
+  /** A .txt list of proxies to add (null = cancelled). The renderer never passes a path. */
+  pickProxyFile(): Promise<string | null>;
 };
 export type ControllerDeps = {
   env?: Record<string, string | undefined>;
@@ -76,12 +93,33 @@ export type ControllerDeps = {
   pollMs?: number;
   /** The story sources (tests pass fakes). Default: `builtinSources(env)`. */
   sources?: () => Source[];
-  /** The polite HTTP client for sources (tests pass one with a fake `fetch`). Default: `n2a/<version>`. */
-  http?: PoliteClient;
+  /**
+   * Builds the polite HTTP client of the sources with its gate and call history; `onEvent` gets the gate's events.
+   * Default: `n2a/<version>` over a HomeGate, history in `source-history.json`. Tests pass one with a fake `fetch`.
+   */
+  net?: (onEvent: (e: GateEvent) => void) => SourceNet;
+  /** What the default net (above) reaches the outside with: tests pass fakes. Default: the guarded fetch, real tunnels and checks. */
+  netIo?: NetIo;
+  /** A source has just stopped (once per stop, however many stories it has): `index.ts` turns it into a system notice. */
+  sourceStopped?: (s: StopNotice) => void;
   /** The local operation log (oplog.ts). Without it nothing is recorded. */
   log?: OpLog;
   /** The self-update state machine. Without it the app reports "unsupported" (tests, dev). */
   updates?: Updates;
+};
+
+/** What the sources go through: the client, the gate that picks the IP of each call, the call history and the proxy list. */
+export type SourceNet = { http: PoliteClient; gate: SourceGate; history: SourceHistory; proxy?: ProxyNet };
+/** The home fetch of the sources, and how proxies are reached and checked. */
+export type NetIo = { fetch?: typeof fetch; openTunnel?: typeof openTunnel; checkProxies?: typeof checkProxies; homeIp?: typeof homeIp };
+/** The proxy pool with `proxies.txt`: `bad` = the refused lines of the last read; `reload` reads the file again. */
+export type ProxyNet = { pool: ProxyPool; store: ProxyStore; bad: BadLine[]; reload(): void; close(): Promise<void> };
+/** `suggestion`: the open suggestion as text, "" when there is none. */
+export type StopNotice = { source: string; name: string; kind: StopKind; message: string; suggestion: string };
+
+const hhmm = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
 /** A lock heartbeat older than this means the owner is gone (the worker beats every 10 s). */
@@ -107,6 +145,8 @@ export class Controller {
   private downloading: { lib: Library; ctl: AbortController; done: Promise<void> } | null = null;
   /** A wake came while a run was going: run again once it ends (it may have missed the new work). */
   private wakeAgain = false;
+  /** Fired by `wakeDownloads` while a run is going: the run reads its work list again and takes up what it had left. */
+  private readonly downloadWake = new WakeSignal();
   /** Toc pages of the manual checks stopped part way, per library, kept across the download runs (in memory only). */
   private tocCaches = new WeakMap<Library, TocCache>();
   /** Per story, the pieces of work under way; the last one is the one that moved last. */
@@ -114,7 +154,14 @@ export class Controller {
   /** Calls that read or save for the renderer (Discover): aborted, then awaited, before the library closes. */
   private io = new AbortController();
   private ioPending = new Set<Promise<unknown>>();
-  private httpClient: PoliteClient | null = null;
+  /** Made on first use by `deps.net` (or the default), again if a test swaps the factory. */
+  private sourceNet: { make: NonNullable<ControllerDeps["net"]>; net: SourceNet } | null = null;
+  /** The stopped sources of the open library, as last seen: one that is gone after a button press resumes early. */
+  private stops: { lib: Library; set: Set<string> } | null = null;
+  /** The last proxy switch read for each source, and the last proxy mode (used while config.json cannot be read). */
+  private readonly proxyKnown = new Map<string, boolean>();
+  // Until config.json was read once, everything counts as proxied: never from home by mistake.
+  private proxyMode: ProxySettings = { mode: "perRequest", fixed: null, use: { discover: true, toc: true, chapters: true } };
   readonly env: Record<string, string | undefined>;
   readonly updates: Updates;
   readonly api = makeApi(this);
@@ -170,8 +217,11 @@ export class Controller {
     await this.stopTextScan();
     await this.stopAssetPrep();
     await this.stopDownloads();
+    // No call may still run through a tunnel when the library goes.
+    await this.sourceNet?.net.proxy?.close();
     this.library?.close();
     this.library = null;
+    await this.sourceNet?.net.history.flush();
   }
 
   ttsProvider(id: string, draft?: CustomTTSConfig): TTSProvider {
@@ -217,6 +267,7 @@ export class Controller {
         await this.library.retryPending();
         await this.library.cleanCoverTmp();
         this.state = { kind: "ready", path };
+        this.refreshStops(this.library, false);
         this.scheduleSweep(this.library);
         this.scheduleAssetPrep(this.library);
         this.scheduleTextScan(this.library);
@@ -275,6 +326,7 @@ export class Controller {
     this.workerFailures = 0;
     await library.retryPending();
     await library.cleanCoverTmp();
+    this.refreshStops(library, false);
     this.scheduleSweep(library);
     this.scheduleAssetPrep(library);
     this.scheduleTextScan(library);
@@ -292,15 +344,342 @@ export class Controller {
 
   // ---- sources and downloads (phase 6a) ----
   sources(): Source[] {
-    return this.deps.sources ? this.deps.sources() : builtinSources(this.env);
+    return (this.deps.sources ? this.deps.sources() : builtinSources(this.env)).map(withUses);
   }
 
   http(): PoliteClient {
-    // The 1 s gap per host may be shortened for the e2e only (N2A_E2E=1); a user's build never sets it.
-    const rawGap = this.env.N2A_E2E === "1" ? this.env.N2A_SOURCE_MIN_GAP_MS?.trim() : undefined;
-    const gap = rawGap ? Number(rawGap) : NaN;
-    const minGapMs = Number.isFinite(gap) && gap >= 0 ? gap : undefined;
-    return this.deps.http ?? (this.httpClient ??= new PoliteClient({ userAgent: `n2a/${VERSION}`, minGapMs }));
+    return this.net().http;
+  }
+
+  net(): SourceNet {
+    const make = this.deps.net ?? this.defaultNet;
+    if (this.sourceNet?.make !== make) {
+      void this.sourceNet?.net.proxy?.close();
+      this.sourceNet = { make, net: make((e) => this.gateEvent(e)) };
+    }
+    return this.sourceNet.net;
+  }
+
+  /** The user's limit of a source; a config.json that cannot be read must not fail every call: the default applies until it is fixed. */
+  limitOf(id: string): SourceLimit {
+    try {
+      return sourceLimit(id, this.env);
+    } catch {
+      return DEFAULT_LIMIT;
+    }
+  }
+
+  /** Whether these calls of a source go through the proxies: its own switch, then the switch of the use (Settings > Proxy). */
+  private usesProxy(id: string, use: ProxyUse): boolean {
+    return this.proxyOn(id) && this.proxySettings().use[use];
+  }
+
+  /** "Dùng proxy" of a source; a config.json that cannot be read keeps the last answer (on if none). */
+  private proxyOn(id: string): boolean {
+    try {
+      const on = sourceUsesProxy(id, this.env);
+      this.proxyKnown.set(id, on);
+      return on;
+    } catch {
+      // Never fall back to home for a source that may have its proxies on.
+      return this.proxyKnown.get(id) ?? true;
+    }
+  }
+
+  /** The proxy mode, the fixed line and the uses; a config.json that cannot be read keeps the last one read. */
+  proxySettings(): ProxySettings {
+    try {
+      this.proxyMode = proxySettings(this.env);
+    } catch {
+      // keep the last one
+    }
+    return this.proxyMode;
+  }
+
+  private readonly defaultNet = (onEvent: (e: GateEvent) => void): SourceNet => {
+    // Every call of a source asks the gate first: the source's limit (config.json, read at each call) and its faults.
+    // One history and one set of fault rules for both ways out, so an IP is counted the same whichever gate it is on.
+    const io = this.deps.netIo ?? {};
+    const history = SourceHistory.load(join(configDir(this.env), "source-history.json"));
+    const limitOf = (id: string) => this.limitOf(id);
+    const nameOf = (id: string) => this.sourceName(id);
+    const rules = new FaultRules({ history, limitOf, now: Date.now, onEvent });
+    const home = new HomeGate({ history, rules, limitOf, nameOf, fetch: io.fetch ?? guardedFetch(this.env) });
+    // The page that tells a proxy's exit IP: a test server only in an e2e run.
+    const checkUrl = this.env.N2A_E2E === "1" && this.env.N2A_PROXY_CHECK_URL ? { url: this.env.N2A_PROXY_CHECK_URL } : {};
+    const check = io.checkProxies ?? checkProxies;
+    const homeFn = io.homeIp ?? homeIp;
+    const pool = new ProxyPool({
+      history,
+      rules,
+      limitOf,
+      nameOf,
+      settings: () => this.proxySettings(),
+      onEvent,
+      openTunnel: io.openTunnel,
+      // One log line per check run, automatic or asked for: counts only, never a line.
+      checkProxies: async (lines, o) => {
+        let ok = 0;
+        const r = await check(lines, { ...o, ...checkUrl, onResult: (id, res) => (res.ok && ok++, o.onResult(id, res)) });
+        this.log("info", "proxy.check", { total: lines.length, ok, offline: r.offline });
+        return r;
+      },
+      homeIp: (o) => homeFn({ fetch: guardedFetch(this.env), ...o, ...checkUrl }),
+    });
+    const gate: SourceGate = new RoutingGate({ home, pool, usesProxy: (id, use) => this.usesProxy(id, use) });
+    const proxy = this.proxyNet(pool, new ProxyStore(configDir(this.env)));
+    return { http: new PoliteClient({ userAgent: `n2a/${VERSION}`, gate, nameOf }), gate, history, proxy };
+  };
+
+  /** `proxies.txt` into the pool, now and whenever the file changes; a line that is new (or has a new password) is checked. */
+  private proxyNet(pool: ProxyPool, store: ProxyStore): ProxyNet {
+    // The password of each line as last read, to see which lines changed: never leaves this closure.
+    let seen: Map<string, string> | null = null;
+    const net: ProxyNet = {
+      pool,
+      store,
+      bad: [],
+      reload: () => {
+        let read: ReturnType<ProxyStore["read"]>;
+        try {
+          read = store.read();
+        } catch (e) {
+          this.warn("Không đọc được proxies.txt", e);
+          return;
+        }
+        // At start nothing is checked: the first source that needs a proxy starts the check (the pool does).
+        const fresh = seen === null ? [] : read.lines.filter((l) => seen!.get(l.id) !== l.pass).map((l) => l.id);
+        seen = new Map(read.lines.map((l) => [l.id, l.pass]));
+        net.bad = read.bad;
+        pool.setLines(read.lines);
+        if (fresh.length > 0) void pool.check(fresh).catch((e) => this.warn("Không kiểm được proxy", e));
+      },
+      close: async () => {
+        stopWatch();
+        await pool.close();
+      },
+    };
+    net.reload();
+    const stopWatch = store.watch(() => net.reload());
+    return net;
+  }
+
+  sourceName(id: string): string {
+    return this.sources().find((s) => s.id === id)?.name ?? id;
+  }
+
+  /** Faults and block records of the sources: logged, and told to the renderer. */
+  private gateEvent(e: GateEvent): void {
+    const entry = gateLogEntry(e);
+    if (entry) this.log(...entry);
+    if (e.type === "switched") this.emit({ type: "source-ip", source: e.source, name: this.sourceName(e.source), from: e.from, to: e.to, kind: e.kind });
+    else if (e.type === "changed") this.emit({ type: "sources-changed" });
+  }
+
+  // ---- limits and suggestions (spec 2026-12-31-proxy-nguon-truyen); only these commands write a limit ----
+  /** The last block of a source, with its suggestion while it is open. */
+  blockView(source: string): BlockView | null {
+    const b = this.net().history.blockOf(source);
+    if (!b) return null;
+    return { ip: b.ip, status: b.status, at: b.at, m: b.m, h: b.h, suggestion: openSuggestion(b, this.limitOf(source)) };
+  }
+
+  /** How many exit IPs a source may use now: this machine's, or the proxies that passed their check and are not out for it. */
+  ipCount(source: string): number {
+    const p = this.net().proxy;
+    if (!p || !PROXY_USES.some((u) => this.usesProxy(source, u))) return 1;
+    const { mode, fixed } = this.proxySettings();
+    const ips = new Set<string>();
+    for (const r of p.pool.rows()) {
+      if (mode === "fixed" && r.id !== fixed) continue;
+      if (rowState(r) !== "ready" || r.faults.some((f) => f.source === source)) continue;
+      ips.add(r.session || typeof r.check !== "object" || !r.check.ok ? r.id : r.check.ip);
+    }
+    return ips.size;
+  }
+
+  // ---- proxies (spec 2026-12-31-proxy-nguon-truyen, "Quản lý pool"); no password ever leaves through these ----
+  private requireProxy(): ProxyNet {
+    const p = this.net().proxy;
+    if (!p) throw new InputError("Không dùng được proxy ở đây.");
+    return p;
+  }
+
+  proxyState(): ProxyStateView {
+    const p = this.requireProxy();
+    const { mode, fixed, use } = this.proxySettings();
+    const rows = p.pool.rows();
+    const counts = { ready: 0, blocked: 0, dead: 0 };
+    for (const r of rows) {
+      const k = rowState(r);
+      if (k !== "other") counts[k]++;
+    }
+    return { mode, fixed, use, rows, bad: p.bad.map((b) => ({ ...b })), counts };
+  }
+
+  /** A proxy setting changed: a waiting request asks again at once; the screens reload. A stopped source stays stopped. */
+  private proxyChanged(): void {
+    this.net().gate.touch();
+    this.emit({ type: "sources-changed" });
+  }
+
+  async setSourceProxy(source: string, on: boolean): Promise<void> {
+    await setSourceUsesProxy(source, on, this.env);
+    this.proxyKnown.set(source, on);
+    this.proxyChanged();
+  }
+
+  async setProxyMode(mode: ProxyMode): Promise<void> {
+    await setProxySettings({ mode }, this.env);
+    this.proxySettings();
+    this.proxyChanged();
+  }
+
+  async setProxyUse(use: ProxyUse, on: boolean): Promise<void> {
+    await setProxySettings({ use: { [use]: on } }, this.env);
+    this.proxySettings();
+    this.proxyChanged();
+  }
+
+  async setFixedProxy(id: string): Promise<void> {
+    this.proxyRow(id);
+    await setProxySettings({ fixed: id }, this.env);
+    this.proxySettings();
+    this.proxyChanged();
+  }
+
+  private proxyRow(id: string): ProxyRow {
+    const r = this.requireProxy().pool.rows().find((x) => x.id === id);
+    if (!r) throw new InputError("Không có proxy này trong danh sách.");
+    return r;
+  }
+
+  assignSource(source: string, id: string): void {
+    this.requireProxy().pool.assign(source, id);
+    this.proxyChanged();
+  }
+
+  moveSource(source: string): void {
+    this.requireProxy().pool.moveOn(source);
+    this.proxyChanged();
+  }
+
+  async addProxies(text: string): Promise<{ added: number; duplicate: number; bad: BadLine[] }> {
+    const p = this.requireProxy();
+    const r = await p.store.add(text);
+    p.reload();
+    return r;
+  }
+
+  async removeProxies(ids: string[]): Promise<void> {
+    const p = this.requireProxy();
+    for (const id of ids) this.proxyRow(id);
+    await p.store.remove(ids);
+    p.reload();
+  }
+
+  /** "Xoá proxy hỏng": the lines whose check failed or that are out for every site. */
+  async removeDeadProxies(): Promise<number> {
+    const p = this.requireProxy();
+    const dead = p.pool.rows().filter((r) => rowState(r) === "dead").map((r) => r.id);
+    if (dead.length > 0) {
+      await p.store.remove(dead);
+      p.reload();
+    }
+    return dead.length;
+  }
+
+  /** "Kiểm tra" of some lines, or of all. `offline`: this machine's network was down, nothing was marked. */
+  async checkProxies(ids?: string[]): Promise<{ offline: boolean }> {
+    const p = this.requireProxy();
+    if (ids) for (const id of ids) this.proxyRow(id);
+    return p.pool.check(ids);
+  }
+
+  sourceLimits(): SourceLimitView[] {
+    const { use } = this.proxySettings();
+    const stopped = new Set(this.library?.sourceStops().map((s) => s.source) ?? []);
+    return this.sources().map((s) => ({
+      source: s.id,
+      name: s.name,
+      limit: sourceLimit(s.id, this.env),
+      isDefault: sourceLimitIsDefault(s.id, this.env),
+      proxy: sourceUsesProxy(s.id, this.env),
+      proxyUse: use,
+      ipCount: this.ipCount(s.id),
+      stopped: stopped.has(s.id),
+      block: this.blockView(s.id),
+    }));
+  }
+
+  /** A limit was saved: a request waiting for the old one asks again at once, and the screens reload. */
+  limitsChanged(): void {
+    this.net().gate.touch();
+    this.emit({ type: "sources-changed" });
+  }
+
+  async saveSourceLimit(source: string, patch: Partial<SourceLimit> | null): Promise<void> {
+    await setSourceLimit(source, patch, this.env);
+    this.limitsChanged();
+  }
+
+  /**
+   * "Áp dụng": saves only the field the user saw, and only if the suggestion is still that one (it may have changed
+   * since the screen drew it). `resume`: "Áp dụng và tiếp tục".
+   */
+  async applySuggestion(source: string, seen: { field: LimitField; value: number }, resume: boolean): Promise<void> {
+    const open = openSuggestion(this.net().history.blockOf(source), this.limitOf(source));
+    if (!open || open.kind !== "set" || open.field !== seen.field || open.value !== seen.value) throw new InputError("Đề xuất vừa đổi, hãy xem lại.");
+    await this.saveSourceLimit(source, { [seen.field]: seen.value });
+    if (resume) this.resumeSource(source);
+  }
+
+  dismissSuggestion(source: string): void {
+    this.net().history.dismissBlock(source);
+    this.emit({ type: "sources-changed" });
+  }
+
+  /** "Tiếp tục" of a stopped source: clears its stop; `wakeDownloads` then lets its IP go early. */
+  resumeSource(source: string): void {
+    this.library?.clearSourceStop(source);
+    this.wakeDownloads();
+  }
+
+  /**
+   * Takes in the stops of `lib`. With `resume`, a source whose stop is gone since the last look (a button cleared it)
+   * gets `resumeEarly`, so the IP fault behind the stop does not stop it again at once. Opening a library and the daily
+   * checks only take the new set in.
+   */
+  private refreshStops(lib: Library, resume: boolean): void {
+    let now: Set<string>;
+    try {
+      now = new Set(lib.sourceStops().map((s) => s.source));
+    } catch {
+      return; // the library is closing
+    }
+    const before = this.stops?.lib === lib ? this.stops.set : null;
+    this.stops = { lib, set: now };
+    if (!resume || !before) return;
+    for (const s of before) if (!now.has(s)) this.net().gate.resumeEarly(s);
+  }
+
+  /** A stop the run just wrote: true when the source was not stopped yet (one notice per stop, not per story). */
+  private markStopped(lib: Library, source: string): boolean {
+    if (this.stops?.lib !== lib) {
+      this.refreshStops(lib, false);
+      this.stops?.set.delete(source); // the row is written already: it was not stopped before this run
+    }
+    const set = this.stops?.set ?? new Set<string>();
+    const fresh = !set.has(source);
+    set.add(source);
+    return fresh;
+  }
+
+  private tellStop(e: { source: string; kind: StopKind; message: string }): void {
+    if (!this.deps.sourceStopped) return;
+    const b = this.blockView(e.source);
+    const suggestion = b && (e.kind === "limited" || e.kind === "refused") ? suggestionText(b, this.limitOf(e.source), this.ipCount(e.source), hhmm) : "";
+    this.deps.sourceStopped({ source: e.source, name: this.sourceName(e.source), kind: e.kind, message: e.message, suggestion });
   }
 
   /** Signal for one Discover call: aborted when the library is about to close or the app quits. */
@@ -350,9 +729,13 @@ export class Controller {
   wakeDownloads(): void {
     const lib = this.library;
     if (!lib || this.closing || this.state.kind !== "ready") return;
+    this.refreshStops(lib, true);
     if (this.downloading) {
       // The run may have read its work list already: start another one when it ends, so this wake is not lost.
-      if (this.downloading.lib === lib) this.wakeAgain = true;
+      if (this.downloading.lib === lib) {
+        this.wakeAgain = true;
+        this.downloadWake.fire();
+      }
       return;
     }
     this.wakeAgain = false;
@@ -364,8 +747,10 @@ export class Controller {
         this.progress.clear();
         if (!sawWork) return;
       } else sawWork = true;
-      if (e.type === "source-stop") this.dropSourceProgress(lib, e.source);
-      else if (e.type === "story-error") this.progress.delete(e.slug);
+      if (e.type === "source-stop") {
+        this.dropSourceProgress(lib, e.source);
+        if (this.markStopped(lib, e.source)) this.tellStop(e);
+      } else if (e.type === "story-error") this.progress.delete(e.slug);
       else if (e.type !== "idle" && work) this.trackProgress(e, work);
       this.emit({ type: "downloads", event: e });
       if (e.type === "chapter-done" || e.type === "story-done" || e.type === "story-error" || e.type === "check-done" || e.type === "check-error" || e.type === "sync-done" || e.type === "source-stop") this.emit({ type: "changed" });
@@ -377,7 +762,7 @@ export class Controller {
     if (!tocCache) this.tocCaches.set(lib, (tocCache = new Map()));
     const done = (async () => {
       try {
-        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, onWorkEnd, tocCache });
+        await runDownloads(lib, { sources: this.sources(), http: this.http(), enabled: (id) => sourceEnabled(id, this.env), signal: ac.signal, onEvent, onWorkEnd, tocCache, wake: this.downloadWake });
       } catch (e) {
         if (!ac.signal.aborted) this.warn("Tải chương dừng", e);
       }
@@ -423,7 +808,7 @@ export class Controller {
     else if (old) {
       // A wait is shown until the next event of that piece: the request went on (or ended).
       const { wait: _, ...rest } = old;
-      set(e.type === "wait" ? { ...rest, wait: { attempt: e.attempt, until: e.until, status: e.status } } : rest);
+      set(e.type === "wait" ? { ...rest, wait: e.wait } : rest);
     }
   }
 
@@ -462,6 +847,7 @@ export class Controller {
     try {
       const stops = lib.sourceStops().length;
       const queued = lib.queueDailyChecks(new Date(), (id) => sourceEnabled(id, this.env));
+      this.refreshStops(lib, false); // a stop a new day cured is not a button press
       if (queued > 0) this.log("info", "downloads.daily-checks", { queued });
       if (queued > 0 || lib.sourceStops().length !== stops) this.emit({ type: "changed" });
     } catch (e) {
@@ -709,21 +1095,29 @@ export class Controller {
   }
 }
 
+const NETWORK_FAULTS = new Set(["connect", "timeout", "cert", "auth"]);
+/** How Settings counts a proxy line: dead (failed check, or out for every site), blocked (by some site), ready (passed). */
+function rowState(r: ProxyRow): "ready" | "blocked" | "dead" | "other" {
+  if ((typeof r.check === "object" && !r.check.ok) || r.faults.some((f) => NETWORK_FAULTS.has(f.kind))) return "dead";
+  if (r.faults.length > 0) return "blocked";
+  return typeof r.check === "object" && r.check.ok ? "ready" : "other";
+}
+
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
   "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
-  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "downloadsStatus", "sourceStops",
+  "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "discoverCoverDrop", "downloadsStatus", "sourceStops", "sourceLimits",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
   "summarizeStory", "coverPrompt", "generateCovers", "cancelAi", "discardCovers", "exportSettings", "previewImportSettings", "previewSync", "listAssets",
-  "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError",
+  "videoPreview", "previewMix", "listVideos", "openVideoFolder", "openLogFolder", "logScreen", "logUiError", "proxyState", "checkProxies", "openProxyFolder",
   "updateStatus", "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
   "cleanView", "textConfig", "textImpact", "textProposals", "prepareProposals", "storyPage", "storyChapter", "chapterIds", "chapterPageOf", "keptChapterIds", "rangePreview", "jobPage", "jobItems", "savedSourceUrls", "storiesBySource",
 ]);
 
 /** The reads that a user asks for by hand: logged like the writes. The others are screens loading or polling. */
 const LOGGED_READS = new Set([
-  "openStoryFolder", "openVideoFolder", "openLogFolder", "testProvider", "previewVoice", "generateTestImage", "askTestText",
+  "openStoryFolder", "openVideoFolder", "openLogFolder", "openProxyFolder", "checkProxies", "testProvider", "previewVoice", "generateTestImage", "askTestText",
   "summarizeStory", "generateCovers", "cancelAi", "prepareProposals", "exportSettings", "previewImportSettings", "previewMix", "discoverSearch",
   "checkUpdate", "downloadUpdate", "cancelUpdate", "installUpdate", "dismissUpdate", "openUpdatePage",
 ]);

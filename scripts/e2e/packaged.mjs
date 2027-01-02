@@ -1,8 +1,10 @@
 // Packaged-build e2e (UX-17): runs a REAL packaged app (isPackaged = true), which `electron <file>` never is.
 //   Linux: npm run build:app && npm run build:e2e-tools && xvfb-run -a npm run test:e2e:packaged   (not part of CI: it is for when the packaging changes)
 // Checks what only a packaged build decides: no DevTools (F12 and Ctrl+Shift+I included), no Reload/DevTools menu items,
-// a Vietnamese menu with Trợ giúp, and an About box without a link.
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+// a Vietnamese menu with Trợ giúp, and an About box without a link. Also that a chapter downloads through a fake proxy
+// (scripts/e2e/lib/proxy-server.mjs), which needs `undici` inside the package.
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -10,20 +12,25 @@ import ffmpegStatic from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
 import { _electron as electron } from "playwright-core";
 import { libToolsFile } from "../paths.mjs";
+import { fastSources } from "./lib/harness.mjs";
 import { startFixtureServer } from "./lib/fixture-server.mjs";
+import { startProxies } from "./lib/proxy-server.mjs";
 
 const exe = process.argv[2] ?? resolve("dist/packaged-linux/linux-unpacked/n2a");
 const dir = mkdtempSync(join(tmpdir(), "n2a-pk-"));
 // A local server plays webnovel.vn so the packaged app can parse a real-structure page (node-html-parser must be in the package).
 const fixtures = await startFixtureServer(fileURLToPath(new URL("../../src/core/sources/fixtures/webnovel-vn", import.meta.url)));
+const proxies = await startProxies(1);
 const env = {
   ...process.env, N2A_CONFIG_DIR: join(dir, "cfg"), N2A_PROVIDER: "fake", N2A_FFMPEG: ffmpegStatic, N2A_FFPROBE: ffprobeStatic.path,
-  N2A_E2E: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: fixtures.base, N2A_SOURCE_MIN_GAP_MS: "20",
+  N2A_E2E: "1", N2A_LOOPBACK_ONLY: "1", N2A_SOURCE_BASE_WEBNOVEL_VN: fixtures.base, N2A_PROXY_CHECK_URL: proxies.checkUrl,
 };
 delete env.N2A_LIBRARY;
 const t = await import(pathToFileURL(resolve(libToolsFile)).href);
 const lib = join(dir, "lib");
 await t.initLibrary(lib, env);
+fastSources(join(dir, "cfg"));
+writeFileSync(join(dir, "cfg", "proxies.txt"), `${proxies.lines[0]}\n`, "utf8");
 const story = await t.addStory(lib, { name: "Truyện đóng gói" }, env);
 const chapterFile = join(dir, "1.txt");
 writeFileSync(chapterFile, "Chương 1: Tên\n\nĐây là chương thử. Trời hôm nay rất đẹp.\n", "utf8");
@@ -86,9 +93,29 @@ try {
   await page.getByRole("navigation").getByRole("button", { name: /^Discover/ }).click();
   const rows = await page.getByText("Bảng xếp hạng", { exact: false }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
   ok(rows, "Discover trong bản đóng gói đọc được đề xuất từ nguồn (node-html-parser có trong gói)");
+
+  // Through a fake proxy: the source is switched on in config.json (read at every call), a one-chapter story is saved.
+  const cfgFile = join(dir, "cfg", "config.json");
+  const cfg = JSON.parse(readFileSync(cfgFile, "utf8"));
+  cfg.sources["webnovel-vn"] = { ...cfg.sources["webnovel-vn"], proxy: true };
+  cfg.proxy = { ...cfg.proxy, use: { discover: true, toc: true, chapters: true } };
+  writeFileSync(cfgFile, JSON.stringify(cfg, null, 2), "utf8");
+  fixtures.setState({ lastChapter: 1, openUpTo: 1, lastPage: 1 });
+  const n0 = fixtures.requests.length;
+  const saved = await page.evaluate((u) => window.n2a.invoke("discoverSave", ["webnovel-vn", u]), `${fixtures.base}huyen-giam-tien-toc/`);
+  const texts = () => {
+    const d = new DatabaseSync(join(lib, "library.db"));
+    try { return d.prepare("SELECT count(*) n FROM chapters WHERE fetch_state IS NULL AND source_url IS NOT NULL").get().n; } finally { d.close(); }
+  };
+  const until = Date.now() + 60_000;
+  while (saved.ok && texts() < 1 && Date.now() < until) await new Promise((r) => setTimeout(r, 300));
+  const ips = [...new Set(fixtures.from.slice(n0))];
+  ok(saved.ok && texts() === 1, `bản đóng gói tải được một chương qua proxy giả (undici có trong gói): ${saved.ok ? texts() : saved.error.message}`);
+  ok(ips.length === 1 && ips[0] === proxies.exits[0], `mọi lượt tới trang đi qua proxy (${ips.join(", ")})`);
 } finally {
   await app?.close().catch(() => {});
   await fixtures.close();
+  await proxies.close();
 }
 if (failed) { console.error(`packaged e2e: ${failed} bước hỏng`); process.exit(1); }
 console.log("packaged e2e OK");

@@ -1,13 +1,14 @@
 // runDownloads (spec phase 6a, 4.4): table of contents, text, locked streak, errors, abort.
 import { existsSync } from "node:fs";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { SourceLayoutChanged, SourceLimited, SourceNotFound, SourceRefused, SourceTransient } from "../sources/errors";
-import type { PoliteClient } from "../sources/http";
+import { unusedClient } from "../sources/test-http";
 import type { ChapterResult, Source, TocEntry } from "../sources/types";
 import { acceptChapterText, type DownloadEvent, LOCKED_STREAK } from "./chapter-fetch";
 import { runDownloads } from "./downloads";
 import { chUrl, fakeSource, LONG } from "./fake-source";
 import { type Ctx, makeLibrary } from "./test-helpers";
+import { WakeSignal } from "./wake";
 
 let c: Ctx | undefined;
 afterEach(async () => {
@@ -21,7 +22,7 @@ async function save(ctx: Ctx, src: Source, name: string): Promise<number> {
 }
 const run = (ctx: Ctx, srcs: Source[], o: { enabled?: (id: string) => boolean; signal?: AbortSignal } = {}) => {
   const events: DownloadEvent[] = [];
-  const p = runDownloads(ctx.lib, { sources: srcs, http: {} as PoliteClient, enabled: o.enabled ?? (() => true), signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), tocCache: new Map() });
+  const p = runDownloads(ctx.lib, { sources: srcs, http: unusedClient, enabled: o.enabled ?? (() => true), signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), tocCache: new Map() });
   return { p, events };
 };
 const entries = (n: number, from = 0): TocEntry[] => Array.from({ length: n }, (_, i) => ({ url: chUrl(from + i + 1), title: `Hồi ${from + i + 1}`, index: i + 1 }));
@@ -455,7 +456,7 @@ describe("runDownloads", () => {
     const ac = new AbortController();
     src.chapterFn = async (n, ctx) => {
       if (n < 2) return { kind: "ok", text: LONG };
-      ctx.onWait?.({ attempt: 1, until: 120_000, status: 429 });
+      ctx.onWait?.({ why: "limit", until: 120_000 });
       setTimeout(() => ac.abort(), 5);
       return new Promise<ChapterResult>((_, rej) => ctx.signal!.addEventListener("abort", () => rej(new SourceTransient("Fake", "huỷ"))));
     };
@@ -468,17 +469,143 @@ describe("runDownloads", () => {
     expect(events.some((e) => e.type === "source-stop" || e.type === "story-error" || e.type === "idle")).toBe(false);
   });
 
+  test("a source waiting out its limit is parked: the other source finishes meanwhile, then the first goes on", async () => {
+    c = await makeLibrary();
+    const slow = fakeSource("slow");
+    const fast = fakeSource("fast");
+    fast.order = slow.order;
+    fast.entries = entries(12, 100);
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    slow.chapterFn = async (n, ctx) => {
+      if (n === 2) {
+        // A per-hour limit: the request sleeps (inside PoliteClient) until the limit is raised or the hour ends.
+        ctx.onWait?.({ why: "limit", until: Date.now() + 3_600_000 });
+        await released;
+      }
+      return n <= 6 ? { kind: "ok", text: LONG } : { kind: "locked" };
+    };
+    fast.chapterFn = async (n) => {
+      if (n === 111) setTimeout(release, 5); // the limit of `slow` is raised once `fast` made its last request
+      return n <= 106 ? { kind: "ok", text: LONG } : { kind: "locked" };
+    };
+    const a = await save(c, slow, "a");
+    const b = await save(c, fast, "b");
+    const { p, events } = run(c, [slow, fast]);
+    await p;
+    const order = slow.order;
+    expect(order.slice(0, 4)).toEqual(["toc:1", "ch:1", "ch:2", "toc:1"]);
+    // Every request of `fast` came while `slow` waited in chapter 2.
+    expect(order.indexOf("ch:111")).toBeLessThan(order.indexOf("ch:3"));
+    expect(fast.calls.chapter).toHaveLength(11);
+    expect(slow.calls.chapter).toHaveLength(11);
+    expect(c.lib.storyById(a).toc_done).toBe(1);
+    expect(c.lib.storyById(b).toc_done).toBe(1);
+    expect(events.at(-1)).toEqual({ type: "idle" });
+    expect(events.filter((e) => e.type === "story-done").map((e) => (e as { slug: string }).slug)).toEqual(["b", "a"]);
+  });
+
+  test("while one source is parked, a wake brings in new work of another source at once; Stop ends the parked request", async () => {
+    c = await makeLibrary();
+    const slow = fakeSource("slow");
+    const fast = fakeSource("fast");
+    slow.chapterFn = async (n, ctx) => {
+      if (n === 2) {
+        ctx.onWait?.({ why: "limit", until: Date.now() + 3_600_000 });
+        await new Promise<never>((_, rej) => ctx.signal!.addEventListener("abort", () => rej(Object.assign(new Error("x"), { name: "AbortError" }))));
+      }
+      return { kind: "ok", text: LONG };
+    };
+    await save(c, slow, "a");
+    const wake = new WakeSignal();
+    const ac = new AbortController();
+    const events: DownloadEvent[] = [];
+    const p = runDownloads(c.lib, {
+      sources: [slow, fast], http: unusedClient, enabled: () => true, signal: ac.signal, onEvent: (e) => events.push(e), tocCache: new Map(),
+      wake,
+    });
+    await vi.waitFor(() => expect(slow.order).toContain("ch:2"));
+    await save(c, fast, "b");
+    wake.fire();
+    await vi.waitFor(() => expect(fast.calls.chapter).toHaveLength(11));
+    expect(events.some((e) => e.type === "idle")).toBe(false);
+    ac.abort();
+    await p;
+    expect(c.lib.sourceStops()).toEqual([]);
+    expect(events.some((e) => e.type === "source-stop" || e.type === "idle")).toBe(false);
+  });
+
+  test("a wake while another source is busy (not parked) is not lost: a story resumed after an error runs before that source ends", async () => {
+    c = await makeLibrary();
+    const long = fakeSource("long");
+    const other = fakeSource("other");
+    other.entries = entries(2, 100);
+    const realToc = other.openToc;
+    other.openToc = async () => {
+      throw new TypeError("boom");
+    };
+    await save(c, other, "b");
+    await save(c, long, "a");
+    const wake = new WakeSignal();
+    long.chapterFn = async (n) => {
+      if (n === 3) {
+        expect(c!.lib.storyById(c!.lib.storyRow("b").id as number).fetch_error).toMatch(/boom/);
+        other.openToc = realToc;
+        c!.lib.resumeFetch("b"); // "Tiếp tục"
+        wake.fire();
+      }
+      return { kind: "ok", text: LONG };
+    };
+    other.chapterFn = async () => ({ kind: "ok", text: LONG });
+    const events: DownloadEvent[] = [];
+    await runDownloads(c.lib, {
+      sources: [long, other], http: unusedClient, enabled: () => true, signal: new AbortController().signal, onEvent: (e) => events.push(e), tocCache: new Map(), wake,
+    });
+    expect(events.filter((e) => e.type === "story-done").map((e) => (e as { slug: string }).slug)).toContain("b");
+    expect(events.at(-1)).toEqual({ type: "idle" });
+  });
+
+  test("an unexpected failure of the run itself ends the parked request before the run returns", async () => {
+    c = await makeLibrary();
+    const slow = fakeSource("slow");
+    let ended = false;
+    slow.chapterFn = async (n, ctx) => {
+      if (n < 2) return { kind: "ok", text: LONG };
+      ctx.onWait?.({ why: "limit", until: Date.now() + 3_600_000 });
+      const real = c!.lib.sourceWork;
+      c!.lib.sourceWork = () => {
+        c!.lib.sourceWork = real;
+        throw new Error("database is locked");
+      };
+      return new Promise<never>((_, rej) =>
+        ctx.signal!.addEventListener("abort", () =>
+          setTimeout(() => {
+            ended = true;
+            rej(Object.assign(new Error("x"), { name: "AbortError" }));
+          }, 5),
+        ),
+      );
+    };
+    const id = await save(c, slow, "a");
+    const { p } = run(c, [slow]);
+    await expect(p).rejects.toThrow("database is locked");
+    expect(ended).toBe(true);
+    expect(states(c, id)[1]).toMatchObject({ f: "chua-tai", e: null });
+    expect(c.lib.sourceStops()).toEqual([]);
+    expect(c.lib.storyById(id).fetch_error).toBeNull();
+  });
+
   test("onWait of a request becomes a wait event with the slug", async () => {
     c = await makeLibrary();
     const src = fakeSource();
     src.chapterFn = async (n, ctx) => {
-      if (n === 1) ctx.onWait?.({ attempt: 2, until: 77_000, status: 503 });
+      if (n === 1) ctx.onWait?.({ why: "limit", until: 77_000 });
       return { kind: "ok", text: LONG };
     };
     await save(c, src, "a");
     const { p, events } = run(c, [src]);
     await p;
-    expect(events.filter((e) => e.type === "wait")).toEqual([{ type: "wait", slug: "a", attempt: 2, until: 77_000, status: 503 }]);
+    expect(events.filter((e) => e.type === "wait")).toEqual([{ type: "wait", slug: "a", wait: { why: "limit", until: 77_000 } }]);
   });
 
   test("SourceRefused stops the source, the chapter stays chua-tai, and no further request goes to that source", async () => {

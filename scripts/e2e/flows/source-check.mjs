@@ -11,7 +11,6 @@ import { nav, ok, run } from "../lib/harness.mjs";
 const server = await startFixtureServer(fileURLToPath(new URL("../../../src/core/sources/fixtures/webnovel-vn", import.meta.url)));
 process.env.N2A_E2E = "1";
 process.env.N2A_SOURCE_BASE_WEBNOVEL_VN = server.base;
-process.env.N2A_SOURCE_MIN_GAP_MS = "20";
 
 const flow = async (h) => {
   let { page } = h;

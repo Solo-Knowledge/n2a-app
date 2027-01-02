@@ -15,7 +15,7 @@ import { reportScreen } from "./report";
 import { leave, UiProvider, useUi } from "./ui";
 import "./styles.css";
 
-type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "assets" } | { name: "settings"; section?: string };
+type Screen = { name: "library" } | { name: "discover" } | { name: "story"; slug: string } | { name: "jobs"; job: number | null } | { name: "assets" } | { name: "settings"; section?: string; source?: string };
 
 export function App() {
   return (
@@ -65,13 +65,15 @@ function Shell() {
   );
   const tab = screen.name === "story" ? "library" : screen.name;
   const openJob = (job: number) => setScreen({ name: "jobs", job });
+  // "Tự chỉnh…" of a stopped source: Settings, at that source's limits; "Chọn proxy khác": the proxy list.
+  const openSourceSettings = (source: string, section: "set-sources" | "set-proxy" = "set-sources") => leave(() => setScreen({ name: "settings", section, source }));
   return (
     <MenuProvider>
       <Sidebar tab={tab} go={(t) => leave(() => setScreen(t === "jobs" ? { name: "jobs", job: null } : t === "library" ? { name: "library" } : t === "discover" ? { name: "discover" } : t === "assets" ? { name: "assets" } : { name: "settings" }))} openJob={(job) => leave(() => openJob(job))} />
       <div className="content-col">
         <UpdateBanner />
         <div className="content">
-          {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} />}
+          {screen.name === "library" && <LibraryScreen open={(slug) => setScreen({ name: "story", slug })} openJob={openJob} openSourceSettings={openSourceSettings} />}
           {screen.name === "discover" && <DiscoverScreen openStory={(slug) => setScreen({ name: "story", slug })} />}
           {screen.name === "story" && (
             <StoryScreen
@@ -82,11 +84,12 @@ function Shell() {
               back={() => setScreen({ name: "library" })}
               openJob={openJob}
               openTextSettings={(section = "set-text") => setScreen({ name: "settings", section })}
+              openSourceSettings={openSourceSettings}
             />
           )}
           {screen.name === "jobs" && <JobsScreen selected={screen.job} select={(job) => setScreen({ name: "jobs", job })} openStory={(slug) => setScreen({ name: "story", slug })} />}
           {screen.name === "assets" && <AssetsScreen />}
-          {screen.name === "settings" && <SettingsScreen section={screen.section} state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
+          {screen.name === "settings" && <SettingsScreen key={`${screen.section ?? ""}:${screen.source ?? ""}`} section={screen.section} source={screen.source} state={state} onLibraryChange={() => (views.current.clear(), setScreen({ name: "library" }), refresh())} />}
         </div>
       </div>
     </MenuProvider>

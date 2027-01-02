@@ -27,6 +27,7 @@ No address given? Ask for one, then start.
    - `src/core/sources/index.ts` (`SOURCES`, with its own `N2A_SOURCE_BASE_<ID>`) and `index.test.ts`
    - `src/core/sources/<id>.network.test.ts`
    - `scripts/e2e/lib/<site>-server.mjs`, `scripts/e2e/flows/discover-<site>.mjs`, and the flow's name in `scripts/e2e/flows/run-all.mjs`
+   - the id in `SOURCE_IDS` of `scripts/e2e/lib/harness.mjs`, so `fastSources` lifts its limit in the flows (the default is 5 calls a second)
    - `AGENTS.md` ("Story sources"), `README.md`, `docs/ROADMAP.md`, `docs/thiet-ke-he-thong.md`: `grep -n truyenhh` in these four shows every place that names a source
 
    Done when the new flow passes.

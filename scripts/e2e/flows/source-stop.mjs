@@ -2,7 +2,7 @@
 // a site that answers 429 stops its source at once (no chapter marked as a download error, no request after that, not even
 // after reopening the app), "Tiếp tục" goes on without fetching a chapter twice, "Dừng" then "Tải nội dung" downloads only
 // the picked chapters of a paused story, and the daily check of a new day stopped by the site is resumed from the library
-// with "Tiếp tục kiểm tra", reading only the end of the toc. A local server plays webnovel.vn (scripts/e2e/lib/fixture-server.mjs,
+// with the notice's "Giữ nguyên, tiếp tục", reading only the end of the toc. A local server plays webnovel.vn (scripts/e2e/lib/fixture-server.mjs,
 // `setLimit` makes it answer 429).
 import { fileURLToPath } from "node:url";
 import { startFixtureServer } from "../lib/fixture-server.mjs";
@@ -11,7 +11,6 @@ import { nav, ok, run } from "../lib/harness.mjs";
 const server = await startFixtureServer(fileURLToPath(new URL("../../../src/core/sources/fixtures/webnovel-vn", import.meta.url)));
 process.env.N2A_E2E = "1";
 process.env.N2A_SOURCE_BASE_WEBNOVEL_VN = server.base;
-process.env.N2A_SOURCE_MIN_GAP_MS = "20";
 const SLUG = "/huyen-giam-tien-toc/";
 const isToc = (r) => r === SLUG || new RegExp(`^${SLUG}\\d+/$`).test(r);
 
@@ -30,7 +29,7 @@ const flow = async (h) => {
       await sleep(200);
     }
   };
-  const state = () => page.locator(".fetch-state");
+  const state = () => page.locator(".fetch-state:not(.blocked-notice)"); // the story's own line, not the stop notice
   const openStory = async () => {
     await nav(page, "Thư viện");
     await page.locator(".story-card", { hasText: "Huyền Giám Tiên Tộc" }).first().click();
@@ -59,7 +58,7 @@ const flow = async (h) => {
   await page.locator(".chapters").waitFor({ timeout: 30_000 });
   await state().filter({ hasText: /giới hạn lượt tải · nên thử lại sau \d{1,2}:\d{2}/ }).waitFor({ timeout: 60_000 });
   ok(true, "trang trả 429: hiện 'giới hạn lượt tải · nên thử lại sau HH:MM'");
-  ok(server.limited.length === 1, `chỉ một yêu cầu bị trả 429, không thử lại (${server.limited.length})`);
+  ok(server.limited.length === 3, `429: một lần gọi và 2 lần thử lại ngay, rồi dừng (${server.limited.length})`);
   ok(count("fetch_state = 'loi-tai'") === 0, "không có chương 'loi-tai'");
   const got1 = texts();
   ok(got1 > 0 && got1 < 20, `đã có ${got1} chương trước khi bị giới hạn`);
@@ -107,7 +106,7 @@ const flow = async (h) => {
   await until(() => story().toc_done === 1 && count("fetch_state = 'chua-tai' AND gone_at IS NULL") === 0, "tải xong sau 'Tiếp tục'", 180_000);
   ok(count("position <= 20 AND fetch_state IS NULL") === 20 && count("fetch_state = 'loi-tai'") === 0, "'Tiếp tục': mục lục xong, chương 1–20 có chữ, không chương lỗi");
 
-  // 5. The next day the daily check is stopped by the site; the library offers "Tiếp tục kiểm tra".
+  // 5. The next day the daily check is stopped by the site; the library shows the notice with "Giữ nguyên, tiếp tục".
   await h.app.close();
   const yesterday = new Date(Date.now() - 86_400_000);
   const pad = (n) => String(n).padStart(2, "0");
@@ -122,18 +121,19 @@ const flow = async (h) => {
   page = await h.relaunch();
   watch(page);
   await nav(page, "Thư viện");
-  const resume = page.getByRole("button", { name: "Tiếp tục kiểm tra" });
+  const notice = page.locator(".blocked-notice", { hasText: "Đã dừng tải từ webnovel.vn: IP nhà bị chặn" });
+  const resume = notice.getByRole("button", { name: "Giữ nguyên, tiếp tục" });
   await resume.waitFor({ timeout: 60_000 });
-  await page.locator(".source-stops", { hasText: /giới hạn lượt tải.*còn 1 truyện chưa kiểm/ }).waitFor({ timeout: 15_000 });
-  ok(count() === total, "tự kiểm bị giới hạn: thư viện hiện 'Tiếp tục kiểm tra', chưa thêm chương");
+  await notice.filter({ hasText: "Còn 1 truyện chưa kiểm." }).waitFor({ timeout: 15_000 });
+  ok(count() === total, "tự kiểm bị giới hạn: thư viện hiện thông báo dừng với 'Còn 1 truyện chưa kiểm.', chưa thêm chương");
   server.setLimit(null);
   const from = server.requests.length;
   await resume.click();
-  await until(() => count() === total + 2 && story().check_wanted === 0, "kiểm tra sau 'Tiếp tục kiểm tra'", 60_000);
+  await until(() => count() === total + 2 && story().check_wanted === 0, "kiểm tra sau 'Giữ nguyên, tiếp tục'", 60_000);
   const tocReads = server.requests.slice(from).filter(isToc).length;
-  ok(tocReads <= 3, `'Tiếp tục kiểm tra': thêm 2 chương, đọc ${tocReads} trang mục lục (tối đa 3)`);
-  await resume.waitFor({ state: "detached", timeout: 15_000 });
-  ok(true, "nút 'Tiếp tục kiểm tra' mất khi kiểm xong");
+  ok(tocReads <= 3, `'Giữ nguyên, tiếp tục': thêm 2 chương, đọc ${tocReads} trang mục lục (tối đa 3)`);
+  await notice.waitFor({ state: "detached", timeout: 15_000 });
+  ok(true, "thông báo dừng mất khi kiểm xong");
 };
 flow.opts = { withChapter: false };
 try { await run("source-stop", flow); } finally { await server.close(); }

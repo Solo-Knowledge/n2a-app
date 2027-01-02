@@ -29,7 +29,7 @@ export function useProviderLabels(): Record<string, string> {
 }
 
 /** Loads data and reloads it when the library changes (by this app, or its worker). */
-export function useLive<T>(load: () => Promise<T>, deps: unknown[], o?: { queue?: boolean; keep?: boolean }): { data: T | undefined; error: string | null; reload: () => void } {
+export function useLive<T>(load: () => Promise<T>, deps: unknown[], o?: { queue?: boolean; keep?: boolean; every?: number }): { data: T | undefined; error: string | null; reload: () => void } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
   const loadRef = useRef(load);

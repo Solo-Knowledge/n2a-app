@@ -1,11 +1,13 @@
 // Coded errors of the source layer. The app maps `code` to a Vietnamese message.
 
-/** The site refuses n2a (robots.txt, 401/403, a login wall). */
+/** The site refuses n2a (robots.txt, 401/403, a login wall). `ip`: the IP it refused, null when it refuses every IP. */
 export class SourceRefused extends Error {
   override name = "SourceRefused";
   readonly code = "SourceRefused";
-  constructor(sourceName: string, detail: string) {
+  readonly ip: string | null;
+  constructor(sourceName: string, detail: string, ip: string | null = null) {
     super(`${sourceName} từ chối n2a (${detail}).`);
+    this.ip = ip;
   }
 }
 
@@ -34,14 +36,46 @@ const hhmm = (at: number) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/** The site answered 429. `retryAt` (epoch ms) is when it asked to come back, or null when it did not say. */
+/** The site answered 429. `retryAt` (epoch ms) is when the IP may be used again, or null when unknown; `ip` the IP it blocked. */
 export class SourceLimited extends SourceTransient {
   override name = "SourceLimited";
   override readonly code = "SourceLimited";
   readonly retryAt: number | null;
-  constructor(sourceName: string, retryAt: number | null) {
+  readonly ip: string | null;
+  constructor(sourceName: string, retryAt: number | null, ip: string | null = null) {
     super(sourceName, "HTTP 429", 429);
     this.message = `${sourceName} đang giới hạn lượt tải (HTTP 429)${retryAt === null ? "." : `, nên thử lại sau ${hhmm(retryAt)}.`}`;
+    this.retryAt = retryAt;
+    this.ip = ip;
+  }
+}
+
+/** An interactive request would have to wait over 10 s (a limit, or the proxy check): it fails at once instead. */
+export class SourceBusy extends Error {
+  override name = "SourceBusy";
+  readonly code = "SourceBusy";
+  readonly retryAt: number | null;
+  constructor(sourceName: string, retryAt: number | null) {
+    super(
+      retryAt === null
+        ? `Đang kiểm proxy cho ${sourceName}, hãy thử lại sau ít phút.`
+        : `Đã đạt giới hạn tải của ${sourceName}, hãy thử lại sau ${hhmm(retryAt)}.`,
+    );
+    this.retryAt = retryAt;
+  }
+}
+
+const NO_EXIT_TEXT = { empty: "chưa có proxy nào", "not-chosen": "chưa chọn proxy", dead: "không còn proxy nào dùng được" } as const;
+
+/** A source that goes through proxies has no IP to use: the list is empty, none is chosen, or every one failed. */
+export class SourceNoExit extends Error {
+  override name = "SourceNoExit";
+  readonly code = "SourceNoExit";
+  readonly reason: "empty" | "not-chosen" | "dead";
+  readonly retryAt: number | null;
+  constructor(sourceName: string, reason: "empty" | "not-chosen" | "dead", retryAt: number | null = null) {
+    super(`Đã dừng tải từ ${sourceName}: ${NO_EXIT_TEXT[reason]}${reason === "dead" && retryAt !== null ? `, IP sớm nhất dùng lại được lúc ${hhmm(retryAt)}` : ""}.`);
+    this.reason = reason;
     this.retryAt = retryAt;
   }
 }

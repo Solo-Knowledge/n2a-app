@@ -389,10 +389,29 @@ textarea.code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 .fetch-state .source-line { margin: 0; }
 .fetch-state.run { --tone: var(--accent-text); } .fetch-state.wait { --tone: var(--warn); } .fetch-state.paused { --tone: var(--muted); }
 .fetch-state.error { --tone: var(--err); background: color-mix(in srgb, var(--err) 8%, transparent); }
-.source-stops { display: grid; gap: 6px; margin: 0 0 12px; }
+.source-stops { display: grid; gap: 6px; width: 100%; margin: 0 0 12px; }
 .source-tools { display: grid; gap: 4px; margin: 8px 0; }
 .source-tools .check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .source-line .sm { margin-left: 8px; }
+/* Source limits and blocked sources (spec 2026-12-31-proxy-nguon-truyen) */
+/* The buttons sit under the text: beside it they squeeze it into a narrow column. */
+.blocked-notice { flex-direction: column; align-items: stretch; }
+.blocked-notice .notice-actions { justify-content: flex-start; }
+.blocked-notice .source-line + .source-line { margin-top: 4px; }
+.notice-title { font-weight: 600; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.source-line.small { font-size: 12px; }
+.source-ip-line { margin: 0; }
+.source-limit { display: grid; gap: 8px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+.limit-boxes { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+.limit-box { display: grid; grid-template-columns: auto auto; gap: 2px 6px; align-items: center; font-size: 13px; }
+.limit-box .set-number { width: 120px; }
+.limit-box .error-text { grid-column: 1 / -1; color: var(--err); font-size: 12px; }
+.limit-box input[aria-invalid] { border-color: var(--err); }
+.limit-suggestion { display: grid; gap: 6px; }
+.limit-suggestion .source-line { margin: 0; }
+.limit-suggestion .notice-actions { justify-content: flex-start; }
+.source-settings .set-row { border-bottom: 0; }
 .story-badge.new { left: auto; right: 8px; }
 .new-dot { margin-left: 8px; padding: 0 6px; border-radius: 999px; background: var(--ok); color: #0b1220; font-size: 11px; font-style: normal; font-weight: 600; }
 
@@ -452,3 +471,34 @@ main.compare { height: 100%; display: flex; flex-direction: column; gap: 8px; pa
 .ai-value { flex: 1 1 140px; min-width: 0; max-width: 260px; }
 .ai-places { font-size: 12px; white-space: nowrap; }
 .ai-body .error { font-size: 13px; margin-top: 4px; }
+/* proxy list in Settings (spec 2026-12-31-proxy-nguon-truyen) */
+.source-proxy { flex-wrap: wrap; margin: 0 0 8px; font-size: 13px; }
+.source-proxy small { flex-basis: 100%; }
+.proxy-settings { display: grid; gap: 10px; }
+.proxy-uses { display: grid; gap: 6px; }
+.proxy-uses .check { margin: 0; font-size: 13px; flex-wrap: wrap; }
+.proxy-uses .small-note { margin: 0; }
+.proxy-modes { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.proxy-modes .voice-pick { flex: 0 0 auto; font-size: 13px; }
+.proxy-modes .set-name { flex: 0 0 auto; }
+.small-note { margin: -4px 0 0; font-size: 12px; }
+.proxy-head { margin: 6px 0 0; }
+.proxy-head h3 { margin: 0; font-size: 14px; color: var(--strong); }
+.proxy-list { list-style: none; margin: 0; padding: 0; }
+.proxy-row { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.proxy-row:last-child { border-bottom: 0; }
+.proxy-main { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.proxy-no { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.proxy-addr { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; color: var(--strong); overflow-wrap: anywhere; }
+.proxy-check { font-size: 12.5px; }
+.proxy-actions { display: flex; gap: 6px; margin-left: auto; }
+.proxy-sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-left: 3ch; font-size: 12.5px; }
+.proxy-sources .dim { opacity: .55; }
+.chip-x { padding: 0 2px; line-height: 0; }
+.proxy-fault { display: flex; gap: 6px; align-items: center; margin: 0; padding-left: 3ch; }
+.proxy-empty p { margin: 4px 0; }
+.proxy-empty pre.code { margin: 4px 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; }
+.proxy-bad ul { margin: 4px 0 0; padding-left: 18px; }
+.proxy-add { display: flex; gap: 8px; align-items: flex-start; }
+.proxy-add textarea { flex: 1; min-width: 0; background: var(--bg); }
+.proxy-tools { display: flex; flex-wrap: wrap; gap: 8px; }
