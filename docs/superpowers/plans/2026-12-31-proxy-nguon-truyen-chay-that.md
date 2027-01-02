@@ -50,9 +50,9 @@
 
 ### L5: Tải thử truyenhh.com qua proxy
 
-- [ ] Người dùng chọn truyện. **[HỎI]**, nêu rõ: tối đa 60 chương, khoảng 65 lượt gọi, 15 lượt/phút mỗi IP, dừng ở lần chặn đầu.
-- [ ] Chạy 5 chương trước: `node scripts/try-proxy-source.mjs load --proxies <đường dẫn> --story <url> --max 5 --yes`. Bị chặn hay lỗi thì dừng, không chạy phần còn lại.
-- [ ] Chạy tiếp với `--max 55`.
+- [x] Người dùng chọn truyện. **[HỎI]**, nêu rõ: tối đa 60 chương, khoảng 65 lượt gọi, 15 lượt/phút mỗi IP, dừng ở lần chặn đầu.
+- [x] Chạy 5 chương trước: `node scripts/try-proxy-source.mjs load --proxies <đường dẫn> --story <url> --max 5 --yes`. Bị chặn hay lỗi thì dừng, không chạy phần còn lại.
+- [x] Chạy tiếp với `--max 55`.
 
 | Kết quả | Nghĩa là | Làm gì |
 |---|---|---|
@@ -79,3 +79,4 @@
 |---|---|---|---|---|
 | L2 | 2026-12-31 | 0 | Đạt | 1.811 test, mọi luồng e2e; người dùng đã xem giao diện với dữ liệu giả |
 | L3 | 2027-01-02 | 0 | Đạt | Proxy miễn phí từ proxyscrape và fineproxy (người dùng yêu cầu). Lần đầu 44/300 đạt, 44 IP ra khác nhau; 16 cái sai chứng chỉ bị loại. Kiểm lại ngay sau đó 43 cái (bỏ 1 lối ra Tor): còn 20 đạt. Giữ 18 cái dưới 5 giây, trung vị 2 giây |
+| L5 | 2027-01-02 | 59 (7 + 52) | Đạt | Proxy miễn phí, Mỗi lượt gọi, 15 lượt/phút mỗi IP. 5/5 rồi 50/50 chương (truyện có 50 chương), không có 429 hay 403. 10 IP ra, nhiều nhất 9 lượt một IP trong 7,2 phút. Trung vị 3,2 giây một chương, chậm nhất 20 giây. Độ dài 37 chương khớp bản tải bằng IP nhà trước đây. Lúc chạy chỉ 7/18 rồi 13/43 proxy còn sống |
