@@ -77,7 +77,10 @@ export type ConvertOptions = {
   /** Default: <cwd>/.n2a */
   workRoot?: string;
   keepWork?: boolean;
-  concurrency?: number;
+  /** How many chunks go to the provider at once; a function is read again whenever a slot frees. Default 2. */
+  concurrency?: number | (() => number);
+  /** Awaited before EVERY provider call, retries included (after the backoff). A rejection other than an abort stops the run. */
+  beforeCall?: (signal: AbortSignal) => Promise<void>;
   maxRetries?: number;
   backoffMs?: number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -206,6 +209,16 @@ export async function convert(
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         if (attempt > 0) await sleep(backoffMs * 2 ** (attempt - 1), signal);
         signal?.throwIfAborted();
+        if (o.beforeCall) {
+          try {
+            await o.beforeCall(signal);
+          } catch (e) {
+            if (isAbort(e, signal)) throw e;
+            unexpected ??= { error: e };
+            stop.abort();
+            throw e;
+          }
+        }
         try {
           const audio = await provider.synthesize(chunk.text, settings, signal);
           const final = join(work, `${prefix}.${audio.format}`);

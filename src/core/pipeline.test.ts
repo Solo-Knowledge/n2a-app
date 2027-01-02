@@ -188,6 +188,48 @@ test("abort during a retry backoff does not call the provider again", async () =
   expect(p.calls.filter((t) => t.includes(PHRASE))).toHaveLength(1);
 });
 
+test("beforeCall runs before every call, retries included, after the backoff", async () => {
+  const log: string[] = [];
+  let asked = 0;
+  const p = fake({ failures: { [PHRASE]: [new TransientProviderError("x")] }, maxChunkChars: 200 });
+  await run(p, undefined, {
+    sleep: async (ms) => void log.push(`sleep ${ms}`),
+    beforeCall: async () => {
+      asked++;
+      log.push("ask");
+    },
+  });
+  expect(asked).toBe(p.calls.length);
+  const i = log.indexOf("sleep 1000");
+  expect(i).toBeGreaterThan(-1);
+  expect(log[i + 1]).toBe("ask");
+});
+
+test("cached chunks do not ask", async () => {
+  await run(fake(), undefined, { keepWork: true });
+  let asked = 0;
+  const r = await run(fake(), undefined, { keepWork: true, beforeCall: async () => void asked++ });
+  expect(r.chunksFromCache).toBeGreaterThan(0);
+  expect(asked).toBe(0);
+});
+
+test("abort while beforeCall waits", async () => {
+  const c = new AbortController();
+  const p = fake();
+  let results = 0;
+  const err = await run(p, undefined, {
+    signal: c.signal,
+    onChunkResult: () => void results++,
+    beforeCall: async (signal) => {
+      c.abort();
+      throw signal.reason;
+    },
+  }).catch((e) => e);
+  expect(err.name).toBe("AbortError");
+  expect(p.calls).toHaveLength(0);
+  expect(results).toBe(0);
+});
+
 test(".part files are never used as cache", async () => {
   await run(fake(), undefined, { keepWork: true });
   const root = join(dir, ".n2a");
