@@ -70,8 +70,8 @@
 
 ### L7: Quyết định
 
-- [ ] Điền bảng Kết quả, commit cùng nhánh.
-- [ ] Người dùng quyết định: merge PR; có đổi mặc định 5 lượt/giây không; số đo thật có khác mô phỏng đến mức phải sửa cách tính đề xuất không.
+- [x] Điền bảng Kết quả, commit cùng nhánh.
+- [x] Người dùng quyết định: merge PR; có đổi mặc định 5 lượt/giây không; số đo thật có khác mô phỏng đến mức phải sửa cách tính đề xuất không.
 
 ## Kết quả
 
@@ -81,3 +81,5 @@
 | L3 | 2027-01-02 | 0 | Đạt | Proxy miễn phí từ proxyscrape và fineproxy (người dùng yêu cầu). Lần đầu 44/300 đạt, 44 IP ra khác nhau; 16 cái sai chứng chỉ bị loại. Kiểm lại ngay sau đó 43 cái (bỏ 1 lối ra Tor): còn 20 đạt. Giữ 18 cái dưới 5 giây, trung vị 2 giây |
 | L5 | 2027-01-02 | 59 (7 + 52) | Đạt | Proxy miễn phí, Mỗi lượt gọi, 15 lượt/phút mỗi IP. 5/5 rồi 50/50 chương (truyện có 50 chương), không có 429 hay 403. 10 IP ra, nhiều nhất 9 lượt một IP trong 7,2 phút. Trung vị 3,2 giây một chương, chậm nhất 20 giây. Độ dài 37 chương khớp bản tải bằng IP nhà trước đây. Lúc chạy chỉ 7/18 rồi 13/43 proxy còn sống |
 | L4 | 2027-01-02 | 17 (webnovel.vn 9, truyenhh.com 8) | Đạt | App thật, IP nhà, 10 lượt/phút. Mỗi trang: tìm, xem chi tiết, tải 3 chương rồi Dừng; 8 giây sau khi Dừng không có lượt gọi nào thêm. Không có 429, 403; văn bản không lẫn HTML |
+| L6 | 2027-01-02 | 34 (lần 1) + 334 (lần 2, 31 từ IP nhà) | Đạt phần proxy, người dùng xác nhận | Người dùng tự thử, vượt trần 200 lượt. Lần 1: Discover rất chậm, không tải được truyện; đã sửa (ảnh bìa đi sau cùng, chọn việc nào đi qua proxy, proxy vừa lỗi xếp cuối). Lần 2, Mỗi lượt gọi, người dùng đổi giới hạn giữa chừng: có 250 chương trong khoảng 13 phút. 10 lần IP proxy bị 429, sau 15 đến 39 lượt trong một giờ; app đổi IP và tải tiếp. IP nhà không bị chặn. Áp dụng đề xuất 24 lượt/giờ thì nguồn chờ tới giờ sau. Chưa thấy bằng chứng trong log cho chế độ Lần lượt, Cố định và các ô kiểm riêng của Windows |
+| L7 | 2027-01-02 | 0 | Người dùng duyệt merge PR #41 | Chưa đổi mặc định 5 lượt/giây và cách tính đề xuất (người dùng không yêu cầu đổi) |
