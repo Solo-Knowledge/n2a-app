@@ -33,15 +33,15 @@
 
 ### L2: Kiểm nhánh trên máy, chưa ra mạng
 
-- [ ] Lấy nhánh về, `npm ci`. Chạy song song `npm run typecheck` và `npm test`, rồi `npm run build:app`, `npm run build:e2e-tools`, `npm run test:e2e:flows`. Tất cả phải PASS.
-- [ ] Đọc mục "Quyết định đã tự đưa ra" và "Cần người kiểm tra" của PR.
-- [ ] Người dùng xem màn hình Cài đặt với `N2A_LOOPBACK_ONLY=1`: ba ô giới hạn, ba chế độ, danh sách proxy. Sửa chữ và bố cục ở đây, trước khi tốn lượt gọi thật.
+- [x] Lấy nhánh về, `npm ci`. Chạy song song `npm run typecheck` và `npm test`, rồi `npm run build:app`, `npm run build:e2e-tools`, `npm run test:e2e:flows`. Tất cả phải PASS.
+- [x] Đọc mục "Quyết định đã tự đưa ra" và "Cần người kiểm tra" của PR.
+- [x] Người dùng xem màn hình Cài đặt với `N2A_LOOPBACK_ONLY=1`: ba ô giới hạn, ba chế độ, danh sách proxy. Sửa chữ và bố cục ở đây, trước khi tốn lượt gọi thật.
 
 ### L3: Kiểm danh sách proxy, không gọi trang truyện
 
-- [ ] Người dùng đặt `proxies.txt`. **[HỎI]**
-- [ ] `node scripts/try-proxy-source.mjs check --proxies <đường dẫn>`, một lần.
-- [ ] Đạt khi có **ít nhất 5 IP ra khác nhau**. Ít hơn thì nạp thêm, chưa sang L5.
+- [x] Người dùng đặt `proxies.txt`. **[HỎI]**
+- [x] `node scripts/try-proxy-source.mjs check --proxies <đường dẫn>`, một lần.
+- [x] Đạt khi có **ít nhất 5 IP ra khác nhau**. Ít hơn thì nạp thêm, chưa sang L5.
 
 ### L4: IP nhà với giới hạn mới
 
@@ -77,3 +77,5 @@
 
 | Bước | Ngày | Lượt gọi trang thật | Kết quả | Ghi chú |
 |---|---|---|---|---|
+| L2 | 2026-12-31 | 0 | Đạt | 1.811 test, mọi luồng e2e; người dùng đã xem giao diện với dữ liệu giả |
+| L3 | 2027-01-02 | 0 | Đạt | Proxy miễn phí từ proxyscrape và fineproxy (người dùng yêu cầu). Lần đầu 44/300 đạt, 44 IP ra khác nhau; 16 cái sai chứng chỉ bị loại. Kiểm lại ngay sau đó 43 cái (bỏ 1 lối ra Tor): còn 20 đạt. Giữ 18 cái dưới 5 giây, trung vị 2 giây |
