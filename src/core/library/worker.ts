@@ -7,6 +7,9 @@ import type { FfmpegTools } from "../media/ffmpeg";
 import { cacheIdentity, convert, type ConvertOptions } from "../pipeline";
 import { synthesisSettings, type TTSProvider } from "../providers/base";
 import { getProvider } from "../providers/index";
+import { readTtsLimit } from "../providers/limits-config";
+import type { TtsLimit } from "../providers/limits";
+import { TtsGate, ttsHistoryFile } from "../providers/rate-gate";
 import { readPauses } from "../providers/pauses";
 import type { Pauses } from "../media/pauses";
 import { Busy } from "./errors";
@@ -22,6 +25,8 @@ export type QueueEvent =
   | { event: "progress"; jobId: number; chapterId: number; done: number; total: number }
   | { event: "chapter-done"; jobId: number; chapterId: number; file: string; durationS: number }
   | { event: "chapter-failed"; jobId: number; chapterId: number; error: string }
+  /** `until` is when the provider's rate limit lets the next call go; null = no longer waiting. */
+  | { event: "limit-wait"; jobId: number; chapterId: number; provider: string; until: number | null }
   | { event: "job-done"; jobId: number; status: "xong" | "xong-co-loi" }
   | { event: "queue-paused"; reason: string }
   | { event: "video-started"; jobId: number; story: string }
@@ -61,6 +66,10 @@ export type RunOptions = {
   heartbeatMs?: number;
   staleMs?: number;
   pollMs?: number;
+  /** The TTS limit of a provider, read again at every call. Default: `readTtsLimit`. */
+  limitFor?: (providerId: string) => TtsLimit;
+  /** Tests only. Default: a new gate on `ttsHistoryFile()`, owned by this run (only the worker process runs `runQueue`). */
+  gate?: TtsGate;
   /** Passed to the pipeline (tests set backoffMs: 0). */
   convert?: Partial<ConvertOptions>;
 };
@@ -123,6 +132,8 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
       token, process.pid, processStartId(process.pid), o.processName ?? lib.opts.processName ?? "app", lib.now(), lib.now(),
     );
   });
+  const limitFor = o.limitFor ?? ((id: string) => readTtsLimit(id));
+  const gate = o.gate ?? new TtsGate({ limitOf: limitFor, file: ttsHistoryFile() });
   let counter = 0; // consecutive chunks that failed for good after all retries, across chapters of one provider
   let counterProvider: string | null = null;
   let blockedBy: string | null = null; // the provider whose chunks tripped the counter
@@ -214,6 +225,7 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     return finish();
   } finally {
     if (owns()) db.run("DELETE FROM worker WHERE id = 1 AND token = ?", token);
+    await gate.flush();
   }
 
   /** The job goes back to the head of the queue, as if it had not started. */
@@ -288,6 +300,8 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
           speech,
           onVoiceReady: () => lib.noteVoiceReady(chapterId),
           pauses: (o.pausesFor ?? ((id: string) => readPauses(id)))(eff.provider),
+          concurrency: () => limitFor(eff.provider).parallel,
+          beforeCall: (s) => gate.wait(eff.provider, s, (until) => emit({ event: "limit-wait", jobId, chapterId, provider: eff.provider, until })),
           ...o.convert,
           tools: o.tools,
           cwd: lib.root,

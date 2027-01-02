@@ -26,6 +26,10 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const text = (name = "n2a.log") => readFileSync(join(dir, "logs", name), "utf8");
 
+test("a limit wait is not logged", () => {
+  expect(eventLogEntry({ type: "queue", event: { event: "limit-wait", jobId: 1, chapterId: 2, provider: "edge", until: 5 } })).toBeNull();
+});
+
 test("writes one line per entry: time, level, event, fields", () => {
   const log = new OpLog(join(dir, "logs"), { now: () => new Date("2026-12-28T01:02:03.004Z") });
   log.write("info", "app-start", { version: "1.2.3" });
