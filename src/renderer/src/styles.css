@@ -264,7 +264,7 @@ input.switch:checked::after { background: var(--on-accent); transform: translate
 .provider-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .provider-limit { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .provider-limit .source-limit { border-bottom: 0; padding: 0; }
-.provider-row:last-child { border-bottom: 0; }
+.provider-row:last-child, .provider-limit:last-child { border-bottom: 0; }
 .ai-use { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-text); font-size: 13px; }
 .provider-name { flex: 1 1 180px; min-width: 0; font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
 .provider-actions { display: flex; gap: 8px; justify-content: flex-end; margin-left: auto; opacity: 0; }

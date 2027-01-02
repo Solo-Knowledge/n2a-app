@@ -1,5 +1,6 @@
 import { RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DEFAULT_TTS_LIMIT } from "../../core/providers/limits";
 import type { LimitField } from "../../core/sources/limits";
 import type { TtsLimitView } from "../../shared/ipc";
 import { api, errorText } from "./api";
@@ -15,7 +16,8 @@ const BOXES: { field: Field; label: string }[] = [
 ];
 type Drafts = Record<Field, string>;
 const text = (n: number | null) => (n === null ? "" : String(n));
-const draftsOf = (v: TtsLimitView): Drafts => ({ parallel: text(v.limit.parallel), perSecond: text(v.limit.perSecond), perMinute: text(v.limit.perMinute), perHour: text(v.limit.perHour) });
+const draftsOfLimit = (l: TtsLimitView["limit"]): Drafts => ({ parallel: text(l.parallel), perSecond: text(l.perSecond), perMinute: text(l.perMinute), perHour: text(l.perHour) });
+const draftsOf = (v: TtsLimitView): Drafts => draftsOfLimit(v.limit);
 
 /** The speed limit of one TTS provider: four boxes. A reload refreshes only the boxes not typed in since the last save. */
 export function TtsLimitRow({ view, name }: { view: TtsLimitView; name: string }) {
@@ -23,18 +25,20 @@ export function TtsLimitRow({ view, name }: { view: TtsLimitView; name: string }
   const [drafts, setDrafts] = useState<Drafts>(() => draftsOf(view));
   const [typed, setTyped] = useState<Set<Field>>(new Set());
   const [busy, setBusy] = useState(false);
+  const typedNow = useRef(typed);
+  typedNow.current = typed;
   const key = JSON.stringify(view.limit);
   useEffect(() => {
     const saved = draftsOf(view);
-    setDrafts((d) => ({ ...saved, ...Object.fromEntries([...typed].map((f) => [f, d[f]])) }));
+    setDrafts((d) => ({ ...saved, ...Object.fromEntries([...typedNow.current].map((f) => [f, d[f]])) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const parsed = BOXES.map((b) => ({ ...b, r: b.field === "parallel" ? parallelInput(drafts.parallel, view.maxParallel) : limitInput(b.field, drafts[b.field]) }));
   const bad = parsed.some((p) => typed.has(p.field) && "error" in p.r);
-  const run = (fn: () => Promise<unknown>, done: string) => {
+  const run = (fn: () => Promise<unknown>, done: string, after?: () => void) => {
     setBusy(true);
     fn()
-      .then(() => (setTyped(new Set()), notify(done)))
+      .then(() => (setTyped(new Set()), after?.(), notify(done)))
       .catch((e) => notify(errorText(e), "error"))
       .finally(() => setBusy(false));
   };
@@ -67,7 +71,7 @@ export function TtsLimitRow({ view, name }: { view: TtsLimitView; name: string }
           </label>
         ))}
         <button className="primary sm" disabled={busy || bad || typed.size === 0} onClick={save}>Lưu</button>
-        <button className="sm" disabled={busy || view.isDefault} onClick={() => run(() => api.resetTtsLimit(view.provider), `Đã đưa ${name} về giới hạn mặc định.`)}><RotateCcw size={13} />Về mặc định</button>
+        <button className="sm" disabled={busy || view.isDefault} onClick={() => run(() => api.resetTtsLimit(view.provider), `Đã đưa ${name} về giới hạn mặc định.`, () => setDrafts(draftsOfLimit(DEFAULT_TTS_LIMIT)))}><RotateCcw size={13} />Về mặc định</button>
       </div>
     </div>
   );
