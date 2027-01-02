@@ -22,6 +22,7 @@ const vn = (n: number) => n.toLocaleString("vi-VN");
 /** The first entry of the list on the left: every section, one under the other. */
 const ALL = "all";
 const SECTIONS = [
+  { id: "set-general", label: "Cài đặt chung" },
   { id: "set-read", label: "Đọc mặc định" },
   { id: "set-providers", label: "Provider" },
   { id: "set-sources", label: "Nguồn truyện" },
@@ -178,6 +179,7 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
   const { notify, confirm } = useUi();
   const update = useUpdate();
   const { data: d, reload } = useLive(() => api.settings(), []);
+  const { data: general, reload: reloadGeneral } = useLive(() => api.generalSettings(), [], { queue: false });
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
   const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
   const { data: perSource } = useLive(() => api.storiesBySource(), []);
@@ -351,6 +353,33 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
           ))}
         </nav>
         <div className="settings-cards">
+          <Card id="set-general" chosen={chosen} title="Cài đặt chung">
+            <Row
+              name="Khởi động n2a khi mở máy"
+              note={general?.openAtLogin === null ? "Chỉ dùng được trên bản n2a đóng gói cho Windows." : "n2a tự chạy ở khay hệ thống, không mở cửa sổ."}
+            >
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                aria-label="Khởi động n2a khi mở máy"
+                checked={general?.openAtLogin ?? false}
+                disabled={!general || general.openAtLogin === null}
+                onChange={(e) => guard(async () => (await api.setOpenAtLogin(e.target.checked), reloadGeneral()))}
+              />
+            </Row>
+            <Row name="Thu nhỏ xuống khay khi đóng cửa sổ" note="n2a vẫn chạy và xử lý tiếp hàng chờ. Nếu tắt, đóng cửa sổ sẽ thoát n2a.">
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                aria-label="Thu nhỏ xuống khay khi đóng cửa sổ"
+                checked={general?.closeToTray ?? true}
+                disabled={!general}
+                onChange={(e) => guard(async () => (await api.setCloseToTray(e.target.checked), reloadGeneral()))}
+              />
+            </Row>
+          </Card>
           <Card id="set-read" chosen={chosen} title="Đọc mặc định">
             <Row name="Giọng" note={d ? voiceLabel(d.provider, d.voice, labels) : "…"}>
               <button className="sm" disabled={!d} onClick={() => d && (setKind("tts"), setEditing({ kind: "tts", id: d.provider }))}>Đổi giọng…</button>

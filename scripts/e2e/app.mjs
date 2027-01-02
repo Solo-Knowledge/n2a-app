@@ -415,7 +415,7 @@ try {
     const toc = page.getByRole("navigation", { name: "Mục cài đặt" });
     await toc.waitFor();
     const items = await toc.getByRole("button").allInnerTexts();
-    if (items.length !== 9) throw new Error(`mục lục có ${items.length} mục: ${items.join(", ")}`);
+    if (items.length !== 10) throw new Error(`mục lục có ${items.length} mục: ${items.join(", ")}`);
     await toc.getByRole("button", { name: "Provider" }).click();
     await buttonsInside("Cài đặt");
     const edge = page.locator('[data-provider="edge"]');

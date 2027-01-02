@@ -10,6 +10,7 @@ import { configDir } from "../core/user-config";
 import type { AppEvent } from "../shared/ipc";
 import { AUDIO_SCHEME, audioResponse, parseAudioUrl } from "./audio-protocol";
 import { Controller, type WorkerHandle } from "./controller";
+import { HIDDEN_ARG, type LoginItem, readCloseToTray } from "./general";
 import { errorFields, OpLog, proxySecrets } from "./oplog";
 import { SHUTDOWN_TIMEOUT_MS, withTimeout } from "./timeout";
 import { electronBackend } from "./update-backend";
@@ -197,13 +198,24 @@ const updates = new Updates({
   // Stop the worker and close the library first: the installer replaces the files the app has open.
   beforeInstall: () => stopOnce(),
   relaunch: () => {
-    app.relaunch();
+    // Without HIDDEN_ARG: the user is waiting for the window to come back.
+    app.relaunch({ args: process.argv.slice(1).filter((a) => a !== HIDDEN_ARG) });
     app.quit();
   },
   openUrl: (url) => shell.openExternal(url),
   log,
 });
+// The entry in HKCU\...\Run, named like the one installer.nsh removes. With a `name` of our own Electron cannot work out
+// `openAtLogin`; `executableWillLaunchAtLogin` looks the exe up by path and also sees an entry turned off in Task Manager.
+const loginItem: LoginItem | undefined =
+  app.isPackaged && process.platform === "win32"
+    ? {
+        get: () => app.getLoginItemSettings().executableWillLaunchAtLogin,
+        set: (on) => app.setLoginItemSettings({ openAtLogin: on, name: "n2a", args: [HIDDEN_ARG] }),
+      }
+    : undefined;
 const controller = new Controller({
+  loginItem,
   updates,
   libraryOptions: () => ({
     tools: resolveFfmpeg,
@@ -262,10 +274,11 @@ const controller = new Controller({
   },
 });
 
-function createWindow(): void {
+function createWindow(show = true): void {
   if (win) return;
   nativeTheme.themeSource = "dark";
   win = new BrowserWindow({
+    show,
     width: 1100,
     height: 760,
     minWidth: 960,
@@ -280,11 +293,12 @@ function createWindow(): void {
       devTools: !app.isPackaged, // a packaged build has no way to open DevTools (F12 included)
     },
   });
-  // Closing the window hides it to the tray: the queue keeps running (spec 3c, 3.3).
+  // Closing the window hides it to the tray and the queue keeps running (spec 3c, 3.3), unless the user chose to quit instead.
   win.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
     win?.hide();
+    if (!readCloseToTray()) return quitApp();
     if (!hintShown) {
       hintShown = true;
       if (Notification.isSupported()) new Notification({ title: "n2a", body: "n2a vẫn chạy ở khay hệ thống." }).show();
@@ -305,7 +319,9 @@ app.on("web-contents-created", (_e, contents) => guardNavigation(contents));
 
 ipcMain.handle("n2a:invoke", (_e, name: unknown, args: unknown) => controller.invoke(String(name), Array.isArray(args) ? args : []));
 
-app.on("second-instance", showWindow);
+app.on("second-instance", (_e, argv) => {
+  if (!argv.includes(HIDDEN_ARG)) showWindow();
+});
 
 // Must be told before the app is ready. `stream` lets the <audio> element ask for ranges and seek.
 protocol.registerSchemesAsPrivileged([{ scheme: AUDIO_SCHEME, privileges: { standard: true, secure: true, stream: true } }]);
@@ -319,7 +335,8 @@ if (gotLock) {
       return path === null ? new Response("", { status: 404 }) : audioResponse(path, request.headers.get("range"));
     });
     Menu.setApplicationMenu(Menu.buildFromTemplate(toTemplate(appMenu({ packaged: app.isPackaged }))));
-    createWindow();
+    // Started by Windows at login: the window exists (it is what hears `session-end`) but stays hidden.
+    createWindow(!process.argv.includes(HIDDEN_ARG));
     createTray();
     started = true;
     void updates.autoCheck();

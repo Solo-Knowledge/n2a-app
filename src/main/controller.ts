@@ -50,6 +50,7 @@ import type { StopKind } from "../core/library/source-stop";
 import type { AppEvent, AppState, BlockView, DownloadStatus, Envelope, ProxyStateView, SourceLimitView } from "../shared/ipc";
 import { suggestionText } from "../shared/source-text";
 import { makeApi } from "./api";
+import type { LoginItem } from "./general";
 import { errorFields, eventLogEntry, gateLogEntry, type LogFields, type LogLevel, type OpLog } from "./oplog";
 import { Updates } from "./updater";
 import { VERSION } from "./version";
@@ -104,6 +105,8 @@ export type ControllerDeps = {
   sourceStopped?: (s: StopNotice) => void;
   /** The local operation log (oplog.ts). Without it nothing is recorded. */
   log?: OpLog;
+  /** The Windows startup entry. Without it the app reports that it cannot start with the system (tests, dev, other systems). */
+  loginItem?: LoginItem;
   /** The self-update state machine. Without it the app reports "unsupported" (tests, dev). */
   updates?: Updates;
 };
@@ -1105,7 +1108,7 @@ function rowState(r: ProxyRow): "ready" | "blocked" | "dead" | "other" {
 
 /** Calls that change nothing: no "changed" event after them. */
 const READS = new Set([
-  "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo",
+  "appState", "overview", "story", "chapterText", "chapterReading", "thumbnail", "imageData", "jobs", "job", "queueStatus", "settings", "cacheInfo", "generalSettings",
   "discoverSources", "discoverSuggestions", "discoverSearch", "discoverStory", "discoverCover", "discoverCoverDrop", "downloadsStatus", "sourceStops", "sourceLimits",
   "previewDefaults", "previewStory", "openStoryFolder", "providers", "testProvider", "providerVoices", "pauses", "previewVoice", "generateTestImage",
   "askTestText", "previewRemoveProvider", "previewDefaultVoice", "pickLibraryFolder", "pickTextFiles", "pickImage",
