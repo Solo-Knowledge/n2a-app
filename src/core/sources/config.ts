@@ -99,19 +99,33 @@ const isMode = (v: unknown): v is ProxyMode => typeof v === "string" && (MODES a
 // (a ":" in the part before "@") is never stored or returned.
 const safeId = (v: unknown): v is string => typeof v === "string" && v !== "" && !/:[^@]*@/.test(v.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ""));
 
-/** The proxy group of config.json: `proxy.mode` (default `perRequest`) and `proxy.fixed` (the line chosen for `fixed`). */
-export function proxySettings(env: Env = process.env): { mode: ProxyMode; fixed: string | null } {
+/** What a source is called for: its Discover pages and covers, the table of contents, the text of chapters. */
+export type ProxyUse = "discover" | "toc" | "chapters";
+export const PROXY_USES: readonly ProxyUse[] = ["discover", "toc", "chapters"];
+export type ProxyUses = Record<ProxyUse, boolean>;
+/** Only the downloads of chapters make enough calls to need proxies; the rest is quicker from home. */
+const DEFAULT_USES: ProxyUses = { discover: false, toc: false, chapters: true };
+export type ProxySettings = { mode: ProxyMode; fixed: string | null; use: ProxyUses };
+
+/**
+ * The proxy group of config.json: `proxy.mode` (default `perRequest`), `proxy.fixed` (the line chosen for `fixed`) and
+ * `proxy.use` (which calls of a source with its proxy on go through the list; the others leave from home).
+ */
+export function proxySettings(env: Env = process.env): ProxySettings {
   const raw = readUserConfig(env).proxy;
   const o = isObject(raw) ? raw : {};
-  return { mode: isMode(o.mode) ? o.mode : "perRequest", fixed: safeId(o.fixed) ? o.fixed : null };
+  const u = isObject(o.use) ? o.use : {};
+  const use = { ...DEFAULT_USES };
+  for (const k of PROXY_USES) if (typeof u[k] === "boolean") use[k] = u[k];
+  return { mode: isMode(o.mode) ? o.mode : "perRequest", fixed: safeId(o.fixed) ? o.fixed : null, use };
 }
 
-export async function setProxySettings(patch: Partial<{ mode: ProxyMode; fixed: string | null }>, env: Env = process.env): Promise<void> {
+export async function setProxySettings(patch: { mode?: ProxyMode; fixed?: string | null; use?: Partial<ProxyUses> }, env: Env = process.env): Promise<void> {
   if (patch.mode !== undefined && !isMode(patch.mode)) throw new InputError("Chế độ proxy không hợp lệ.");
   if (patch.fixed !== undefined && patch.fixed !== null && !safeId(patch.fixed)) throw new InputError("Dòng proxy cố định không hợp lệ.");
   await updateUserConfig((cur) => {
     const now = proxySettings(env);
-    const next = { mode: patch.mode ?? now.mode, fixed: patch.fixed === undefined ? now.fixed : patch.fixed };
+    const next = { mode: patch.mode ?? now.mode, fixed: patch.fixed === undefined ? now.fixed : patch.fixed, use: { ...now.use, ...patch.use } };
     return { ...cur, proxy: next };
   }, env);
 }

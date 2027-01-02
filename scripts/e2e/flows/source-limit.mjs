@@ -138,6 +138,15 @@ const proxyFlow = async (h) => {
   ok(true, "dán 5 proxy: cả 5 dòng 'khả dụng · VN' (kiểm qua trang kiểm giả)");
   await page.getByLabel("webnovel.vn dùng proxy").click(); // controlled: shows the new state once it is saved
   await until(() => config().sources?.["webnovel-vn"]?.proxy === true, "config.json có proxy: true", 15_000);
+  const useOf = (name) => page.getByLabel(`Dùng proxy cho ${name}`, { exact: true });
+  ok((await useOf("Tải chương").isChecked()) && !(await useOf("Discover").isChecked()) && !(await useOf("Tải mục lục").isChecked()), "mặc định chỉ Tải chương đi qua proxy");
+  const nSearch = server.requests.length;
+  await page.evaluate(() => window.n2a.invoke("discoverSuggestions", ["webnovel-vn", true]));
+  ok(since(nSearch).length > 0 && since(nSearch).every((ip) => ip === "127.0.0.1"), "Discover đang tắt proxy: gọi thẳng từ 127.0.0.1");
+  for (const name of ["Discover", "Tải mục lục"]) await useOf(name).click();
+  await until(() => config().proxy?.use?.discover === true && config().proxy.use.toc === true, "config.json có proxy.use", 15_000);
+  await page.getByText("Qua proxy: Discover, tải mục lục, tải chương.").waitFor({ state: "attached", timeout: 15_000 });
+  ok(true, "bật thêm Discover và Tải mục lục: dòng dưới Dùng proxy của nguồn đổi theo");
   ok(config().proxy?.mode === undefined || config().proxy.mode === "perRequest", "chế độ mặc định: Mỗi lượt gọi");
 
   // 1. Mỗi lượt gọi, the site blocks an address after 20 requests a minute: 60 chapters within a minute, no stop, and

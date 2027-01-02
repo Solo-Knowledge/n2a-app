@@ -30,7 +30,7 @@ import type { ImageGenerator } from "../core/providers/image-base";
 import type { TextGenerator } from "../core/providers/text-base";
 import { getImageGenerator, getProvider, getTextGenerator, imageGeneratorFromConfig, textGeneratorFromConfig, ttsFromConfig } from "../core/providers/index";
 import { UiLog } from "./ui-log";
-import { type ProxyMode, proxySettings, setProxySettings, setSourceLimit, setSourceUsesProxy, sourceEnabled, sourceLimit, sourceLimitIsDefault, sourceUsesProxy } from "../core/sources/config";
+import { PROXY_USES, type ProxyMode, type ProxySettings, type ProxyUse, proxySettings, setProxySettings, setSourceLimit, setSourceUsesProxy, sourceEnabled, sourceLimit, sourceLimitIsDefault, sourceUsesProxy } from "../core/sources/config";
 import { FaultRules, type GateEvent, HomeGate, RoutingGate, type SourceGate } from "../core/sources/gate";
 import { checkProxies, homeIp } from "../core/proxy/check";
 import type { BadLine } from "../core/proxy/parse";
@@ -44,6 +44,7 @@ import { PoliteClient } from "../core/sources/http";
 import { configDir } from "../core/user-config";
 import { guardedFetch } from "../core/sources/net-guard";
 import { builtinSources } from "../core/sources/index";
+import { withUses } from "../core/sources/uses";
 import type { Source } from "../core/sources/types";
 import type { StopKind } from "../core/library/source-stop";
 import type { AppEvent, AppState, BlockView, DownloadStatus, Envelope, ProxyStateView, SourceLimitView } from "../shared/ipc";
@@ -159,7 +160,8 @@ export class Controller {
   private stops: { lib: Library; set: Set<string> } | null = null;
   /** The last proxy switch read for each source, and the last proxy mode (used while config.json cannot be read). */
   private readonly proxyKnown = new Map<string, boolean>();
-  private proxyMode: { mode: ProxyMode; fixed: string | null } = { mode: "perRequest", fixed: null };
+  // Until config.json was read once, everything counts as proxied: never from home by mistake.
+  private proxyMode: ProxySettings = { mode: "perRequest", fixed: null, use: { discover: true, toc: true, chapters: true } };
   readonly env: Record<string, string | undefined>;
   readonly updates: Updates;
   readonly api = makeApi(this);
@@ -342,7 +344,7 @@ export class Controller {
 
   // ---- sources and downloads (phase 6a) ----
   sources(): Source[] {
-    return this.deps.sources ? this.deps.sources() : builtinSources(this.env);
+    return (this.deps.sources ? this.deps.sources() : builtinSources(this.env)).map(withUses);
   }
 
   http(): PoliteClient {
@@ -367,8 +369,13 @@ export class Controller {
     }
   }
 
-  /** Whether a source goes through the proxies; a config.json that cannot be read keeps the last answer (proxied if none). */
-  private usesProxy(id: string): boolean {
+  /** Whether these calls of a source go through the proxies: its own switch, then the switch of the use (Settings > Proxy). */
+  private usesProxy(id: string, use: ProxyUse): boolean {
+    return this.proxyOn(id) && this.proxySettings().use[use];
+  }
+
+  /** "Dùng proxy" of a source; a config.json that cannot be read keeps the last answer (on if none). */
+  private proxyOn(id: string): boolean {
     try {
       const on = sourceUsesProxy(id, this.env);
       this.proxyKnown.set(id, on);
@@ -379,8 +386,8 @@ export class Controller {
     }
   }
 
-  /** The proxy mode; a config.json that cannot be read keeps the last one read. */
-  proxySettings(): { mode: ProxyMode; fixed: string | null } {
+  /** The proxy mode, the fixed line and the uses; a config.json that cannot be read keeps the last one read. */
+  proxySettings(): ProxySettings {
     try {
       this.proxyMode = proxySettings(this.env);
     } catch {
@@ -419,7 +426,7 @@ export class Controller {
       },
       homeIp: (o) => homeFn({ fetch: guardedFetch(this.env), ...o, ...checkUrl }),
     });
-    const gate: SourceGate = new RoutingGate({ home, pool, usesProxy: (id) => this.usesProxy(id) });
+    const gate: SourceGate = new RoutingGate({ home, pool, usesProxy: (id, use) => this.usesProxy(id, use) });
     const proxy = this.proxyNet(pool, new ProxyStore(configDir(this.env)));
     return { http: new PoliteClient({ userAgent: `n2a/${VERSION}`, gate, nameOf }), gate, history, proxy };
   };
@@ -480,7 +487,7 @@ export class Controller {
   /** How many exit IPs a source may use now: this machine's, or the proxies that passed their check and are not out for it. */
   ipCount(source: string): number {
     const p = this.net().proxy;
-    if (!p || !this.usesProxy(source)) return 1;
+    if (!p || !PROXY_USES.some((u) => this.usesProxy(source, u))) return 1;
     const { mode, fixed } = this.proxySettings();
     const ips = new Set<string>();
     for (const r of p.pool.rows()) {
@@ -500,14 +507,14 @@ export class Controller {
 
   proxyState(): ProxyStateView {
     const p = this.requireProxy();
-    const { mode, fixed } = this.proxySettings();
+    const { mode, fixed, use } = this.proxySettings();
     const rows = p.pool.rows();
     const counts = { ready: 0, blocked: 0, dead: 0 };
     for (const r of rows) {
       const k = rowState(r);
       if (k !== "other") counts[k]++;
     }
-    return { mode, fixed, rows, bad: p.bad.map((b) => ({ ...b })), counts };
+    return { mode, fixed, use, rows, bad: p.bad.map((b) => ({ ...b })), counts };
   }
 
   /** A proxy setting changed: a waiting request asks again at once; the screens reload. A stopped source stays stopped. */
@@ -524,6 +531,12 @@ export class Controller {
 
   async setProxyMode(mode: ProxyMode): Promise<void> {
     await setProxySettings({ mode }, this.env);
+    this.proxySettings();
+    this.proxyChanged();
+  }
+
+  async setProxyUse(use: ProxyUse, on: boolean): Promise<void> {
+    await setProxySettings({ use: { [use]: on } }, this.env);
     this.proxySettings();
     this.proxyChanged();
   }
@@ -584,6 +597,7 @@ export class Controller {
   }
 
   sourceLimits(): SourceLimitView[] {
+    const { use } = this.proxySettings();
     const stopped = new Set(this.library?.sourceStops().map((s) => s.source) ?? []);
     return this.sources().map((s) => ({
       source: s.id,
@@ -591,6 +605,7 @@ export class Controller {
       limit: sourceLimit(s.id, this.env),
       isDefault: sourceLimitIsDefault(s.id, this.env),
       proxy: sourceUsesProxy(s.id, this.env),
+      proxyUse: use,
       ipCount: this.ipCount(s.id),
       stopped: stopped.has(s.id),
       block: this.blockView(s.id),

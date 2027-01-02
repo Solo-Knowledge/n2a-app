@@ -1959,7 +1959,7 @@ describe("discover", () => {
     ctl.library!.setSourceStop("fake", { kind: "limited", message: "m", retryAt: null });
     const early = vi.spyOn(net.gate, "resumeEarly");
     await call("retrySource", "fake");
-    expect(early).toHaveBeenCalledWith("fake");
+    expect(early).toHaveBeenCalledWith("fake", "discover");
     expect((await call("sourceStops")).map((x: { source: string }) => x.source)).toEqual(["fake"]);
   });
 
@@ -2337,6 +2337,7 @@ describe("discover", () => {
     ] as const)("a proxied source never uses the home fetch: %s", async (_name, lines, verdict) => {
       rig.verdict = verdict;
       if (lines.length > 0) await writeProxies(lines.map(line).join("\n"));
+      for (const use of ["discover", "toc"]) await call("setProxyUse", use, true);
       const works = verdict === ok && lines.length > 0;
       await call("chooseLibrary", join(dir, "lib"));
       // With working proxies every call is made through them from the start (robots.txt of each host included). Else
@@ -2371,6 +2372,7 @@ describe("discover", () => {
 
     test("the proxy switch of a source takes effect from its next call; proxies.txt edited while running changes proxyState", async () => {
       await writeProxies(line(1));
+      await call("setProxyUse", "discover", true);
       await call("setSourceProxy", "a", true);
       await call("discoverSearch", "a", "x");
       expect(rig.home).toEqual([]);
@@ -2390,6 +2392,29 @@ describe("discover", () => {
       expect(st.rows.map((r: { id: string }) => r.id)).toEqual([idOf(1), idOf(2)]);
       expect(st.bad).toEqual([{ lineNo: 3, shown: "socks4://9.9.9.9:1080", why: "SOCKS4 không được hỗ trợ" }]);
       expect(rig.checks.at(-1)).toEqual([idOf(2)]); // only the new line is checked
+    });
+
+    test("by default only the chapters go through the proxies; each switch moves its own calls", async () => {
+      await writeProxies(line(1));
+      await call("chooseLibrary", join(dir, "lib"));
+      await call("setSourceProxy", "a", true);
+      const tunneled = () => rig.tunneled.map((t) => t.url);
+      const { slug } = await call("discoverSave", "a", "https://a.test/s/");
+      await until(() => fetchedCount(slug) === 3);
+      await until(() => !ctl.downloadsRunning);
+      await call("discoverSearch", "a", "x");
+      await call("discoverCover", "https://cdn-a.test/c.png").catch(() => undefined);
+      expect(tunneled().sort()).toEqual(["https://a.test/s/1", "https://a.test/s/2", "https://a.test/s/3"]);
+      for (const u of ["https://a.test/s/", "https://a.test/s/muc-luc", "https://a.test/tim?q=x", "https://cdn-a.test/c.png"]) expect(rig.home).toContain(u);
+      expect((await call("sourceLimits"))[0]).toMatchObject({ proxy: true, proxyUse: { discover: false, toc: false, chapters: true }, ipCount: 1 });
+
+      await call("setProxyUse", "toc", true);
+      expect((await call("proxyState")).use).toEqual({ discover: false, toc: true, chapters: true });
+      rig.home.length = rig.tunneled.length = 0;
+      await call("checkSource", slug);
+      await until(() => tunneled().includes("https://a.test/s/muc-luc"));
+      await until(() => !ctl.downloadsRunning);
+      expect(rig.home).toEqual([]);
     });
 
     test("adding proxies, changing mode or assigning does not restart a stopped source", async () => {
@@ -2433,6 +2458,8 @@ describe("discover", () => {
       await run("importProxyFile");
       await run("proxyState");
       await run("setSourceProxy", "a", true);
+      await run("setProxyUse", "discover", true);
+      await run("setProxyUse", "toc", true);
       await run("setProxyMode", "sequential");
       await run("assignSource", "a", idOf(2));
       await run("moveSource", "a");
@@ -2465,7 +2492,7 @@ describe("discover", () => {
     test("bad arguments are refused with InputError", async () => {
       await writeProxies(line(1));
       for (const [name, args] of [
-        ["setProxyMode", ["bogus"]], ["setProxyMode", [1]], ["setFixedProxy", ["http://khong@co:1"]], ["setFixedProxy", [null]],
+        ["setProxyMode", ["bogus"]], ["setProxyMode", [1]], ["setProxyUse", ["bia", true]], ["setProxyUse", ["toc", "yes"]], ["setFixedProxy", ["http://khong@co:1"]], ["setFixedProxy", [null]],
         ["assignSource", ["a", "http://khong@co:1"]], ["assignSource", ["khong-co", idOf(1)]], ["moveSource", ["khong-co"]],
         ["setSourceProxy", ["khong-co", true]], ["setSourceProxy", ["a", "yes"]], ["removeProxies", [["http://khong@co:1"]]], ["removeProxies", ["x"]],
         ["checkProxies", [["http://khong@co:1"]]], ["checkProxies", ["x"]], ["addProxies", [5]], ["addProxies", ["x".repeat(1024 * 1024 + 1)]],

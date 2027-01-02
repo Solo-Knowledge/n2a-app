@@ -1,14 +1,15 @@
 // Who decides, before each call of a source, which IP goes out and whether it may go now (spec
 // 2026-12-31-proxy-nguon-truyen, "Proxy trong một lượt gọi"). `FaultRules` is the table "Kết quả", shared by every gate;
 // `HomeGate` sends everything from this machine. A pool of proxies (later) is another `SourceGate`.
+import type { ProxyUse } from "./config";
 import { SourceLimited, SourceRefused, SourceTransient } from "./errors";
 import { FAULT_MAX_MS, type Fault, type FaultKind, HOME_IP, type SourceHistory } from "./history";
 import { nextCallAt, type SourceLimit } from "./limits";
 import { guardedFetch } from "./net-guard";
 import { suggest } from "./suggest";
 
-/** `tried`: the IPs this request already used. */
-export type GateQuery = { source: string; host: string; tried: ReadonlySet<string> };
+/** `use`: what the call is for (the router may send it home or to the proxies by it); `tried`: the IPs this request already used. */
+export type GateQuery = { source: string; use: ProxyUse; host: string; tried: ReadonlySet<string> };
 /**
  * `faultKey` = `ip`, except for a `{session}` line: its id, so the whole line takes the fault. `lineKey`: the proxy
  * line's id; a 407 (its login) is counted there, never under an exit IP other lines may share.
@@ -28,8 +29,8 @@ export interface SourceGate {
   next(q: GateQuery): GateStep;
   /** Called exactly once for every `go` exit, whatever happened to the call (a proxy pool releases its tunnel here). */
   report(q: GateQuery, exit: Exit, startedAt: number, r: CallResult): Promise<void>;
-  /** The user pressed continue: with no usable IP left, drop the fault that ends soonest. */
-  resumeEarly(source: string): void;
+  /** The user pressed continue: with no usable IP left, drop the fault that ends soonest. `use`: only the way out of those calls; else those of the downloads. */
+  resumeEarly(source: string, use?: ProxyUse): void;
   /** Resolves at the next change of limits, mode, list or checks: a waiting request then asks again. */
   changed(): Promise<void>;
   touch(): void;
@@ -205,21 +206,21 @@ export class HomeGate implements SourceGate {
 }
 
 /**
- * Asks `usesProxy` before every call: the pool for a proxied source, home for the rest. A proxied source never goes out
- * from home, whatever the pool says (empty, all faulty): the pool stops it. The report of a call goes to the gate that
+ * Asks `usesProxy` before every call: the pool for the proxied calls of a source, home for the rest. A proxied call never
+ * goes out from home, whatever the pool says (empty, all faulty): the pool stops it. The report of a call goes to the gate that
  * gave its exit, so switching the proxy of a source while a call runs only takes effect from the next call.
  */
 export class RoutingGate implements SourceGate {
   private readonly owner = new WeakMap<Exit, SourceGate>();
 
-  constructor(private readonly o: { home: SourceGate; pool: SourceGate; usesProxy: (source: string) => boolean }) {}
+  constructor(private readonly o: { home: SourceGate; pool: SourceGate; usesProxy: (source: string, use: ProxyUse) => boolean }) {}
 
-  private gateOf(source: string): SourceGate {
-    return this.o.usesProxy(source) ? this.o.pool : this.o.home;
+  private gateOf(source: string, use: ProxyUse): SourceGate {
+    return this.o.usesProxy(source, use) ? this.o.pool : this.o.home;
   }
 
   next(q: GateQuery): GateStep {
-    const g = this.gateOf(q.source);
+    const g = this.gateOf(q.source, q.use);
     const step = g.next(q);
     if (step.kind === "go") this.owner.set(step.exit, g);
     return step;
@@ -227,12 +228,13 @@ export class RoutingGate implements SourceGate {
 
   report(q: GateQuery, exit: Exit, startedAt: number, r: CallResult): Promise<void> {
     // Not deleted: the home exit is one object shared by every call (a pool's exits are new each call; a WeakMap forgets them).
-    const g = this.owner.get(exit) ?? this.gateOf(q.source);
+    const g = this.owner.get(exit) ?? this.gateOf(q.source, q.use);
     return g.report(q, exit, startedAt, r);
   }
 
-  resumeEarly(source: string): void {
-    this.gateOf(source).resumeEarly(source);
+  resumeEarly(source: string, use?: ProxyUse): void {
+    const uses: ProxyUse[] = use ? [use] : ["toc", "chapters"];
+    for (const g of new Set(uses.map((u) => this.gateOf(source, u)))) g.resumeEarly(source);
   }
 
   changed(): Promise<void> {

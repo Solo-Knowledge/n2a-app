@@ -98,6 +98,7 @@ try {
   const cfgFile = join(dir, "cfg", "config.json");
   const cfg = JSON.parse(readFileSync(cfgFile, "utf8"));
   cfg.sources["webnovel-vn"] = { ...cfg.sources["webnovel-vn"], proxy: true };
+  cfg.proxy = { ...cfg.proxy, use: { discover: true, toc: true, chapters: true } };
   writeFileSync(cfgFile, JSON.stringify(cfg, null, 2), "utf8");
   fixtures.setState({ lastChapter: 1, openUpTo: 1, lastPage: 1 });
   const n0 = fixtures.requests.length;

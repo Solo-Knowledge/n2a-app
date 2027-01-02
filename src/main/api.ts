@@ -30,7 +30,7 @@ import type { Pauses } from "../core/media/pauses";
 import { defaultPauses, readPauses, savePauses, SHORT_PAUSES } from "../core/providers/pauses";
 import { testProvider as probeProvider } from "../core/providers/index";
 import { parseSettingsFile, readSettingsFile, redactExport, writeSettingsFile } from "../core/providers/transfer";
-import { type ProxyMode, readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
+import { PROXY_USES, type ProxyMode, type ProxyUse, readSourceSettings, setSourceEnabled, sourceEnabled } from "../core/sources/config";
 import type { LimitField, SourceLimit } from "../core/sources/limits";
 import { takeFromSource } from "../core/library/source-check";
 import type { Source, SourceCtx, StoryCard, StoryInfo } from "../core/sources/types";
@@ -1124,6 +1124,13 @@ export function makeApi(c: Controller) {
       await providerCall(() => c.setProxyMode(mode as ProxyMode));
       return null;
     },
+    /** Which calls of the sources with "Dùng proxy" on go through the list; the others leave from home. */
+    setProxyUse: async (use: unknown, on: unknown) => {
+      if (!PROXY_USES.includes(use as ProxyUse)) throw new InputError("Việc dùng proxy không hợp lệ.");
+      if (typeof on !== "boolean") throw new InputError("Giá trị bật/tắt không hợp lệ.");
+      await providerCall(() => c.setProxyUse(use as ProxyUse, on));
+      return null;
+    },
     setFixedProxy: async (id: unknown) => {
       await providerCall(() => c.setFixedProxy(str(id, "Proxy")));
       return null;
@@ -1169,7 +1176,7 @@ export function makeApi(c: Controller) {
 
     /** Discover's "Thử lại": the IP of the source may be used early; no stop is cleared. */
     retrySource: (sourceId: unknown) => {
-      c.net().gate.resumeEarly(sourceOf(sourceId).id);
+      c.net().gate.resumeEarly(sourceOf(sourceId).id, "discover");
       return null;
     },
     setSourceOptions: (slug: unknown, opts: unknown) => {

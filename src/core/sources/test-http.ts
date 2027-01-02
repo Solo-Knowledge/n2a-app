@@ -37,5 +37,6 @@ export const testHttp = (fetchFn: typeof fetch, source = "test"): SourceHttp => 
 export const networkTestHttp = (source: string): SourceHttp =>
   testClient(guardedFetch(), { limit: { perSecond: 1, perMinute: null, perHour: null }, userAgent: "n2a/network-test" }).forSource(source);
 
+const unusedHttp = { as: () => unusedHttp } as unknown as SourceHttp;
 /** A client for tests whose sources are fakes and never call `ctx.http`. */
-export const unusedClient: Pick<PoliteClient, "forSource"> = { forSource: () => ({}) as SourceHttp };
+export const unusedClient: Pick<PoliteClient, "forSource"> = { forSource: () => unusedHttp };

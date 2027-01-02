@@ -77,6 +77,7 @@ import { updateBanner, updateNote, assetHint,
   proxyBadText,
   nextFaultEnd,
   canPickProxy,
+  sourceProxyText,
   type ProxyRowView,
   downloadQueuedMessage,
   waitNote,
@@ -850,6 +851,11 @@ describe("source limits and blocks (spec 2026-12-31-proxy-nguon-truyen)", () => 
   test("blockedNotice: title for one IP and for many", () => {
     expect(blockedNotice(stop({ block: block({ ip: "home" }) }), one, clock).title).toBe("Đã dừng tải từ truyenhh.com: IP nhà bị chặn");
     expect(blockedNotice(stop(), { ...one, ipCount: 15 }, clock).title).toBe("Đã dừng tải từ truyenhh.com: cả 15 IP đều bị chặn");
+    // the chapters have proxies, but the block was at home (a table of contents): no proxy to pick, no total of 15 IPs
+    const home = blockedNotice(stop({ block: block({ ip: "home" }) }), { ...one, ipCount: 15, canPickProxy: true }, clock);
+    expect(home.title).toBe("Đã dừng tải từ truyenhh.com: IP nhà bị chặn");
+    expect(home.actions).toEqual(["apply", "edit", "keep"]);
+    expect(home.lines.join()).not.toContain("15 IP");
     expect(blockedNotice(stop({ kind: "refused", block: null }), one, clock).title).toBe("Đã dừng tải từ truyenhh.com: IP nhà bị chặn");
   });
 
@@ -944,6 +950,14 @@ describe("proxy list (spec 2026-12-31-proxy-nguon-truyen, Màn hình)", () => {
     expect(nextFaultEnd([row({ faults: [{ source: "a", kind: "limited", until: 50 }, { source: "a", kind: "auth", until: null }] }), row({ faults: [{ source: "b", kind: "limited", until: 30 }] })], 10)).toBe(30);
     expect(nextFaultEnd([row({ faults: [{ source: "a", kind: "limited", until: 5 }] })], 10)).toBeNull();
     expect(nextFaultEnd([], 10)).toBeNull();
+  });
+
+  test("sourceProxyText: what goes through the list and what leaves from home", () => {
+    const use = { discover: false, toc: false, chapters: true };
+    expect(sourceProxyText(false, use)).toBe("Gọi thẳng từ IP của bạn.");
+    expect(sourceProxyText(true, use)).toBe("Qua proxy: tải chương. Gọi thẳng: Discover, tải mục lục.");
+    expect(sourceProxyText(true, { discover: true, toc: true, chapters: true })).toBe("Qua proxy: Discover, tải mục lục, tải chương.");
+    expect(sourceProxyText(true, { ...use, chapters: false })).toBe("Chưa việc nào đi qua proxy (chọn trong mục Proxy), đang gọi thẳng từ IP của bạn.");
   });
 
   test("canPickProxy: only a source with its proxy on, in Cố định", () => {

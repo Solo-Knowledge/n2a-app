@@ -21,7 +21,7 @@ function mk(limit: SourceLimit = DEFAULT_LIMIT) {
   return { clock, lim, history, rules, gate, events, fetchFn };
 }
 
-const q = (o: Partial<GateQuery> = {}): GateQuery => ({ source: "a", host: H, tried: new Set(), ...o });
+const q = (o: Partial<GateQuery> = {}): GateQuery => ({ source: "a", use: "chapters", host: H, tried: new Set(), ...o });
 const proxy: Exit = { ip: "1.2.3.4", faultKey: "1.2.3.4", fetch: (async () => new Response("")) as typeof fetch };
 
 describe("FaultRules", () => {
@@ -238,6 +238,20 @@ describe("RoutingGate", () => {
     gate.resumeEarly("a");
     expect(home.log).toEqual(["next b", "next a", "resume a"]);
     expect(pool.log).toEqual(["next a", "report a", "resume a"]);
+  });
+
+  test("the use of a call picks the gate; resumeEarly frees the ways of the downloads, or only the one asked for", () => {
+    const home = fakeGate("home");
+    const pool = fakeGate("pool");
+    const gate = new RoutingGate({ home, pool, usesProxy: (_s, use) => use === "chapters" });
+    expect(gate.next(q({ use: "chapters" }))).toEqual({ kind: "go", exit: pool.exit });
+    expect(gate.next(q({ use: "toc" }))).toEqual({ kind: "go", exit: home.exit });
+    expect(gate.next(q({ use: "discover" }))).toEqual({ kind: "go", exit: home.exit });
+    home.log.length = pool.log.length = 0;
+    gate.resumeEarly("a");
+    expect([home.log, pool.log]).toEqual([["resume a"], ["resume a"]]);
+    gate.resumeEarly("a", "discover");
+    expect([home.log, pool.log]).toEqual([["resume a", "resume a"], ["resume a"]]);
   });
 
   test("changed() resolves at a change of either gate; touch() wakes both", async () => {

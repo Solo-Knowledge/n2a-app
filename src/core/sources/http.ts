@@ -3,6 +3,7 @@
 // source's limit. A failed call is tried again at once (the limit's pace, no Retry-After wait, no backoff); the gate
 // stops the request once its IP is faulty. Specs phase 6a, dieu-khien-tai-truyen and 2026-12-31-proxy-nguon-truyen.
 import { InputError } from "../text/loader";
+import type { ProxyUse } from "./config";
 import { SourceBusy, SourceNotFound, SourceRefused, SourceTransient } from "./errors";
 import type { Exit, GateQuery, SourceGate } from "./gate";
 import type { FaultKind } from "./history";
@@ -26,6 +27,8 @@ export type SourceHttp = {
    * type or a body over the limit (by Content-Length, or counted while streaming) is cancelled and refused (InputError).
    */
   getBytes(url: string, o: BytesOpts): Promise<{ bytes: Uint8Array; contentType: string }>;
+  /** The same client for calls of another use: which of them go through the proxies is the user's choice. */
+  as(use: ProxyUse): SourceHttp;
 };
 
 export type PoliteClientOptions = {
@@ -79,8 +82,10 @@ function faultKindOf(e: unknown): FaultKind {
 
 type Waiter = { priority: Priority; go: () => void };
 type Lane = { busy: boolean; queue: Waiter[]; robots?: { at: number; allowed: (p: string) => boolean } };
-/** One request: its source, whether it holds the lane of its host now. */
-type Req = { source: string; host: string; lane: Lane; held: boolean; o: ReqOpts };
+/** Whose call it is and what for: the gate picks the limit and the way out by it. */
+type Caller = { source: string; use: ProxyUse };
+/** One request: its caller, whether it holds the lane of its host now. */
+type Req = Caller & { host: string; lane: Lane; held: boolean; o: ReqOpts };
 type Exchange<T> = { res: Response; value: T | undefined };
 /** A call that got no answer: the network, a timeout, a certificate (or, through a proxy, its login). */
 class CallFailed {
@@ -105,20 +110,23 @@ export class PoliteClient {
     this.timeoutMs = o.timeoutMs ?? 30_000;
   }
 
-  forSource(sourceId: string): SourceHttp {
+  /** Calls are counted as Discover's (a cover, a story page) until `as` says otherwise. */
+  forSource(sourceId: string, use: ProxyUse = "discover"): SourceHttp {
+    const by: Caller = { source: sourceId, use };
     return {
-      getText: (url, o) => this.getText(sourceId, url, o),
-      getBytes: (url, o) => this.getBytes(sourceId, url, o),
+      getText: (url, o) => this.getText(by, url, o),
+      getBytes: (url, o) => this.getBytes(by, url, o),
+      as: (u) => this.forSource(sourceId, u),
     };
   }
 
-  private async getText(source: string, url: string, o: ReqOpts & { ignoreRobots?: true }): Promise<TextResult> {
-    const r = await this.get(source, url, o, (res) => res.text(), o.ignoreRobots === true);
+  private async getText(by: Caller, url: string, o: ReqOpts & { ignoreRobots?: true }): Promise<TextResult> {
+    const r = await this.get(by, url, o, (res) => res.text(), o.ignoreRobots === true);
     return { url: r.url, status: r.status, text: r.value };
   }
 
-  private async getBytes(source: string, url: string, o: BytesOpts): Promise<{ bytes: Uint8Array; contentType: string }> {
-    const r = await this.get(source, url, o, async (res): Promise<{ bytes: Uint8Array } | { refused: string }> => {
+  private async getBytes(by: Caller, url: string, o: BytesOpts): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const r = await this.get(by, url, o, async (res): Promise<{ bytes: Uint8Array } | { refused: string }> => {
       const refuse = async (why: string) => {
         await res.body?.cancel().catch(() => undefined);
         return { refused: why };
@@ -198,15 +206,15 @@ export class PoliteClient {
   }
 
   private async get<T>(
-    source: string,
+    by: Caller,
     url: string,
     o: ReqOpts,
     read: (res: Response) => Promise<T>,
     ignoreRobots = false,
   ): Promise<{ url: string; status: number; value: T; contentType: string }> {
     const host = new URL(url).host;
-    const req: Req = { source, host, lane: this.lane(host), held: false, o };
-    const name = this.nameOf(source);
+    const req: Req = { ...by, host, lane: this.lane(host), held: false, o };
+    const name = this.nameOf(by.source);
     let at = url;
     try {
       for (let hops = 0; ; ) {
@@ -251,7 +259,7 @@ export class PoliteClient {
    */
   private async call<T>(req: Req, url: string, read: (res: Response) => Promise<T>): Promise<Exchange<T>> {
     const tried = new Set<string>();
-    const q: GateQuery = { source: req.source, host: req.host, tried };
+    const q: GateQuery = { source: req.source, use: req.use, host: req.host, tried };
     const name = this.nameOf(req.source);
     let serverErrors = 0;
     let checkingSince: number | null = null;

@@ -2,7 +2,7 @@
 import type { AssetEvent, DownloadEvent, QueueEvent } from "../core/library/index";
 import type { BadLine } from "../core/proxy/parse";
 import type { ProxyRow } from "../core/proxy/pool";
-import type { ProxyMode } from "../core/sources/config";
+import type { ProxySettings, ProxyUses } from "../core/sources/config";
 import type { FaultKind } from "../core/sources/history";
 import type { SourceLimit } from "../core/sources/limits";
 import type { Suggestion } from "../core/sources/suggest";
@@ -30,10 +30,10 @@ export type AppEvent =
 /** The last block of a source; `suggestion` is null once dismissed or once the limit is at or below it. */
 export type BlockView = { ip: string; status: number; at: number; m: number; h: number; suggestion: Suggestion | null };
 /** One source in Settings: its limit per IP (`isDefault` = nothing set by the user), proxy switch, IPs it may use, stop and block. */
-export type SourceLimitView = { source: string; name: string; limit: SourceLimit; isDefault: boolean; proxy: boolean; ipCount: number; stopped: boolean; block: BlockView | null };
+export type SourceLimitView = { source: string; name: string; limit: SourceLimit; isDefault: boolean; proxy: boolean; proxyUse: ProxyUses; ipCount: number; stopped: boolean; block: BlockView | null };
 
 /** The proxy list in Settings: no field holds a password (`rows[].shown` and `bad[].shown` are masked). */
-export type ProxyStateView = { mode: ProxyMode; fixed: string | null; rows: ProxyRow[]; bad: BadLine[]; counts: { ready: number; blocked: number; dead: number } };
+export type ProxyStateView = ProxySettings & { rows: ProxyRow[]; bad: BadLine[]; counts: { ready: number; blocked: number; dead: number } };
 
 export type UpdateState =
   | { kind: "unsupported" }

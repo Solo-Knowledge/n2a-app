@@ -224,6 +224,27 @@ describe("stop errors, never a direct call", () => {
   });
 });
 
+describe("a line that gave no answer", () => {
+  test("goes after the others for 10 minutes, then takes its turn again", async () => {
+    const r = track(rig({ site: (w) => (w === "A" ? connectFail() : status(200)()) }));
+    for (let i = 0; i < 4; i++) await r.get();
+    expect(r.who()).toBe("A B C B C");
+    r.clock.t += 11 * MIN;
+    r.state.site = status(200);
+    for (let i = 0; i < 3; i++) await r.get();
+    expect(r.who()).toBe("A B C B C A B C");
+  });
+
+  test("a passed check puts it back at once", async () => {
+    const r = track(rig({ site: (w) => (w === "A" ? connectFail() : status(200)()) }));
+    await r.get();
+    r.state.site = status(200);
+    await r.pool.check([idOf("A")]);
+    for (let i = 0; i < 2; i++) await r.get();
+    expect(r.who()).toBe("A B C A");
+  });
+});
+
 describe("sequential", () => {
   test("switching IP sends `switched` and moves rows().sources; a freed IP does not take the source back", async () => {
     const r = track(rig({ mode: "sequential", site: (w) => (w === "A" ? status(429, 60)() : status(200)()) }));
@@ -347,9 +368,10 @@ describe("exit IPs", () => {
     expect((await r.b.getText("https://b.test/x", bg)).status).toBe(200);
 
     const c = track(rig({ lines: ["A", "B"], site: (w) => (w === "A" ? connectFail() : status(200)()) }));
-    await c.get("https://a.test/1");
-    await c.get("https://a.test/2");
-    await c.get("https://a.test/3");
+    for (let i = 1; i <= 3; i++) {
+      await c.get(`https://a.test/${i}`);
+      c.clock.t += 11 * MIN; // A's turn comes again
+    }
     expect(c.who()).toBe("A B A B A B");
     await c.b.getText("https://b.test/1", bg);
     await c.b.getText("https://b.test/2", bg);
@@ -487,6 +509,7 @@ describe("calls cut by n2a", () => {
   test("a call aborted by the user (Stop) leaves no fault, no chain entry, no count, and frees its tunnel", async () => {
     const r = track(rig({ lines: ["A", "B"], site: (w) => (w === "A" ? connectFail() : status(200)()) }));
     await r.get("https://a.test/1"); // A: connect failure (chain: A), then B answers (chain cleared)
+    r.clock.t += 11 * MIN; // A takes its turn again
     r.state.site = (w, _u, _l, init) =>
       w === "B"
         ? new Promise<Reply>((_res, rej) => init!.signal!.addEventListener("abort", () => rej(Object.assign(new Error("x"), { name: "AbortError" }))))
@@ -506,6 +529,7 @@ describe("calls cut by n2a", () => {
     // The cut call counted as no failure: B takes two 429s (not three) and still answers.
     let n = 0;
     r.state.site = (w) => (w === "B" ? (++n <= 2 ? status(429)() : status(200)()) : connectFail());
+    r.clock.t += 11 * MIN; // A takes its turn again
     expect((await r.get("https://a.test/3")).status).toBe(200);
     expect(r.who().split(" ").slice(-4).join(" ")).toBe("A B B B");
     expect(r.history.faults().map((f) => f.ip)).toEqual([IP.A]); // A's third connect failure, a real one
@@ -556,7 +580,10 @@ describe("checks", () => {
 
   test("after a 30-minute network fault the line is checked again before use", async () => {
     const r = track(rig({ lines: ["A", "B"], site: (w) => (w === "A" ? connectFail() : status(200)()) }));
-    for (let i = 0; i < 3; i++) await r.get(`https://a.test/${i}`);
+    for (let i = 0; i < 3; i++) {
+      r.clock.t += 11 * MIN; // A takes its turn again
+      await r.get(`https://a.test/${i}`);
+    }
     expect(r.history.faults()).toHaveLength(1);
     expect(r.checks).toEqual([["A", "B"]]);
     r.clock.t += 31 * MIN;

@@ -4,7 +4,7 @@
 // the home test are passed in for tests. A source with proxies on never gets a direct call from here: every exit is a
 // tunnel. Nothing returned by `rows()` or thrown holds a proxy password.
 import { InputError } from "../text/loader";
-import type { ProxyMode } from "../sources/config";
+import type { ProxyMode, ProxySettings } from "../sources/config";
 import { SourceLimited, SourceNoExit, SourceRefused, SourceTransient } from "../sources/errors";
 import type { CallResult, Exit, FaultRules, GateEvent, GateQuery, GateStep, SourceGate } from "../sources/gate";
 import type { Fault, FaultKind, SourceHistory } from "../sources/history";
@@ -30,6 +30,8 @@ const MIN = 60_000;
 const CHECK_FAULT_MS = 30 * MIN;
 /** How long "the network is up" is trusted. */
 const ONLINE_TRUST_MS = 30_000;
+/** How long a line that gave no answer goes after the others (perRequest). */
+const SHAKY_MS = 10 * MIN;
 const NETWORK_KINDS: ReadonlySet<FaultKind> = new Set(["connect", "timeout", "cert"]);
 const OFFLINE_TEXT = "mất kết nối mạng";
 
@@ -43,6 +45,8 @@ type Line = {
   lastIp: string | null;
   /** A network fault was made: check again once it has ended. */
   stale: boolean;
+  /** Its last call got no answer: it goes after the other lines until then. 0 = it answered. */
+  shakyUntil: number;
   /** The `{session}` code in use, null = take a new one. */
   code: string | null;
   held: Held | null;
@@ -86,7 +90,7 @@ export class ProxyPool implements SourceGate {
     private readonly o: {
       history: SourceHistory; rules: FaultRules; now?: () => number;
       limitOf: (source: string) => SourceLimit; nameOf: (source: string) => string;
-      settings: () => { mode: ProxyMode; fixed: string | null }; onEvent: (e: GateEvent) => void;
+      settings: () => Pick<ProxySettings, "mode" | "fixed">; onEvent: (e: GateEvent) => void;
       openTunnel?: typeof openTunnel; checkProxies?: typeof checkProxies; homeIp?: typeof homeIp;
     },
   ) {
@@ -105,7 +109,7 @@ export class ProxyPool implements SourceGate {
     for (const line of lines) {
       const s = this.byId.get(line.id);
       if (!s) {
-        next.push({ line, check: "unchecked", checkEnds: null, lastIp: null, stale: false, code: null, held: null });
+        next.push({ line, check: "unchecked", checkEnds: null, lastIp: null, stale: false, shakyUntil: 0, code: null, held: null });
         continue;
       }
       if (s.line.pass !== line.pass) {
@@ -184,6 +188,7 @@ export class ProxyPool implements SourceGate {
       // The exit IP may have changed: clear the marks under the old key and the new one.
       const keys = new Set([oldKey, this.keyOf(s), s.line.id]);
       s.stale = false;
+      s.shakyUntil = 0;
       s.checkEnds = null;
       // The proxy works again; a site's own block (429, 403) is not something a check can see.
       for (const f of this.o.history.faults()) if (keys.has(f.ip) && NETWORK_KINDS.has(f.kind)) this.o.rules.removeFault(f);
@@ -318,6 +323,7 @@ export class ProxyPool implements SourceGate {
       this.settle(use.held);
     }
     if ("aborted" in r) return;
+    if (use) use.s.shakyUntil = "failed" in r ? this.now() + SHAKY_MS : 0;
     if (fault && NETWORK_KINDS.has(fault.kind)) for (const x of this.order) if (this.keyOf(x) === fault.ip) x.stale = true;
     if (!("failed" in r)) {
       this.chain = [];
@@ -345,7 +351,10 @@ export class ProxyPool implements SourceGate {
       if (c.fault) this.o.rules.removeFault(c.fault);
       this.o.rules.forget(c.key);
       const s = this.byId.get(c.id);
-      if (s) s.stale = false;
+      if (s) {
+        s.stale = false;
+        s.shakyUntil = 0;
+      }
     }
     this.offline.set(q.host, new SourceTransient(this.o.nameOf(q.source), OFFLINE_TEXT));
     this.changedNow();
@@ -440,7 +449,7 @@ export class ProxyPool implements SourceGate {
       let freeAt = now;
       const ip = s.line.session ? (this.keepsCode(mode) && s.code ? sessionIp(s.code) : null) : s.lastIp;
       if (state === "ok" && ip !== null) freeAt = nextCallAt(limit, this.o.history.calls(q.host, ip), now, q.tried.has(ip));
-      return { id: s.line.id, ip: this.keyOf(s), state, freeAt };
+      return { id: s.line.id, ip: this.keyOf(s), state, freeAt, shaky: ahead(s.shakyUntil, now, SHAKY_MS) };
     });
   }
 

@@ -72,14 +72,14 @@ test("limit: bad values in the file fall back per field; bad writes are refused"
 test("proxy settings: default perRequest, bad mode falls back, fixed never holds a password", async () => {
   const { proxySettings, setProxySettings } = await import("./config");
   const env = cfgEnv();
-  expect(proxySettings(env)).toEqual({ mode: "perRequest", fixed: null });
+  expect(proxySettings(env)).toMatchObject({ mode: "perRequest", fixed: null });
   await updateUserConfig((cur) => ({ ...cur, proxy: { mode: "bogus", fixed: 5 } }), env);
-  expect(proxySettings(env)).toEqual({ mode: "perRequest", fixed: null });
+  expect(proxySettings(env)).toMatchObject({ mode: "perRequest", fixed: null });
   await updateUserConfig((cur) => ({ ...cur, library: "/x" }), env);
   await setProxySettings({ mode: "fixed", fixed: "1.2.3.4:80" }, env);
-  expect(proxySettings(env)).toEqual({ mode: "fixed", fixed: "1.2.3.4:80" });
+  expect(proxySettings(env)).toMatchObject({ mode: "fixed", fixed: "1.2.3.4:80" });
   await setProxySettings({ mode: "sequential" }, env);
-  expect(proxySettings(env)).toEqual({ mode: "sequential", fixed: "1.2.3.4:80" });
+  expect(proxySettings(env)).toMatchObject({ mode: "sequential", fixed: "1.2.3.4:80" });
   await setProxySettings({ fixed: null }, env);
   expect(proxySettings(env).fixed).toBeNull();
   expect(readUserConfig(env).library).toBe("/x");
@@ -91,4 +91,17 @@ test("proxy settings: default perRequest, bad mode falls back, fixed never holds
   await setProxySettings({ fixed: "http://user@1.2.3.4:80" }, env);
   expect(proxySettings(env).fixed).toBe("http://user@1.2.3.4:80");
   await expect(setProxySettings({ fixed: "http://user:secret@1.2.3.4:80" }, env)).rejects.toThrow();
+});
+
+test("proxy.use: only the chapters by default, a bad value is the default, a patch keeps the rest", async () => {
+  const { proxySettings, setProxySettings } = await import("./config");
+  const env = cfgEnv();
+  const use = { discover: false, toc: false, chapters: true };
+  expect(proxySettings(env).use).toEqual(use);
+  await updateUserConfig((cur) => ({ ...cur, proxy: { mode: "sequential", use: { discover: "yes", toc: true, chapters: null } } }), env);
+  expect(proxySettings(env).use).toEqual({ ...use, toc: true });
+  await setProxySettings({ use: { chapters: false } }, env);
+  await setProxySettings({ mode: "fixed" }, env);
+  await setProxySettings({ fixed: "1.2.3.4:80" }, env);
+  expect(proxySettings(env)).toEqual({ mode: "fixed", fixed: "1.2.3.4:80", use: { discover: false, toc: true, chapters: false } });
 });

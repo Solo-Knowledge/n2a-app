@@ -73,3 +73,14 @@ test("nextLine skips the same exit IP and non-ok lines", () => {
   expect(nextLine([L("A")], "A")).toBeNull();
   expect(nextLine([], null)).toBeNull();
 });
+
+test("perRequest takes a line that just gave no answer after the others", () => {
+  const s = { shaky: true };
+  expect(pickLine(base({ last: "A", lines: [L("A"), L("B", s), L("C")] }))).toEqual({ kind: "use", id: "C" });
+  expect(pickLine(base({ last: "C", lines: [L("A"), L("B", s), L("C")] }))).toEqual({ kind: "use", id: "A" });
+  // the good ones wait for their limit: a second or less is waited for, longer is not
+  expect(pickLine(base({ lines: [L("A", { freeAt: 300 }), L("B", s)] }))).toEqual({ kind: "wait", until: 300 });
+  expect(pickLine(base({ lines: [L("A", { freeAt: 5000 }), L("B", s)] }))).toEqual({ kind: "use", id: "B" });
+  // all of them: in a circle, as ever
+  expect(pickLine(base({ last: "A", lines: [L("A", s), L("B", s)] }))).toEqual({ kind: "use", id: "B" });
+});

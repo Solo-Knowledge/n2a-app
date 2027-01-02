@@ -6,7 +6,7 @@ import type { SourceLimitView } from "../../shared/ipc";
 import { api, errorText, useLive } from "./api";
 import { StatusDot } from "./kit";
 import { fmtClock, useUi } from "./ui";
-import { nextFaultEnd, proxyBadText, proxyCountText, proxyRowText, type ProxyRowView } from "./view";
+import { nextFaultEnd, proxyBadText, proxyCountText, proxyRowText, type ProxyRowView, PROXY_USE_ROWS } from "./view";
 
 const MODES: { id: ProxyMode; label: string; note: string }[] = [
   { id: "fixed", label: "Cố định một proxy", note: "Mọi nguồn bật proxy đi qua dòng bạn chọn." },
@@ -19,7 +19,7 @@ const TONE = { ok: "ok", off: "none", busy: "run" } as const;
 const RELOAD_EVERY_MS = 500;
 
 /**
- * The proxy list of Settings: the mode, one row per line with its check, the sources it is used by (Lần lượt) or the
+ * The proxy list of Settings: what it is used for, the mode, one row per line with its check, the sources it is used by (Lần lượt) or the
  * chosen line (Cố định), and its faults; adding by paste or file. No password ever reaches this screen from main.
  */
 export function ProxySettings({ sources, limits }: { sources: { id: string; name: string }[]; limits: SourceLimitView[] | undefined }) {
@@ -137,6 +137,24 @@ export function ProxySettings({ sources, limits }: { sources: { id: string; name
 
   return (
     <div className="proxy-settings">
+      <div className="proxy-uses" role="group" aria-label="Dùng proxy cho">
+        <span className="set-name">Dùng proxy cho</span>
+        {PROXY_USE_ROWS.map((u) => (
+          <label key={u.id} className="check">
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              aria-label={`Dùng proxy cho ${u.label}`}
+              checked={st.use[u.id]}
+              onChange={(e) => guard(() => api.setProxyUse(u.id, e.target.checked))}
+            />
+            <span>{u.label}</span>
+            <small className="muted">{u.note}</small>
+          </label>
+        ))}
+        <p className="muted small-note">Việc tắt ở đây gọi thẳng từ IP của bạn. Việc bật thì không bao giờ gọi thẳng, kể cả khi hết proxy.</p>
+      </div>
       <div className="proxy-modes" role="radiogroup" aria-label="Cách dùng proxy">
         <span className="set-name">Cách dùng</span>
         {MODES.map((m) => (

@@ -12,7 +12,7 @@ Người dùng muốn lưu một truyện rồi để n2a tự tải hết. Các
 **Mục tiêu**
 
 - Mỗi nguồn có **giới hạn tải** do người dùng đặt, theo giây, phút và giờ. n2a không bao giờ tự sửa giới hạn này.
-- Nguồn được bật proxy thì mọi lượt gọi của n2a tới nguồn đó đi qua proxy, theo một trong ba chế độ: một proxy cố định, lần lượt theo danh sách, hoặc đổi IP mỗi lượt gọi.
+- Nguồn được bật proxy thì những việc người dùng chọn (Discover, tải mục lục, tải chương; mặc định chỉ tải chương, *người dùng quyết định 2027-01-02*) đi qua proxy, theo một trong ba chế độ: một proxy cố định, lần lượt theo danh sách, hoặc đổi IP mỗi lượt gọi.
 - Gặp lỗi thì thử lại 2 lần, rồi đi tiếp theo chế độ proxy. **Hết cách thì dừng nguồn**, báo người dùng và đề xuất giới hạn mới.
 - Người dùng tự nạp danh sách proxy, bằng tay hoặc nhờ agent soạn. n2a kiểm và quản lý các proxy đó.
 
@@ -22,7 +22,7 @@ Người dùng muốn lưu một truyện rồi để n2a tự tải hết. Các
 
 **Không làm:** tự thu thập proxy từ các trang danh sách (người dùng quyết định 2026-12-31, có thể làm sau); proxy cho TTS, AI, cập nhật app; giải CAPTCHA; giả trình duyệt; tự học hay tự sửa giới hạn (người dùng quyết định 2026-12-31); API đổi IP riêng của từng nhà bán; SOCKS4 (thư viện không hỗ trợ).
 
-**Hỏng nếu:** n2a tự đổi giới hạn, hoặc gọi tiếp sau khi nguồn đã dừng mà người dùng chưa bấm; tự gọi lại một IP đã lỗi trước khi hết giờ lỗi; nguồn đang bật proxy mà n2a gọi thẳng bằng IP nhà; tắt kiểm tra chứng chỉ; mật khẩu proxy lọt ra giao diện, log hay file xuất; lưu trang lỗi của proxy thành nội dung chương; pool cạn mà màn hình đứng im không nói gì.
+**Hỏng nếu:** n2a tự đổi giới hạn, hoặc gọi tiếp sau khi nguồn đã dừng mà người dùng chưa bấm; tự gọi lại một IP đã lỗi trước khi hết giờ lỗi; việc đang bật proxy mà n2a gọi thẳng bằng IP nhà; tắt kiểm tra chứng chỉ; mật khẩu proxy lọt ra giao diện, log hay file xuất; lưu trang lỗi của proxy thành nội dung chương; pool cạn mà màn hình đứng im không nói gì.
 
 ## Hướng đã chọn
 
@@ -277,6 +277,18 @@ http://user-session-{session}:pass@gate.example.com:7000
 
 Một lựa chọn chung cho cả pool. Chỉ áp dụng cho các nguồn đang bật "Dùng proxy".
 
+**Việc nào đi qua proxy** *(người dùng quyết định 2027-01-02, sau lần chạy thử thấy Discover rất chậm)*: ba công tắc chung cho mọi nguồn đang bật "Dùng proxy", lưu ở `proxy.use` của `config.json`.
+
+| Công tắc | Gồm | Mặc định |
+|---|---|---|
+| Discover (`discover`) | Tìm kiếm, đề xuất, trang truyện, ảnh bìa | Tắt |
+| Tải mục lục (`toc`) | Đọc mục lục, kiểm chương mới | Tắt |
+| Tải chương (`chapters`) | Nội dung chương, đồng bộ nội dung | Bật |
+
+Việc tắt thì gọi thẳng từ IP nhà, theo cùng giới hạn tải. IP nhà bị chặn khi tải mục lục thì nguồn vẫn dừng như thường, và thông báo ghi "IP nhà bị chặn".
+
+Ở Mỗi lượt gọi, dòng vừa không trả lời (không nối được, quá giờ, sai chứng chỉ) xếp sau các dòng khác trong 10 phút, hoặc tới khi nó trả lời được hay kiểm lại đạt. Quy tắc 3 lần lỗi liền không đổi.
+
 | | **Cố định** | **Lần lượt** | **Mỗi lượt gọi** (mặc định, *quyết định của Claude*) |
 |---|---|---|---|
 | Dùng IP nào | Một proxy người dùng chọn, cho mọi nguồn | Mỗi nguồn bám một IP | Mỗi lượt gọi lấy IP kế tiếp trong danh sách, mỗi nguồn một con trỏ riêng |
@@ -313,7 +325,7 @@ Lịch sử (trang, IP ra, thời điểm, mã HTTP) lưu ở `source-history.js
 | Danh sách trống | Dừng nguồn, báo "Chưa có proxy nào" |
 | Tìm kiếm, đề xuất, xem truyện mà phải chờ hơn 10 giây | Báo ngay, không để màn hình treo |
 
-Không bao giờ tự quay về IP nhà. Muốn vậy, người dùng tắt proxy của nguồn đó.
+Không bao giờ tự quay về IP nhà. Muốn vậy, người dùng tắt proxy của nguồn đó, hoặc tắt công tắc của việc đó.
 
 ## Màn hình
 
@@ -344,6 +356,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 - Hình trên là chế độ Lần lượt. **Cố định:** mỗi dòng có nút chọn tròn thay cho nhãn. **Mỗi lượt gọi:** không có dòng "Đang dùng".
 - **Dòng lỗi (⚠) hiện ở cả ba chế độ**, cập nhật ngay trong lúc tải: nguồn nào, tên lỗi, giờ dùng lại. Mỗi nguồn đang lỗi trên IP đó một dòng. Hết giờ lỗi thì tự mất.
 - Bấm × ở nhãn thì nguồn chuyển sang IP kế tiếp.
+- Đầu mục Proxy có ba công tắc "Dùng proxy cho": Discover, Tải mục lục, Tải chương.
 - Mặc định: proxy tắt ở mọi nguồn. Mỗi proxy ghi rõ đang bị nguồn nào chặn và đến giờ nào.
 - Thông báo IP bị chặn hiện ở màn hình truyện, Thư viện và Cài đặt.
 - Màn hình truyện dùng dòng trạng thái của tài liệu kia, thêm "Đang kiểm proxy…" và "Đã đạt giới hạn tải, tiếp tục lúc…".
@@ -351,11 +364,11 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 
 ## Dữ liệu
 
-- Danh sách proxy ở `proxies.txt`. `config.json` thêm `sources.<id>.limit` (`perSecond`, `perMinute`, `perHour`; chỉ có khi người dùng đã đặt) và `sources.<id>.proxy`; nhóm `proxy` có `mode` (`fixed`, `sequential`, `perRequest`) và `fixed` (dòng đã chọn, không kèm mật khẩu). Giá trị sai hay thiếu thì dùng mặc định của nguồn.
+- Danh sách proxy ở `proxies.txt`. `config.json` thêm `sources.<id>.limit` (`perSecond`, `perMinute`, `perHour`; chỉ có khi người dùng đã đặt) và `sources.<id>.proxy`; nhóm `proxy` có `mode` (`fixed`, `sequential`, `perRequest`) `fixed` (dòng đã chọn, không kèm mật khẩu) và `use` (việc nào đi qua proxy). Giá trị sai hay thiếu thì dùng mặc định của nguồn.
 - Không đổi schema thư viện: dấu dừng dùng bảng `source_stops` của tài liệu kia; chi tiết IP bị chặn và đề xuất nằm trong `source-history.json`.
 - Mật khẩu proxy nằm dạng chữ trong `proxies.txt`, như key của provider trong `config.json` hiện nay. Giao diện chỉ nhận bản đã che. File xuất cài đặt giữ nguyên định dạng, không mang theo giới hạn hay cài đặt proxy.
 - Log ghi: IP ra, nước, mã HTTP, lý do đổi IP, kết quả mỗi đợt kiểm. Không ghi tài khoản hay mật khẩu.
-- Ảnh bìa của nguồn bật proxy cũng đi qua proxy, kể cả khi nằm ở tên miền khác. Nút mở trang nguồn dùng trình duyệt nên vẫn là IP nhà.
+- Ảnh bìa theo công tắc Discover: bật thì cũng đi qua proxy, kể cả khi nằm ở tên miền khác. Nút mở trang nguồn dùng trình duyệt nên vẫn là IP nhà.
 
 ## Kiểm thử
 
@@ -366,7 +379,7 @@ Proxy thấy IP của bạn và tên trang bạn mở, không đọc được n�
 - Pool: hai proxy chung IP ra đếm chung, bị chặn theo từng trang, lỗi sau 3 lần gọi hỏng liền, kể cả thuộc các yêu cầu khác nhau, pool cạn, `{session}`.
 - Khi nào dừng: đếm đúng số lần gọi trên từng IP ở mỗi chế độ, với danh sách 1, 2 và 3 IP; vòng lại gặp IP đã lỗi; IP hết giờ lỗi được dùng lại; 3 lần gọi cách nhau đúng nhịp giới hạn giây, không chờ `Retry-After`; mất mạng không làm proxy nào bị đánh dấu; 403 không thử lại; 5xx và `robots.txt` dừng ngay; dừng rồi thì không gọi thêm; áp dụng đề xuất khi đang tải; ba nút; thông báo còn sau khi mở lại app; chương vẫn `chua-tai`.
 - Danh sách: các dạng dòng, dòng sai, trùng, ghi chú được giữ, file đổi khi app đang chạy, file không có.
-- Client: mỗi dòng của bảng kết quả; **nguồn bật proxy không bao giờ gọi thẳng**, kể cả khi pool rỗng, ảnh bìa và `robots.txt`.
+- Client: mỗi dòng của bảng kết quả; **việc bật proxy không bao giờ gọi thẳng**, kể cả khi pool rỗng, ảnh bìa và `robots.txt`.
 - Vận chuyển: proxy giả chạy tại máy cho HTTP và SOCKS5, có mật khẩu, 407, đứt giữa chừng, chứng chỉ sai bị từ chối.
 - Mật khẩu không có trong API trả về giao diện, log, file xuất.
 - E2e: máy chủ giả trả 429 sau 20 lượt theo từng IP ra. Chế độ Cố định với giới hạn mặc định thì bị dừng, thông báo và Cài đặt cùng hiện đề xuất 16 lượt/phút; bấm áp dụng thì tải tiếp được. Năm IP ở chế độ Mỗi lượt gọi thì 60 chương xong, không bị dừng. Chế độ Lần lượt: gán nguồn sang IP khác và nhãn chuyển đúng.

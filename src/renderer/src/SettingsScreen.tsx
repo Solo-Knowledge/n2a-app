@@ -15,7 +15,7 @@ import { SourceBlockedNotice } from "./SourceBlockedNotice";
 import { TextRulesSettings } from "./TextRulesSettings";
 import { fmtBytes, fmtClock, useUi } from "./ui";
 import { useUpdate } from "./UpdateBanner";
-import { aiGroupNote, updateNote, aiUse, chapterRuns, limitInput, providerStatus, voiceLabel } from "./view";
+import { aiGroupNote, updateNote, aiUse, chapterRuns, limitInput, providerStatus, sourceProxyText, voiceLabel } from "./view";
 
 type Kind = "tts" | "image" | "text";
 const vn = (n: number) => n.toLocaleString("vi-VN");
@@ -414,7 +414,7 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
                         onChange={(e) => guard(() => api.setSourceProxy(s.id, e.target.checked))}
                       />
                       <span>Dùng proxy</span>
-                      <small className="muted">{view.proxy ? "Mọi lượt gọi của nguồn này đi qua danh sách proxy, không gọi thẳng." : "Gọi thẳng từ IP của bạn."}</small>
+                      <small className="muted">{sourceProxyText(view.proxy, view.proxyUse)}</small>
                     </label>
                   )}
                   {view && <SourceLimitRow view={view} focus={focusSource === s.id} />}
@@ -423,7 +423,7 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
             })}
           </Card>
           <Card id="set-proxy" chosen={chosen} title="Proxy">
-            <p className="muted">Chỉ nguồn bật Dùng proxy (ở mục Nguồn truyện) mới đi qua danh sách này. Mặc định mọi nguồn đều tắt.</p>
+            <p className="muted">Chỉ nguồn bật Dùng proxy (ở mục Nguồn truyện) mới đi qua danh sách này, và chỉ với những việc bật dưới đây. Mặc định mọi nguồn đều tắt.</p>
             <ProxySettings sources={sources ?? []} limits={limits} />
           </Card>
           <Card id="set-text" chosen={chosen} title="Chuẩn hoá văn bản">

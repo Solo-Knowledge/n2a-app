@@ -43,7 +43,7 @@ export function suggestionText(b: BlockView, limit: SourceLimit, ipCount: number
   const now = cur === null ? "đang để trống" : `đang đặt ${limitText(s.field, cur)}`;
   const calls = s.field === "perHour" ? b.h : b.m;
   let text = `Đề xuất: ${limitText(s.field, s.value)} cho mỗi IP (${now}). ${ipText(b.ip)} bị chặn lúc ${clock(b.at)} sau ${calls} lượt.`;
-  if (ipCount > 1) text += ` Cả nguồn tối đa ${limitText(s.field, s.value * ipCount)} với ${ipCount} IP.`;
+  if (ipCount > 1 && b.ip !== HOME_IP) text += ` Cả nguồn tối đa ${limitText(s.field, s.value * ipCount)} với ${ipCount} IP.`;
   if (s.wholeSource) text += " Trang có thể giới hạn cả nguồn, đổi IP có thể không giúp.";
   return text;
 }

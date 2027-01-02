@@ -637,7 +637,9 @@ export function blockedNotice(
   if (stop.kind === "proxy") return { title: stop.message, lines: again, actions: o.canPickProxy ? ["keep", "pick-proxy"] : ["keep"] };
   if (stop.kind !== "limited" && stop.kind !== "refused") return { title: stopText(stop, stop.name, clock), lines: [], actions: ["keep"] };
   const b = stop.block;
-  const who = o.ipCount > 1 ? `cả ${o.ipCount} IP đều bị chặn` : `${ipText(b?.ip ?? "home")} bị chặn`;
+  // Blocked at home (a table of contents, Discover): the proxies are not what stopped it.
+  const home = b?.ip === "home";
+  const who = o.ipCount > 1 && !home ? `cả ${o.ipCount} IP đều bị chặn` : `${ipText(b?.ip ?? "home")} bị chặn`;
   const lines: string[] = [];
   if (b) {
     const hour = b.suggestion?.kind === "set" && b.suggestion.field === "perHour";
@@ -652,13 +654,14 @@ export function blockedNotice(
     actions.push("edit");
   }
   actions.push("keep");
-  if (o.canPickProxy) actions.push("pick-proxy");
+  if (o.canPickProxy && !home) actions.push("pick-proxy");
   return { title: `Đã dừng tải từ ${stop.name}: ${who}`, lines, actions };
 }
 
 // ---- the proxy list in Settings (spec 2026-12-31-proxy-nguon-truyen, "Màn hình") ----
 export type ProxyRowView = import("../../core/proxy/pool").ProxyRow;
 type ProxyMode = import("../../core/sources/config").ProxyMode;
+type ProxyUse = import("../../core/sources/config").ProxyUse;
 type BadLine = import("../../core/proxy/parse").BadLine;
 
 const CHECK_FAIL: Record<"same-ip" | "bad-answer", string> = { "same-ip": "Không đổi được IP", "bad-answer": "Trả lời lạ" };
@@ -695,6 +698,21 @@ export function nextFaultEnd(rows: ProxyRowView[], now: number): number | null {
   let next: number | null = null;
   for (const r of rows) for (const f of r.faults) if (f.until !== null && f.until > now && (next === null || f.until < next)) next = f.until;
   return next;
+}
+
+/** The uses a source with "Dùng proxy" on may send through the list, in the order of Settings > Proxy. */
+export const PROXY_USE_ROWS: { id: ProxyUse; label: string; note: string }[] = [
+  { id: "discover", label: "Discover", note: "Tìm kiếm, đề xuất, trang truyện và ảnh bìa." },
+  { id: "toc", label: "Tải mục lục", note: "Cả khi kiểm chương mới." },
+  { id: "chapters", label: "Tải chương", note: "Cả khi đồng bộ nội dung." },
+];
+
+/** The line under "Dùng proxy" of a source: what goes through the list and what leaves from home. */
+export function sourceProxyText(on: boolean, use: Record<ProxyUse, boolean>): string {
+  const names = (want: boolean) => PROXY_USE_ROWS.filter((r) => use[r.id] === want).map((r) => (r.id === "discover" ? r.label : r.label.toLowerCase())).join(", ");
+  if (!on) return "Gọi thẳng từ IP của bạn.";
+  if (names(true) === "") return "Chưa việc nào đi qua proxy (chọn trong mục Proxy), đang gọi thẳng từ IP của bạn.";
+  return `Qua proxy: ${names(true)}.${names(false) ? ` Gọi thẳng: ${names(false)}.` : ""}`;
 }
 
 /** "Chọn proxy khác" of a stopped source: only when it goes through the proxy list in Cố định. */

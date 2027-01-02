@@ -1,7 +1,8 @@
 // The three ways a source picks a proxy line. Pure: no I/O and no clock (the caller passes `now`).
 import type { ProxyMode } from "../sources/config";
 
-export type ModeLine = { id: string; ip: string; state: "ok" | "unchecked" | "fault"; freeAt: number };
+export type ModeLine = { id: string; ip: string; state: "ok" | "unchecked" | "fault"; freeAt: number; /** Could not be reached lately: perRequest takes it last. */ shaky?: boolean };
+const SHORT_WAIT_MS = 1000;
 export type ModeInput = { mode: ProxyMode; lines: ModeLine[]; fixed: string | null; bound: string | null; last: string | null; now: number };
 export type Pick =
   | { kind: "use"; id: string }
@@ -51,7 +52,11 @@ export function pickLine(i: ModeInput): Pick {
   }
   const ok = circle(lines, i.last).filter((l) => l.state === "ok");
   if (ok.length === 0) return dead(lines);
-  const free = ok.find((l) => l.freeAt <= now);
-  if (free) return { kind: "use", id: free.id };
+  const free = ok.filter((l) => l.freeAt <= now);
+  const good = free.find((l) => !l.shaky);
+  if (good) return { kind: "use", id: good.id };
+  // Only lines that just failed are free: a short wait for one that works beats another try at them (5 s to connect).
+  const soon = Math.min(...ok.filter((l) => !l.shaky).map((l) => l.freeAt));
+  if (free[0]) return soon - now <= SHORT_WAIT_MS ? { kind: "wait", until: soon } : { kind: "use", id: free[0].id };
   return { kind: "wait", until: Math.min(...ok.map((l) => l.freeAt)) };
 }
