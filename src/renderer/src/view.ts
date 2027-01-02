@@ -104,6 +104,8 @@ export type QueueView = {
   progress: string | null;
   ratio: number | null;
   jobId: number | null;
+  /** Only while a provider's limit holds the chapter back. */
+  wait?: string;
 };
 
 export function nameLookup(stories: { slug: string; name: string }[] | undefined): (slug: string) => string {
@@ -126,7 +128,11 @@ export function queueView(q: QueueStatus, nameOf: (slug: string) => string, cloc
     const since = `từ ${clock(q.runner.since)}`;
     return { tone: "run", title: "Tiến trình khác đang chuyển thể", detail: curText ? `${since} · ${curText}` : since, ...run };
   }
-  if (cur) return { tone: "run", title: "Đang chuyển thể", detail: curText, ...run };
+  if (cur) {
+    const w = q.limitWait;
+    const wait = w ? { wait: `Đã đạt giới hạn của ${providerLabel(w.provider, labels)}, tiếp tục lúc ${clock(w.until)}.` } : {};
+    return { tone: "run", title: "Đang chuyển thể", detail: curText, ...run, ...wait };
+  }
   if (q.pendingJobs > 0) return { tone: "idle", title: `${q.pendingJobs} job đang chờ`, detail: null, ...none };
   return { tone: "idle", title: "Hàng chờ trống.", detail: null, ...none };
 }
@@ -727,6 +733,13 @@ export function limitInput(field: LimitField, text: string): { value: number | n
   if (!/^\d+$|^\d{1,3}(\.\d{3})+$/.test(t)) return { error: rangeText(field) };
   const n = Number(t.replace(/\./g, ""));
   return n >= 1 && n <= LIMIT_MAX[field] ? { value: n } : { error: rangeText(field) };
+}
+
+/** The "đoạn cùng lúc" box of a TTS provider: a whole number from 1 to `max`. */
+export function parallelInput(text: string, max: number): { value: number } | { error: string } {
+  const t = text.trim();
+  const n = Number(t);
+  return /^\d+$/.test(t) && n >= 1 && n <= max ? { value: n } : { error: `Từ 1 đến ${max}` };
 }
 
 /** "Mục lục 3/12 trang · Nội dung 37/150 chương"; no toc part once it is done, no page count when unknown. */

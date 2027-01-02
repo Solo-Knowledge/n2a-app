@@ -1,5 +1,5 @@
 import { Check, Download, FolderOpen, Plus, RefreshCw, RotateCcw, Star, Trash2, Upload, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import type { LimitField } from "../../core/sources/limits";
 import type { AppState, SourceLimitView } from "../../shared/ipc";
 import { limitText, suggestionText } from "../../shared/source-text";
@@ -13,6 +13,7 @@ import { ProviderDialog, type ProviderInfo } from "./ProviderDialog";
 import { RemoveProviderDialog } from "./RemoveProviderDialog";
 import { SourceBlockedNotice } from "./SourceBlockedNotice";
 import { TextRulesSettings } from "./TextRulesSettings";
+import { TtsLimitRow } from "./TtsLimitRow";
 import { fmtBytes, fmtClock, useUi } from "./ui";
 import { useUpdate } from "./UpdateBanner";
 import { aiGroupNote, updateNote, aiUse, chapterRuns, limitInput, providerStatus, sourceProxyText, voiceLabel } from "./view";
@@ -185,6 +186,7 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
   const { data: perSource } = useLive(() => api.storiesBySource(), []);
   // Limits per source; config.json that cannot be read shows its error here and nothing else breaks.
   // A proxy check sends one event per line: reload at most twice a second.
+  const { data: ttsLimits } = useLive(() => api.ttsLimits(), [], { every: 500 });
   const { data: limits, error: limitsError } = useLive(() => api.sourceLimits(), [], { every: 500 });
   // The source whose boxes get the focus: opened from a notice's "Tự chỉnh…" on another screen.
   const [focusSource] = useState(source ?? null);
@@ -309,8 +311,10 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
     .map((p) => {
       const use = aiUse(kind);
       const badge = providerStatus(p, tests[p.id]);
+      const tl = kind === "tts" ? ttsLimits?.find((l) => l.provider === p.id) : undefined;
       return (
-        <li key={p.id} className="provider-row" data-provider={p.id}>
+        <Fragment key={p.id}>
+        <li className="provider-row" data-provider={p.id}>
           <span className="provider-name">
             {p.label}
             {p.builtin && <span className="muted"> (miễn phí)</span>}
@@ -337,6 +341,8 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
             )}
           </span>
         </li>
+        {tl && <li className="provider-limit"><TtsLimitRow view={tl} name={p.label} /></li>}
+        </Fragment>
       );
     });
   const current = KINDS.find((k) => k.id === kind)!;
@@ -410,6 +416,7 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
             }
           >
             <FilterTabs value={kind} onChange={setKind} options={KINDS.map((k) => ({ id: k.id, label: k.label, count: providers?.filter((p) => p.kind === k.id).length }))} />
+            {kind === "tts" && <p className="muted">Tăng "đoạn cùng lúc" để đọc nhanh hơn, nhưng dễ bị dịch vụ chặn hơn. Ba ô còn lại dùng để hãm lại.</p>}
             {rows && rows.length > 0 ? <ul className="provider-list">{rows}</ul> : providers && <p className="muted">{current.empty}</p>}
             {note && <p className="warn-text">{note}</p>}
           </Card>
