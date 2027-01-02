@@ -224,11 +224,9 @@ export async function runQueue(lib: Library, o: RunOptions): Promise<RunSummary>
     }
     return finish();
   } finally {
-    try {
-      if (owns()) db.run("DELETE FROM worker WHERE id = 1 AND token = ?", token);
-    } finally {
-      await gate.flush();
-    }
+    // Before the lock is free: the next worker reads this file when it starts. `flush` never throws.
+    await gate.flush();
+    if (owns()) db.run("DELETE FROM worker WHERE id = 1 AND token = ?", token);
   }
 
   /** The job goes back to the head of the queue, as if it had not started. */

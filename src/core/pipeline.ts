@@ -172,6 +172,8 @@ export async function convert(
   let done = 0;
   const report = () => o.onProgress?.(++done, total);
   const limit = limiter(o.concurrency ?? 2);
+  // The total is known before the first call, which may wait long for the provider's limit.
+  if (total > 0) o.onProgress?.(0, total);
 
   async function checkCoverage(path: string, chunk: Chunk): Promise<void> {
     const chars = Array.from(contentSignature(chunk.text)).length;

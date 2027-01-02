@@ -2979,6 +2979,11 @@ test("queueStatus limitWait follows the worker's limit-wait events", async () =>
   expect((await call("queueStatus")).limitWait).toEqual({ provider: "edge", until });
   emit({ event: "limit-wait", jobId: 1, chapterId: 1, provider: "edge", until: null });
   expect((await call("queueStatus")).limitWait).toBeNull();
+  for (const end of [{ event: "chapter-done", jobId: 1, chapterId: 1, file: "a", durationS: 1 }, { event: "chapter-failed", jobId: 1, chapterId: 1, error: "x" }] as QueueEvent[]) {
+    emit({ event: "limit-wait", jobId: 1, chapterId: 1, provider: "edge", until });
+    emit(end);
+    expect((await call("queueStatus")).limitWait).toBeNull();
+  }
   emit({ event: "limit-wait", jobId: 1, chapterId: 1, provider: "edge", until });
   exit();
   await vi.waitFor(() => expect(ctl.workerRunning).toBe(false));

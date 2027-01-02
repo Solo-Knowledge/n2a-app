@@ -70,8 +70,10 @@ export function TtsLimitRow({ view, name }: { view: TtsLimitView; name: string }
             {typed.has(p.field) && "error" in p.r && <small className="error-text" role="alert">{p.r.error}</small>}
           </label>
         ))}
-        <button className="primary sm" disabled={busy || bad || typed.size === 0} onClick={save}>Lưu</button>
-        <button className="sm" disabled={busy || view.isDefault} onClick={() => run(() => api.resetTtsLimit(view.provider), `Đã đưa ${name} về giới hạn mặc định.`, () => setDrafts(draftsOfLimit(DEFAULT_TTS_LIMIT)))}><RotateCcw size={13} />Về mặc định</button>
+        <span className="limit-actions">
+          <button className="primary sm" disabled={busy || bad || typed.size === 0} onClick={save}>Lưu</button>
+          <button className="sm" disabled={busy || view.isDefault} onClick={() => run(() => api.resetTtsLimit(view.provider), `Đã đưa ${name} về giới hạn mặc định.`, () => setDrafts(draftsOfLimit(DEFAULT_TTS_LIMIT)))}><RotateCcw size={13} />Về mặc định</button>
+        </span>
       </div>
     </div>
   );

@@ -25,18 +25,59 @@ async function story(n: number, name = "Truyện thử", provider?: string) {
   return s;
 }
 
+/** Counts the calls that are really in flight (no timers). `onEnd` runs after each call. */
+class Counting extends FakeProvider {
+  now = 0;
+  peak = 0;
+  onEnd?: () => void;
+  override async synthesize(...a: Parameters<FakeProvider["synthesize"]>) {
+    this.peak = Math.max(this.peak, ++this.now);
+    try {
+      return await super.synthesize(...a);
+    } finally {
+      this.now--;
+      this.onEnd?.();
+    }
+  }
+}
+
 const lim = (o: Partial<TtsLimit>): TtsLimit => ({ ...DEFAULT_TTS_LIMIT, ...o });
 
 describe("TTS limit in the worker", () => {
   test("parallel is the provider's", async () => {
     for (const [parallel, want] of [[4, 4], [undefined, 2]] as const) {
       await story(1, `T${parallel}`);
-      let now = 0;
-      let peak = 0;
-      const fake = new FakeProvider({ maxChunkChars: 200, delayMs: 30, onCall: () => { peak = Math.max(peak, ++now); setTimeout(() => now--, 25); } });
+      const fake = new Counting({ maxChunkChars: 200, delayMs: 30 });
       await run(c.lib, fake, parallel ? { limitFor: () => lim({ parallel }) } : { limitFor: () => DEFAULT_TTS_LIMIT });
-      expect(peak).toBe(want);
+      expect(fake.peak).toBe(want);
     }
+  });
+
+  test("a changed parallel applies in the middle of a chapter, up and down", async () => {
+    await story(1);
+    let parallel = 1;
+    const fake = new Counting({ maxChunkChars: 200, delayMs: 20 });
+    const peaks: number[] = [];
+    fake.onEnd = () => {
+      if (fake.calls.length < 2) return;
+      peaks.push(fake.peak);
+      if (peaks.length === 1) parallel = 3;
+      if (fake.peak === 3 && parallel === 3) parallel = 1;
+      if (parallel === 1 && fake.now === 0) fake.peak = 0; // the old ones are over: from here on one at a time
+    };
+    const { summary } = await run(c.lib, fake, { limitFor: () => lim({ parallel }) });
+    expect(summary.done).toBe(1);
+    expect(peaks[0]).toBe(1);
+    expect(Math.max(...peaks)).toBe(3);
+    expect(peaks.at(-1)).toBe(1);
+  });
+
+  test("the total is known while the first chunk still waits", async () => {
+    await story(1);
+    const { events } = await run(c.lib, { maxChunkChars: 200 });
+    const first = events.find((e) => e.event === "progress") as Extract<QueueEvent, { event: "progress" }>;
+    expect(first.done).toBe(0);
+    expect(first.total).toBeGreaterThan(1);
   });
 
   test("the limit is the one of the chapter's provider", async () => {

@@ -156,11 +156,12 @@ test("a provider cacheTag is part of the chunk cache key; without one the old ke
   expect(plain.chunksFromCache).toBe(plain.chunksTotal);
 });
 
-test("progress is reported once per chunk", async () => {
+test("progress is reported at the start and once per chunk", async () => {
   const seen: [number, number][] = [];
   const result = await run(fake(), undefined, { onProgress: (d, t) => seen.push([d, t]) });
   expect(seen.at(-1)).toEqual([result.chunksTotal, result.chunksTotal]);
-  expect(seen).toHaveLength(result.chunksTotal);
+  expect(seen[0]).toEqual([0, result.chunksTotal]); // the total first, before any call
+  expect(seen).toHaveLength(result.chunksTotal + 1);
 });
 
 test("abort mid-run stops, keeps finished chunks, and a rerun uses them", async () => {

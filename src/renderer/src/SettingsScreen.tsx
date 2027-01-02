@@ -184,9 +184,9 @@ export function SettingsScreen({ state, onLibraryChange, section, source }: { st
   const { data: providers, reload: reloadProviders } = useLive(() => api.providers(), []);
   const { data: sources, reload: reloadSources } = useLive(() => api.discoverSources(), []);
   const { data: perSource } = useLive(() => api.storiesBySource(), []);
+  const { data: ttsLimits } = useLive(() => api.ttsLimits(), [], { every: 500 });
   // Limits per source; config.json that cannot be read shows its error here and nothing else breaks.
   // A proxy check sends one event per line: reload at most twice a second.
-  const { data: ttsLimits } = useLive(() => api.ttsLimits(), [], { every: 500 });
   const { data: limits, error: limitsError } = useLive(() => api.sourceLimits(), [], { every: 500 });
   // The source whose boxes get the focus: opened from a notice's "Tự chỉnh…" on another screen.
   const [focusSource] = useState(source ?? null);
