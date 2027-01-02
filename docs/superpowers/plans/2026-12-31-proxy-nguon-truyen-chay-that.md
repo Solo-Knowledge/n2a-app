@@ -45,8 +45,8 @@
 
 ### L4: IP nhà với giới hạn mới
 
-- [ ] **[HỎI]** Đặt 10 lượt/phút cho webnovel.vn và truyenhh.com. Với mỗi trang: tìm một truyện, mở chi tiết, tải 3 chương, bấm Dừng. Tối đa 15 lượt mỗi trang. metruyenchu.com.vn đã có test giả, không gọi.
-- [ ] Đạt khi chương có nội dung đúng và log không có 429 hay 403. Không cố tình làm trang chặn IP nhà để xem thông báo; phần đó đã có e2e.
+- [x] **[HỎI]** Đặt 10 lượt/phút cho webnovel.vn và truyenhh.com. Với mỗi trang: tìm một truyện, mở chi tiết, tải 3 chương, bấm Dừng. Tối đa 15 lượt mỗi trang. metruyenchu.com.vn đã có test giả, không gọi.
+- [x] Đạt khi chương có nội dung đúng và log không có 429 hay 403. Không cố tình làm trang chặn IP nhà để xem thông báo; phần đó đã có e2e.
 
 ### L5: Tải thử truyenhh.com qua proxy
 
@@ -63,7 +63,7 @@
 
 ### L6: App thật trên Windows
 
-- [ ] Dựng bản cài Windows từ nhánh. **[HỎI]**
+- [x] Dựng bản cài Windows từ nhánh. **[HỎI]**
 - [ ] Kiểm phần Windows, không ra mạng: `%APPDATA%\n2a\proxies.txt` sửa bằng Notepad thì danh sách tự cập nhật; nạp file `.txt`; nút Mở thư mục; thông báo hệ thống khi cửa sổ ẩn; đóng mở lại app thì lịch sử còn.
 - [ ] Với truyenhh.com bật proxy, 15 lượt/phút, mỗi chế độ 20 chương rồi bấm Dừng: Mỗi lượt gọi, Lần lượt, Cố định. Ở Lần lượt, gán nguồn sang IP khác giữa chừng.
 - [ ] Đạt khi chương có nội dung đúng, dòng proxy và nhãn nguồn cập nhật ngay, log không có mật khẩu.
@@ -80,3 +80,4 @@
 | L2 | 2026-12-31 | 0 | Đạt | 1.811 test, mọi luồng e2e; người dùng đã xem giao diện với dữ liệu giả |
 | L3 | 2027-01-02 | 0 | Đạt | Proxy miễn phí từ proxyscrape và fineproxy (người dùng yêu cầu). Lần đầu 44/300 đạt, 44 IP ra khác nhau; 16 cái sai chứng chỉ bị loại. Kiểm lại ngay sau đó 43 cái (bỏ 1 lối ra Tor): còn 20 đạt. Giữ 18 cái dưới 5 giây, trung vị 2 giây |
 | L5 | 2027-01-02 | 59 (7 + 52) | Đạt | Proxy miễn phí, Mỗi lượt gọi, 15 lượt/phút mỗi IP. 5/5 rồi 50/50 chương (truyện có 50 chương), không có 429 hay 403. 10 IP ra, nhiều nhất 9 lượt một IP trong 7,2 phút. Trung vị 3,2 giây một chương, chậm nhất 20 giây. Độ dài 37 chương khớp bản tải bằng IP nhà trước đây. Lúc chạy chỉ 7/18 rồi 13/43 proxy còn sống |
+| L4 | 2027-01-02 | 17 (webnovel.vn 9, truyenhh.com 8) | Đạt | App thật, IP nhà, 10 lượt/phút. Mỗi trang: tìm, xem chi tiết, tải 3 chương rồi Dừng; 8 giây sau khi Dừng không có lượt gọi nào thêm. Không có 429, 403; văn bản không lẫn HTML |
