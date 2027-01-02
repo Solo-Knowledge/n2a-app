@@ -427,4 +427,4 @@ Spec: [giai đoạn 7](superpowers/specs/2026-12-14-giai-doan-7-video-ghep-desig
 
 ### Giới hạn tốc độ TTS
 
-Worker đọc `ttsLimits.<providerId>` của `config.json` lúc bắt đầu mỗi chương, đưa `concurrency` và `beforeCall` cho pipeline; số mới có hiệu lực ngay khi đang chạy. Khi phải chờ hơn 1 giây worker gửi sự kiện `limit-wait` (`provider`, `until`; `until = null` là hết chờ), controller giữ lại thành `queueStatus().limitWait` và xoá khi chương xong, lỗi hay hàng chờ dừng; thanh bên hiện dòng chờ từ đó. Lịch sử lượt gửi nằm ở `tts-history.json`, không đổi schema.
+Worker đọc `ttsLimits.<providerId>` của `config.json` ở mỗi lần bộ giới hạn quyết định và mỗi lần cổng kiểm tra (`worker.ts`, `rate-gate.ts`), đưa `concurrency` và `beforeCall` cho pipeline; số mới có hiệu lực ngay khi đang chạy. Khi phải chờ hơn 1 giây worker gửi sự kiện `limit-wait` (`provider`, `until`; `until = null` là hết chờ), controller giữ lại thành `queueStatus().limitWait` và xoá khi chương xong, lỗi hay hàng chờ dừng; thanh bên hiện dòng chờ từ đó. Lịch sử lượt gửi nằm ở `tts-history.json`, không đổi schema.
