@@ -249,7 +249,7 @@ Các trạng thái cuối:
    - `sound.list` làm tương tự cho âm thanh nền (khi có).
 
    Dùng danh sách lặp thay cho `-stream_loop`, để lặp được cả một danh sách nhiều file.
-5. **Một lượt ffmpeg:**
+5. **Hai bước ffmpeg** *(sửa 2027-01-02: bản đầu là một lượt ffmpeg; xem `docs/superpowers/plans/2027-01-02-tang-toc-tao-video.md`)*. Bước 1 chia dòng thời gian thành các đoạn 10 phút khớp biên khung AAC; mỗi đoạn là một tiến trình ffmpeg (trộn và mã hoá ra ADTS), nhiều đoạn chạy cùng lúc. Bước 2 nối các đoạn thành `audio.aac`, rồi một ffmpeg chép thẳng hình và tiếng vào `.mp4`. Các gạch dưới đây tả đầu vào, chuỗi lọc và đầu ra của cả hai bước:
    - đầu vào: `video.list` (chép thẳng hình; lấy tiếng gốc khi `original > 0`), `sound.list` (khi có), các chương mp3 và `chapters.ffmeta`;
    - giọng đọc: mỗi chương `aresample=48000,aformat=…stereo`, cắt hoặc đệm về đúng `d_k + gap` (`apad=whole_dur` rồi `atrim`), nối bằng filter `concat`;
    - trộn: `volume` riêng cho từng lớp, `amix=normalize=0:duration=first` với giọng đọc làm đầu vào đầu tiên, rồi `alimiter`. Lớp có âm lượng 0 thì không đưa vào trộn (tiếng gốc 0 % là trường hợp thường gặp);

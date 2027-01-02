@@ -371,7 +371,7 @@ export async function runVideoJob(
     await writeFile(join(work, "out.part.srt"), concatSrt(srts.map((srt, i) => ({ srt, offsetMs: spans[i]!.startMs }))));
     db.run("UPDATE video_jobs SET total_ms = ? WHERE job_id = ?", totalMs, jobId);
 
-    // 4-6. Loop lists, one ffmpeg run, the output check (all in renderVideo).
+    // 4-6. Loop lists, parallel audio parts then one copy run, the output check (all in renderVideo).
     let lastWrite = Number.NEGATIVE_INFINITY;
     const result = await renderVideo(
       o.tools,
